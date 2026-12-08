@@ -204,6 +204,10 @@ QVariantMap TeamDirectory::previewExecution(const QString &memberId) const {
     const auto data = m_repository->read(&error);
     if (!error.isEmpty() || !validate(data, &error))
         return {{"ok", false}, {"error", error}};
+    return previewExecutionSnapshot(data, memberId);
+}
+QVariantMap TeamDirectory::previewExecutionSnapshot(const QJsonObject &data, const QString &memberId) const {
+    QString error;
     auto find = [&data](const QString &collection, const QString &id) {
         for (const auto &v : data[collection].toArray())
             if (v.toObject()["id"] == id)

@@ -21,11 +21,16 @@ ColumnLayout {
     property string emptyDescription: Design.UiText.get("选择任职上下文后打开会话。消息与草稿独立保存，任务执行记录在参与会话中查看。")
     property string unavailableDescription: Design.UiText.get("请先在团队配置中绑定项目、工作区和账号。已有任务记录仍可在参与会话中查看。")
     property string readonlyDescription: Design.UiText.get("员工沟通使用只读权限；配置意见为提案，任务执行与配置变更需另行确认。")
+    property string emptyConversationTitle: ""
+    property string emptyConversationDescription: ""
     property var contexts: []
     property string bindingId: ""
     property string sessionId: ""
+    readonly property bool inputReady: (contexts.find(c=>c.binding===bindingId)?.ready ?? 1)!==0
     property string failure: ""
     property bool selecting: false
+    property bool migratingIdentity:false
+    function preserveIdentity(change){migratingIdentity=true;try{change()}finally{migratingIdentity=false;Qt.callLater(refresh)}}
     signal fileRequested(string path)
     signal imageRequested(var image)
     signal approvalRequested()
@@ -59,7 +64,7 @@ ColumnLayout {
             if(sessionId)controller.clearError()
         } finally { selecting=false }
     }
-    onIdentityKeyChanged: { bindingId=""; sessionId=""; failure=""; refresh() }
+    onIdentityKeyChanged: { if(!migratingIdentity){bindingId=""; sessionId=""; failure=""; refresh()} }
     onVisibleChanged: if (visible) refresh()
     // 每个渲染实例独立清理旧选区、锚点与惯性，切换员工不能沿用上一会话的滚动状态。
     onSessionIdChanged:Qt.callLater(()=>transcript.resetForSession())
@@ -95,16 +100,17 @@ ColumnLayout {
             onActivated: index => { root.bindingId=index>0?root.contexts[index-1].binding:""; root.sessionId=""; root.failure=""; root.refresh() }
         }
         Design.DialogAction {
+            visible:!root.sessionId || root.controller.currentSessionId!==root.sessionId
             text: root.sessionId ? root.restoreLabel : root.openLabel
             enabled: !!root.bindingId && root.controller.projects.writable
             onClicked: root.openConversation()
         }
     }
     Label {
-        visible: !!root.failure || !!root.controller.errorMessage
+        visible: !!root.failure || !!root.controller.errorMessage || !root.inputReady
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        text: Design.UiText.error(root.failure || root.controller.errorMessage)
+        text: Design.UiText.error(root.failure || root.controller.errorMessage || Design.UiText.get("模型配置已变化，当前会话仅保留历史；请在任职配置中重新绑定后继续。"))
         color: Design.Theme.warning
     }
     Design.WorkbenchEmptyState {
@@ -113,18 +119,28 @@ ColumnLayout {
         heading: root.contexts.length ? root.heading : Design.UiText.get("尚未绑定执行上下文")
         description: root.contexts.length ? root.emptyDescription : root.unavailableDescription
     }
-    Design.ChatScrollView {
+    ColumnLayout {
+        visible:!!root.sessionId && root.controller.currentSessionId===root.sessionId && root.controller.messages.totalCount===0 && !!root.emptyConversationTitle
+        Layout.fillWidth:true;spacing:16
+        Label {Layout.fillWidth:true;text:root.emptyConversationTitle;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:18;font.weight:Font.DemiBold}
+        Label {Layout.fillWidth:true;text:root.emptyConversationDescription;wrapMode:Text.Wrap;color:Design.Theme.secondary;font.pixelSize:13}
+        Label {Layout.fillWidth:true;text:Design.UiText.get("先聊目标，不用先画流程");color:Design.Theme.secondary;font.pixelSize:13}
+    }
+    Item {
+        Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:0
+        Design.ChatScrollView {
         id: transcript
-        Layout.fillWidth: true
-        Layout.fillHeight: true
+        clip:true
+        anchors.fill:parent
         visible: !!root.sessionId && root.controller.currentSessionId === root.sessionId
         controller: root.controller
         onFileRequested: path => root.fileRequested(path)
         onImageRequested: image => root.imageRequested(image)
     }
+    }
     Item { visible: !transcript.visible; Layout.fillHeight: true }
     Label {
-        visible: transcript.visible
+        visible: transcript.visible && !!root.readonlyDescription
         Layout.fillWidth: true
         text: root.readonlyDescription
         color: Design.Theme.secondary
@@ -137,7 +153,7 @@ ColumnLayout {
         visible: transcript.visible
         controller: root.controller
         // 本地回显不经过 Agent 输入策略，员工会话不能降级为本地模拟回复。
-        enabled:root.controller.agent.account!==0 || root.controller.agent.nativeAvailable
+        enabled:root.inputReady && (root.controller.agent.account!==0 || root.controller.agent.nativeAvailable)
         onSubmitted: transcript.revealLatest()
         onApprovalRequested:root.approvalRequested()
     }

@@ -24,6 +24,22 @@ QString ChatController::configurationConversation(int kind, const QString &owner
     }
     return {};
 }
+bool ChatController::promoteRequirementConversation(const QString &id, const QString &requirement, const QString &name, QString *error) {
+    for (auto &session : m_sessions) if (session.id == id) {
+        auto extensions=session.history.value("inputExtensions").toMap();
+        auto identity=extensions.value("configuration-chat").toMap();
+        if (identity.value("kind").toInt()==3 && identity.value("owner")==requirement) return true;
+        if (!m_storageWritable || identity.value("kind").toInt()!=4 || identity.value("owner")!=session.projectId) break;
+        const auto before=session;
+        // 需求落盘后升级同一会话归属，保留全部消息、草稿和执行器，不复制出第二条聊天。
+        identity.insert("originOwner",session.projectId); identity.insert("kind",3); identity.insert("owner",requirement);
+        extensions.insert("configuration-chat",identity);session.history.insert("inputExtensions",extensions);
+        session.title=(QStringLiteral("需求 · ")+name).left(120);
+        if (!saveNow(error)) {session=before;return false;}
+        refreshSessions(); emit sessionChanged(); return true;
+    }
+    *error=QStringLiteral("需求会话归属已变化，无法关联。");return false;
+}
 QVariantMap ChatController::employeeConversationOwners() const {
     QVariantMap result;
     for (const auto &session : m_sessions) {

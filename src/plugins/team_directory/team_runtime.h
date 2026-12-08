@@ -22,7 +22,7 @@ enum class TeamTaskState : int {
     Blocked = 8
 };
 // 主会话归属使用数字契约，员工主会话保持现有独立协议。
-enum class ConfigurationConversationKind : int { Team = 1, Workflow = 2, Requirement = 3 };
+enum class ConfigurationConversationKind : int { Team = 1, Workflow = 2, Requirement = 3, RequirementDraft = 4 };
 class TeamRuntime final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QVariantMap data READ data NOTIFY changed)
@@ -53,6 +53,9 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE QVariantMap employeeNotificationContexts() const;
     Q_INVOKABLE QVariantList configurationConversationContexts(int kind, const QString &owner, const QString &project = {});
     Q_INVOKABLE QVariantMap openConfigurationConversation(int kind, const QString &owner, const QString &binding);
+    Q_INVOKABLE QVariantMap previewConfigurationProposal(const QString &session, const QString &message);
+    Q_INVOKABLE QVariantMap applyConfigurationProposal(const QString &token);
+    Q_INVOKABLE QString configurationRequirement(const QString &session) const;
     Q_INVOKABLE QStringList validateWorkflowGraph(const QVariantMap &graph) const;
     Q_INVOKABLE QVariantMap workflowGraphTaskDetails(const QString &run, const QString &task);
     Q_INVOKABLE QVariantMap workflowGraphRunDetails(const QString &id) const;
@@ -91,6 +94,8 @@ class TeamRuntime final : public QObject {
     void changed();
 
   private:
+    QJsonObject configurationProposalPlan(const QString &session, const QString &message, QString *error);
+    QHash<QString,QJsonObject> m_configurationPreviews;
     void publishProjectDocuments();
     QString m_outputRevision;
     QFutureWatcher<QString> m_outputWatcher;
@@ -117,7 +122,8 @@ class TeamRuntime final : public QObject {
     bool saveTask(QJsonObject, int expectedState);
     QString preparePrompt(const QJsonObject &, const LocalAssignmentContext &, QString *error);
     bool input(const ChatSession &, int, QString &, QString *error);
-    bool configurationOwner(int kind, const QString &owner, const LocalAssignmentContext &, QJsonObject *, QString *) const;
+    bool configurationReadContext(const QJsonObject &, LocalAssignmentContext *, QString *);
+    bool configurationOwner(int kind, const QString &owner, const LocalAssignmentContext &, QJsonObject *, QString *, bool full = false) const;
     bool configurationInput(const ChatSession &, int, QString &, QString *error);
     bool employeeInput(const ChatSession &, int, QString &, QString *error);
     control::Host &m_host;

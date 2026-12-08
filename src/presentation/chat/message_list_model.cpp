@@ -176,6 +176,14 @@ QStringList MessageListModel::selectionBlockKeys(int row) const
     return keys;
 }
 
+void MessageListModel::setProposalPresentation(const QString &message, bool formatted)
+{
+    if(m_formattedProposals.contains(message)==formatted)return;
+    // 仅改变显示/选区投影，原始内容与块索引保留，完整消息复制仍使用原文。
+    if(formatted)m_formattedProposals.insert(message);else m_formattedProposals.remove(message);
+    for(int row=0;row<count();++row)if(m_messages.at(m_firstLoaded+row).id==message){emit dataChanged(index(row),index(row),{BlocksRole});break;}
+}
+
 QStringList MessageListModel::selectionBlocks(int row) const
 {
     if (row < 0 || row >= count()) return {};
@@ -207,7 +215,8 @@ QStringList MessageListModel::selectionBlocks(int row) const
     QStringList result;
     for (const auto &entry : MarkdownFormatter().format(message.content, m_dark)) {
         const auto block = entry.toMap();
-        if (block.value("kind").toInt() == 1) result.append(block.value("text").toString());
+        if(m_formattedProposals.contains(message.id) && block.value("kind").toInt() == 1 && block.value("language")=="pini-config")result.append(QString{});
+        else if (block.value("kind").toInt() == 1) result.append(block.value("text").toString());
         else {
             QTextDocument document;
             document.setHtml(block.value("html").toString());
@@ -219,6 +228,7 @@ QStringList MessageListModel::selectionBlocks(int row) const
 
 void MessageListModel::replace(QList<ChatMessage> messages)
 {
+    m_formattedProposals.clear();
     ++m_pageGeneration; if (m_pageCancel) m_pageCancel->store(true);
     m_loadingPage = false; m_pageFailed = false; m_pageBuffer.clear();
     beginResetModel();
@@ -236,6 +246,7 @@ void MessageListModel::replace(QList<ChatMessage> messages)
 void MessageListModel::replacePaged(QList<ChatMessage> latest, int total, int nextPage, std::function<OlderPage(int)> olderLoader)
 {
     // 资源模式只保留已读取页和最多一个预取页，不在主线程读取历史文件。
+    m_formattedProposals.clear();
     ++m_pageGeneration; if (m_pageCancel) m_pageCancel->store(true);
     m_loadingPage = false; m_pageFailed = false; m_pageBuffer.clear(); m_nextPage = nextPage;
     beginResetModel();

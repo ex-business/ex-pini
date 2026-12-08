@@ -2,6 +2,9 @@
 list(APPEND EX_BUILTIN_PLUGIN_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/employee_conversation.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/configuration_conversation.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/conversation_team_changes.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/configuration_proposal.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/configuration_proposal_store.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/graph_execution.h"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/graph_execution.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/runtime_graph_execution.cpp"

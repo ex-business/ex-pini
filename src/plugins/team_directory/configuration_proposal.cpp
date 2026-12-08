@@ -1,0 +1,527 @@
+#include "configuration_proposal_store.h"
+#include "runtime_helpers.h"
+#include "team_runtime.h"
+#include "workflow_graph_store.h"
+#include <QDir>
+#include <QFileInfo>
+#include <QRegularExpression>
+#include <QScopeGuard>
+namespace exagent::teams {
+using namespace runtime_detail;
+namespace {
+bool fields(const QJsonObject &o, const QStringList &keys) {
+  if (o.size() != keys.size())
+    return false;
+  for (const auto &k : keys)
+    if (!o.contains(k))
+      return false;
+  return true;
+}
+QJsonObject requirementSnapshot(const QJsonObject &r) {
+  auto versions = r["versions"].toArray();
+  auto v = versions.isEmpty() ? QJsonObject{} : versions.last().toObject();
+  v.remove("createdAt");
+  return v;
+}
+QString shown(const QJsonValue &v) {
+  if (v.isUndefined() || v.isNull())
+    return QStringLiteral("—");
+  if (v.isString())
+    return v.toString();
+  if (v.isDouble())
+    return QString::number(v.toDouble());
+  if (v.isBool())
+    return v.toBool() ? QStringLiteral("true") : QStringLiteral("false");
+  return QString::fromUtf8(
+      QJsonDocument(v.isArray() ? QJsonDocument(v.toArray())
+                                : QJsonDocument(QJsonObject{{"value", v}}))
+          .toJson(QJsonDocument::Compact));
+}
+void difference(QJsonArray &rows, const QString &label,
+                const QJsonValue &before, const QJsonValue &after) {
+  if (before != after)
+    rows.append(QJsonObject{
+        {"field", label}, {"before", shown(before)}, {"after", shown(after)}});
+}
+} // namespace
+QString TeamRuntime::configurationRequirement(const QString &session) const {
+  const auto identity =
+      m_host.chat.agent()->sessionExtension(session, "configuration-chat");
+  return identity["kind"].toInt() == 3 ? identity["owner"].toString()
+                                       : QString{};
+}
+QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
+                                                   const QString &message,
+                                                   QString *error) {
+  const auto identity =
+      m_host.chat.agent()->sessionExtension(session, "configuration-chat");
+  if (identity.isEmpty())
+    return {};
+  const auto *source = m_host.chat.conversationMessage(session, message, error);
+  if (!source)
+    return {};
+  if (!source->content.contains("```pini-config"))
+    return {};
+  if (source->role != MessageRole::Assistant ||
+      source->status != MessageStatus::Complete ||
+      m_host.chat.agent()->activeSession(session)) {
+    *error = QStringLiteral(
+        "仅能预览已完成的 AI 方案，执行中或非助手消息不能应用。");
+    return {};
+  }
+  const auto sourceText = source->content;
+  if (sourceText.size() > 128000) {
+    *error = QStringLiteral("方案消息过长，请分开讨论。");
+    return {};
+  }
+  static const QRegularExpression block(
+      QStringLiteral("(?:^|\\n)```pini-config[ "
+                     "\\t]*\\r?\\n([\\s\\S]*?)\\r?\\n```[ \\t]*(?=\\n|$)"));
+  auto matches = block.globalMatch(sourceText);
+  if (!matches.hasNext()) {
+    *error = QStringLiteral("方案格式不完整，请让 AI 重新生成。");
+    return {};
+  }
+  const auto json = matches.next().captured(1);
+  if (matches.hasNext()) {
+    *error = QStringLiteral("每条消息只能包含一个配置方案。");
+    return {};
+  }
+  QJsonParseError parse;
+  const auto doc = QJsonDocument::fromJson(json.toUtf8(), &parse);
+  const auto input = doc.object();
+  const int kind = input["kind"].toInt(-1),
+            revision = input["revision"].toInt(-1);
+  if (parse.error != QJsonParseError::NoError || !doc.isObject() ||
+      !fields(input, {"schema", "kind", "revision", "payload"}) ||
+      input["schema"] != 1 || !input["kind"].isDouble() ||
+      input["kind"].toDouble() != kind || kind < 1 || kind > 4 ||
+      !input["revision"].isDouble() ||
+      input["revision"].toDouble() != revision || revision < 0 ||
+      revision >= 1000000000 || !input["payload"].isObject()) {
+    *error = QStringLiteral("配置方案格式无效，未修改任何配置。");
+    return {};
+  }
+  const auto sourceKey = digest(
+      {{"session", session}, {"message", message}, {"text", sourceText}});
+  const auto requirementId =
+      QUuid::createUuidV5(QUuid("{880419b3-3e08-4529-bf79-4c54761001f9}"),
+                          (session + ":" + message).toUtf8())
+          .toString(QUuid::WithoutBraces);
+  const bool promoted = kind == 4 && identity["kind"].toInt() == 3 &&
+                        identity["owner"] == requirementId &&
+                        !identity["originOwner"].toString().isEmpty();
+  if (kind != identity["kind"].toInt() && !promoted) {
+    *error = QStringLiteral("方案类型与当前会话不一致。");
+    return {};
+  }
+  m_directory.reload();
+  reload();
+  LocalAssignmentContext ctx, allowed;
+  QJsonObject summary;
+  const auto binding = find(m_data, "bindings", identity["binding"].toString());
+  const auto location = m_host.chat.agent()->networkSessionIdentity(session);
+  if (!writable() || !m_directory.error().isEmpty() ||
+      (binding["state"] != 1 ||
+       !context(binding["assignment"].toString(), binding["grant"].toString(),
+                binding["workspace"].toString(), "execution.run", &ctx,
+                error) ||
+       identityDigest(ctx.execution) != binding["identityDigest"].toString()) ||
+      location["project"] != ctx.projectId ||
+      location["workspace"] != ctx.workspaceId ||
+      !context(binding["assignment"].toString(), binding["grant"].toString(),
+               ctx.workspaceId, "conversation.read", &allowed, error) ||
+      !context(binding["assignment"].toString(), binding["grant"].toString(),
+               ctx.workspaceId, "conversation.send", &allowed, error) ||
+      !configurationOwner(identity["kind"].toInt(),
+                          identity["owner"].toString(), ctx, &summary, error,
+                          true)) {
+    if (error->isEmpty())
+      *error = QStringLiteral("方案上下文已失效或宿主只读。");
+    return {};
+  }
+  const auto payload = input["payload"].toObject();
+  const auto owner = identity["owner"].toString();
+  const auto target = kind == 4 ? requirementId : owner;
+  QJsonObject current;
+  if (kind == 1)
+    current = QJsonObject::fromVariantMap(m_directory.data());
+  else if (kind == 2) {
+    const auto g = workflowGraph(ctx.projectId);
+    if (g.contains("error")) {
+      *error = g["error"].toString();
+      return {};
+    }
+    current = QJsonObject::fromVariantMap(g);
+  } else
+    current = requirementSnapshot(find(m_data, "requirements", target));
+  const auto receipt = proposal::readReceipt(sourceKey, error);
+  if (!error->isEmpty())
+    return {};
+  QJsonObject plan{
+      {"session", session},  {"message", message},
+      {"source", sourceKey}, {"kind", kind},
+      {"owner", owner},      {"project", ctx.projectId},
+      {"target", target},    {"revision", revision},
+      {"payload", payload},  {"scope", summary["name"]},
+      {"before", current},   {"state", int(proposal::State::Pending)},
+      {"rows", QJsonArray{}}};
+  if (!receipt.isEmpty()) {
+    plan["receipt"] = receipt;
+    plan["name"] = receipt["name"];
+    plan["result"] = receipt["result"];
+    plan["rows"] = receipt["rows"];
+    if (receipt["state"] == 1) {
+      plan["state"] = int(proposal::State::Applied);
+      return plan;
+    }
+    // 目标已写但回执未完成时仅补记结果；目标另有变化时拒绝重放旧方案。
+    if (digest(current) == receipt["after"].toString()) {
+      plan["reconcile"] = 1;
+      return plan;
+    }
+    if (digest(current) != receipt["before"].toString()) {
+      *error = QStringLiteral(
+          "上次应用结果待核对，目标已有后续变化，已阻止重复执行。");
+      return {};
+    }
+  }
+  // 已应用/崩溃对账只依赖当前读取授权；新的写入仍要求原绑定执行器完整匹配。
+  if (!validateBinding(binding, &ctx, error))
+    return {};
+  QJsonArray rows;
+  QJsonObject after;
+  if (kind == 1) {
+    if (!fields(payload, {"operations"}) || !payload["operations"].isArray()) {
+      *error = QStringLiteral("团队方案需要明确的变更记录。");
+      return {};
+    }
+    const auto ops = payload["operations"].toArray();
+    const auto preview = m_directory.previewConversationChanges(
+        owner, ops.toVariantList(), revision);
+    if (preview.contains("error")) {
+      *error = preview["error"].toString();
+      return {};
+    }
+    after = QJsonObject::fromVariantMap(preview["data"].toMap());
+    auto *profiles = qobject_cast<accounts::Profiles *>(
+        m_host.chat.agent()->accountProfiles());
+    for (const auto &v : ops) {
+      const auto op = v.toObject();
+      const auto collection = op["collection"].toString();
+      const auto record = op["record"].toObject();
+      const auto old = find(current, collection, record["id"].toString());
+      if (collection == "grades" && (old["model"] != record["model"] ||
+                                     old["adapter"] != record["adapter"])) {
+        bool configured = false;
+        if (profiles)
+          for (const auto &entry : profiles->rows()) {
+            const auto p = entry.toMap();
+            const auto type = p["kind"].toInt();
+            const auto adapter = type == 1 || type == 2
+                                     ? QStringLiteral("codex")
+                                 : type == 3 ? QStringLiteral("openai")
+                                 : type == 6 ? QStringLiteral("model_gateway")
+                                             : QString{};
+            if (p["enabled"].toInt() == 1 && adapter == record["adapter"] &&
+                p["model"].toString() == record["model"])
+              configured = true;
+          }
+        if (!configured) {
+          *error = QStringLiteral(
+              "方案模型未在已启用账号中明确配置，请先配置账号与模型。");
+          return {};
+        }
+      }
+      QSet<QString> keys;
+      for (auto it = old.begin(); it != old.end(); ++it)
+        keys.insert(it.key());
+      for (auto it = record.begin(); it != record.end(); ++it)
+        keys.insert(it.key());
+      for (const auto &key : keys)
+        if (key != "id")
+          difference(rows, record["name"].toString() + " · " + key, old[key],
+                     record[key]);
+    }
+    plan["name"] = summary["name"];
+  } else if (kind == 2) {
+    if (!fields(payload, {"graph"}) || !payload["graph"].isObject() ||
+        current["revision"].toInt() != revision) {
+      *error = QStringLiteral("流程方案格式无效或版本已变化。");
+      return {};
+    }
+    const auto graph = payload["graph"].toObject();
+    const auto issues = validateWorkflowGraph(graph.toVariantMap());
+    if (!issues.isEmpty()) {
+      *error = issues.join('\n');
+      return {};
+    }
+    // 员工节点只可引用本项目当前可用任职；发布并不启动执行或扩大任何授权。
+    for (const auto &v : graph["nodes"].toArray()) {
+      const auto n = v.toObject();
+      if (n["kind"] != 1)
+        continue;
+      bool available = false;
+      for (const auto &b : m_data["bindings"].toArray()) {
+        LocalAssignmentContext candidate;
+        QString why;
+        if (b.toObject()["project"] == ctx.projectId &&
+            validateBinding(b.toObject(), &candidate, &why) &&
+            candidate.execution.memberId == n["employee"].toString())
+          available = true;
+      }
+      if (!available) {
+        *error =
+            QStringLiteral("流程包含未在本项目就绪的员工，请先完成任职绑定。");
+        return {};
+      }
+    }
+    after = current;
+    after["graph"] = graph;
+    auto versions = current["versions"].toArray();
+    versions.append(QJsonObject{{"revision", versions.size() + 1},
+                                {"state", int(proposal::State::Applied)},
+                                {"createdAt", now()},
+                                {"graph", graph}});
+    after["versions"] = versions;
+    after["revision"] = revision + 1;
+    if (!validStoredWorkflowGraph(after)) {
+      *error = QStringLiteral("流程方案缺少有效坐标或存储字段，不能保存。");
+      return {};
+    }
+    difference(rows, QStringLiteral("流程名称"),
+               current["graph"].toObject()["name"], graph["name"]);
+    const auto oldGraph = current["graph"].toObject();
+    QSet<QString> nodeIds;
+    for (const auto &v : oldGraph["nodes"].toArray())
+      nodeIds.insert(v.toObject()["id"].toString());
+    for (const auto &v : graph["nodes"].toArray())
+      nodeIds.insert(v.toObject()["id"].toString());
+    for (const auto &id : nodeIds) {
+      const auto before = find(oldGraph, "nodes", id),
+                 next = find(graph, "nodes", id);
+      QSet<QString> keys;
+      for (auto it = before.begin(); it != before.end(); ++it)
+        keys.insert(it.key());
+      for (auto it = next.begin(); it != next.end(); ++it)
+        keys.insert(it.key());
+      for (const auto &key : keys)
+        if (key != "id")
+          difference(
+              rows,
+              (next["name"].toString(before["name"].toString()) + " · " + key),
+              before[key], next[key]);
+    }
+    difference(rows, QStringLiteral("连线与条件"),
+               current["graph"].toObject()["edges"], graph["edges"]);
+    plan["name"] = graph["name"].toString();
+  } else {
+    if (!fields(payload, {"name", "description", "acceptance"}) ||
+        !text(payload["name"], 120) || !text(payload["description"], 8192) ||
+        !text(payload["acceptance"], 4096) ||
+        (kind == 4 && (revision != 0 || !current.isEmpty())) ||
+        (kind == 3 && current["revision"].toInt() != revision)) {
+      *error = QStringLiteral("需求名称、说明、验收标准无效或版本已变化。");
+      return {};
+    }
+    after = payload;
+    after["revision"] = revision + 1;
+    after["state"] = 0;
+    for (const auto &key : {"name", "description", "acceptance"})
+      difference(rows, QString::fromLatin1(key), current[key], payload[key]);
+    difference(rows, QStringLiteral("需求状态"), current["state"], 0);
+    plan["name"] = payload["name"];
+  }
+  if (rows.isEmpty()) {
+    *error = QStringLiteral("方案没有实际变更，无需应用。");
+    return {};
+  }
+  // 展示名称与底层键值分离；数字枚举和 UUID 保留在 raw
+  // 字段，不把协议值改成文案。
+  QMap<QString, QString> names, nodeNames;
+  const auto addScopedNames = [&](const QJsonObject &directory) {
+    for (const auto &collection : {"teams", "positions", "grades", "members"})
+      for (const auto &v : directory[collection].toArray()) {
+        const auto r = v.toObject();
+        const auto team = QString(collection) == "teams" ? r["id"].toString()
+                          : QString(collection) == "grades"
+                              ? find(directory, "positions",
+                                     r["positionId"].toString())["teamId"]
+                                    .toString()
+                              : r["teamId"].toString();
+        // 名称也是受保护的数据，只解析本次授权团队内的明确引用。
+        if (team == ctx.execution.teamId)
+          names[r["id"].toString()] = r["name"].toString();
+      }
+  };
+  addScopedNames(QJsonObject::fromVariantMap(m_directory.data()));
+  if (kind == 1)
+    addScopedNames(after);
+  if (kind == 2)
+    for (const auto &v : after["graph"].toObject()["nodes"].toArray()) {
+      const auto n = v.toObject();
+      nodeNames[n["id"].toString()] = n["name"].toString();
+    }
+  for (qsizetype i = 0; i < rows.size(); ++i) {
+    auto row = rows[i].toObject();
+    const auto field = row["field"].toString().section(" · ", -1);
+    for (const auto &key : {"before", "after"}) {
+      const auto value = row[key].toString();
+      row[QString("raw") + key] = value;
+      const bool reference = field == "teamId" || field == "positionId" ||
+                             field == "gradeId" || field == "employee";
+      // 普通名称与说明保持原文，不能把恰好等于 UUID 的文本解释成对象引用。
+      if (reference && names.contains(value))
+        row[key] = names[value] + " · " + value.left(8);
+      if (field == "join" && nodeNames.contains(value))
+        row[key] = nodeNames[value] + " · " + value.left(8);
+      if (field == "state" || field == QStringLiteral("需求状态")) {
+        const QStringList labels =
+            kind == 1
+                ? QStringList{QStringLiteral("草稿"), QStringLiteral("已发布"),
+                              QStringLiteral("已停用")}
+                : QStringList{QStringLiteral("草稿"), QStringLiteral("待审核"),
+                              QStringLiteral("已确认"),
+                              QStringLiteral("已验收")};
+        bool ok = false;
+        const int n = value.toInt(&ok);
+        if (ok && n >= 0 && n < labels.size()) {
+          row[key] = labels[n];
+          row["enumLabels"] = 1;
+        }
+      }
+      if (field == "kind") {
+        const QStringList labels{
+            QStringLiteral("数字员工"), QStringLiteral("条件分支"),
+            QStringLiteral("并行"),     QStringLiteral("循环"),
+            QStringLiteral("人工审批"), QStringLiteral("结束")};
+        bool ok = false;
+        const int n = value.toInt(&ok);
+        if (ok && n >= 1 && n <= labels.size()) {
+          row[key] = labels[n - 1];
+          row["enumLabels"] = 1;
+        }
+      }
+    }
+    rows[i] = row;
+  }
+  plan["after"] = after;
+  plan["rows"] = rows;
+  return plan;
+}
+QVariantMap TeamRuntime::previewConfigurationProposal(const QString &session,
+                                                      const QString &message) {
+  QString error;
+  const auto plan = configurationProposalPlan(session, message, &error);
+  if (plan.isEmpty())
+    return error.isEmpty()
+               ? QVariantMap{}
+               : QVariantMap{{"state", int(proposal::State::Invalid)},
+                             {"error", error}};
+  QVariantMap out{{"state", plan["state"].toInt()},
+                  {"scope", plan["scope"].toString()},
+                  {"name", plan["name"].toString()},
+                  {"kind", plan["kind"].toInt()},
+                  {"rows", plan["rows"].toArray().toVariantList()},
+                  {"result", plan["result"].toString()}};
+  if (plan["state"] != 1) {
+    // 确认句柄只在本进程内有效，绑定来源消息、配置快照及短有效期，不向模型暴露写接口。
+    QString token;
+    for (auto it = m_configurationPreviews.begin();
+         it != m_configurationPreviews.end(); ++it)
+      if (it.value()["source"] == plan["source"] &&
+          it.value()["before"] == plan["before"] &&
+          it.value()["expires"].toDouble() >=
+              QDateTime::currentSecsSinceEpoch()) {
+        token = it.key();
+        break;
+      }
+    if (token.isEmpty()) {
+      if (m_configurationPreviews.size() >= 64)
+        m_configurationPreviews.clear();
+      token = uuid();
+      auto saved = plan;
+      saved["expires"] = QDateTime::currentSecsSinceEpoch() + 600;
+      m_configurationPreviews.insert(token, saved);
+    }
+    out["token"] = token;
+    out["reconcile"] = plan["reconcile"].toInt();
+  }
+  return out;
+}
+QVariantMap TeamRuntime::applyConfigurationProposal(const QString &token) {
+  auto fail = [](const QString &error) {
+    return QVariantMap{{"error", error}};
+  };
+  if (!m_configurationPreviews.contains(token))
+    return fail(QStringLiteral("方案预览已失效，请重新预览后确认。"));
+  auto saved = m_configurationPreviews.value(token);
+  if (saved["expires"].toDouble() < QDateTime::currentSecsSinceEpoch())
+    return fail(QStringLiteral("方案预览已过期，请重新预览后确认。"));
+  QString error;
+  auto plan = configurationProposalPlan(saved["session"].toString(),
+                                        saved["message"].toString(), &error);
+  if (plan.isEmpty())
+    return fail(error);
+  if (plan["source"] != saved["source"] ||
+      (plan["state"] != 1 && plan["reconcile"] != 1 &&
+       plan["before"] != saved["before"]))
+    return fail(QStringLiteral("预览后配置已变化，请重新查看差异。"));
+  const auto key = plan["source"].toString();
+  if (!QDir().mkpath(QFileInfo(proposal::receiptPath(key)).absolutePath()))
+    return fail(QStringLiteral("方案记录目录不可写。"));
+  QLockFile lock(proposal::receiptPath(key) + ".lock");
+  if (!lock.tryLock(0))
+    return fail(QStringLiteral("方案正在应用，请稍后核对结果。"));
+  auto receipt = plan["receipt"].toObject();
+  const auto kind = plan["kind"].toInt();
+  const auto target = plan["target"].toString();
+  if (plan["state"] != 1 && plan["reconcile"] != 1) {
+    // 预览冻结的 after 含版本时间；不能在确认时重新生成另一份发布快照。
+    plan["after"] = saved["after"];
+    receipt = {{"source", key},
+               {"state", int(proposal::State::Pending)},
+               {"before", digest(plan["before"].toObject())},
+               {"after", digest(plan["after"].toObject())},
+               {"result", target},
+               {"name", plan["name"]},
+               {"at", now()},
+               {"rows", plan["rows"]}};
+    if (!proposal::writeReceipt(key, receipt, &error))
+      return fail(error);
+    bool ok = false;
+    if (kind == 1)
+      ok = m_directory.applyConversationChanges(
+          plan["owner"].toString(),
+          plan["payload"].toObject()["operations"].toArray().toVariantList(),
+          plan["revision"].toInt());
+    else if (kind == 2)
+      ok = saveWorkflowGraph(plan["project"].toString(),
+                             plan["after"].toObject().toVariantMap(),
+                             plan["revision"].toInt());
+    else {
+      auto record = plan["payload"].toObject();
+      record["id"] = target;
+      record["project"] = plan["project"];
+      record["revision"] = plan["revision"];
+      record["state"] = 0;
+      ok = !saveRequirement(record.toVariantMap()).isEmpty();
+    }
+    if (!ok)
+      return fail(kind == 1 ? m_directory.error() : m_error);
+  }
+  // 新需求继续使用原对话；若关联保存失败，保留意图记录，下次只补齐归属而不重复建需求。
+  if (kind == 4 &&
+      !m_host.chat.promoteRequirementConversation(
+          plan["session"].toString(), target, plan["name"].toString(), &error))
+    return fail(error);
+  receipt["state"] = int(proposal::State::Applied);
+  if (!proposal::writeReceipt(key, receipt, &error))
+    return fail(error);
+  m_configurationPreviews.remove(token);
+  emit changed();
+  return {{"state", int(proposal::State::Applied)},
+          {"result", target},
+          {"kind", kind}};
+}
+} // namespace exagent::teams

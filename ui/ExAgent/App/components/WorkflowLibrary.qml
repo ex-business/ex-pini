@@ -55,7 +55,7 @@ Control {
     Connections {
         target: root.controller.teamRuntime
         function onChanged() {
-            root.refreshRuns();
+            root.refresh();
         }
     }
     contentItem: ColumnLayout {

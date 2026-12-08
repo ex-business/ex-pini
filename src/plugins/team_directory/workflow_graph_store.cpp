@@ -76,6 +76,7 @@ bool validGraphRecord(const QJsonObject &record) {
   return true;
 }
 } // namespace
+bool validStoredWorkflowGraph(const QJsonObject &record){return validGraphRecord(record);}
 QVariantMap TeamRuntime::workflowGraph(const QString &project) const {
   if (!m_host.chat.projects()->catalog.find(project))
     return {{"error", QStringLiteral("项目不存在。")}};

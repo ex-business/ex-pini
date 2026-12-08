@@ -15,6 +15,11 @@ Control {
     readonly property var record:(runtime.data.requirements || []).find(r=>r.id===requirementId && r.project===projectId) || ({})
     readonly property var version:record.versions?.[record.versions.length-1] || ({})
     readonly property var relatedTasks:(runtime.data.projectTasks || []).filter(t=>t.project===projectId && t.requirement===requirementId)
+    // 新需求确认后升级同一会话归属，页面同步引用正式需求，不复制历史或丢失草稿。
+    function restoreRequirement(){
+        if(!requirementId && conversation.sessionId){const id=runtime.configurationRequirement(conversation.sessionId);if(id)conversation.preserveIdentity(()=>{root.requirementId=id})}
+    }
+    Connections {target:root.runtime;function onChanged(){Qt.callLater(root.restoreRequirement)}}
     signal executionRequested(string project,string workflow)
     signal detailsRequested(string project,string requirement)
     signal backRequested()
@@ -44,7 +49,7 @@ Control {
             Design.ConfigurationConversationPane {
                 id:conversation
                 Layout.fillWidth:true;Layout.fillHeight:true;Layout.margins:24
-                controller:root.controller;kind:3;ownerId:root.requirementId;projectId:root.projectId
+                controller:root.controller;kind:root.requirementId?3:4;ownerId:root.requirementId || root.projectId;projectId:root.projectId
                 onFileRequested:path=>root.fileRequested(path)
                 onImageRequested:image=>root.imageRequested(image)
                 onApprovalRequested:root.approvalRequested()
@@ -55,10 +60,10 @@ Control {
                 background:Rectangle {color:Design.Theme.sidebar}
                 contentItem:ColumnLayout {
                     spacing:16
-                    Label {text:Design.UiText.get("关联会话");color:Design.Theme.text;font.pixelSize:14;font.weight:Font.Medium}
+                    Label {text:Design.UiText.get("关联会话");color:Design.Theme.text;font.pixelSize:12;font.weight:Font.Medium}
                     Label {Layout.fillWidth:true;text:root.version.name || "";textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.text}
-                    Label {text:"v"+(root.version.revision || 1);color:Design.Theme.secondary;font.pixelSize:12}
-                    Label {Layout.fillWidth:true;text:Design.UiText.get("需求文档、审核与任务仍保留原版本归属；在会话中讨论，确认后进入实施。");wrapMode:Text.Wrap;color:Design.Theme.secondary;font.pixelSize:12}
+                    Label {visible:!!root.record.id;text:"v"+(root.version.revision || 1);color:Design.Theme.secondary;font.pixelSize:12}
+                    Label {Layout.fillWidth:true;text:Design.UiText.get(root.record.id?"需求文档、审核与任务仍保留原版本归属；在会话中讨论，确认后进入实施。":"需求明确后，审核、任务与验收会话会在这里关联。");wrapMode:Text.Wrap;color:Design.Theme.secondary;font.pixelSize:12}
                     ScrollView {
                         id:relatedList;Layout.fillWidth:true;Layout.fillHeight:true;contentWidth:availableWidth;clip:true
                         ColumnLayout {width:relatedList.availableWidth;spacing:12

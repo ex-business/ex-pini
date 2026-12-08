@@ -70,6 +70,7 @@ public:
     QString employeeConversation(const QString &binding) const;
     QString configurationConversation(int kind, const QString &owner, const QString &binding) const;
     QVariantMap employeeConversationOwners() const;
+    bool promoteRequirementConversation(const QString &session, const QString &requirement, const QString &name, QString *error);
     ~ChatController() override;
     BlockViewRegistry *blockViews() { return &m_blockViews; }
     MessageListModel *messages();

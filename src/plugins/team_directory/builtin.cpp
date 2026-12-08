@@ -150,6 +150,13 @@ void install_team_directory(control::Host &host) {
         if (result.contains("error")) *error = result["error"].toString();
         return QJsonObject::fromVariantMap(result);
     });
+    // 协议只提供差异读取；确认句柄不离开本地界面，后台工具不能把模型文本当成审批。
+    host.add("teams.configuration-proposal-preview", {"session", "message"}, [runtime](const QJsonObject &p, QString *error) {
+        auto result=runtime->previewConfigurationProposal(p["session"].toString(),p["message"].toString());
+        result.remove("token");
+        if(result.contains("error"))*error=result["error"].toString();
+        return QJsonObject::fromVariantMap(result);
+    });
     host.add("teams.configuration-contexts", {"kind", "owner", "project"}, [runtime](const QJsonObject &p, QString *) {
         const auto kind = p["kind"].toDouble(-1);
         if (kind != p["kind"].toInt(-2)) return QJsonObject{{"items", QJsonArray{}}};

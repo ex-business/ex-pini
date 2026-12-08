@@ -144,7 +144,14 @@ Item {
             readonly property alias blockLayout: assistantContent
             readonly property bool layoutReady: assistantContent.layoutReady
             spacing: 14
-            Design.MessageContent { pooled: root.pooled; id: assistantContent; Layout.fillWidth: true; blocks: root.contentBlocks; messageId: root.messageId; controller: root.controller; outerWheel: root.outerWheel; onLinkActivated: (link) => root.openLink(link) }
+            Design.MessageContent { pooled: root.pooled; id: assistantContent; Layout.fillWidth: true; blocks: root.contentBlocks; suppressedLanguages: proposalCard.item?.formatted?["pini-config"]:[]; messageId: root.messageId; controller: root.controller; outerWheel: root.outerWheel; onLinkActivated: (link) => root.openLink(link) }
+            Loader {
+                id:proposalCard
+                Layout.fillWidth:true
+                active:root.messageStatus===0 && root.content.includes("```pini-config") && !!root.controller.teamRuntime
+                visible:active && !!item?.hasProposal
+                sourceComponent:Design.ConfigurationProposalCard {controller:root.controller;messageId:root.messageId}
+            }
             Design.MessageAttachments { visible: root.attachments.length > 0; Layout.fillWidth: true; attachments: root.attachments; onImageRequested: (image) => root.imageRequested(image) }
             Design.MessageActions {
                 visible: root.messageStatus !== 1

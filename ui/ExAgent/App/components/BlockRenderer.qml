@@ -17,6 +17,9 @@ Item {
     property var outerWheel: null
     property bool detached: false
     property bool pooled: false
+    // 方案由结构化卡片呈现，保留原始槽位索引但不创建隐藏代码的渲染器。
+    property bool suppressed:false
+    visible:!suppressed
     signal linkActivated(string link)
     readonly property int rendererKind: Number(block.rendererKind || (block.kind === 1 ? 2 : 1))
     readonly property string blockId: block.blockId || ""
@@ -33,7 +36,7 @@ Item {
     }
     readonly property bool mediaContent: rendererKind === 5 || rendererKind === 6
     // 独立窗口只是同一块的另一种视图，所有聊天预览均保留原位，不卸载正文。
-    readonly property bool showContent: detached || (viewState.visibility === BlockViewRegistry.Visible && viewState.expansion === BlockViewRegistry.Expanded)
+    readonly property bool showContent: !suppressed && (detached || (viewState.visibility === BlockViewRegistry.Visible && viewState.expansion === BlockViewRegistry.Expanded))
     property bool disclosureActive: false
     property bool retainedCode: false
     readonly property int retainedCodeLimit: 64 * 1024
@@ -54,7 +57,7 @@ Item {
     }
     onShowContentChanged: { if (height > 0) { disclosureActive = true; disclosureReset.restart() } }
     Timer { id: disclosureReset; interval: 16; onTriggered: { if (blockDisclosure.running) restart(); else root.disclosureActive = false } }
-    implicitHeight: contentLayout.implicitHeight
+    implicitHeight: suppressed?0:contentLayout.implicitHeight
     clip: true
     Design.DisclosureHeight on implicitHeight { id: blockDisclosure; allowed: root.disclosureActive && !root.showContent && !(root.outerWheel && root.outerWheel.animating) }
     readonly property bool staticCode: rendererKind === 2 && Number(block.contentMode) !== 2 && showContent && !detached
@@ -119,7 +122,7 @@ Item {
             width: parent.width
             height: (item as Item)?.implicitHeight ?? 24
             // 只保留当前delegate中的静态代码；关闭内容或回收delegate仍会释放，不预建历史消息。
-            active: root.showContent || root.disclosureActive || (root.retainedCode && root.viewState.visibility === BlockViewRegistry.Visible)
+            active: !root.suppressed && (root.showContent || root.disclosureActive || (root.retainedCode && root.viewState.visibility === BlockViewRegistry.Visible))
             visible: root.showContent || root.disclosureActive
             asynchronous: true
             onStatusChanged: Design.PerformanceTrace.contentPhase(renderer, 2, status)

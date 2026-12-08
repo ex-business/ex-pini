@@ -32,12 +32,15 @@ class TeamDirectory : public QObject {
     }
     Q_INVOKABLE void reload();
     Q_INVOKABLE bool put(const QString &collection, const QVariantMap &record, int expectedRevision);
+    QVariantMap previewConversationChanges(const QString &team, const QVariantList &operations, int revision) const;
+    bool applyConversationChanges(const QString &team, const QVariantList &operations, int revision);
     Q_INVOKABLE QString createId() const;
     Q_INVOKABLE QVariantMap previewExecution(const QString &memberId) const;
   signals:
     void changed();
 
   private:
+    QVariantMap previewExecutionSnapshot(const QJsonObject &data, const QString &memberId) const;
     bool validate(const QJsonObject &, QString *) const;
     std::unique_ptr<TeamRepository> m_repository;
     QJsonObject m_data;

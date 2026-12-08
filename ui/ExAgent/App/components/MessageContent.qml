@@ -13,6 +13,7 @@ ColumnLayout {
     required property string messageId
     property var outerWheel: null
     property bool pooled: false
+    property var suppressedLanguages: []
     signal linkActivated(string link)
     property int slotRevision: 0
     readonly property bool layoutReady: {
@@ -62,6 +63,7 @@ ColumnLayout {
             Layout.fillWidth: true
             runningNotice: root.runningNotice
             pooled: root.pooled
+            suppressed:Number(modelData.kind)===1 && root.suppressedLanguages.includes(modelData.language || "")
             block: modelData
             controller: root.controller
             messageId: root.messageId

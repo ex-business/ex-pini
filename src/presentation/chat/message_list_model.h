@@ -52,6 +52,7 @@ public:
     Q_INVOKABLE void toggleActivityGroup(int row);
     void setDark(bool dark);
     QStringList selectionBlocks(int row) const;
+    Q_INVOKABLE void setProposalPresentation(const QString &message, bool formatted);
     QStringList selectionBlockKeys(int row) const;
 
 signals:
@@ -63,6 +64,7 @@ signals:
     void pageFailure(QString error);
 
 private:
+    QSet<QString> m_formattedProposals;
     void refreshGroups();
     ActivityGroupProjection m_groups;
     ContentBlockStore m_fallbackBlocks;
