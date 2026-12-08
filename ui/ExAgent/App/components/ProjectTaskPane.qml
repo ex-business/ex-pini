@@ -20,6 +20,7 @@ ColumnLayout {
     property int limit: 20
     property bool showHistory: false
     signal configureRequested()
+    signal conversationRequested(string requirement)
     readonly property var runtime: controller.teamRuntime
     readonly property var runtimeData: runtime ? runtime.data : ({})
     readonly property var groups: Tasks.build(runtimeData, configuration, controller.currentProjectId)
@@ -70,6 +71,7 @@ ColumnLayout {
         onTaskRequested: workflow => pane.inspect(workflow)
         onCreateTaskRequested: requirement => composer.beginForRequirement(requirement)
         onConfigureRequested: pane.configureRequested()
+        onConversationRequested: requirement => pane.conversationRequested(requirement)
     }
     ColumnLayout {
         visible: !!pane.selected.id; Layout.fillWidth: true; spacing: 16

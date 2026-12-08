@@ -70,10 +70,10 @@ QVariantMap TeamRuntime::openEmployeeConversation(const QString &member, const Q
         const auto definitions = QJsonObject::fromVariantMap(m_directory.data());
         const auto employee = find(definitions, "members", member);
         session = m_host.chat.createTeamConversation(ctx.projectId, ctx.workspaceId,
-            QStringLiteral("员工 · %1").arg(employee["name"].toString()).left(120), &m_error);
+            QStringLiteral("员工 · %1").arg(employee["name"].toString()).left(120), &m_error,
+            {{"employee-chat", QVariantMap{{"binding", id}, {"member", member}}}});
         // 员工沟通默认只读；项目写入仍走原任务调度及授权，聊天不能隐式扩大工具权限。
-        if (session.isEmpty() || !m_host.chat.agent()->setSessionExtension(session, "employee-chat",
-                {{"binding", id}, {"member", member}}, &m_error))
+        if (session.isEmpty())
             return {{"error", m_error}};
     }
     // 配置失败保留可追踪会话，下次重试复用它，不重复创建空会话。

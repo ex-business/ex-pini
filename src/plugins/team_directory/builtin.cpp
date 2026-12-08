@@ -150,6 +150,19 @@ void install_team_directory(control::Host &host) {
         if (result.contains("error")) *error = result["error"].toString();
         return QJsonObject::fromVariantMap(result);
     });
+    host.add("teams.configuration-contexts", {"kind", "owner", "project"}, [runtime](const QJsonObject &p, QString *) {
+        const auto kind = p["kind"].toDouble(-1);
+        if (kind != p["kind"].toInt(-2)) return QJsonObject{{"items", QJsonArray{}}};
+        return QJsonObject{{"items", QJsonArray::fromVariantList(runtime->configurationConversationContexts(int(kind), p["owner"].toString(), p["project"].toString()))}};
+    });
+    host.add("teams.configuration-conversation", {"kind", "owner", "binding"}, [runtime](const QJsonObject &p, QString *error) {
+        if (!p["kind"].isDouble() || p["kind"].toDouble() != p["kind"].toInt(-1)) {
+            *error = QStringLiteral("主会话归属类型必须是数字枚举。"); return QJsonObject{};
+        }
+        const auto result = runtime->openConfigurationConversation(p["kind"].toInt(), p["owner"].toString(), p["binding"].toString());
+        if (result.contains("error")) *error = result["error"].toString();
+        return QJsonObject::fromVariantMap(result);
+    });
     host.add("teams.employee-tasks", {"member","project","before"}, [runtime](const QJsonObject &p, QString *error){const auto result=runtime->employeeTasks(p["member"].toString(),p["project"].toString(),p["before"].toString());if(result.contains("error"))*error=result["error"].toString();return QJsonObject::fromVariantMap(result);});
     host.add("teams.employee-details", {"member","task","after"}, [runtime](const QJsonObject &p, QString *error){const auto result=runtime->employeeTaskDetails(p["member"].toString(),p["task"].toString(),p["after"].toString());if(result.contains("error"))*error=result["error"].toString();return QJsonObject::fromVariantMap(result);});
     host.add("teams.node-details", {"release","task","after"}, [runtime](const QJsonObject &p, QString *error) {

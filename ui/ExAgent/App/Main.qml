@@ -22,32 +22,41 @@ Design.WorkbenchWindow {
     color: Design.Theme.background
     font.family: Design.Theme.font
     // 跨模块返回正文时统一退出团队页，避免已打开的会话被隐藏面板遮住。
-    function revealConversation() { notificationMode=false; libraryMode=false; teamMode=false; dock.showPanel("chat") }
+    function revealConversation() { requirementMode=false; notificationMode=false; libraryMode=false; teamMode=false; dock.showPanel("chat") }
+    property bool requirementMode:false
+    property string requirementContext:""
+    function showRequirementConversation(project,requirement) {
+        if(!projectWorkbench.canNavigate(function(){window.showRequirementConversation(project,requirement)}))return;
+        window.revealConversation();
+        controller.openProject(project, "");
+        requirementWorkspace.projectId=project;
+        requirementWorkspace.requirementId=requirement;
+        requirementContext=currentContext();
+        requirementMode=true;
+        dock.showPanel("chat");
+    }
     property bool notificationMode:false
     function showNotifications() {
         if(!projectWorkbench.canNavigate(function(){window.showNotifications()}))return
-        libraryMode=false;teamMode=false;notificationMode=true;dock.showPanel("chat")
+        requirementMode=false;libraryMode=false;teamMode=false;notificationMode=true;dock.showPanel("chat")
     }
     property bool teamMode: false
     property bool libraryMode: false
-    function showWorkflowLibrary(){notificationMode=false;if(!projectWorkbench.canNavigate(function(){window.showWorkflowLibrary()}))return;teamMode=false;libraryMode=true;dock.showPanel("chat");flowLibrary.begin()}
-    function openLibraryFlow(project,mode,version,run){if(!projectWorkbench.canNavigate(function(){window.openLibraryFlow(project,mode,version,run)}))return;libraryMode=false;teamMode=false;controller.openProject(project, "");dock.showPanel("chat");projectWorkbench.openDesigner(mode,version,run)}
+    function showWorkflowLibrary(){requirementMode=false;notificationMode=false;if(!projectWorkbench.canNavigate(function(){window.showWorkflowLibrary()}))return;teamMode=false;libraryMode=true;dock.showPanel("chat");flowLibrary.begin()}
+    function openLibraryFlow(project,mode,version,run){requirementMode=false;if(!projectWorkbench.canNavigate(function(){window.openLibraryFlow(project,mode,version,run)}))return;libraryMode=false;teamMode=false;controller.openProject(project, "");dock.showPanel("chat");projectWorkbench.openDesigner(mode,version,run)}
     property string teamContext: ""
     function currentContext() { return JSON.stringify([controller.currentProjectId,controller.currentWorkspaceId,controller.currentSessionId]) }
     // 同一上下文的标题、语言或数据刷新不能把用户带离团队页。
     function leaveTeamsOnContextChange() {
+        if(requirementMode && requirementWorkspace.selecting)requirementContext=currentContext();
+        else if(requirementMode && requirementContext!==currentContext())requirementMode=false;
         // 员工工作台显式选择任职会话时留在员工页；其他导航仍沿用原有离开规则。
         if (teamMode && teamWorkbench.conversationSelecting) { teamContext=currentContext(); return }
         if (teamMode && teamContext !== currentContext()) teamMode=false
     }
-    function showTeams(projectOnly) { notificationMode=false; if(!projectWorkbench.canNavigate(function(){window.showTeams(projectOnly)}))return; dock.showPanel("chat"); dock.showPanel("navigation"); libraryMode=false; teamContext=currentContext(); teamMode = true; teamWorkbench.begin(projectOnly) }
+    function showTeams(projectOnly) { requirementMode=false;notificationMode=false; if(!projectWorkbench.canNavigate(function(){window.showTeams(projectOnly)}))return; dock.showPanel("chat"); dock.showPanel("navigation"); libraryMode=false; teamContext=currentContext(); teamMode = true; teamWorkbench.begin(projectOnly) }
     function showProject(project, workspace) { if(!projectWorkbench.canNavigate(function(){window.showProject(project,workspace)}))return; teamMode = false; controller.openProject(project, workspace || ""); dock.showPanel("navigation"); projectWorkbench.showOverview(); window.revealConversation() }
-    function openProjectRequirement(project, requirement) {
-        if (!projectWorkbench.canNavigate(function(){ window.openProjectRequirement(project, requirement); })) return;
-        controller.openProject(project, "");
-        window.revealConversation();
-        projectWorkbench.openRequirement(requirement);
-    }
+    function openProjectRequirement(project, requirement) { showRequirementConversation(project,requirement); }
     function openProjectExecution(project, workflow, workspace) {
         if (!projectWorkbench.canNavigate(function(){ window.openProjectExecution(project, workflow, workspace); })) return;
         controller.openProject(project, workspace);
@@ -341,7 +350,7 @@ Design.WorkbenchWindow {
             optionalTabs: ({"browser":"files"})
             initialHidden: ["browser"].concat(layoutSettings.sidebarShown ? [] : ["navigation"]).concat(layoutSettings.filesShown ? [] : ["files"])
             // 空目录的上下文策略与窄窗口策略合并，不覆盖已保存的面板树和显式预设。
-            suppressed: window.notificationMode || window.libraryMode || window.teamMode || projectWorkbench.visible || emptyWorkspacePanel.suppressed || (!customized && window.width < 1100 && emptyWorkspacePanel.intent !== 1) ? ["files", "browser"] : []
+            suppressed: window.requirementMode || window.notificationMode || window.libraryMode || window.teamMode || projectWorkbench.visible || emptyWorkspacePanel.suppressed || (!customized && window.width < 1100 && emptyWorkspacePanel.intent !== 1) ? ["files", "browser"] : []
             makeDefault: window.defaultPanels
             Design.DockPanel {
                 id: navSlot; host: dock; panelId: "navigation"
@@ -377,6 +386,22 @@ Design.WorkbenchWindow {
             controller:window.controller
             onDesignRequested:(project,version)=>window.openLibraryFlow(project,0,version,"")
             onRunRequested:(project,run)=>window.openLibraryFlow(project,1,0,run)
+            onFileRequested:path=>{window.revealConversation();window.revealFiles();workspaceController.open(path)}
+            onImageRequested:image=>imagePreview.openImage(image)
+            onApprovalRequested:agentApproval.present(window.controller.agent.approval.token)
+        }
+        Design.RequirementConversationWorkspace {
+            id:requirementWorkspace
+            visible:window.requirementMode
+            anchors.fill:parent
+            controller:window.controller
+            onBackRequested:window.showProject(requirementWorkspace.projectId, "")
+            onDetailsRequested:(project,requirement)=>{window.showProject(project, "");projectWorkbench.openRequirement(requirement)}
+            onExecutionRequested:(project,workflow)=>window.openProjectExecution(project,workflow,"")
+            onWorkspaceRequested:{window.revealConversation();dock.showPanel("files")}
+            onFileRequested:path=>{window.revealConversation();window.revealFiles();workspaceController.open(path)}
+            onImageRequested:image=>imagePreview.openImage(image)
+            onApprovalRequested:agentApproval.present(window.controller.agent.approval.token)
         }
         Design.NotificationWorkspace {
             anchors.fill:parent;anchors.margins:24
@@ -400,13 +425,13 @@ Design.WorkbenchWindow {
             onSupervisionRequested: supervisionDialog.begin()
             onProjectRequested: project => window.revealConversation()
             onProjectTaskRequested:(project,workflow,task)=>{window.showProject(project,"");projectWorkbench.inspectEmployeeTask(workflow,task)}
-            onFileRequested:path=>{window.revealFiles();workspaceController.open(path)}
+            onFileRequested:path=>{window.revealConversation();window.revealFiles();workspaceController.open(path)}
             onImageRequested:image=>imagePreview.openImage(image)
             onApprovalRequested:agentApproval.present(window.controller.agent.approval.token)
             onWorkspaceRequested:window.revealFiles()
         }
                 ColumnLayout {
-                    visible: !window.teamMode && !window.libraryMode && !window.notificationMode
+                    visible: !window.requirementMode && !window.teamMode && !window.libraryMode && !window.notificationMode
                     anchors.fill: parent
                     spacing: 0
                     Design.DialogAction { visible: !!window.controller.currentSessionId && !window.controller.previewMode; text: Design.UiText.get("返回项目工作台"); onClicked: window.controller.openProject(window.controller.currentProjectId, window.controller.currentWorkspaceId) }
@@ -447,6 +472,7 @@ Design.WorkbenchWindow {
                             anchors.fill: parent
                             visible: !window.controller.currentSessionId && !window.controller.previewMode
                             controller: window.controller
+                            onRequirementConversationRequested:requirement=>window.showRequirementConversation(window.controller.currentProjectId,requirement)
                             onFilesRequested: window.revealFiles()
                             onNewProjectRequested: sidebar.createProject()
                             onTeamRequested: projectOnly => window.showTeams(projectOnly)

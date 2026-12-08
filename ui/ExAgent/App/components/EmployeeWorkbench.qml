@@ -40,7 +40,8 @@ Control {
     property bool attributesOpen:true
     // 员工主会话与任务记录分开，进入参与记录不会改变员工归属。
     property int workMode:0
-    readonly property bool conversationSelecting:employeeConversation.selecting
+    readonly property bool conversationSelecting:employeeConversation.selecting || teamConversation.selecting
+    readonly property var team:teamOptions.find(t=>t.id===teamId) || ({})
     readonly property var employee:employees.find(e=>e.id===memberId) || ({})
     readonly property var record:details.task || ({})
     readonly property var conversationTasks:tasks.filter(t=>record.session?t.session===record.session&&t.project===record.project:t.id===taskId)
@@ -77,9 +78,9 @@ Control {
     }
     function readDetails(){if(!visible || !memberId || !taskId){details=({});return}const next=runtime.employeeTaskDetails(memberId,taskId,"");if(JSON.stringify(next)!==JSON.stringify(details))details=next}
     function more(){const response=runtime.employeeTasks(memberId,projectId,cursor);if(response.error){failure=response.error;return}const merged=new Map(tasks.map(t=>[t.id,t]));for(const t of response.items || [])merged.set(t.id,t);tasks=Array.from(merged.values()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));cursor=response.next || "";historyPaged=true}
-    onMemberIdChanged:{taskId="";tasks=[];historyScope="";details=({});section=0;membersOpen=false;workMode=0;Qt.callLater(loadTasks)}
+    onMemberIdChanged:{taskId="";tasks=[];historyScope="";details=({});section=0;membersOpen=false;if(workMode!==3)workMode=0;Qt.callLater(loadTasks)}
     onProjectIdChanged:{taskId="";tasks=[];historyScope="";Qt.callLater(refresh)}
-    onTeamIdChanged:Qt.callLater(refresh)
+    onTeamIdChanged:{if(!teamId && workMode===3)workMode=0;Qt.callLater(refresh)}
     onTaskIdChanged:{section=0;visitedMask=visible?1:0;details=({});Qt.callLater(readDetails)}
     onVisibleChanged:if(visible){visitedMask|=1<<section;Qt.callLater(refresh)}
     Connections {target:root.controller.teamRuntime;function onChanged(){if(root.visible){Qt.callLater(root.refresh);employeeTree.refreshExpanded()}}}
@@ -95,7 +96,14 @@ Control {
                 contentItem:ColumnLayout {spacing:8
                 Design.DialogAction {visible:root.width<900;quiet:true;text:Design.UiText.get("返回员工工作台");onClicked:root.membersOpen=false}
                 Label {text:Design.UiText.get("数字员工");color:Design.Theme.text;font.pixelSize:14;font.weight:Font.Medium;Layout.bottomMargin:8}
-                Design.DialogSelect {Layout.fillWidth:true;model:root.teamOptions;textRole:"name";valueRole:"id";currentIndex:root.teamOptions.findIndex(t=>t.id===root.teamId);Accessible.name:Design.UiText.get("选择团队");onActivated:index=>root.teamId=root.teamOptions[index].id}
+                Design.DialogSelect {Layout.fillWidth:true;model:root.teamOptions;textRole:"name";valueRole:"id";currentIndex:root.teamOptions.findIndex(t=>t.id===root.teamId);Accessible.name:Design.UiText.get("选择团队");onActivated:index=>{root.teamId=root.teamOptions[index].id;if(root.teamId)root.workMode=3}}
+                Design.DialogAction {
+                    Layout.fillWidth:true;quiet:true;enabled:!!root.teamId
+                    text:Design.UiText.get("团队主会话")
+                    Accessible.name:text
+                    onClicked:{root.workMode=3;root.membersOpen=false}
+                    Rectangle {anchors.left:parent.left;anchors.verticalCenter:parent.verticalCenter;width:2;height:16;color:Design.Theme.accent;visible:root.workMode===3}
+                }
                 Design.DialogInput {id:search;Layout.fillWidth:true;leftPadding:32;placeholderText:Design.UiText.get("搜索数字员工");Design.Icon {x:10;anchors.verticalCenter:parent.verticalCenter;width:16;height:16;name:"search";color:Design.Theme.secondary}}
                 Design.EmployeeList {
                     id:employeeTree
@@ -115,25 +123,25 @@ Control {
             ColumnLayout {
                 visible:root.width>=900 || !root.membersOpen;Layout.fillWidth:true;Layout.fillHeight:true;spacing:0
                 Design.DialogAction {visible:root.width<900;quiet:true;text:Design.UiText.get(root.membersOpen?"收起员工列表":"选择数字员工");onClicked:root.membersOpen=!root.membersOpen}
-                Design.WorkbenchEmptyState {visible:!root.employee.id;Layout.fillWidth:true;heading:Design.UiText.get("还没有数字员工");description:Design.UiText.get("创建团队成员后，在这里查看他的工作。");actionText:Design.UiText.get("管理团队");onActionRequested:root.configurationRequested(root.teamId)}
+                Design.WorkbenchEmptyState {visible:!root.employee.id && root.workMode!==3;Layout.fillWidth:true;heading:Design.UiText.get("还没有数字员工");description:Design.UiText.get("创建团队成员后，在这里查看他的工作。");actionText:Design.UiText.get("管理团队");onActionRequested:root.configurationRequested(root.teamId)}
                 Pane {
-                    visible:!!root.employee.id;Layout.fillWidth:true;implicitHeight:72;padding:16;topPadding:12;bottomPadding:12
+                    visible:!!root.employee.id || root.workMode===3;Layout.fillWidth:true;implicitHeight:72;padding:16;topPadding:12;bottomPadding:12
                     background:Rectangle {color:Design.Theme.background;Rectangle {anchors.bottom:parent.bottom;width:parent.width;height:1;color:Design.Theme.border}}
                     contentItem:RowLayout {spacing:8
                     ColumnLayout {Layout.fillWidth:true;Layout.minimumWidth:0;spacing:4
-                    Label {Layout.fillWidth:true;text:[Design.UiText.get("团队"),root.employee.teamName,root.employee.name].filter(Boolean).join(" / ");textFormat:Text.PlainText;font.pixelSize:12;color:Design.Theme.secondary;elide:Text.ElideRight}
-                    Label {Layout.fillWidth:true;text:(root.employee.name||"")+" · "+Design.UiText.get(root.workMode===0?"员工主会话":root.workMode===1?"参与会话":"员工通知");textFormat:Text.PlainText;elide:Text.ElideRight;font.pixelSize:18;font.weight:Font.DemiBold;color:Design.Theme.text}
+                    Label {Layout.fillWidth:true;text:[Design.UiText.get("团队"),root.workMode===3?root.team.name:root.employee.teamName,root.workMode===3?"":root.employee.name].filter(Boolean).join(" / ");textFormat:Text.PlainText;font.pixelSize:12;color:Design.Theme.secondary;elide:Text.ElideRight}
+                    Label {Layout.fillWidth:true;text:root.workMode===3?(root.team.name||"")+" · "+Design.UiText.get("团队主会话"):(root.employee.name||"")+" · "+Design.UiText.get(root.workMode===0?"员工主会话":root.workMode===1?"参与会话":"员工通知");textFormat:Text.PlainText;elide:Text.ElideRight;font.pixelSize:18;font.weight:Font.DemiBold;color:Design.Theme.text}
                     }
                     Design.DialogAction {text:Design.UiText.get(root.workMode===0?"参与会话":"员工主会话");quiet:true;onClicked:{if(root.workMode===0){employeeTree.expand(root.memberId);if(root.width<900)root.membersOpen=true}else root.workMode=0}}
-                    Design.IconButton {iconName:"bell";tooltip:Design.UiText.get("员工通知");onClicked:root.workMode=2}
-                    Label {visible:employeeFeed.unreadCount>0;text:employeeFeed.unreadCount;color:Design.Theme.accent;font.pixelSize:12}
+                    Design.IconButton {visible:root.workMode!==3;iconName:"bell";tooltip:Design.UiText.get("员工通知");onClicked:root.workMode=2}
+                    Label {visible:root.workMode!==3 && employeeFeed.unreadCount>0;text:employeeFeed.unreadCount;color:Design.Theme.accent;font.pixelSize:12}
                     Design.IconButton {
                         visible:root.workMode===0
                         enabled:!!employeeConversation.sessionId && root.controller.currentSessionId===employeeConversation.sessionId
                         iconName:"folder";tooltip:Design.UiText.get("查看工作区")
                         onClicked:root.workspaceRequested()
                     }
-                    Design.DialogAction {visible:root.width>=700&&root.width<1100;text:Design.UiText.get("配置 Skill 与记忆");quiet:true;onClicked:root.configurationRequested(root.employee.team || root.teamId)}
+                    Design.DialogAction {visible:root.width>=700&&root.width<1100;text:Design.UiText.get(root.workMode===3?"管理团队":"配置 Skill 与记忆");quiet:true;onClicked:root.configurationRequested(root.workMode===3?root.teamId:root.employee.team || root.teamId)}
                     Design.IconButton {visible:root.width<700;iconName:"settings";tooltip:Design.UiText.get("配置 Skill 与记忆");onClicked:root.configurationRequested(root.employee.team || root.teamId)}
                     }
                 }
@@ -153,6 +161,27 @@ Control {
                     }
                     Rectangle {visible:root.width>=1100 && root.attributesOpen;Layout.fillHeight:true;implicitWidth:1;color:Design.Theme.border}
                     Design.EmployeeDetailsPane {visible:root.width>=1100 && root.attributesOpen;Layout.preferredWidth:264;Layout.fillHeight:true;employee:root.employee;context:employeeConversation.contexts.find(c=>c.binding===employeeConversation.bindingId)||({});onConfigurationRequested:root.configurationRequested(root.employee.team || root.teamId)}
+                }
+                RowLayout {
+                    visible:root.workMode===3
+                    Layout.fillWidth:true;Layout.fillHeight:true;spacing:0
+                    Design.ConfigurationConversationPane {
+                        id:teamConversation
+                        Layout.fillWidth:true;Layout.fillHeight:true
+                        Layout.margins:24
+                        controller:root.controller;kind:1;ownerId:root.teamId;projectId:root.projectId
+                        onFileRequested:path=>root.fileRequested(path)
+                        onImageRequested:image=>root.imageRequested(image)
+                        onApprovalRequested:root.approvalRequested()
+                    }
+                    Rectangle {visible:root.width>=1100;Layout.fillHeight:true;implicitWidth:1;color:Design.Theme.border}
+                    Design.TeamConversationDetails {
+                        visible:root.width>=1100
+                        Layout.preferredWidth:264;Layout.fillHeight:true
+                        employees:root.employees
+                        onSelected:member=>{root.memberId=member;root.workMode=0}
+                        onConfigurationRequested:root.configurationRequested(root.teamId)
+                    }
                 }
                 Design.NotificationFeed {
                     id:employeeFeed

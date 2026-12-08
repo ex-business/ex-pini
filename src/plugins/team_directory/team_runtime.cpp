@@ -29,6 +29,10 @@ TeamRuntime::TeamRuntime(control::Host &host)
         "employee-chat", this, [this](const ChatSession &s, int channel, QString &prompt, QString *error) {
             return employeeInput(s, channel, prompt, error);
         });
+    host.chat.agent()->registerInputPolicy(
+        "configuration-chat", this, [this](const ChatSession &s, int channel, QString &prompt, QString *error) {
+            return configurationInput(s, channel, prompt, error);
+        });
     connect(&m_outputWatcher, &QFutureWatcher<QString>::finished, this, [this] {
         const auto error=m_outputWatcher.result();
         if(!error.isEmpty()) {

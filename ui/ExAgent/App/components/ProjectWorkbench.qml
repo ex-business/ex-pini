@@ -10,6 +10,7 @@ import ExAgent.App as Design
 ScrollView {
     id: root
     required property ChatController controller
+    signal requirementConversationRequested(string requirement)
     signal employeeRequested(string member,string project,string task)
     function inspectEmployeeTask(workflow, task) { openExecution(workflow, task) }
     function canNavigate(action) {
@@ -233,7 +234,7 @@ ScrollView {
             onBackRequested:root.selectedNode=({})
             onExecutionRequested:(workflow,task)=>root.openExecution(workflow,task)
         }
-        Design.ProjectTaskPane { id: taskPane; visible: !root.nodeActive && !root.gallery && !root.group && !root.showDeliverables && (root.showRequirements || root.taskActive); Layout.fillWidth: true; controller: root.controller; configuration: taskDirectory.data; onConfigureRequested: root.teamRequested(true) }
+        Design.ProjectTaskPane { id: taskPane; visible: !root.nodeActive && !root.gallery && !root.group && !root.showDeliverables && (root.showRequirements || root.taskActive); Layout.fillWidth: true; controller: root.controller; configuration: taskDirectory.data; onConfigureRequested: root.teamRequested(true); onConversationRequested:requirement=>root.requirementConversationRequested(requirement) }
         RowLayout {
             visible: !root.detailActive && ((!root.gallery && !root.group) || root.workspaces.length > 0); Layout.fillWidth: true; spacing: 12
             Label { text: Design.UiText.get(root.gallery ? "未归档工作区" : "工作目录与工作树") + " · " + root.workspaces.length; color: Design.Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold; Layout.fillWidth: true }

@@ -1,0 +1,144 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import ExAgent.Chat
+import ExAgent.App as Design
+
+ColumnLayout {
+    id: root
+    required property ChatController controller
+    // 插件通过 QObject 接口注入，运行时实例提供会话方法。
+    readonly property var runtime:controller.teamRuntime
+    required property string identityKey
+    required property var loadContexts
+    required property var openContext
+    property string contextPlaceholder: Design.UiText.get("选择项目与任职上下文")
+    property string contextLabel: Design.UiText.get("员工会话上下文")
+    property string openLabel: Design.UiText.get("打开员工会话")
+    property string restoreLabel: Design.UiText.get("恢复员工会话")
+    property string heading: Design.UiText.get("员工主会话")
+    property string emptyDescription: Design.UiText.get("选择任职上下文后打开会话。消息与草稿独立保存，任务执行记录在参与会话中查看。")
+    property string unavailableDescription: Design.UiText.get("请先在团队配置中绑定项目、工作区和账号。已有任务记录仍可在参与会话中查看。")
+    property string readonlyDescription: Design.UiText.get("员工沟通使用只读权限；配置意见为提案，任务执行与配置变更需另行确认。")
+    property var contexts: []
+    property string bindingId: ""
+    property string sessionId: ""
+    property string failure: ""
+    property bool selecting: false
+    signal fileRequested(string path)
+    signal imageRequested(var image)
+    signal approvalRequested()
+    spacing: 12
+
+    function refresh() {
+        const next=identityKey && typeof loadContexts === "function" ? loadContexts() : []
+        // 无授权变化时保留选择器模型，周期复核不能打断正在打开的下拉列表。
+        if(JSON.stringify(contexts)!==JSON.stringify(next))contexts=next
+        // 多项目任职不擅自选择上下文；仅有一个时可直接恢复长期会话。
+        if (!contexts.some(c => c.binding === bindingId)) {
+            if(sessionId)failure=Design.UiText.get("员工会话授权已失效，请重新选择有效任职。")
+            bindingId = contexts.length === 1 ? contexts[0].binding : ""
+            sessionId = ""
+        }
+        const existing = contexts.find(c => c.binding === bindingId)?.session || ""
+        if (!existing) sessionId=""
+        if (existing) {
+            // 自动恢复也经过宿主授权入口，不以本地历史标识绕过当前读取权限。
+            if (visible && (sessionId!==existing || controller.currentSessionId!==existing)) openConversation()
+        }
+    }
+    function openConversation() {
+        if (!bindingId) return
+        selecting=true
+        try {
+            const result = openContext(bindingId)
+            failure = result.error || ""
+            sessionId = result.session || ""
+            // 重新授权并成功恢复后，先前的拒绝提示已失效；失败历史仍保留在原记录中。
+            if(sessionId)controller.clearError()
+        } finally { selecting=false }
+    }
+    onIdentityKeyChanged: { bindingId=""; sessionId=""; failure=""; refresh() }
+    onVisibleChanged: if (visible) refresh()
+    // 每个渲染实例独立清理旧选区、锚点与惯性，切换员工不能沿用上一会话的滚动状态。
+    onSessionIdChanged:Qt.callLater(()=>transcript.resetForSession())
+    Connections {
+        target:root.runtime
+        function onChanged() {if(root.visible)authorizationRefresh.restart()}
+    }
+    Timer {id:authorizationRefresh;interval:160;onTriggered:root.refresh()}
+    // 授权目录可由其他窗口修改；可见时定期复核，不能只等运行任务事件。
+    Timer {interval:2000;repeat:true;running:root.visible&&!!root.identityKey;onTriggered:root.refresh()}
+    Connections {
+        target:root.controller
+        function onSessionChanged() {
+            if(root.visible && root.controller.currentSessionId===root.sessionId) transcript.resetForSession()
+        }
+    }
+    Component.onCompleted: refresh()
+    RowLayout {
+        visible:root.contexts.length>1 || !root.sessionId
+        Layout.fillWidth: true
+        Design.DialogSelect {
+            id:contextSelector
+            Layout.fillWidth: true
+            model: [{binding:"",label:root.contextPlaceholder}].concat(root.contexts)
+            textRole: "label"
+            // 语言重建占位项时 ComboBox 会重置索引；按稳定绑定ID恢复，不改实际会话或草稿。
+            function restoreSelection() {
+                currentIndex=Qt.binding(() => Math.max(0, root.contexts.findIndex(c=>c.binding===root.bindingId)+1))
+            }
+            onModelChanged:Qt.callLater(restoreSelection)
+            currentIndex: Math.max(0, root.contexts.findIndex(c => c.binding === root.bindingId) + 1)
+            Accessible.name: root.contextLabel
+            onActivated: index => { root.bindingId=index>0?root.contexts[index-1].binding:""; root.sessionId=""; root.failure=""; root.refresh() }
+        }
+        Design.DialogAction {
+            text: root.sessionId ? root.restoreLabel : root.openLabel
+            enabled: !!root.bindingId && root.controller.projects.writable
+            onClicked: root.openConversation()
+        }
+    }
+    Label {
+        visible: !!root.failure || !!root.controller.errorMessage
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        text: Design.UiText.error(root.failure || root.controller.errorMessage)
+        color: Design.Theme.warning
+    }
+    Design.WorkbenchEmptyState {
+        visible: !root.sessionId
+        Layout.fillWidth: true
+        heading: root.contexts.length ? root.heading : Design.UiText.get("尚未绑定执行上下文")
+        description: root.contexts.length ? root.emptyDescription : root.unavailableDescription
+    }
+    Design.ChatScrollView {
+        id: transcript
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        visible: !!root.sessionId && root.controller.currentSessionId === root.sessionId
+        controller: root.controller
+        onFileRequested: path => root.fileRequested(path)
+        onImageRequested: image => root.imageRequested(image)
+    }
+    Item { visible: !transcript.visible; Layout.fillHeight: true }
+    Label {
+        visible: transcript.visible
+        Layout.fillWidth: true
+        text: root.readonlyDescription
+        color: Design.Theme.secondary
+        font.pixelSize: 12
+        wrapMode: Text.Wrap
+    }
+    Design.Composer {
+        textSendButton:true
+        Layout.fillWidth: true
+        visible: transcript.visible
+        controller: root.controller
+        // 本地回显不经过 Agent 输入策略，员工会话不能降级为本地模拟回复。
+        enabled:root.controller.agent.account!==0 || root.controller.agent.nativeAvailable
+        onSubmitted: transcript.revealLatest()
+        onApprovalRequested:root.approvalRequested()
+    }
+}

@@ -14,6 +14,16 @@ QString ChatController::employeeConversation(const QString &binding) const {
             return session.id;
     return {};
 }
+QString ChatController::configurationConversation(int kind, const QString &owner, const QString &binding) const {
+    // 配置沟通独立于员工和任务会话；项目任职上下文变化不能共用历史权限。
+    for (const auto &session : m_sessions) {
+        const auto identity = session.history.value("inputExtensions").toMap().value("configuration-chat").toMap();
+        if (identity.value("kind").toInt() == kind && identity.value("owner").toString() == owner &&
+            identity.value("binding").toString() == binding)
+            return session.id;
+    }
+    return {};
+}
 QVariantMap ChatController::employeeConversationOwners() const {
     QVariantMap result;
     for (const auto &session : m_sessions) {
@@ -50,7 +60,7 @@ QString AgentController::teamDispatchRun(const QString &session, const QString &
     return {};
 }
 QString ChatController::createTeamConversation(const QString &project, const QString &workspace,
-                                               const QString &title, QString *error) {
+                                               const QString &title, QString *error, const QVariantMap &initialExtensions) {
     if (error)
         error->clear();
     const auto *binding = m_projects.catalog.workspace(project, workspace);
@@ -65,6 +75,8 @@ QString ChatController::createTeamConversation(const QString &project, const QSt
     session.projectId = project;
     session.workspaceId = workspace;
     session.title = title;
+    // 初始归属与会话一次保存，磁盘失败不能留下下次恢复无法识别的孤立会话。
+    if (!initialExtensions.isEmpty()) session.history.insert("inputExtensions", initialExtensions);
     // 后台建会话只追加，不改变当前会话下标、草稿、阅读位置与目录选择。
     m_sessions.append(session);
     if (!saveNow(error)) {

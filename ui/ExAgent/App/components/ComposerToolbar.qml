@@ -37,7 +37,7 @@ RowLayout {
     RowLayout {
         spacing: 4
         Design.Icon { name: "shield"; color: Design.Theme.warning; implicitWidth: 13; implicitHeight: 13 }
-        Text { text: root.agent.terminalAgent ? (root.agent.nativeAvailable ? Design.UiText.get("原生聊天") + " · " + Design.UiText.get(root.agent.nativeSettings.fullAccess ? "完全访问" : root.agent.nativeSettings.write ? "工作区写入" : "只读") : Design.UiText.get("终端续接")) : !root.agent.account ? "本地" : root.agent.fullAccess ? "完全访问" : root.agent.workspaceWrite ? "工作区写入" : "只读"; color: Design.Theme.warning; font.pixelSize: 12 }
+        Text { text: root.agent.terminalAgent ? (root.agent.nativeAvailable ? Design.UiText.get("原生聊天") + " · " + Design.UiText.get(root.agent.nativeSettings.fullAccess ? "完全访问" : root.agent.nativeSettings.write ? "工作区写入" : "只读") : Design.UiText.get("终端续接")) : Design.UiText.get(!root.agent.account ? "本地" : root.agent.fullAccess ? "完全访问" : root.agent.workspaceWrite ? "工作区写入" : "只读"); color: Design.Theme.warning; font.pixelSize: 12 }
     }
     Item { Layout.fillWidth: true }
     Button {

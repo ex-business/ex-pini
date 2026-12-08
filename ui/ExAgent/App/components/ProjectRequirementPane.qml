@@ -16,6 +16,7 @@ ColumnLayout {
     signal taskRequested(string workflow)
     signal createTaskRequested(string requirement)
     signal configureRequested()
+    signal conversationRequested(string requirement)
     property string failure: ""
     property int selectedRevision: 0
     property bool showAllTaskVersions: false
@@ -28,12 +29,13 @@ ColumnLayout {
     onRequirementsChanged: if (selectedRequirement && !selected.id) selectedRequirement = ""
     Design.ProjectRequirementDialog {
         id: editor; runtime: pane.controller.teamRuntime; project: pane.controller.currentProjectId
-        onSaved: requirement => { pane.selectedRequirement = requirement; pane.selectedRevision = 0 }
+        onSaved: requirement => { pane.selectedRequirement = requirement; pane.selectedRevision = 0; pane.conversationRequested(requirement) }
     }
     RowLayout {
         Layout.fillWidth: true
         Design.DialogAction { visible: !!pane.selected.id; quiet: true; text: Design.UiText.get("项目需求"); onClicked: pane.selectedRequirement = "" }
         Label { Layout.fillWidth: true; textFormat: Text.PlainText; text: pane.selected.name || Design.UiText.get("项目需求"); color: Design.Theme.text; font.bold: true; font.pixelSize: 15; elide: Text.ElideRight }
+        Design.DialogAction { visible: !!pane.selected.id; quiet:true; text: Design.UiText.get("返回需求会话"); onClicked:pane.conversationRequested(pane.selected.id) }
         Design.DialogAction { visible: !!pane.selected.id; text: Design.UiText.get("编辑需求"); enabled: !!pane.controller.teamRuntime && pane.controller.teamRuntime.writable; onClicked: editor.begin(pane.selected) }
         Design.DialogAction { visible: !pane.selected.id; primary: true; text: Design.UiText.get("新建需求"); enabled: !!pane.controller.teamRuntime && pane.controller.teamRuntime.writable && (!pane.selected.id || pane.shown.revision === pane.selected.revision); onClicked: { if (pane.selected.id) pane.createTaskRequested(pane.selected.id); else editor.begin({}) } }
     }
@@ -49,7 +51,7 @@ ColumnLayout {
             required property var modelData
             Layout.fillWidth: true; title: modelData.name; iconName: "file"
             detail: "v" + modelData.revision + " · " + Design.UiText.get(modelData.flowState >= 0 ? ["流程草稿","执行中","已暂停","已取消","已完成","已阻塞"][modelData.flowState] : ["草稿","待审核","已确认","已验收"][modelData.state]) + " · " + pane.tasks.filter(t => t.requirement === modelData.id && t.requirementVersion === modelData.revision).length + " " + Design.UiText.get("任务")
-            onClicked: pane.selectedRequirement = modelData.id
+            onClicked: pane.conversationRequested(modelData.id)
         }
     }
     ColumnLayout {

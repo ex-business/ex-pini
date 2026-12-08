@@ -66,8 +66,9 @@ class ChatController final : public QObject {
     Q_PROPERTY(int activityStatus READ activityStatus NOTIFY sessionChanged)
 public:
     explicit ChatController(QObject *parent = nullptr);
-    QString createTeamConversation(const QString &project, const QString &workspace, const QString &title, QString *error);
+    QString createTeamConversation(const QString &project, const QString &workspace, const QString &title, QString *error, const QVariantMap &initialExtensions = {});
     QString employeeConversation(const QString &binding) const;
+    QString configurationConversation(int kind, const QString &owner, const QString &binding) const;
     QVariantMap employeeConversationOwners() const;
     ~ChatController() override;
     BlockViewRegistry *blockViews() { return &m_blockViews; }
