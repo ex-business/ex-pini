@@ -3,20 +3,20 @@
   "type": "design",
   "metrics": {
     "dialogPadding": 24,
-    "dialogRadius": 14,
-    "dialogTitleSize": 17,
-    "dialogButtonHeight": 36,
+    "dialogRadius": 12,
+    "dialogTitleSize": 18,
+    "dialogButtonHeight": 32,
     "dialogButtonGap": 8,
     "dialogHeaderGap": 16,
     "dialogFooterPadding": 20,
     "dialogScreenMargin": 20,
-    "controlRadius": 8,
+    "controlRadius": 6,
     "controlHeight": 36,
     "iconButtonSize": 32,
     "bodySize": 13,
     "menuRadius": 12,
     "menuItemHeight": 34,
-    "pressDuration": 90,
-    "disclosureDuration": 160
+    "pressDuration": 120,
+    "disclosureDuration": 180
   }
 }

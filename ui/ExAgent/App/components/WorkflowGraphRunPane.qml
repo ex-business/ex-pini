@@ -1,0 +1,403 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import ExAgent.App as Design
+
+// 图运行只负责投影与操作，派发、授权和恢复全部交给团队插件。
+ColumnLayout {
+    id: root
+    required property var controller
+    required property var runtime
+    required property string projectId
+    signal executionRequested(string session)
+    property var versions: []
+    property var runs: []
+    property string selectedRun: ""
+    property string selectedTask: ""
+    property string selectedNode: ""
+    property bool selectionPinned: false
+    property var details: ({})
+    property string failure: ""
+    property int section: 0
+    property var record: ({})
+    property var employees: []
+    readonly property var approvals: (record.tokens || []).filter(t => t.state === 2)
+    spacing: 16
+    readonly property var nodeTasks: {
+        const direct = (record.history || []).filter(e => e.node === selectedNode && !!e.task).map(e => e.task).concat((record.tokens || []).filter(t => t.node === selectedNode && !!t.task).map(t => t.task));
+        const source = direct.length ? direct : (record.tokens || []).filter(t => t.node === selectedNode).flatMap(t => t.context || []);
+        return Array.from(new Set(source));
+    }
+    function progressRecords() {
+        return (record.graph?.nodes || []).map(n => {
+            const tokens = (record.tokens || []).filter(t => t.node === n.id && t.state !== 3);
+            const events = (record.history || []).filter(e => e.node === n.id);
+            const waiting = tokens.some(t => t.state === 2), running = tokens.some(t => t.state === 1 && [1, 2, 3].includes(t.taskState)), joining = tokens.some(t => t.state === 4);
+            const task = tokens.find(t => !!t.task)?.task || [...events].reverse().find(e => !!e.task)?.task || "";
+
+            return {
+                id: n.id,
+                title: n.name,
+                employee: n.kind === 5 ? Design.UiText.get("由你审批") : n.kind === 1 ? root.employees.find(e => e.id === n.employee)?.name || Design.UiText.get("数字员工") : Design.UiText.get("流程控制"),
+                task: task,
+                state: tokens.length ? 1 : events.some(e => e.state === 4) ? 4 : 0,
+                running: running,
+                attention: waiting,
+                failed: record.state === 5 && !!tokens.length,
+                status: record.state === 5 && tokens.length ? "失败" : record.state === 7 && tokens.length ? "待核对" : record.state === 6 && tokens.length ? (running ? "正在停止" : "已取消") : waiting ? "待审批" : running ? "执行中" : joining ? "等待汇合" : tokens.length ? "等待" : events.length ? "已完成" : record.state === 4 ? "未经过" : "等待"
+            };
+        });
+    }
+    function refresh() {
+        if (!visible || !projectId)
+            return;
+        const next = runtime.workflowGraphRuns(projectId);
+        if (JSON.stringify(next) !== JSON.stringify(runs))
+            runs = next;
+        if (!runs.some(r => r.id === selectedRun))
+            selectedRun = runs[0]?.id || "";
+        if (selectedRun) {
+            const value = runtime.workflowGraphRunDetails(selectedRun);
+            if (JSON.stringify(value) !== JSON.stringify(record))
+                record = value;
+        } else
+            record = ({});
+        if (!selectionPinned) {
+            const current = (record.tokens || []).find(t => t.state === 1) || (record.tokens || []).find(t => t.state === 2);
+            const last = [...(record.history || [])].reverse().find(e => !!e.task);
+            selectedNode = current?.node || last?.node || record.graph?.nodes?.[0]?.id || "";
+            const recent = nodeTasks[nodeTasks.length - 1] || "";
+            selectedTask = recent;
+        }
+        if (!selectedTask)
+            details = ({});
+        if (selectedTask) {
+            const nextDetails = runtime.workflowGraphTaskDetails(selectedRun, selectedTask);
+            if (JSON.stringify(nextDetails) !== JSON.stringify(details))
+                details = nextDetails;
+        }
+    }
+    function operate(operation, token) {
+        failure = runtime.workflowGraphAction(selectedRun, operation, token || "") ? "" : runtime.error;
+        refresh();
+    }
+    function stateLabel(state) {
+        return Design.UiText.get(({
+                1: "执行中",
+                2: "已暂停",
+                4: "已完成",
+                5: "失败",
+                6: "已取消",
+                7: "待核对"
+            })[state] || "尚未启动");
+    }
+    function inspect(id) {
+        selectedRun = id;
+        selectionPinned = false;
+        selectedTask = "";
+        selectedNode = "";
+        details = ({});
+        refresh();
+    }
+    function inspectTask(id) {
+        const source = (record.history || []).find(e => e.task === id) || (record.tokens || []).find(t => t.task === id);
+        if (source)
+            selectedNode = source.node;
+        selectionPinned = true;
+        chooseTask(id);
+    }
+    function chooseTask(id) {
+        selectedTask = id;
+        details = runtime.workflowGraphTaskDetails(selectedRun, id);
+    }
+    onVisibleChanged: if (visible)
+        refresh()
+    onProjectIdChanged: {
+        selectedRun = "";
+        selectedTask = "";
+        details = ({});
+        refresh();
+    }
+    Connections {
+        target: root.runtime
+        function onChanged() {
+            root.refresh();
+        }
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: 12
+        Design.DialogSelect {
+            id: version
+            Layout.preferredWidth: 140
+            model: root.versions.map(v => "v" + v.revision)
+            Accessible.name: Design.UiText.get("运行发布版本")
+        }
+        Design.DialogInput {
+            id: goal
+            Layout.fillWidth: true
+            maximumLength: 4096
+            placeholderText: Design.UiText.get("本次运行目标")
+            Accessible.name: Design.UiText.get("本次运行目标")
+        }
+        Design.DialogAction {
+            text: Design.UiText.get("启动流程")
+            primary: true
+            enabled: root.versions.length > 0 && goal.text.trim().length > 0 && root.runtime.writable
+            onClicked: startReview.open()
+        }
+    }
+    Label {
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        font.pixelSize: 12
+        color: Design.Theme.secondary
+        text: Design.UiText.get("每批最多64项 Agent 任务、512条节点事件；循环次数会消耗同一执行预算。")
+    }
+    Label {
+        visible: !root.versions.length
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        text: Design.UiText.get("先在设计模式校验并发布版本，再运行固定快照。")
+        color: Design.Theme.secondary
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        Design.DialogSelect {
+            Layout.fillWidth: true
+            model: root.runs.map(r => "v" + r.version + " · " + r.goal.replace(/\s+/g, " ").slice(0, 50) + " · " + root.stateLabel(r.state))
+            currentIndex: root.runs.findIndex(r => r.id === root.selectedRun)
+            Accessible.name: Design.UiText.get("流程运行历史")
+            onActivated: i => root.inspect(root.runs[i].id)
+        }
+        Design.DialogAction {
+            visible: root.record.state === 1
+            text: Design.UiText.get("暂停")
+            onClicked: root.operate(1)
+        }
+        Design.DialogAction {
+            visible: root.record.state === 2
+            text: Design.UiText.get("恢复")
+            onClicked: root.operate(2)
+        }
+        Design.DialogAction {
+            visible: [1, 2, 7].includes(root.record.state)
+            text: Design.UiText.get("取消运行")
+            onClicked: cancelReview.open()
+        }
+    }
+    Label {
+        visible: !!root.failure || !!root.record.detail
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        text: root.failure || root.record.detail || ""
+        color: root.failure || root.record.state === 5 ? Design.Theme.danger : Design.Theme.secondary
+    }
+    Repeater {
+        model: root.approvals
+        delegate: Rectangle {
+            id: gate
+            required property var modelData
+            Layout.fillWidth: true
+            implicitHeight: 56
+            color: Design.Theme.selected
+            radius: 6
+            RowLayout {
+                anchors.fill: parent
+                anchors.margins: 12
+                spacing: 8
+                Design.Icon {
+                    name: "approval"
+                    Layout.preferredWidth: 20
+                    Layout.preferredHeight: 20
+                }
+                Label {
+                    Layout.fillWidth: true
+                    elide: Text.ElideRight
+                    text: (root.record.graph?.nodes || []).find(n => n.id === gate.modelData.node)?.name || Design.UiText.get("人工审批")
+                    color: Design.Theme.text
+                }
+                Design.DialogAction {
+                    text: Design.UiText.get("拒绝")
+                    enabled: root.record.state === 1
+                    onClicked: root.operate(5, gate.modelData.id)
+                }
+                Design.DialogAction {
+                    text: Design.UiText.get("批准")
+                    primary: true
+                    enabled: root.record.state === 1
+                    onClicked: root.operate(4, gate.modelData.id)
+                }
+            }
+        }
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        spacing: 24
+        Design.WorkflowProgressPane {
+            Layout.preferredWidth: Math.min(280, root.width * 0.34)
+            Layout.maximumWidth: 280
+            Layout.minimumWidth: 180
+            Layout.fillHeight: true
+            records: root.progressRecords()
+            selectedId: root.selectedNode
+            onRecordRequested: record => {
+                root.selectionPinned = true;
+                root.selectedNode = record.id;
+                if (record.task)
+                    root.chooseTask(record.task);
+                else {
+                    root.selectedTask = "";
+                    root.details = ({});
+                }
+            }
+        }
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            spacing: 12
+            RowLayout {
+                Layout.fillWidth: true
+                Label {
+                    Layout.fillWidth: true
+                    text: (root.record.graph?.nodes || []).find(n => n.id === root.selectedNode)?.name || Design.UiText.get("节点详情")
+                    font.pixelSize: 14
+                    font.weight: Font.Medium
+                    color: Design.Theme.text
+                    elide: Text.ElideRight
+                }
+                Label {
+                    visible: !!root.details.task?.member
+                    text: root.details.task?.member || ""
+                    font.pixelSize: 12
+                    color: Design.Theme.secondary
+                }
+            }
+            Design.DialogSelect {
+                visible: root.nodeTasks.length > 1
+                Layout.fillWidth: true
+                model: root.nodeTasks.map((id, i) => Design.UiText.get("执行") + " " + (i + 1))
+                currentIndex: root.nodeTasks.indexOf(root.selectedTask)
+                Accessible.name: Design.UiText.get("节点执行历史")
+                onActivated: i => {
+                    root.selectionPinned = true;
+                    root.chooseTask(root.nodeTasks[i]);
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 24
+                Repeater {
+                    model: ["文档", "文件", "AI 讨论", "操作记录"]
+                    delegate: Design.WorkbenchTab {
+                        required property string modelData
+                        required property int index
+                        text: Design.UiText.get(modelData)
+                        checked: root.section === index
+                        onClicked: root.section = index
+                    }
+                }
+                Item {
+                    Layout.fillWidth: true
+                }
+            }
+            Label {
+                visible: !root.selectedTask
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: Design.UiText.get("选择节点查看本次真实执行的成果、文件与记录。")
+                color: Design.Theme.secondary
+            }
+            ScrollView {
+                id: documentView
+                visible: !!root.selectedTask && root.section === 0
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                contentWidth: availableWidth
+                clip: true
+                Design.ProjectTaskResult {
+                    width: documentView.availableWidth
+                    controller: root.controller
+                    source: root.details.document?.source || ""
+                    identity: root.selectedRun + ":" + root.selectedTask + ":" + (root.details.document?.digest || "")
+                }
+            }
+            ScrollView {
+                id: files
+                visible: !!root.selectedTask && root.section === 1
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                contentWidth: availableWidth
+                clip: true
+                ColumnLayout {
+                    width: files.availableWidth
+                    spacing: 8
+                    Label {
+                        visible: !(root.details.files || []).length
+                        text: Design.UiText.get("尚无交付文件")
+                        color: Design.Theme.secondary
+                    }
+                    Repeater {
+                        model: root.details.files || []
+                        delegate: Design.DialogAction {
+                            required property var modelData
+                            quiet: true
+                            text: modelData.title + " · " + modelData.file
+                            onClicked: Qt.openUrlExternally(modelData.url)
+                        }
+                    }
+                }
+            }
+            Design.NodeDiscussionPane {
+                visible: !!root.selectedTask && root.section >= 2
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                controller: root.controller
+                memberId: root.details.task?.memberId || ""
+                taskId: root.selectedTask
+                details: root.details
+                section: root.section === 2 ? 2 : 1
+                onExecutionRequested: if (root.details.session)
+                    root.executionRequested(root.details.session)
+            }
+            Item {
+                visible: !root.selectedTask
+                Layout.fillHeight: true
+            }
+        }
+    }
+    Design.WorkbenchConfirmDialog {
+        id: startReview
+        title: Design.UiText.get("启动已发布流程")
+        message: Design.UiText.get("将按固定版本派发真实 Agent 任务，可能消耗模型额度；人工审批节点仍需单独批准。")
+        primaryText: Design.UiText.get("启动")
+        onPrimaryRequested: {
+            const id = root.runtime.startWorkflowGraph(root.projectId, root.versions[version.currentIndex]?.revision || 0, goal.text);
+            root.failure = id ? "" : root.runtime.error;
+            if (id) {
+                root.selectedRun = id;
+                root.selectedTask = "";
+                root.details = ({});
+                root.refresh();
+                startReview.close();
+            }
+        }
+    }
+    Design.WorkbenchConfirmDialog {
+        id: cancelReview
+        title: Design.UiText.get("取消流程运行")
+        message: Design.UiText.get("阻止后续派发，并请求停止当前任务。现有记录保留；停止确认前不会释放运行占用。")
+        primaryText: Design.UiText.get("取消运行")
+        onPrimaryRequested: {
+            if (root.runtime.workflowGraphAction(root.selectedRun, 3, "")) {
+                cancelReview.close();
+                root.failure = "";
+                root.refresh();
+            } else
+                cancelReview.detail = root.runtime.error;
+        }
+    }
+}

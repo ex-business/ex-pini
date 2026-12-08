@@ -41,7 +41,7 @@ Item {
             visible: !header.compact && !header.detached && header.viewState.placement === BlockViewRegistry.Inline
             iconName: header.expanded ? "down" : "right"
             tooltip: header.expanded ? "收起内容" : "展开内容"
-            implicitWidth: 28; implicitHeight: 28
+            implicitWidth: 32; implicitHeight: 32
             onClicked: header.toggleExpanded()
         }
         ToolButton {

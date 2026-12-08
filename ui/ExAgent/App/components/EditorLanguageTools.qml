@@ -31,7 +31,7 @@ RowLayout {
         Layout.fillWidth: true; Layout.minimumWidth: 0
         text: root.service ? (Design.UiText.get(root.service.message) || (root.service.state === 2 ? "LSP · " + root.service.language : root.service.state === 1 ? Design.UiText.get("语言服务连接中…") : Design.UiText.get("语言服务未连接"))) : Design.UiText.get("大文件或只读模式")
         color: root.service && root.service.message ? Design.Theme.warning : Design.Theme.secondary
-        font.pixelSize: 11; elide: Text.ElideRight
+        font.pixelSize: 12; elide: Text.ElideRight
         ToolTip.visible: tip.containsMouse; ToolTip.text: text
         MouseArea { id: tip; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
     }
@@ -87,7 +87,7 @@ RowLayout {
                 Accessible.name: modelData.label
                 contentItem: Column {
                     Text { width: parent ? parent.width : 0; text: modelData.label; textFormat: Text.PlainText; font.family: Design.Theme.monoFont; color: Design.Theme.text; elide: Text.ElideRight }
-                    Text { width: parent ? parent.width : 0; text: modelData.detail; textFormat: Text.PlainText; font.pixelSize: 11; color: Design.Theme.secondary; elide: Text.ElideRight }
+                    Text { width: parent ? parent.width : 0; text: modelData.detail; textFormat: Text.PlainText; font.pixelSize: 12; color: Design.Theme.secondary; elide: Text.ElideRight }
                 }
                 onClicked: root.acceptCandidate(index)
             }

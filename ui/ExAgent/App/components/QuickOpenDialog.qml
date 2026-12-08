@@ -82,15 +82,15 @@ Design.WorkbenchDialog {
                     ColumnLayout {
                         spacing: 2; Layout.fillWidth: true; Layout.minimumWidth: 0
                         Label { text: row.modelData.title; textFormat: Text.PlainText; elide: Text.ElideRight; Layout.fillWidth: true }
-                        Label { text: row.modelData.detail || ""; textFormat: Text.PlainText; elide: Text.ElideMiddle; Layout.fillWidth: true; font.pixelSize: 11; color: Design.Theme.secondary }
+                        Label { text: row.modelData.detail || ""; textFormat: Text.PlainText; elide: Text.ElideMiddle; Layout.fillWidth: true; font.pixelSize: 12; color: Design.Theme.secondary }
                     }
-                    Label { text: Design.UiText.get(row.modelData.type || "文件"); font.pixelSize: 11; color: row.modelData.pending ? Design.Theme.warning : Design.Theme.secondary }
+                    Label { text: Design.UiText.get(row.modelData.type || "文件"); font.pixelSize: 12; color: row.modelData.pending ? Design.Theme.warning : Design.Theme.secondary }
                 }
                 onClicked: panel.targetChosen(modelData)
             }
             Label { anchors.centerIn: parent; visible: !list.count
                 text: Design.UiText.get(panel.files && indexer.loading ? "正在索引文件…" : panel.files && !panel.workspace.writableWorkspace ? "请先打开工作树" : "没有匹配结果"); color: Design.Theme.secondary }
         }
-        Label { visible: panel.files && indexer.limited; text: Design.UiText.get("当前索引达到十万项上限"); color: Design.Theme.secondary; font.pixelSize: 11 }
+        Label { visible: panel.files && indexer.limited; text: Design.UiText.get("当前索引达到十万项上限"); color: Design.Theme.secondary; font.pixelSize: 12 }
     }
 }

@@ -9,6 +9,16 @@ void install_team_directory(control::Host &host) {
     directory->setProjects(host.chat.projects());
     auto *runtime = new teams::TeamRuntime(host);
     host.chat.setTeamRuntime(runtime);
+    // 桌面与 CLI 复用同一图执行接口，禁止另开绕过授权的后台派发路径。
+    host.add("teams.graph-status", {}, [runtime](const QJsonObject &,QString *){return QJsonObject{{"error",runtime->error()},{"lastError",runtime->property("graphLastError").toString()},{"writable",runtime->writable()?1:0}};});
+    host.add("teams.graph-get", {"project"}, [runtime](const QJsonObject &p,QString *error){const auto result=runtime->workflowGraph(p["project"].toString());if(result.contains("error"))*error=result.value("error").toString();return QJsonObject::fromVariantMap(result);});
+    host.add("teams.graph-save", {"project","record","revision"}, [runtime](const QJsonObject &p,QString *error){if(!ipc::integer(p["revision"],0,999999999)||!p["record"].isObject()||!runtime->saveWorkflowGraph(p["project"].toString(),p["record"].toObject().toVariantMap(),p["revision"].toInt()))*error=runtime->error().isEmpty()?QStringLiteral("图保存参数无效。"):runtime->error();return QJsonObject{{"ok",error->isEmpty()}};});
+    host.add("teams.graph-validate", {"graph"}, [runtime](const QJsonObject &p,QString *){return QJsonObject{{"errors",QJsonArray::fromStringList(runtime->validateWorkflowGraph(p["graph"].toObject().toVariantMap()))}};});
+    host.add("teams.graph-start", {"project","version","goal"}, [runtime](const QJsonObject &p,QString *error){QString id;if(ipc::integer(p["version"],1,30))id=runtime->startWorkflowGraph(p["project"].toString(),p["version"].toInt(),p["goal"].toString());if(id.isEmpty())*error=runtime->error().isEmpty()?QStringLiteral("运行参数无效。"):runtime->error();return QJsonObject{{"id",id}};});
+    host.add("teams.graph-run", {"id"}, [runtime](const QJsonObject &p,QString *error){runtime->reload();const auto result=runtime->workflowGraphRunDetails(p["id"].toString());if(result.contains("error"))*error=result.value("error").toString();return QJsonObject::fromVariantMap(result);});
+    host.add("teams.graph-runs", {"project"}, [runtime](const QJsonObject &p,QString *error){runtime->reload();if(!runtime->error().isEmpty())*error=runtime->error();return QJsonObject{{"items",QJsonArray::fromVariantList(runtime->workflowGraphRuns(p["project"].toString()))}};});
+    host.add("teams.graph-action", {"id","operation","token"}, [runtime](const QJsonObject &p,QString *error){if(!ipc::integer(p["operation"],1,5)||!runtime->workflowGraphAction(p["id"].toString(),p["operation"].toInt(),p["token"].toString()))*error=runtime->error().isEmpty()?QStringLiteral("图运行操作无效。"):runtime->error();return QJsonObject{{"ok",error->isEmpty()}};});
+    host.add("teams.graph-task", {"id","task"}, [runtime](const QJsonObject &p,QString *error){const auto result=runtime->workflowGraphTaskDetails(p["id"].toString(),p["task"].toString());if(result.contains("error"))*error=result.value("error").toString();return QJsonObject::fromVariantMap(result);});
     host.add("teams.runtime", {}, [runtime](const QJsonObject &, QString *error) {
         runtime->reload();
         if (!runtime->error().isEmpty())
@@ -132,6 +142,14 @@ void install_team_directory(control::Host &host) {
         return QJsonObject{{"items",QJsonArray::fromVariantList(runtime->projectVersionBoard(p["project"].toString()))}};
     });
     host.add("teams.employee-overview", {"project","team"}, [runtime](const QJsonObject &p, QString *){return QJsonObject{{"items",QJsonArray::fromVariantList(runtime->employeeOverview(p["project"].toString(),p["team"].toString()))}};});
+    host.add("teams.employee-contexts", {"member", "project"}, [runtime](const QJsonObject &p, QString *) {
+        return QJsonObject{{"items", QJsonArray::fromVariantList(runtime->employeeConversationContexts(p["member"].toString(), p["project"].toString()))}};
+    });
+    host.add("teams.employee-conversation", {"member", "binding"}, [runtime](const QJsonObject &p, QString *error) {
+        const auto result = runtime->openEmployeeConversation(p["member"].toString(), p["binding"].toString());
+        if (result.contains("error")) *error = result["error"].toString();
+        return QJsonObject::fromVariantMap(result);
+    });
     host.add("teams.employee-tasks", {"member","project","before"}, [runtime](const QJsonObject &p, QString *error){const auto result=runtime->employeeTasks(p["member"].toString(),p["project"].toString(),p["before"].toString());if(result.contains("error"))*error=result["error"].toString();return QJsonObject::fromVariantMap(result);});
     host.add("teams.employee-details", {"member","task","after"}, [runtime](const QJsonObject &p, QString *error){const auto result=runtime->employeeTaskDetails(p["member"].toString(),p["task"].toString(),p["after"].toString());if(result.contains("error"))*error=result["error"].toString();return QJsonObject::fromVariantMap(result);});
     host.add("teams.node-details", {"release","task","after"}, [runtime](const QJsonObject &p, QString *error) {

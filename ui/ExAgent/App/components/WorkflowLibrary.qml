@@ -1,0 +1,155 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import ExAgent.Chat
+import ExAgent.App as Design
+
+// 模板来自项目实际发布版本，运行历史读取摘要；本页不隐式创建项目、改写草稿或启动模型。
+Control {
+    id: root
+    required property var controller
+    signal designRequested(string project, int version)
+    signal runRequested(string project, string run)
+    readonly property var projects: controller.projects.rows.filter(p => p.kind === ProjectNavigator.ProjectRow && p.project !== "inbox" && !p.sampleGroup && p.organizationKind !== 2)
+    property string projectId: ""
+    property int section: 0
+    property var versions: []
+    property var runs: []
+    property string failure: ""
+    padding: 24
+    function begin() {
+        projectId = projects.some(p => p.project === controller.currentProjectId) ? controller.currentProjectId : projects[0]?.project || "";
+        refresh();
+    }
+    function refresh() {
+        if (!visible)
+            return;
+        if (!projectId) {
+            versions = [];
+            runs = [];
+            failure = "";
+            return;
+        }
+        const graph = controller.teamRuntime.workflowGraph(projectId);
+        failure = graph.error || "";
+        versions = graph.versions || [];
+        refreshRuns();
+    }
+    function refreshRuns() {
+        if (!visible)
+            return;
+        const next = projectId ? controller.teamRuntime.workflowGraphRuns(projectId) : [];
+        if (JSON.stringify(next) !== JSON.stringify(runs))
+            runs = next;
+    }
+    onProjectIdChanged: refresh()
+    onVisibleChanged: if (visible)
+        begin()
+    Connections {
+        target: root.controller.teamRuntime
+        function onChanged() {
+            root.refreshRuns();
+        }
+    }
+    contentItem: ColumnLayout {
+        spacing: 24
+        RowLayout {
+            Layout.fillWidth: true
+            Design.WorkbenchPageHeader {
+                Layout.fillWidth: true
+                heading: Design.UiText.get("流程模板")
+            }
+            Design.DialogSelect {
+                Layout.preferredWidth: 220
+                model: root.projects
+                textRole: "title"
+                currentIndex: root.projects.findIndex(p => p.project === root.projectId)
+                Accessible.name: Design.UiText.get("流程所属项目")
+                onActivated: i => root.projectId = root.projects[i].project
+            }
+            Design.IconButton {
+                iconName: "refresh"
+                iconSize: 16
+                tooltip: Design.UiText.get("刷新流程")
+                onClicked: root.refresh()
+            }
+            Design.DialogAction {
+                text: Design.UiText.get("新建或编辑流程")
+                primary: true
+                enabled: !!root.projectId
+                onClicked: root.designRequested(root.projectId, 0)
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 24
+            Design.WorkbenchTab {
+                text: Design.UiText.get("已发布模板")
+                checked: root.section === 0
+                onClicked: root.section = 0
+            }
+            Design.WorkbenchTab {
+                text: Design.UiText.get("运行历史")
+                checked: root.section === 1
+                onClicked: root.section = 1
+            }
+            Item {
+                Layout.fillWidth: true
+            }
+        }
+        Label {
+            visible: !!root.failure
+            Layout.fillWidth: true
+            text: root.failure
+            wrapMode: Text.Wrap
+            color: Design.Theme.danger
+        }
+        Design.WorkbenchEmptyState {
+            visible: root.section === 0 ? !root.versions.length : !root.runs.length
+            Layout.fillWidth: true
+            heading: Design.UiText.get(!root.projectId ? "先选择项目" : root.section === 0 ? "暂无已发布流程" : "暂无运行记录")
+            description: Design.UiText.get(root.section === 0 ? "在流程设计器中配置员工、节点和连接，校验后发布固定版本。" : "启动已发布流程后，可在这里查看节点进度与历史产出。")
+            actionText: Design.UiText.get("打开流程设计器")
+            actionEnabled: !!root.projectId
+            onActionRequested: root.designRequested(root.projectId, 0)
+        }
+        ScrollView {
+            id: list
+            visible: root.section === 0 ? root.versions.length > 0 : root.runs.length > 0
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            contentWidth: availableWidth
+            clip: true
+            ColumnLayout {
+                width: list.availableWidth
+                spacing: 12
+                Repeater {
+                    model: root.section === 0 ? root.versions : root.runs
+                    delegate: Design.ProjectEntryCard {
+                        id: entry
+                        required property var modelData
+                        Layout.fillWidth: true
+                        implicitHeight: 72
+                        title: root.section === 0 ? (modelData.graph.name || root.projects.find(p => p.project === root.projectId)?.title || Design.UiText.get("项目流程")) + " · v" + modelData.revision : modelData.goal
+                        detail: root.section === 0 ? Design.UiText.format("%1 个节点 · 发布于 %2", [(modelData.graph.nodes || []).length, Qt.formatDateTime(new Date(modelData.createdAt), "yyyy-MM-dd hh:mm")]) : "v" + modelData.version + " · " + Qt.formatDateTime(new Date(modelData.updatedAt), "yyyy-MM-dd hh:mm")
+                        iconName: root.section === 0 ? "branch" : "history"
+                        badge: root.section === 0 ? Design.UiText.get("查看设计") : Design.UiText.get(({
+                                1: "执行中",
+                                2: "已暂停",
+                                4: "已完成",
+                                5: "失败",
+                                6: "已取消",
+                                7: "待核对"
+                            })[modelData.state] || "")
+                        onClicked: root.section === 0 ? root.designRequested(root.projectId, modelData.revision) : root.runRequested(root.projectId, modelData.id)
+                    }
+                }
+            }
+        }
+        Item {
+            visible: root.section === 0 ? !root.versions.length : !root.runs.length
+            Layout.fillHeight: true
+        }
+    }
+}

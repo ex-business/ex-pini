@@ -29,7 +29,7 @@ RowLayout {
     Design.IconButton {
         iconName: Number(header.group.expansion) === 2 ? "right" : "down"
         tooltip: Number(header.group.expansion) === 2 ? "展开工具记录" : "收起工具记录"
-        implicitWidth: 28; implicitHeight: 28
+        implicitWidth: 32; implicitHeight: 32
         onClicked: header.toggleRequested()
     }
 }

@@ -1,5 +1,25 @@
 .pragma library
-// 只投影已知成果协议；未知结构保留原文，排版不改变判定或执行数据。
+// 未知 JSON 只调整字符串外的空白，不把数值转换为 JS Number，保留大整数及指数原文。
+function literalJson(source) {
+    if(source.length>65536)return source;
+    let quoted=false,escaped=false,depth=0,output=[],size=0,previous="";
+    function add(text){output.push(text);size+=text.length;}
+    for(let i=0;i<source.length;i++){
+        const c=source[i];
+        if(quoted){add(c);if(escaped)escaped=false;else if(c==="\\")escaped=true;else if(c==='"')quoted=false;continue;}
+        if(/\s/.test(c))continue;
+        if(c==='"'){quoted=true;add(c);}
+        else if(c==='{'||c==='['){add(c);depth++;if(depth>64)return source;let next=i+1;while(next<source.length && /\s/.test(source[next]))next++;if(next<source.length && source[next]!=='}' && source[next]!==']')add("\n"+"  ".repeat(depth));}
+        else if(c==='}'||c===']'){depth--;if(previous!=='{'&&previous!=='[')add("\n"+"  ".repeat(Math.max(0,depth)));add(c);}
+        else if(c===',')add(",\n"+"  ".repeat(depth));
+        else if(c===':')add(": ");
+        else add(c);
+        previous=c;
+        if(size>262144)return source;
+    }
+    return output.join("");
+}
+// 已知成果按协议排版；未知 JSON 仅美化展示，复制和执行判定仍使用原始 source。
 function format(source, tr) {
     let value;
     try { value = JSON.parse(source); } catch (error) { return source; }
@@ -26,5 +46,5 @@ function format(source, tr) {
             + "\n\n" + tr("前置任务") + "：" + (task.dependencies.length ? task.dependencies.join(", ") : tr("无"))
             + "\n\n" + task.prompt).join("\n\n---\n\n");
     }
-    return source;
+    return "```json\n" + literalJson(source) + "\n```";
 }

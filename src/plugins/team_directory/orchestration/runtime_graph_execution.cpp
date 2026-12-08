@@ -1,0 +1,664 @@
+#include "../runtime_helpers.h"
+#include "../team_runtime.h"
+#include "graph_execution.h"
+#include "project_task.h"
+#include "workflow_control.h"
+#include <QJsonDocument>
+#include <QLoggingCategory>
+namespace exagent::teams {
+using namespace runtime_detail;
+namespace {
+QJsonObject node(const QJsonObject &graph, const QString &id) {
+  for (const auto &v : graph["nodes"].toArray())
+    if (v.toObject()["id"] == id)
+      return v.toObject();
+  return {};
+}
+QJsonArray exits(const QJsonObject &graph, const QString &id) {
+  QJsonArray out;
+  for (const auto &v : graph["edges"].toArray())
+    if (v.toObject()["from"] == id)
+      out.append(v);
+  return out;
+}
+QJsonObject token(const QString &id, const QJsonArray &context = {},
+                  const QJsonObject &loops = {},
+                  const QJsonArray &frames = {}) {
+  return {{"id", uuid()},    {"node", id},         {"state", 0},
+          {"task", ""},      {"context", context}, {"loops", loops},
+          {"frames", frames}};
+}
+QJsonArray appendUnique(QJsonArray values, const QJsonArray &extra) {
+  for (const auto &v : extra)
+    if (!values.contains(v))
+      values.append(v);
+  return values;
+}
+void history(QJsonObject &run, const QJsonObject &t, int state) {
+  auto rows = run["history"].toArray();
+  rows.append(QJsonObject{{"node", t["node"]},
+                          {"state", state},
+                          {"task", t["task"]},
+                          {"at", now()}});
+  run["history"] = rows;
+}
+void fail(QJsonObject &run, const QString &why, int state = 5) {
+  run["state"] = state;
+  run["detail"] = why.left(4096);
+  run["updatedAt"] = now();
+}
+// 失败、人工拒绝和取消共用同一收敛规则；停止确认前仍保留运行任务及租约。
+bool setGraphControl(QJsonObject &root, const QJsonObject &run, int state,
+                     QString *error) {
+  const auto id = run["id"].toString();
+  bool hasTasks = false;
+  auto tasks = root["tasks"].toArray();
+  for (qsizetype i = 0; i < tasks.size(); ++i) {
+    auto t = tasks[i].toObject();
+    if (t["workflow"] != id)
+      continue;
+    hasTasks = true;
+    if (state == 2 && (t["state"] == 0 || t["state"] == 1 || t["state"] == 8)) {
+      t["state"] = 6;
+      t["updatedAt"] = now();
+      tasks[i] = t;
+    }
+  }
+  root["tasks"] = tasks;
+  if (!hasTasks)
+    return true;
+  const QJsonObject record{{"id", id},
+                           {"state", state},
+                           {"detail", run["detail"].toString().left(1024)},
+                           {"updatedAt", now()}};
+  if (replace(root, "workflowControls", record))
+    return true;
+  auto controls = root["workflowControls"].toArray();
+  if (controls.size() >= 256) {
+    *error = QStringLiteral("批次控制记录已达上限，未继续派发。");
+    return false;
+  }
+  controls.append(record);
+  root["workflowControls"] = controls;
+  return true;
+}
+} // namespace
+QStringList TeamRuntime::validateWorkflowGraph(const QVariantMap &graph) const {
+  return orchestration::validateExecutionGraph(
+      QJsonObject::fromVariantMap(graph));
+}
+QVariantMap TeamRuntime::workflowGraphTaskDetails(const QString &runId,
+                                                  const QString &taskId) {
+  const auto run = find(m_data, "graphRuns", runId),
+             task = find(m_data, "tasks", taskId);
+  if (run.isEmpty() || task.isEmpty() || task["workflow"] != runId ||
+      task["project"] != run["project"])
+    return {{"error", QStringLiteral("执行不属于当前流程批次。")}};
+  return employeeTaskDetails(
+      task["executionSnapshot"].toObject()["member"].toString(), taskId, {});
+}
+QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
+  auto run = find(m_data, "graphRuns", id);
+  if (run.isEmpty() ||
+      !m_host.chat.projects()->catalog.find(run["project"].toString()))
+    return {{"error", QStringLiteral("流程运行不存在或项目不可用。")}};
+  auto tokens = run["tokens"].toArray();
+  // 运行令牌保留恢复位置；展示读取任务最新状态，取消后不把旧等待令牌误显示成执行中。
+  for (qsizetype i = 0; i < tokens.size(); ++i) {
+    auto t = tokens[i].toObject();
+    if (!t["task"].toString().isEmpty()) {
+      const auto task = find(m_data, "tasks", t["task"].toString());
+      t["taskState"] = task["state"];
+    }
+    tokens[i] = t;
+  }
+  run["tokens"] = tokens;
+  return run.toVariantMap();
+}
+QVariantList TeamRuntime::workflowGraphRuns(const QString &project) const {
+  // 列表只传摘要；只有选中的批次读取图、令牌与历史，避免所有图随每次流式更新重新进入
+  // QML。
+  QVariantList rows;
+  if (!m_host.chat.projects()->catalog.find(project))
+    return rows;
+  for (const auto &v : m_data["graphRuns"].toArray()) {
+    const auto r = v.toObject();
+    if (r["project"] != project)
+      continue;
+    QVariantMap summary;
+    for (const auto &key : {"id", "project", "version", "goal", "state",
+                            "detail", "createdAt", "updatedAt"})
+      summary[key] = r[key].toVariant();
+    rows.prepend(summary);
+  }
+  return rows;
+}
+
+QString TeamRuntime::startWorkflowGraph(const QString &project, int version,
+                                        const QString &goal) {
+  const auto saved = workflowGraph(project);
+  const auto versions =
+      QJsonArray::fromVariantList(saved.value("versions").toList());
+  if (saved.contains("error") || version < 1 || version > versions.size() ||
+      !text(goal, 4096)) {
+    m_error = QStringLiteral("请选择已发布版本并填写4096字符以内的运行目标。");
+    emit changed();
+    return {};
+  }
+  const auto graph = versions[version - 1].toObject()["graph"].toObject();
+  const auto errors = orchestration::validateExecutionGraph(graph);
+  if (!errors.isEmpty()) {
+    m_error = errors.join('\n');
+    emit changed();
+    return {};
+  }
+  const QString id = uuid();
+  if (!commit([&](QJsonObject &root, QString *error) {
+        if (root["graphRuns"].toArray().size() >= 64) {
+          *error = QStringLiteral(
+              "图运行历史已达64项，请先导出后在资源管理中处理。");
+          return false;
+        }
+        QJsonObject routes, snapshots;
+        QString team;
+        // 每个员工节点必须唯一匹配当前项目的有效专属会话；不猜测工作区或扩大权限。
+        for (const auto &v : graph["nodes"].toArray()) {
+          const auto n = v.toObject();
+          if (n["kind"] != 1)
+            continue;
+          const auto prompt = QStringLiteral("流程目标\n%1\n\n节点任务\n%2\n%"
+                                             "3\n\n如后续有条件分支，请在最终 "
+                                             "JSON 对象中保留所需判定字段。")
+                                  .arg(goal.trimmed(), n["name"].toString(),
+                                       n["prompt"].toString());
+          if (prompt.size() > 8192) {
+            *error = QStringLiteral(
+                         "目标与节点“%"
+                         "1”的合成任务超过8192字符，请缩短目标或节点说明。")
+                         .arg(n["name"].toString());
+            return false;
+          }
+          QJsonObject chosen, snapshot;
+          int matches = 0;
+          for (const auto &b : root["bindings"].toArray()) {
+            const auto binding = b.toObject();
+            if (binding["project"] != project || binding["state"] != 1)
+              continue;
+            LocalAssignmentContext ctx;
+            QString reason;
+            if (validateBinding(binding, &ctx, &reason) &&
+                ctx.execution.memberId == n["employee"].toString()) {
+              chosen = binding;
+              snapshot = freezeExecution(ctx.execution);
+              ++matches;
+            }
+          }
+          if (matches != 1) {
+            *error =
+                QStringLiteral(
+                    "节点“%1”的员工需在当前项目恰有一个有效任职会话，当前匹配%"
+                    "2个。请先在团队中绑定或停用多余绑定。")
+                    .arg(n["name"].toString())
+                    .arg(matches);
+            return false;
+          }
+          const auto scope = snapshot["team"].toString();
+          if (!team.isEmpty() && team != scope) {
+            *error = QStringLiteral("一轮流程不能混用不同团队的任职权限。");
+            return false;
+          }
+          team = scope;
+          routes[n["id"].toString()] = chosen["id"];
+          snapshots[n["id"].toString()] = snapshot;
+        }
+        if (team.isEmpty()) {
+          *error = QStringLiteral("执行流程至少需要一个已绑定的数字员工节点。");
+          return false;
+        }
+        QSet<QString> incoming;
+        for (const auto &e : graph["edges"].toArray())
+          incoming.insert(e.toObject()["to"].toString());
+        QString start;
+        for (const auto &n : graph["nodes"].toArray())
+          if (!incoming.contains(n.toObject()["id"].toString()))
+            start = n.toObject()["id"].toString();
+        QJsonObject run{{"id", id},
+                        {"project", project},
+                        {"team", team},
+                        {"version", version},
+                        {"goal", goal.trimmed()},
+                        {"graph", graph},
+                        {"bindings", routes},
+                        {"snapshots", snapshots},
+                        {"state", 1},
+                        {"detail", ""},
+                        {"tokens", QJsonArray{token(start)}},
+                        {"forks", QJsonObject{}},
+                        {"history", QJsonArray{}},
+                        {"createdAt", now()},
+                        {"updatedAt", now()}};
+        auto runs = root["graphRuns"].toArray();
+        runs.append(run);
+        root["graphRuns"] = runs;
+        root["version"] = 5;
+        return true;
+      }))
+    return {};
+  qInfo().noquote() << QStringLiteral(
+                           "图流程已启动，批次 %1，项目 %2，发布版本 %3")
+                           .arg(id, project)
+                           .arg(version);
+  return id;
+}
+bool TeamRuntime::workflowGraphAction(const QString &id, int operation,
+                                      const QString &approvalToken) {
+  // 操作1暂停、2恢复、3取消、4批准、5拒绝；审批只作用于确切等待节点。
+  const bool ok = commit([&](QJsonObject &root, QString *error) {
+    auto run = find(root, "graphRuns", id);
+    const int before = run["state"].toInt();
+    if (run.isEmpty() || operation < 1 || operation > 5 || before == 4 ||
+        before == 5 || before == 6) {
+      *error = QStringLiteral("图流程不存在、已结束或操作无效。");
+      return false;
+    }
+    if (operation >= 4) {
+      if (before != 1) {
+        *error = QStringLiteral("请先恢复流程，再处理节点审批。");
+        return false;
+      }
+      auto tokens = run["tokens"].toArray();
+      bool found = false;
+      for (qsizetype i = 0; i < tokens.size(); ++i) {
+        auto t = tokens[i].toObject();
+        if (t["id"] != approvalToken || t["state"] != 2)
+          continue;
+        found = true;
+        if (operation == 5) {
+          fail(run,
+               QStringLiteral("人工审批拒绝，流程停止，既有任务及产出保留。"));
+          history(run, t, 5);
+          if (!setGraphControl(root, run, 2, error))
+            return false;
+        } else {
+          history(run, t, 4);
+          const auto links =
+              exits(run["graph"].toObject(), t["node"].toString());
+          t["node"] = links.first().toObject()["to"];
+          t["state"] = 0;
+          t["task"] = "";
+          tokens[i] = t;
+        }
+        break;
+      }
+      if (!found) {
+        *error = QStringLiteral("审批节点已变化或已处理，未重复放行。");
+        return false;
+      }
+      run["tokens"] = tokens;
+    } else {
+      if (operation == 1 && before != 1) {
+        *error = QStringLiteral("只有执行中的流程可以暂停。");
+        return false;
+      }
+      if (operation == 2 && before != 2) {
+        *error = QStringLiteral(
+            "只有已暂停流程可以恢复；未知派发必须先在任务中核对。");
+        return false;
+      }
+      run["state"] = operation == 1 ? 2 : operation == 2 ? 1 : 6;
+      if (!setGraphControl(root, run,
+                           operation == 1   ? 1
+                           : operation == 2 ? 0
+                                            : 2,
+                           error))
+        return false;
+    }
+    run["updatedAt"] = now();
+    return replace(root, "graphRuns", run);
+  });
+  if (ok && (operation == 3 || operation == 5))
+    stopCancelledWorkflows();
+  return ok;
+}
+void TeamRuntime::pumpGraphRuns() {
+  bool active = false;
+  for (const auto &v : m_data["graphRuns"].toArray())
+    if (v.toObject()["state"] == 1) {
+      active = true;
+      break;
+    }
+  if (!active)
+    return;
+  // 调度和任务创建同一次锁内保存；进程在任何一处退出也不会留下未登记的派发。
+  const auto before = m_data;
+  bool needsWrite = false;
+  for (const auto &v : before["graphRuns"].toArray()) {
+    const auto r = v.toObject();
+    if (r["state"] != 1)
+      continue;
+    for (const auto &t : r["tokens"].toArray()) {
+      const auto row = t.toObject();
+      if (row["state"] == 0 || row["state"] == 1) {
+        needsWrite = true;
+        break;
+      }
+    }
+  }
+  if (!needsWrite)
+    return;
+  // 先在内存检查等待任务，避免运行中每秒无变化地重写账本。
+  bool ready = false;
+  for (const auto &v : before["graphRuns"].toArray()) {
+    const auto r = v.toObject();
+    if (r["state"] != 1)
+      continue;
+    for (const auto &tv : r["tokens"].toArray()) {
+      const auto t = tv.toObject();
+      if (t["state"] == 0)
+        ready = true;
+      if (t["state"] == 1) {
+        const auto task = find(before, "tasks", t["task"].toString());
+        const int state = task["state"].toInt(-1);
+        if (state < 0 || state >= 4)
+          ready = true;
+      }
+    }
+  }
+  if (!ready)
+    return;
+  const bool saved = commit([&](QJsonObject &root, QString *error) {
+    auto runs = root["graphRuns"].toArray();
+    int budget = 64;
+    for (qsizetype ri = 0; ri < runs.size() && budget > 0; ++ri) {
+      auto run = runs[ri].toObject();
+      if (run["state"] != 1)
+        continue;
+      const int control =
+          orchestration::workflowControl(root, run["id"].toString());
+      if (control != 0) {
+        run["state"] = control == 1 ? 2 : 6;
+        runs[ri] = run;
+        continue;
+      }
+      auto tokens = run["tokens"].toArray();
+      auto forks = run["forks"].toObject();
+      const auto graph = run["graph"].toObject();
+      for (qsizetype ti = 0;
+           ti < tokens.size() && budget > 0 && run["state"] == 1; ++ti) {
+        auto t = tokens[ti].toObject();
+        int state = t["state"].toInt();
+        if (state == 2 || state == 3 || state == 4)
+          continue;
+        --budget;
+        if (run["history"].toArray().size() >= 510) {
+          fail(run,
+               QStringLiteral("流程已达到执行事件数量上限，停止继续派发。"));
+          break;
+        }
+        const auto n = node(graph, t["node"].toString());
+        const auto links = exits(graph, t["node"].toString());
+        if (state == 1) {
+          const auto task = find(root, "tasks", t["task"].toString());
+          const int ts = task["state"].toInt(-1);
+          if (ts == 0 || ts == 1 || ts == 2 || ts == 3)
+            continue;
+          if (ts == 7) {
+            fail(run,
+                 QStringLiteral("任务派发结果未知，保留运行边界，需人工核对。"),
+                 7);
+            break;
+          }
+          if (ts != 4) {
+            fail(run, QStringLiteral(
+                          "节点任务失败或取消，请查看操作记录；未自动重放。"));
+            history(run, t, 5);
+            break;
+          }
+          auto context = t["context"].toArray();
+          context = appendUnique(context, QJsonArray{t["task"]});
+          t["context"] = context;
+          history(run, t, 4);
+          t["task"] = "";
+          t["node"] = links.first().toObject()["to"];
+          t["state"] = 0;
+          tokens[ti] = t;
+          continue;
+        }
+        // 到达最内层并行汇合点后等待所有分支，汇合只推进一次。
+        auto frames = t["frames"].toArray();
+        if (!frames.isEmpty()) {
+          const auto frame = frames.last().toObject();
+          auto fork = forks[frame["id"].toString()].toObject();
+          if (fork["join"] == t["node"]) {
+            auto arrived = fork["arrived"].toObject();
+            arrived[QString::number(frame["branch"].toInt())] = t["context"];
+            fork["arrived"] = arrived;
+            forks[frame["id"].toString()] = fork;
+            t["state"] = 3;
+            tokens[ti] = t;
+            if (arrived.size() == fork["expected"].toInt()) {
+              for (qsizetype pi = 0; pi < tokens.size(); ++pi) {
+                auto parent = tokens[pi].toObject();
+                if (parent["id"] != fork["parent"])
+                  continue;
+                QJsonArray context = parent["context"].toArray();
+                for (auto it = arrived.begin(); it != arrived.end(); ++it)
+                  context = appendUnique(context, it.value().toArray());
+                parent["context"] = context;
+                parent["node"] = fork["join"];
+                parent["state"] = 0;
+                tokens[pi] = parent;
+                fork["state"] = 1;
+                forks[frame["id"].toString()] = fork;
+                break;
+              }
+            }
+            continue;
+          }
+        }
+        QString next;
+        const int kind = n["kind"].toInt();
+        if (kind == 1) {
+          int taskCount = 0;
+          for (const auto &v : root["tasks"].toArray())
+            if (v.toObject()["workflow"] == run["id"])
+              ++taskCount;
+          if (taskCount >= 64) {
+            fail(run, QStringLiteral(
+                          "单批次已达64项 Agent 任务上限，未创建更多任务。"));
+            break;
+          }
+          QString error;
+          auto task = taskRecord(
+              {{"binding", run["bindings"].toObject()[n["id"].toString()]},
+               {"title", n["name"]},
+               {"prompt", QStringLiteral("流程目标\n%1\n\n节点任务\n%2\n%"
+                                         "3\n\n如后续有条件分支，请在最终 JSON "
+                                         "对象中保留所需判定字段。")
+                              .arg(run["goal"].toString(), n["name"].toString(),
+                                   n["prompt"].toString())},
+               {"dependencies", t["context"]},
+               {"run", run["id"]},
+               {"kind", 1}},
+              root, &error);
+          if (task.isEmpty() ||
+              task["executionSnapshot"] !=
+                  run["snapshots"].toObject()[n["id"].toString()]) {
+            fail(run,
+                 error.isEmpty()
+                     ? QStringLiteral(
+                           "员工模型或技能配置已变化，请创建新批次重新确认。")
+                     : error);
+            break;
+          }
+          if (find(root, "workflowControls", run["id"].toString()).isEmpty() &&
+              root["workflowControls"].toArray().size() >= 256) {
+            fail(run, QStringLiteral("批次控制记录已达上限，未创建任务。"));
+            break;
+          }
+          task["state"] = 1;
+          auto tasks = root["tasks"].toArray();
+          tasks.append(task);
+          root["tasks"] = tasks;
+          if (find(root, "workflowControls", run["id"].toString()).isEmpty()) {
+            QString controlError;
+            if (!setGraphControl(root, run, 0, &controlError)) {
+              fail(run, controlError);
+              break;
+            }
+          }
+          t["task"] = task["id"];
+          t["state"] = 1;
+          history(run, t, 1);
+          if (!find(root, "projectTasks", run["id"].toString())
+                   .contains("id")) {
+            QJsonObject logical{
+                {"id", run["id"]},
+                {"name", run["goal"].toString().section('\n', 0, 0).left(120)},
+                {"project", run["project"]},
+                {"team", run["team"]},
+                {"workflows", QJsonArray{run["id"]}},
+                {"current", run["id"]}};
+            if (!orchestration::organizeProjectTask(root, logical, &error)) {
+              fail(run, error);
+              task["state"] = 6;
+              tasks[tasks.size() - 1] = task;
+              root["tasks"] = tasks;
+            }
+          }
+        } else if (kind == 5) {
+          t["state"] = 2;
+          history(run, t, 2);
+        } else if (kind == 6) {
+          if (!frames.isEmpty()) {
+            fail(run, QStringLiteral("并行分支提前结束且未汇合，停止流程。"));
+            break;
+          }
+          t["state"] = 3;
+          history(run, t, 4);
+        } else if (kind == 2) {
+          const auto context = t["context"].toArray();
+          QString error;
+          if (context.isEmpty()) {
+            fail(run, QStringLiteral("条件节点没有前序任务结果。"));
+            break;
+          }
+          const auto output = orchestration::graphOutput(
+              find(root, "tasks", context.last().toString())["result"]
+                  .toString(),
+              &error);
+          if (!error.isEmpty()) {
+            fail(run, error);
+            break;
+          }
+          QString fallback;
+          int matches = 0;
+          for (const auto &v : links) {
+            const auto e = v.toObject();
+            if (e["label"] == "default") {
+              fallback = e["to"].toString();
+              continue;
+            }
+            bool match = false;
+            if (!orchestration::graphCondition(e["label"].toString(), output,
+                                               &match, &error))
+              break;
+            if (match) {
+              next = e["to"].toString();
+              ++matches;
+            }
+          }
+          if (!error.isEmpty() || matches > 1) {
+            fail(run, error.isEmpty()
+                          ? QStringLiteral(
+                                "多个分支条件同时命中，需调整规则后新建批次。")
+                          : error);
+            break;
+          }
+          if (next.isEmpty())
+            next = fallback;
+          history(run, t, 4);
+        } else if (kind == 4) {
+          auto loops = t["loops"].toObject();
+          const int count = loops[n["id"].toString()].toInt();
+          const QString label = count < n["limit"].toInt() ? "body" : "done";
+          if (label == "body")
+            loops[n["id"].toString()] = count + 1;
+          else
+            loops.remove(n["id"].toString());
+          t["loops"] = loops;
+          for (const auto &v : links)
+            if (v.toObject()["label"] == label)
+              next = v.toObject()["to"].toString();
+          history(run, t, 4);
+        } else if (kind == 3) {
+          if (tokens.size() + links.size() > 128 || forks.size() >= 128 ||
+              frames.size() >= 16) {
+            fail(run, QStringLiteral("并行令牌或嵌套层数超过上限。"));
+            break;
+          }
+          const auto fid = uuid();
+          forks[fid] = QJsonObject{{"parent", t["id"]},
+                                   {"join", n["join"]},
+                                   {"expected", links.size()},
+                                   {"arrived", QJsonObject{}},
+                                   {"state", 0}};
+          int branch = 0;
+          for (const auto &v : links) {
+            auto stack = frames;
+            stack.append(QJsonObject{{"id", fid}, {"branch", branch++}});
+            tokens.append(token(v.toObject()["to"].toString(),
+                                t["context"].toArray(), t["loops"].toObject(),
+                                stack));
+          }
+          t["state"] = 4;
+          history(run, t, 4);
+        }
+        if (!next.isEmpty()) {
+          t["node"] = next;
+          t["state"] = 0;
+          t["task"] = "";
+        }
+        tokens[ti] = t;
+      }
+      bool all = true;
+      for (const auto &v : tokens)
+        if (v.toObject()["state"] != 3)
+          all = false;
+      if (all && run["state"] == 1) {
+        run["state"] = 4;
+        run["detail"] = QStringLiteral("所有流程节点已完成。");
+      }
+      // 第一项任务入账前已预留控制记录，因此终止时不会因容量不足放任其他分支继续。
+      if (run["state"] == 5 || run["state"] == 7) {
+        QString controlError;
+        setGraphControl(root, run, run["state"] == 5 ? 2 : 1, &controlError);
+      }
+      run["tokens"] = tokens;
+      run["forks"] = forks;
+      run["updatedAt"] = now();
+      runs[ri] = run;
+    }
+    root["graphRuns"] = runs;
+    if (!orchestration::validGraphRuns(root)) {
+      *error = QStringLiteral("图运行令牌或快照校验失败，未继续派发。");
+      return false;
+    }
+    if (!orchestration::validWorkflowControls(root)) {
+      *error = QStringLiteral("图批次控制记录校验失败，未继续派发。");
+      return false;
+    }
+    if (!orchestration::validProjectTasks(root)) {
+      *error = QStringLiteral("图项目任务归属校验失败，未继续派发。");
+      return false;
+    }
+    return true;
+  });
+  if (!saved && property("graphLastError").toString() != m_error) {
+    setProperty("graphLastError", m_error);
+    qWarning().noquote()
+        << QStringLiteral("图流程调度保存失败：%1").arg(m_error);
+  } else if (saved)
+    setProperty("graphLastError", QString{});
+}
+} // namespace exagent::teams

@@ -8,6 +8,7 @@ import ExAgent.Chat
 
 ColumnLayout {
     id: root
+    property bool textSendButton: false
     required property ChatController controller
     property alias input: editor
     signal submitted()
@@ -31,7 +32,7 @@ ColumnLayout {
         id: composerSurface
         Layout.fillWidth: true
         implicitHeight: inputColumn.implicitHeight + 20
-        radius: 24
+        radius: 8
         color: Design.Theme.tokens.composer
         border.width: 1
         border.color: editor.activeFocus ? Design.Theme.tokens.composerBorder : Design.Theme.border
@@ -60,12 +61,12 @@ ColumnLayout {
                     text: root.controller.designCaptureBusy ? Design.UiText.get("正在准备页面截图…") : root.controller.designSelection.selector || ""
                     color: Design.Theme.secondary; font.pixelSize: 12; textFormat: Text.PlainText; elide: Text.ElideMiddle
                 }
-                Design.IconButton { iconName: "close"; iconSize: 13; implicitHeight: 24; implicitWidth: 24; tooltip: Design.UiText.get("移除页面附件"); onClicked: root.controller.clearDesignSelection() }
+                Design.IconButton { iconName: "close"; iconSize: 16; implicitHeight: 32; implicitWidth: 32; tooltip: Design.UiText.get("移除页面附件"); onClicked: root.controller.clearDesignSelection() }
             }
             ScrollView {
                 id: inputScroll
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(150, Math.max(40, editor.implicitHeight))
+                Layout.preferredHeight: Math.min(240, Math.max(40, editor.implicitHeight))
                 clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 TextArea {
@@ -80,7 +81,7 @@ ColumnLayout {
                     color: Design.Theme.text
                     selectionColor: Design.Theme.selected
                     font.family: Design.Theme.font
-                    font.pixelSize: 14
+                    font.pixelSize: Design.Theme.bodySize
                     wrapMode: TextEdit.Wrap
                     selectByMouse: true
                     topPadding: 3
@@ -128,6 +129,7 @@ ColumnLayout {
                 }
             }
             Design.ComposerToolbar {
+                textSendButton:root.textSendButton
                 agent: root.controller.agent
                 configurable: root.controller.projects.writable && !root.controller.previewMode
                 onSettingsRequested: { if(root.controller.agent.terminalAgent)nativeSettings.open();else agentSettings.open() }

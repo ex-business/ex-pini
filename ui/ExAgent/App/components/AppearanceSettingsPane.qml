@@ -9,75 +9,146 @@ ScrollView {
     id: pane
     property real maximumHeight: height
     property bool advancedExpanded: false
-        clip: true
-        implicitHeight: Math.min(body.implicitHeight, pane.maximumHeight)
-        contentWidth: availableWidth
-        ColumnLayout {
-            id: body
-            width: parent.width
-            spacing: 18
-            Label { Layout.fillWidth: true; text: Design.UiText.get("选择主题，即时应用于工作台、菜单与弹窗。"); wrapMode: Text.Wrap; color: Design.Theme.secondary }
-            Label { text: Design.UiText.get("界面语言"); font.weight: Font.DemiBold }
-            Design.DialogSelect {
+    clip: true
+    implicitHeight: Math.min(body.implicitHeight, pane.maximumHeight)
+    contentWidth: availableWidth
+    ColumnLayout {
+        id: body
+        width: parent.width
+        spacing: 18
+        Label {
+            text: Design.UiText.get("主题")
+            font.pixelSize: 14
+            font.weight: Font.Medium
+            color: Design.Theme.text
+        }
+        GridLayout {
+            Layout.fillWidth: true
+            uniformCellWidths: true
+            columns: body.width < 460 ? 1 : 2
+            Layout.maximumWidth: 504
+            rowSpacing: 12
+            columnSpacing: 12
+            Repeater {
+                model: AppearanceRegistry.themes
+                delegate: Design.AppearanceThemeCard {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    themeData: modelData
+                    selected: AppearanceRegistry.theme === modelData.id
+                    onClicked: AppearanceRegistry.theme = modelData.id
+                }
+            }
+        }
+        Item {
+            Layout.preferredHeight: 8
+        }
+        Label {
+            text: Design.UiText.get("显示偏好")
+            font.pixelSize: 14
+            font.weight: Font.Medium
+            color: Design.Theme.text
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Label {
                 Layout.fillWidth: true
+                text: Design.UiText.get("界面语言")
+                font.weight: Font.DemiBold
+                color: Design.Theme.text
+            }
+            Design.DialogSelect {
+                Layout.preferredWidth: Math.min(196, body.width * 0.5)
                 model: AppearanceRegistry.languages.map(item => item.name)
                 translateOptions: true
                 currentIndex: AppearanceRegistry.languages.findIndex(item => item.id === AppearanceRegistry.language)
                 Accessible.name: Design.UiText.get("界面语言")
-                onActivated: if (AppearanceRegistry.languages[currentIndex]) AppearanceRegistry.language = AppearanceRegistry.languages[currentIndex].id
+                onActivated: if (AppearanceRegistry.languages[currentIndex])
+                    AppearanceRegistry.language = AppearanceRegistry.languages[currentIndex].id
             }
-            GridLayout {
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            ColumnLayout {
                 Layout.fillWidth: true
-                uniformCellWidths: true
-                columns: body.width < 460 ? 1 : 2
-                rowSpacing: 12; columnSpacing: 12
-                Repeater {
-                    model: AppearanceRegistry.themes
-                    delegate: Design.AppearanceThemeCard {
-                        required property var modelData
-                        Layout.fillWidth: true
-                        themeData: modelData
-                        selected: AppearanceRegistry.theme === modelData.id
-                        onClicked: AppearanceRegistry.theme = modelData.id
-                    }
+                spacing: 4
+                Label {
+                    text: Design.UiText.get("界面动画")
+                    font.weight: Font.DemiBold
+                }
+                Label {
+                    text: Design.UiText.get("控制按钮反馈与展开动画，关闭后立即切换。")
+                    color: Design.Theme.secondary
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
                 }
             }
-            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
+            Design.AppearanceSwitch {
+                checked: AppearanceRegistry.motionEnabled
+                onToggled: AppearanceRegistry.motionEnabled = checked
+                Accessible.name: Design.UiText.get("界面动画")
+            }
+        }
+        Label {
+            Layout.fillWidth: true
+            text: Design.UiText.get("作用范围：主题影响工作台、菜单、弹窗及已接入的内容块；终端 ANSI、源码语法色和文档批注由各自模块管理。")
+            wrapMode: Text.Wrap
+            color: Design.Theme.secondary
+            textFormat: Text.PlainText
+        }
+        Design.DialogAction {
+            text: Design.UiText.get(pane.advancedExpanded ? "收起高级设置" : "高级设置")
+            onClicked: pane.advancedExpanded = !pane.advancedExpanded
+        }
+        // 主题扩展信息按需展示，默认让主题选择和动画设置保持清晰。
+        ColumnLayout {
+            visible: pane.advancedExpanded
+            Layout.fillWidth: true
+            spacing: 12
+            Design.AppearanceMetrics {
+                Layout.fillWidth: true
+            }
             RowLayout {
                 Layout.fillWidth: true
-                ColumnLayout {
-                    Layout.fillWidth: true; spacing: 4
-                    Label { text: Design.UiText.get("界面动画"); font.weight: Font.DemiBold }
-                    Label { text: Design.UiText.get("控制按钮反馈与展开动画，关闭后立即切换。"); color: Design.Theme.secondary; Layout.fillWidth: true; wrapMode: Text.Wrap }
+                Label {
+                    Layout.fillWidth: true
+                    text: Design.UiText.get("自定义主题")
+                    font.weight: Font.DemiBold
                 }
-                Design.AppearanceSwitch { checked: AppearanceRegistry.motionEnabled; onToggled: AppearanceRegistry.motionEnabled = checked; Accessible.name: Design.UiText.get("界面动画") }
+                Design.DialogAction {
+                    text: Design.UiText.get("打开主题目录")
+                    onClicked: Qt.openUrlExternally(AppearanceRegistry.prepareExtensionDirectory())
+                }
+                Design.DialogAction {
+                    text: Design.UiText.get("重新加载")
+                    onClicked: AppearanceRegistry.reloadThemes()
+                }
             }
             Label {
                 Layout.fillWidth: true
-                text: Design.UiText.get("作用范围：主题影响工作台、菜单、弹窗及已接入的内容块；终端 ANSI、源码语法色和文档批注由各自模块管理。")
-                wrapMode: Text.Wrap
+                text: Design.UiText.get("将 JSON 主题包放入此目录后重新加载。支持配色、字体、控件尺寸与动画时长。")
                 color: Design.Theme.secondary
-                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
             }
-            Design.AppearanceMetrics { Layout.fillWidth: true }
-            Design.DialogAction {
-                text: Design.UiText.get(pane.advancedExpanded ? "收起高级设置" : "高级设置")
-                onClicked: pane.advancedExpanded = !pane.advancedExpanded
-            }
-            // 主题扩展信息按需展示，默认让主题选择和动画设置保持清晰。
-            ColumnLayout {
-                visible: pane.advancedExpanded
+            TextEdit {
                 Layout.fillWidth: true
-                spacing: 12
-                RowLayout {
-                    Layout.fillWidth: true
-                    Label { Layout.fillWidth: true; text: Design.UiText.get("自定义主题"); font.weight: Font.DemiBold }
-                    Design.DialogAction { text: Design.UiText.get("打开主题目录"); onClicked: Qt.openUrlExternally(AppearanceRegistry.prepareExtensionDirectory()) }
-                    Design.DialogAction { text: Design.UiText.get("重新加载"); onClicked: AppearanceRegistry.reloadThemes() }
-                }
-                Label { Layout.fillWidth: true; text: Design.UiText.get("将 JSON 主题包放入此目录后重新加载。支持配色、字体、控件尺寸与动画时长。"); color: Design.Theme.secondary; wrapMode: Text.Wrap }
-                TextEdit { Layout.fillWidth: true; text: AppearanceRegistry.extensionPath; textFormat: TextEdit.PlainText; readOnly: true; selectByMouse: true; wrapMode: TextEdit.WrapAnywhere; font.pixelSize: 11; color: Design.Theme.muted }
+                text: AppearanceRegistry.extensionPath
+                textFormat: TextEdit.PlainText
+                readOnly: true
+                selectByMouse: true
+                wrapMode: TextEdit.WrapAnywhere
+                font.pixelSize: 11
+                color: Design.Theme.muted
             }
-            Label { Layout.fillWidth: true; visible: AppearanceRegistry.warnings.length > 0; text: AppearanceRegistry.warnings.join("\n"); textFormat: Text.PlainText; color: Design.Theme.warning; wrapMode: Text.Wrap }
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: AppearanceRegistry.warnings.length > 0
+            text: AppearanceRegistry.warnings.join("\n")
+            textFormat: Text.PlainText
+            color: Design.Theme.warning
+            wrapMode: Text.Wrap
         }
     }
+}

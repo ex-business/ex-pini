@@ -27,12 +27,12 @@ AbstractButton {
     }
     contentItem: ColumnLayout {
         spacing: 4
-        Design.Icon { Layout.alignment: Qt.AlignHCenter; name: root.iconName; color: root.checked || root.hovered ? Design.Theme.text : Design.Theme.secondary; implicitWidth: root.compact ? 21 : 23; implicitHeight: implicitWidth }
+        Design.Icon { Layout.alignment: Qt.AlignHCenter; name: root.iconName; color: root.checked ? Design.Theme.accent : root.hovered ? Design.Theme.text : Design.Theme.secondary; implicitWidth: 20; implicitHeight: implicitWidth }
         Text {
             Layout.fillWidth: true; Layout.minimumWidth: 0
             horizontalAlignment: Text.AlignHCenter; textFormat: Text.PlainText
-            text: root.caption; color: root.checked || root.hovered ? Design.Theme.text : Design.Theme.secondary
-            font.family: Design.Theme.font; font.pixelSize: Math.max(11, Math.min(12, Design.Theme.bodySize - 2))
+            text: root.caption; color: root.checked ? Design.Theme.accent : root.hovered ? Design.Theme.text : Design.Theme.secondary
+            font.family: Design.Theme.font; font.pixelSize: 12
             font.weight: root.checked ? Font.DemiBold : Font.Medium
             fontSizeMode: Text.Fit; minimumPixelSize: 10
         }

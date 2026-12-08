@@ -18,7 +18,7 @@ MenuItem {
         spacing: 10
         Design.Icon { name: root.iconName; opacity: root.iconName.length > 0 ? (root.enabled ? 1 : 0.4) : 0; implicitWidth: 17; implicitHeight: 17; color: root.destructive ? Design.Theme.danger : Design.Theme.secondary }
         Text { text: root.text; textFormat: Text.PlainText; Layout.fillWidth: true; elide: Text.ElideRight; font.pixelSize: Design.Theme.bodySize; color: root.destructive ? Design.Theme.danger : root.enabled ? Design.Theme.text : Design.Theme.muted; opacity: root.enabled ? 1 : 0.6 }
-        Text { text: root.shortcutLabel; visible: text.length > 0; color: Design.Theme.muted; font.pixelSize: 11 }
+        Text { text: root.shortcutLabel; visible: text.length > 0; color: Design.Theme.muted; font.pixelSize: 12 }
     }
     background: Rectangle { radius: Design.Theme.controlRadius; color: root.highlighted ? Design.Theme.hover : "transparent" }
 }

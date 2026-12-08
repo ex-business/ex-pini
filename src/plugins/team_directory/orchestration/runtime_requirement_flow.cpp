@@ -274,7 +274,7 @@ QString TeamRuntime::createRequirementFlow(const QVariantMap &request) {
             auto flows = root["requirementFlows"].toArray();
             flows.append(flow);
             root["requirementFlows"] = flows;
-            root["version"] = 4;
+            root["version"] = qMax(4, root["version"].toInt());
             return true;
         }))
         return {};

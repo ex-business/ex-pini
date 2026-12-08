@@ -6,6 +6,23 @@
 #include <QScopeGuard>
 #include <QUuid>
 namespace exagent {
+QString ChatController::employeeConversation(const QString &binding) const {
+    // 员工聊天按任职工作区绑定复用，不能把某次任务的执行会话当作长期主会话。
+    for (const auto &session : m_sessions)
+        if (session.history.value("inputExtensions").toMap().value("employee-chat").toMap()
+                .value("binding").toString() == binding)
+            return session.id;
+    return {};
+}
+QVariantMap ChatController::employeeConversationOwners() const {
+    QVariantMap result;
+    for (const auto &session : m_sessions) {
+        const auto identity = session.history.value("inputExtensions").toMap().value("employee-chat").toMap();
+        if (!identity.isEmpty()) result.insert(session.id, QVariantMap{{"member", identity["member"]},
+            {"project", session.projectId}, {"binding", identity["binding"]}});
+    }
+    return result;
+}
 void ChatController::setTeamRuntime(QObject *value) {
     m_teamRuntime = value;
     if (value)

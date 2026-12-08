@@ -21,11 +21,11 @@ RowLayout {
         copiedTimer.restart()
     }
     spacing: 2
-    // 消息操作统一使用18px图形和32px命中区域，便于辨认与点击。
+    // 消息操作统一使用16px图形和32px命中区域，便于辨认与点击。
     component ReplyAction: Design.IconButton {
         implicitWidth: 32
         implicitHeight: 32
-        iconSize: 18
+        iconSize: 16
         iconColor: Design.Theme.secondary
     }
     ReplyAction {

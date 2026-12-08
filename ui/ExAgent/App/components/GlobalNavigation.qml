@@ -8,15 +8,19 @@ Item {
     required property ChatController chat
     required property WorkspaceController workspace
     required property Design.SessionConsoleWindow terminals
+    property var beforeNavigate: null
     readonly property int unread: notices.unread
+    readonly property NotificationCenter notificationCenter: notices
+    property string notificationError:""
     signal revealChat()
     signal revealFiles()
     signal activateHost()
     signal teamTargetRequested(var row)
+    signal inboxRequested()
     TeamDirectory { id: teams; projects: hub.chat.projects }
     NavigationGuard { id: guard }
     function begin(files: bool) { if (!guard.blocked(jumpDialog)) { teams.reload(); hub.activateHost(); jumpDialog.begin(files) } }
-    function showInbox() { if (!guard.blocked(inbox)) { hub.activateHost(); inbox.begin() } }
+    function showInbox() { if (!guard.blocked(inbox)) { notificationError=""; hub.activateHost(); hub.inboxRequested() } }
     function jump(row, source): bool {
         if (guard.blocked(source)) return false
         if (row.team) {
@@ -49,6 +53,16 @@ Item {
         }
         return true
     }
+    function choose(row, source, notification) {
+        if (beforeNavigate && !beforeNavigate(function() { hub.choose(row, source, notification); })) return;
+        if (jump(row, source)) {
+            notificationError=""
+            if (notification && hub.chat.projects.writable) notices.mark(row.id, true);
+            if (source) source.close();
+        } else if (notification) { notificationError=Design.UiText.get("通知目标当前不可用"); if (source) source.unavailable = true; }
+        else if (source.files) source.begin(true);
+        else source.refreshTargets();
+    }
     signal approvalRequested(string token)
     NotificationCenter {
         id: notices
@@ -79,20 +93,11 @@ Item {
         id: jumpDialog; chat: hub.chat; workspace: hub.workspace
         teamData: teams.data
         terminalRows: hub.terminals.activityRows; terminalTabs: hub.terminals.navigationTabs
-        onTargetChosen: row => {
-            if (hub.jump(row,jumpDialog)) close()
-            else if (files) begin(true)
-            else refreshTargets()
-        }
+        onTargetChosen: row => hub.choose(row, jumpDialog, false)
     }
     Design.NotificationInbox {
-        id: inbox; center: notices; writable: hub.chat.projects.writable
-        onVisit: entry => {
-            if (hub.jump(entry,inbox)) {
-                if (writable) notices.mark(entry.id,true)
-                close()
-            } else unavailable=true
-        }
+        id: inbox; center: notices; controller:hub.chat; writable: hub.chat.projects.writable
+        onVisit: entry => hub.choose(entry, inbox, true)
     }
     Shortcut { sequence: "Ctrl+P"; context: Qt.ApplicationShortcut; onActivated: hub.begin(true) }
     Shortcut { sequence: "Ctrl+J"; context: Qt.ApplicationShortcut; onActivated: hub.begin(false) }

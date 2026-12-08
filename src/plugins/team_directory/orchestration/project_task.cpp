@@ -90,7 +90,8 @@ bool organizeProjectTask(QJsonObject &root, const QJsonObject &input, QString *e
         found = true; break;
     }
     // 已验收版本的交付集合冻结；新增工作必须先产生新需求版本。
-    for(const auto &v:root["requirementFlows"].toArray()) {
+    // 只读可选集合不能使用非 const 下标，避免给旧账本插入 null 导致格式校验失败。
+    for(const auto &v:root.value("requirementFlows").toArray()) {
         const auto flow=v.toObject();
         if(flow["state"]==int(RequirementFlowState::Complete) && record.contains("requirement") && flow["requirement"]==record["requirement"] && flow["revision"]==record["requirementVersion"] &&
             (!previouslyLinked || priorRecord.isEmpty() || priorRecord["requirement"]!=record["requirement"] || priorRecord["requirementVersion"]!=record["requirementVersion"] || priorRecord["workflows"]!=record["workflows"] || priorRecord["current"]!=record["current"])) {

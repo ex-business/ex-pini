@@ -30,7 +30,8 @@ class TeamRuntime final : public QObject {
   public:
     explicit TeamRuntime(control::Host &host);
     QVariantMap data() const {
-        return m_data.toVariantMap();
+        // 界面绑定可能多次读取同一账本，复用已转换快照，避免每次深层转换全部历史。
+        return m_viewData;
     }
     QString error() const {
         return m_error;
@@ -45,6 +46,17 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE QVariantList employeeOverview(const QString &project = {},const QString &team = {});
     Q_INVOKABLE QVariantMap employeeTasks(const QString &member,const QString &project = {},const QString &before = {});
     Q_INVOKABLE QVariantMap employeeTaskDetails(const QString &member,const QString &task,const QString &after = {});
+    Q_INVOKABLE QVariantList employeeConversationContexts(const QString &member, const QString &project = {});
+    Q_INVOKABLE QVariantMap openEmployeeConversation(const QString &member, const QString &binding);
+    Q_INVOKABLE QVariantMap employeeNotificationContexts() const;
+    Q_INVOKABLE QStringList validateWorkflowGraph(const QVariantMap &graph) const;
+    Q_INVOKABLE QVariantMap workflowGraphTaskDetails(const QString &run, const QString &task);
+    Q_INVOKABLE QVariantMap workflowGraphRunDetails(const QString &id) const;
+    Q_INVOKABLE QVariantList workflowGraphRuns(const QString &project) const;
+    Q_INVOKABLE QString startWorkflowGraph(const QString &project, int version, const QString &goal);
+    Q_INVOKABLE bool workflowGraphAction(const QString &run, int operation, const QString &approvalToken = {});
+    Q_INVOKABLE QVariantMap workflowGraph(const QString &project) const;
+    Q_INVOKABLE bool saveWorkflowGraph(const QString &project, const QVariantMap &record, int expectedRevision);
     Q_INVOKABLE QVariantMap projectNodeDetails(const QString &release,const QString &task,const QString &after = {}) const;
     Q_INVOKABLE QVariantMap projectVersionDocument(const QString &release, const QString &task) const;
     Q_INVOKABLE void reload();
@@ -80,6 +92,7 @@ class TeamRuntime final : public QObject {
     QFutureWatcher<QString> m_outputWatcher;
     QList<QPair<QJsonObject,QString>> m_outputQueue;
     QSet<QString> m_outputSeen;
+    void pumpGraphRuns();
     void pumpRequirementFlows();
     bool queuePlan(QJsonObject &root,const QString &workflow,QString *error);
     bool addRequirementPlanning(QJsonObject &root,QJsonObject &flow,const QString &feedback,QString *error);
@@ -100,6 +113,7 @@ class TeamRuntime final : public QObject {
     bool saveTask(QJsonObject, int expectedState);
     QString preparePrompt(const QJsonObject &, const LocalAssignmentContext &, QString *error);
     bool input(const ChatSession &, int, QString &, QString *error);
+    bool employeeInput(const ChatSession &, int, QString &, QString *error);
     control::Host &m_host;
     TeamDirectory m_directory;
     RuntimeRepository m_store;
@@ -108,6 +122,7 @@ class TeamRuntime final : public QObject {
     QString m_versionError;
     QLockFile m_owner;
     QJsonObject m_data;
+    QVariantMap m_viewData;
     QString m_error;
     QTimer m_timer;
     LocalEndpointArbiter m_arbiter;

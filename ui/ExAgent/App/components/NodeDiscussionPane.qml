@@ -12,7 +12,8 @@ ColumnLayout {
     property var rows:[]
     property var messageIds:[]
     property var opened:({})
-    function syncIds(){const next=rows.filter(row=>section===2 || (section===0?(row.role===1 || row.role===2):(row.role===3 || row.role===4))).map(row=>row.id);if(JSON.stringify(messageIds)!==JSON.stringify(next))messageIds=next}
+    // 执行记录保留指令、回复与工具的上下文顺序；讨论页仍只筛选对话消息。
+    function syncIds(){const next=rows.filter(row=>section!==0 || row.role===1 || row.role===2).map(row=>row.id);if(JSON.stringify(messageIds)!==JSON.stringify(next))messageIds=next}
     onRowsChanged:syncIds()
     onSectionChanged:syncIds()
     function toggle(id){const next=Object.assign({},opened);next[id]=!next[id];opened=next}
@@ -56,31 +57,23 @@ ColumnLayout {
     Label {visible:!root.compact;Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get("仅显示本次执行的实际消息与操作，不代表模型内部思考。");color:Design.Theme.muted;font.pixelSize:12}
     ScrollView {
         id:scroll;Layout.fillWidth:true;Layout.fillHeight:true;contentWidth:availableWidth;clip:true
-        ColumnLayout {width:Math.min(scroll.availableWidth,root.compact?820:scroll.availableWidth);x:(scroll.availableWidth-width)/2;spacing:root.compact?24:20
+        ColumnLayout {width:Math.min(scroll.availableWidth,820);x:(scroll.availableWidth-width)/2;spacing:16
             Repeater {
                 model:root.messageIds
-                delegate:ColumnLayout {
-                    id:messageRow
+                delegate:Design.MessageFlowEntry {
+                    id: messageRow
                     required property string modelData
-                    readonly property var record:root.rows.find(row=>row.id===modelData) || ({})
-                    readonly property bool expanded:!!root.opened[modelData]
-                    Layout.fillWidth:true;spacing:8
-                    RowLayout {
-                        visible:!root.compact;Layout.fillWidth:true
-                        Label {text:(messageRow.record.role===2?(root.details.task?.member || root.details.task?.role || "")+" · ":"")+Design.UiText.get(messageRow.record.role===1?"任务指令":messageRow.record.role===2?"AI 回复":messageRow.record.role===3?"工具记录":"执行状态");color:Design.Theme.text;font.weight:Font.DemiBold}
-                        Item {Layout.fillWidth:true}
-                        Label {text:Qt.formatDateTime(new Date(messageRow.record.time),"MM-dd hh:mm:ss");color:Design.Theme.muted;font.pixelSize:11}
-                    }
-                    Label {visible:!root.compact && messageRow.record.role!==2 && !messageRow.expanded;Layout.fillWidth:true;text:messageRow.record.role===1?Design.UiText.get("查看本次任务的完整指令与上下文"):(messageRow.record.title || messageRow.record.text || "").replace(/\s+/g," ");textFormat:Text.PlainText;maximumLineCount:2;wrapMode:Text.Wrap;elide:Text.ElideRight;color:Design.Theme.secondary}
-                    Design.DialogAction {visible:messageRow.record.role!==2;Layout.maximumWidth:messageRow.width;clip:true;quiet:true;
-                        contentItem:Text {text:parent.text;textFormat:Text.PlainText;font:parent.font;color:Design.Theme.secondary;elide:Text.ElideRight;verticalAlignment:Text.AlignVCenter}
-                        text:root.compact?(messageRow.expanded?"⌄ ":"› ")+(messageRow.record.role===1?Design.UiText.get("任务指令"):(messageRow.record.title || messageRow.record.text || Design.UiText.get("执行记录")).replace(/\s+/g," ").slice(0,80)):Design.UiText.get(messageRow.expanded?"收起内容":"展开内容");onClicked:root.toggle(messageRow.modelData)}
-                    Design.ProjectTaskResult {visible:messageRow.record.role===2 || messageRow.expanded;Layout.fillWidth:true;controller:root.controller;source:messageRow.record.text || "";identity:root.taskId+":"+messageRow.record.id}
-                    Design.DialogAction {visible:messageRow.record.truncated===1;quiet:true;text:Design.UiText.get("内容较长，查看原执行会话");onClicked:root.executionRequested()}
-                    Rectangle {visible:!root.compact;Layout.fillWidth:true;implicitHeight:1;color:Design.Theme.border}
+                    record: root.rows.find(row => row.id === modelData) || ({})
+                    Layout.fillWidth: true
+                    controller: root.controller
+                    identity: root.taskId + ":" + modelData
+                    employee: root.details.task?.member || root.details.task?.role || ""
+                    expanded: !!root.opened[modelData]
+                    onToggleRequested: root.toggle(modelData)
+                    onExecutionRequested: root.executionRequested()
                 }
             }
-            Label {visible:!root.rows.filter(row => root.section===2 || (section===0?(row.role===1 || row.role===2):(row.role===3 || row.role===4))).length;text:Design.UiText.get("暂无此类记录");color:Design.Theme.secondary}
+            Label {visible:!root.messageIds.length;text:Design.UiText.get("暂无此类记录");color:Design.Theme.secondary}
             Design.DialogAction {visible:!!root.cursor;text:Design.UiText.get("加载更多记录");onClicked:root.more()}
             Label {visible:!!root.failure;Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.error(root.failure);color:Design.Theme.warning}
         }

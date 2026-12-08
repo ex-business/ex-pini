@@ -11,7 +11,7 @@ ColumnLayout {
     spacing: 4
     RowLayout {
         Layout.fillWidth: true; Layout.leftMargin: 10; Layout.rightMargin: 10; spacing: 6
-        Text { Layout.fillWidth: true; text: root.document ? Design.UiText.get(root.document.state===EditorDocument.Conflict?"磁盘版本已变化":root.document.state===EditorDocument.Modified?"未保存":"已保存") : ""; color: Design.Theme.secondary; font.pixelSize: 11 }
+        Text { Layout.fillWidth: true; text: root.document ? Design.UiText.get(root.document.state===EditorDocument.Conflict?"磁盘版本已变化":root.document.state===EditorDocument.Modified?"未保存":"已保存") : ""; color: Design.Theme.secondary; font.pixelSize: 12 }
         Design.IconButton { iconName: "back"; tooltip: Design.UiText.get("撤销"); enabled: !!root.document && root.document.undoAvailable && !root.busy; onClicked: root.document.undo() }
         Design.IconButton { iconName: "right"; tooltip: Design.UiText.get("重做"); enabled: !!root.document && root.document.redoAvailable && !root.busy; onClicked: root.document.redo() }
         Design.IconButton { iconName: "refresh"; tooltip: Design.UiText.get("重新载入"); enabled: !!root.document && !root.busy; onClicked: { if(root.document.state===EditorDocument.Clean)root.document.reload();else root.confirm(false) } }

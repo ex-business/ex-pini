@@ -22,7 +22,7 @@ Rectangle {
     signal openWorkspaceRequested()
     property bool canOpenWorkspace: true
     signal menuRequested()
-    implicitHeight: 38
+    implicitHeight: 36
     color: Design.Theme.sidebar
     Design.TitleBarDragArea {
         anchors.fill: parent

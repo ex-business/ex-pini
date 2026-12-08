@@ -8,6 +8,7 @@ import ExAgent.App as Design
 Design.WorkbenchDialog {
     id: panel
     required property NotificationCenter center
+    required property ChatController controller
     required property bool writable
     signal visit(var entry)
     property bool unavailable: false
@@ -24,32 +25,10 @@ Design.WorkbenchDialog {
             Design.DialogAction { text: Design.UiText.get("通知设置"); primary: panel.settingsPage; onClicked: panel.settingsPage=true }
         }
         Label { visible: panel.unavailable; text: Design.UiText.get("通知目标当前不可用"); color: Design.Theme.warning }
-        ListView {
-            id: list; visible: !panel.settingsPage; Layout.fillWidth: true; Layout.fillHeight: true
-            clip: true; reuseItems: true; model: panel.center.entries
-            ScrollBar.vertical: ScrollBar {}
-            Label { anchors.centerIn: parent; visible: !list.count; text: Design.UiText.get("暂无通知"); color: Design.Theme.secondary }
-            delegate: RowLayout {
-                id: row
-                required property var modelData
-                width: list.width; spacing: 4
-                ItemDelegate {
-                    id: noticeAction
-                    Layout.fillWidth: true; Layout.minimumWidth: 0
-                    Accessible.name: row.modelData.title
-                    background: Rectangle { radius: 6; color: noticeAction.hovered || noticeAction.visualFocus ? Design.Theme.hover : "transparent" }
-                    contentItem: ColumnLayout {
-                        Label { text: row.modelData.title; textFormat: Text.PlainText; elide: Text.ElideRight; Layout.fillWidth: true; font.bold: !row.modelData.read }
-                        Label { text: Design.UiText.get(["","等待处理","已完成","执行失败","已停止","结果待核对"][row.modelData.category] || "活动") + "  ·  " + Qt.formatDateTime(new Date(row.modelData.time),"MM-dd hh:mm"); font.pixelSize: 11; color: Design.Theme.secondary }
-                    }
-                    onClicked: panel.visit(row.modelData)
-                }
-                Design.IconButton {
-                    iconName: row.modelData.read ? "bell" : "check"; enabled: panel.writable
-                    tooltip: Design.UiText.get(row.modelData.read ? "标为未读" : "标为已读")
-                    onClicked: panel.center.mark(row.modelData.id,!row.modelData.read)
-                }
-            }
+        Design.NotificationFeed {
+            visible:!panel.settingsPage;Layout.fillWidth:true;Layout.fillHeight:true
+            center:panel.center;controller:panel.controller;writable:panel.writable
+            onVisit:entry=>panel.visit(entry)
         }
         ColumnLayout {
             visible: panel.settingsPage; Layout.fillWidth: true; Layout.fillHeight: true

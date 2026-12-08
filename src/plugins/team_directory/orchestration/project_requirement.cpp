@@ -15,7 +15,7 @@ bool integer(const QJsonValue &v, int low, int high) {
 }
 }
 bool validRequirements(const QJsonObject &root) {
-    if (root.contains("requirements") && ((root["version"] != 3 && root["version"] != 4) || !root["requirements"].isArray() || root["requirements"].toArray().size() > 256)) return false;
+    if (root.contains("requirements") && ((root["version"] != 3 && root["version"] != 4 && root["version"] != 5) || !root["requirements"].isArray() || root["requirements"].toArray().size() > 256)) return false;
     QMap<QString, QJsonObject> parents;
     for (const auto &v : root["requirements"].toArray()) {
         const auto r = v.toObject();

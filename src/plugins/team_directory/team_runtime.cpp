@@ -25,6 +25,10 @@ TeamRuntime::TeamRuntime(control::Host &host)
         "micro-team", this, [this](const ChatSession &s, int channel, QString &prompt, QString *error) {
             return input(s, channel, prompt, error);
         });
+    host.chat.agent()->registerInputPolicy(
+        "employee-chat", this, [this](const ChatSession &s, int channel, QString &prompt, QString *error) {
+            return employeeInput(s, channel, prompt, error);
+        });
     connect(&m_outputWatcher, &QFutureWatcher<QString>::finished, this, [this] {
         const auto error=m_outputWatcher.result();
         if(!error.isEmpty()) {
@@ -52,6 +56,7 @@ void TeamRuntime::reload() {
         m_versionData = versions;
         m_versionError = versionError;
         m_data = data;
+        m_viewData = m_data.toVariantMap();
         m_error = error;
         emit changed();
     }
@@ -64,8 +69,10 @@ bool TeamRuntime::commit(const std::function<bool(QJsonObject &, QString *)> &ch
         return false;
     }
     const bool ok = m_store.update(change, &m_error);
-    if (ok)
+    if (ok) {
         m_data = m_store.read(&m_error);
+        m_viewData = m_data.toVariantMap();
+    }
     emit changed();
     return ok;
 }

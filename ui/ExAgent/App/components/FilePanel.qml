@@ -148,7 +148,7 @@ Rectangle {
             Layout.fillWidth: true; Layout.leftMargin: 14; Layout.rightMargin: 14
             text: Design.UiText.get("当前文件") + " · " + root.workspace.activePath
             textFormat: Text.PlainText; elide: Text.ElideMiddle
-            color: Design.Theme.secondary; font.pixelSize: 11
+            color: Design.Theme.secondary; font.pixelSize: 12
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
         RowLayout {
@@ -216,7 +216,7 @@ Rectangle {
                 HoverHandler { cursorShape: Qt.PointingHandCursor }
                 required property var modelData
                 width: files.width
-                height: filter.text.length === 0 || modelData.name.toLowerCase().includes(filter.text.toLowerCase()) ? 29 : 0
+                height: filter.text.length === 0 || modelData.name.toLowerCase().includes(filter.text.toLowerCase()) ? 32 : 0
                 visible: height > 0
                 leftPadding: 10
                 Accessible.name: (modelData.directory ? "文件夹 " : "预览文件 ") + modelData.path
@@ -228,11 +228,11 @@ Rectangle {
                 background: Rectangle { radius: 5; color: entry.modelData.path === root.locatedPath || entry.modelData.path === root.workspace.activePath ? Design.Theme.selected : entry.hovered ? Design.Theme.hover : "transparent" }
                 contentItem: RowLayout {
                     spacing: 6
-                    Design.Icon { name: entry.modelData.directory ? entry.modelData.expanded ? "down" : "right" : "file"; implicitWidth: 13; implicitHeight: 13 }
-                    Text { text: entry.modelData.name; textFormat: Text.PlainText; Layout.fillWidth: true; elide: Text.ElideMiddle; font.pixelSize: 12; color: Design.Theme.text }
+                    Design.Icon { name: entry.modelData.directory ? entry.modelData.expanded ? "down" : "right" : "file"; implicitWidth: 16; implicitHeight: 16 }
+                    Text { text: entry.modelData.name; textFormat: Text.PlainText; Layout.fillWidth: true; elide: Text.ElideMiddle; font.pixelSize: 13; color: Design.Theme.text }
                     Design.IconButton {
                         visible: !entry.modelData.directory && (entry.hovered || entry.activeFocus || activeFocus || root.locatedPath === entry.modelData.path)
-                        implicitWidth: 26; implicitHeight: 26; iconSize: 14
+                        implicitWidth: 32; implicitHeight: 32; iconSize: 16
                         iconName: "branch"; tooltip: Design.UiText.get("查看文件差异")
                         onClicked: {
                             gitDialog.open()

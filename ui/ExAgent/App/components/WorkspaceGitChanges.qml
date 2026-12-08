@@ -143,14 +143,14 @@ FocusScope {
                         elide: Text.ElideMiddle
                         color: Design.Theme.text
                     }
-                    Label { Layout.rightMargin: 4; text: root.areaName(entry.modelData.area); color: Design.Theme.secondary; font.pixelSize: 11 }
+                    Label { Layout.rightMargin: 4; text: root.areaName(entry.modelData.area); color: Design.Theme.secondary; font.pixelSize: 12 }
                     Design.IconButton {
                         readonly property bool staged: entry.modelData.area === GitChanges.Index
                         visible: actionBar.visible && git.branch.length > 0 && entry.modelData.area !== GitChanges.Conflict
                         enabled: !actionBar.busy
                         iconName: staged ? "minus" : "plus"
                         tooltip: Design.UiText.get(staged ? "撤销暂存" : "暂存文件") + " · " + entry.modelData.path
-                        implicitWidth: 28; implicitHeight: 28; iconSize: 15
+                        implicitWidth: 32; implicitHeight: 32; iconSize: 16
                         onClicked: actionBar.stageFile(entry.modelData.path, staged)
                     }
                 }
@@ -197,19 +197,21 @@ FocusScope {
                 readonly property var anchor: git.fileEvidence.snapshot ? git.anchorAt(index) : ({})
                 readonly property bool annotatable: root.writable && root.chat.workspacePath === root.gitFolder && !!anchor.snapshot
                 readonly property bool matched: !!root.origin.messageId && annotatable && (!anchor.oldLine || !anchor.newLine)
-                leftPadding: annotatable ? 30 : 10
+                // 行内动作与行高一起扩展，避免32px点击区覆盖相邻代码行。
+                height: annotatable ? Math.max(32, implicitHeight) : implicitHeight
+                leftPadding: annotatable ? 38 : 10
                 Design.IconButton {
                     visible: diffLine.annotatable
                     anchors.left: parent.left
-                    implicitWidth: 26; implicitHeight: 20; iconSize: 12
+                    implicitWidth: 32; implicitHeight: 32; iconSize: 16
                     iconName: diffLine.matched ? "activity" : "plus"
                     iconColor: diffLine.matched ? Design.Theme.accent : Design.Theme.secondary
                     tooltip: Design.UiText.get("行级批注") + (diffLine.matched ? " · " + Design.UiText.get("匹配 Codex 文件改动") : "")
                     onClicked: review.showLine(git.anchorAt(diffLine.index))
                 }
                 rightPadding: 10
-                topPadding: 2
-                bottomPadding: 2
+                topPadding: annotatable ? 8 : 2
+                bottomPadding: annotatable ? 8 : 2
                 text: modelData
                 textFormat: TextEdit.PlainText
                 readOnly: true

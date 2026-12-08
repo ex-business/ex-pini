@@ -1,0 +1,429 @@
+#include "graph_execution.h"
+#include <QDateTime>
+#include <QJsonDocument>
+#include <QRegularExpression>
+#include <QSet>
+#include <QUuid>
+#include <cmath>
+#include <functional>
+namespace exagent::teams::orchestration {
+namespace {
+bool integer(const QJsonValue &v, int low, int high) {
+  return v.isDouble() && std::isfinite(v.toDouble()) &&
+         v.toDouble() == v.toInt(-1) && v.toInt() >= low && v.toInt() <= high;
+}
+bool bounded(const QJsonValue &v, int max, bool empty = false) {
+  return v.isString() && (empty || !v.toString().trimmed().isEmpty()) &&
+         v.toString().size() <= max && !v.toString().contains(QChar::Null);
+}
+bool uuid(const QJsonValue &v) {
+  return v.isString() && !QUuid(v.toString()).isNull();
+}
+bool ruleObject(const QString &text, QJsonObject *out) {
+  QJsonParseError error;
+  const auto doc = QJsonDocument::fromJson(text.toUtf8(), &error);
+  if (error.error != QJsonParseError::NoError || !doc.isObject())
+    return false;
+  const auto r = doc.object();
+  static const QRegularExpression field(
+      "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*){0,7}$");
+  if (r.size() != 3 || !r.contains("field") || !r.contains("op") ||
+      !r.contains("value") || !bounded(r["field"], 128) ||
+      !field.match(r["field"].toString()).hasMatch() || !integer(r["op"], 1, 6))
+    return false;
+  if (!r["value"].isBool() && !r["value"].isDouble() && !r["value"].isNull() &&
+      !bounded(r["value"], 256, true))
+    return false;
+  if (r["op"].toInt() > 2 && !r["value"].isDouble())
+    return false;
+  *out = r;
+  return true;
+}
+} // namespace
+QStringList validateExecutionGraph(const QJsonObject &graph) {
+  QStringList errors;
+  const auto nodes = graph["nodes"].toArray(), edges = graph["edges"].toArray();
+  if (graph["version"] != 1 || !graph["nodes"].isArray() ||
+      !graph["edges"].isArray() || nodes.isEmpty() || nodes.size() > 128 ||
+      edges.size() > 512)
+    return {QStringLiteral("流程格式无效或超过节点/连接上限。")};
+  QHash<QString, QJsonObject> byId;
+  QHash<QString, QJsonArray> exits;
+  QSet<QString> incoming, links;
+  for (const auto &v : nodes) {
+    const auto n = v.toObject();
+    const auto id = n["id"].toString();
+    if (!bounded(n["id"], 100) || byId.contains(id) ||
+        !bounded(n["name"], 120) || !integer(n["kind"], 1, 6) ||
+        !integer(n["limit"], 1, 100))
+      errors << QStringLiteral("节点标识、名称、类型或循环上限无效。");
+    if (n["kind"] == 1 && !uuid(n["employee"]))
+      errors << n["name"].toString() + QStringLiteral("：需要配置数字员工。");
+    if (n.contains("prompt") && !bounded(n["prompt"], 4096, true))
+      errors << QStringLiteral("节点任务说明超过4096字符。");
+    byId.insert(id, n);
+  }
+  for (const auto &v : edges) {
+    const auto e = v.toObject();
+    const auto from = e["from"].toString(), to = e["to"].toString();
+    if (!byId.contains(from) || !byId.contains(to) || from == to ||
+        links.contains(from + "\n" + to) || !bounded(e["label"], 1024, true))
+      errors << QStringLiteral("连接目标、条件或重复连接无效。");
+    links.insert(from + "\n" + to);
+    incoming.insert(to);
+    exits[from].append(e);
+  }
+  if (!errors.isEmpty()) {
+    errors.removeDuplicates();
+    return errors;
+  }
+  QStringList starts;
+  bool end = false;
+  for (const auto &v : nodes) {
+    const auto n = v.toObject();
+    const auto id = n["id"].toString();
+    const int k = n["kind"].toInt();
+    const auto out = exits[id];
+    if (!incoming.contains(id))
+      starts << id;
+    if (k == 6) {
+      end = true;
+      if (!out.isEmpty())
+        errors << QStringLiteral("结束节点不能再连接后续节点。");
+    } else if (out.isEmpty())
+      errors << n["name"].toString() + QStringLiteral("：缺少输出连接。");
+    if ((k == 1 || k == 5) && out.size() != 1)
+      errors << n["name"].toString() +
+                    QStringLiteral(
+                        "：需要一条输出连接，多路请使用分支或并行节点。");
+    if (k == 2) {
+      int fallback = 0;
+      QSet<QString> rules;
+      for (const auto &link : out) {
+        const auto label = link.toObject()["label"].toString();
+        QJsonObject rule;
+        if (label == "default")
+          ++fallback;
+        else if (!ruleObject(label, &rule) || rules.contains(label))
+          errors << QStringLiteral(
+              "分支条件须为唯一的 field/op/value JSON 规则。");
+        rules.insert(label);
+      }
+      if (fallback != 1 || out.size() < 2)
+        errors << QStringLiteral(
+            "条件分支至少两路，且必须有一条 default 默认分支。");
+    }
+    if (k == 3 &&
+        (out.size() < 2 || out.size() > 16 || !bounded(n["join"], 100) ||
+         !byId.contains(n["join"].toString()) || n["join"] == id))
+      errors << QStringLiteral("并行节点需要2至16路，以及明确的汇合节点。");
+    if (k == 4) {
+      QSet<QString> labels;
+      for (const auto &link : out)
+        labels.insert(link.toObject()["label"].toString());
+      if (out.size() != 2 || labels != QSet<QString>{"body", "done"})
+        errors << QStringLiteral(
+            "循环节点需要 body 循环体和 done 完成两路连接。");
+    }
+  }
+  if (starts.size() != 1 || !end)
+    errors << QStringLiteral("流程需要唯一入口及结束节点。");
+  QSet<QString> visited, visiting;
+  std::function<void(QString)> cycle = [&](QString id) {
+    if (byId[id]["kind"] == 4)
+      return;
+    if (visiting.contains(id)) {
+      errors << QStringLiteral("普通节点不能形成隐式循环，请经过循环节点。");
+      return;
+    }
+    if (visited.contains(id))
+      return;
+    visiting.insert(id);
+    for (const auto &e : exits[id])
+      cycle(e.toObject()["to"].toString());
+    visiting.remove(id);
+    visited.insert(id);
+  };
+  for (auto it = byId.begin(); it != byId.end(); ++it)
+    cycle(it.key());
+  std::function<void(QString, QSet<QString> &)> reach =
+      [&](QString id, QSet<QString> &seen) {
+        if (seen.contains(id))
+          return;
+        seen.insert(id);
+        for (const auto &e : exits[id])
+          reach(e.toObject()["to"].toString(), seen);
+      };
+  if (starts.size() == 1) {
+    QSet<QString> seen;
+    reach(starts.first(), seen);
+    if (seen.size() != byId.size())
+      errors << QStringLiteral("存在入口不可达的节点。");
+  }
+  for (const auto &v : nodes) {
+    const auto n = v.toObject();
+    if (n["kind"] != 3)
+      continue;
+    for (const auto &e : exits[n["id"].toString()]) {
+      QSet<QString> seen;
+      reach(e.toObject()["to"].toString(), seen);
+      if (!seen.contains(n["join"].toString()))
+        errors << QStringLiteral("每条并行分支都必须能够到达指定汇合节点。");
+    }
+  }
+  // 每条循环体路径必须回到本循环，所有并行分支必须经过汇合点；嵌套循环按其 done
+  // 出口继续证明。
+  auto allReach = [&](const QString &start, const QString &stop) {
+    QHash<QString, bool> memo;
+    QSet<QString> visiting;
+    std::function<bool(QString)> walk = [&](QString id) {
+      if (id == stop)
+        return true;
+      if (memo.contains(id))
+        return memo[id];
+      if (visiting.contains(id))
+        return false;
+      visiting.insert(id);
+      const auto n = byId.value(id);
+      auto out = exits.value(id);
+      bool ok = !out.isEmpty();
+      if (n["kind"] == 4) {
+        QJsonArray done;
+        for (const auto &e : out)
+          if (e.toObject()["label"] == "done")
+            done.append(e);
+        out = done;
+        ok = !out.isEmpty();
+      }
+      for (const auto &e : out)
+        if (!walk(e.toObject()["to"].toString()))
+          ok = false;
+      visiting.remove(id);
+      memo[id] = ok;
+      return ok;
+    };
+    return walk(start);
+  };
+  for (const auto &v : nodes) {
+    const auto n = v.toObject();
+    const auto id = n["id"].toString();
+    if (n["kind"] == 4)
+      for (const auto &ev : exits[id]) {
+        const auto e = ev.toObject();
+        if (e["label"] == "body" && !allReach(e["to"].toString(), id))
+          errors << QStringLiteral(
+              "循环体的每条路径都必须返回当前循环节点，不能提前结束。");
+        if (e["label"] == "done") {
+          // 外层循环下一轮可重新进入本循环；检查本轮返回时，只沿其他循环的 done
+          // 出口。
+          QSet<QString> seen;
+          std::function<bool(QString)> returns = [&](QString cursor) {
+            if (cursor == id)
+              return true;
+            if (seen.contains(cursor))
+              return false;
+            seen.insert(cursor);
+            for (const auto &link : exits[cursor]) {
+              const auto edge = link.toObject();
+              if (byId[cursor]["kind"] == 4 && edge["label"] != "done")
+                continue;
+              if (returns(edge["to"].toString()))
+                return true;
+            }
+            return false;
+          };
+          if (returns(e["to"].toString()))
+            errors << QStringLiteral("循环完成出口不能返回本循环。");
+        }
+      }
+    if (n["kind"] == 3)
+      for (const auto &ev : exits[id])
+        if (!allReach(ev.toObject()["to"].toString(), n["join"].toString()))
+          errors << QStringLiteral(
+              "并行分支的每条路径都必须经过指定汇合节点。");
+  }
+  errors.removeDuplicates();
+  return errors;
+}
+QJsonObject graphOutput(const QString &result, QString *error) {
+  auto bytes = result.trimmed();
+  if (bytes.startsWith("```json\n") && bytes.endsWith("```"))
+    bytes = bytes.mid(8, bytes.size() - 11).trimmed();
+  QJsonParseError parse;
+  const auto doc = QJsonDocument::fromJson(bytes.toUtf8(), &parse);
+  if (parse.error != QJsonParseError::NoError || !doc.isObject()) {
+    *error = QStringLiteral(
+        "条件分支需要前序任务返回 JSON 对象，未擅自猜测或执行文本。");
+    return {};
+  }
+  return doc.object();
+}
+bool graphCondition(const QString &text, const QJsonObject &output,
+                    bool *matches, QString *error) {
+  QJsonObject r;
+  if (!ruleObject(text, &r)) {
+    *error = QStringLiteral("分支规则格式无效。");
+    return false;
+  }
+  QJsonValue actual(output);
+  for (const auto &part : r["field"].toString().split('.')) {
+    if (!actual.isObject() || !actual.toObject().contains(part)) {
+      *matches = false;
+      return true;
+    }
+    actual = actual.toObject()[part];
+  }
+  const auto expected = r["value"];
+  switch (r["op"].toInt()) {
+  case 1:
+    *matches = actual == expected;
+    break;
+  case 2:
+    *matches = actual != expected;
+    break;
+  default:
+    if (!actual.isDouble()) {
+      *matches = false;
+      break;
+    }
+    const auto a = actual.toDouble(), b = expected.toDouble();
+    const int op = r["op"].toInt();
+    *matches = op == 3 ? a >= b : op == 4 ? a > b : op == 5 ? a <= b : a < b;
+  }
+  return true;
+}
+bool validGraphRuns(const QJsonObject &root) {
+  if (!root.contains("graphRuns"))
+    return true;
+  if (root["version"] != 5 || !root["graphRuns"].isArray() ||
+      root["graphRuns"].toArray().size() > 64)
+    return false;
+  QSet<QString> ids;
+  QHash<QString, QJsonObject> tasks, bindings;
+  for (const auto &v : root["tasks"].toArray())
+    tasks.insert(v.toObject()["id"].toString(), v.toObject());
+  for (const auto &v : root["bindings"].toArray())
+    bindings.insert(v.toObject()["id"].toString(), v.toObject());
+  for (const auto &v : root["graphRuns"].toArray()) {
+    const auto r = v.toObject();
+    const auto id = r["id"].toString();
+    if (!uuid(r["id"]) || ids.contains(id) || !bounded(r["project"], 128) ||
+        !uuid(r["team"]) || !bounded(r["goal"], 4096) ||
+        !integer(r["state"], 1, 7) || r["state"] == 3 ||
+        !integer(r["version"], 1, 30) || !bounded(r["detail"], 4096, true) ||
+        !validateExecutionGraph(r["graph"].toObject()).isEmpty() ||
+        !r["tokens"].isArray() || r["tokens"].toArray().size() > 128 ||
+        !r["history"].isArray() || r["history"].toArray().size() > 512 ||
+        !r["forks"].isObject() || r["forks"].toObject().size() > 128 ||
+        !r["bindings"].isObject() || !r["snapshots"].isObject())
+      return false;
+    const QSet<QString> fields{"id",      "project",   "team",     "version",
+                               "goal",    "graph",     "bindings", "snapshots",
+                               "state",   "detail",    "tokens",   "forks",
+                               "history", "createdAt", "updatedAt"};
+    if (r.size() != fields.size())
+      return false;
+    for (auto it = r.begin(); it != r.end(); ++it)
+      if (!fields.contains(it.key()))
+        return false;
+    if (!QDateTime::fromString(r["createdAt"].toString(), Qt::ISODateWithMs)
+             .isValid() ||
+        !QDateTime::fromString(r["updatedAt"].toString(), Qt::ISODateWithMs)
+             .isValid())
+      return false;
+    ids.insert(id);
+    QSet<QString> nodes, tokenIds;
+    for (const auto &n : r["graph"].toObject()["nodes"].toArray())
+      nodes.insert(n.toObject()["id"].toString());
+    const auto routes = r["bindings"].toObject();
+    for (auto it = routes.begin(); it != routes.end(); ++it) {
+      const auto b = bindings.value(it.value().toString());
+      if (!nodes.contains(it.key()) || b.isEmpty() ||
+          b["project"] != r["project"])
+        return false;
+    }
+    for (const auto &item : r["tokens"].toArray()) {
+      const auto t = item.toObject();
+      const auto task = tasks.value(t["task"].toString());
+      if (!uuid(t["id"]) || tokenIds.contains(t["id"].toString()) ||
+          !nodes.contains(t["node"].toString()) || !integer(t["state"], 0, 4) ||
+          !t["frames"].isArray() || t["frames"].toArray().size() > 16 ||
+          !t["loops"].isObject() || t["loops"].toObject().size() > 128 ||
+          !t["context"].isArray() || t["context"].toArray().size() > 64 ||
+          !bounded(t["task"], 128, true))
+        return false;
+      tokenIds.insert(t["id"].toString());
+      if (!t["task"].toString().isEmpty() &&
+          (task.isEmpty() || task["workflow"] != r["id"] ||
+           task["project"] != r["project"] || task["team"] != r["team"]))
+        return false;
+      for (const auto &dep : t["context"].toArray()) {
+        const auto prior = tasks.value(dep.toString());
+        if (prior.isEmpty() || prior["workflow"] != r["id"])
+          return false;
+      }
+      const auto loops = t["loops"].toObject();
+      for (auto it = loops.begin(); it != loops.end(); ++it)
+        if (!nodes.contains(it.key()) || !integer(it.value(), 0, 100))
+          return false;
+    }
+    const auto forks = r["forks"].toObject();
+    for (auto it = forks.begin(); it != forks.end(); ++it) {
+      const auto f = it.value().toObject();
+      if (QUuid(it.key()).isNull() || f.size() != 5 ||
+          !tokenIds.contains(f["parent"].toString()) ||
+          !nodes.contains(f["join"].toString()) ||
+          !integer(f["expected"], 2, 16) || !integer(f["state"], 0, 1) ||
+          !f["arrived"].isObject())
+        return false;
+      const auto arrived = f["arrived"].toObject();
+      if (arrived.size() > f["expected"].toInt())
+        return false;
+      for (auto a = arrived.begin(); a != arrived.end(); ++a) {
+        bool ok = false;
+        const int b = a.key().toInt(&ok);
+        if (!ok || QString::number(b) != a.key() || b < 0 ||
+            b >= f["expected"].toInt() || !a.value().isArray() ||
+            a.value().toArray().size() > 64)
+          return false;
+        for (const auto &task : a.value().toArray())
+          if (tasks.value(task.toString())["workflow"] != r["id"])
+            return false;
+      }
+    }
+    for (const auto &item : r["tokens"].toArray()) {
+      const auto t = item.toObject();
+      if (t.size() != 7 || (t["state"] == 1 && t["task"].toString().isEmpty()))
+        return false;
+      for (const auto &value : t["frames"].toArray()) {
+        const auto frame = value.toObject();
+        const auto fork = forks[frame["id"].toString()].toObject();
+        if (frame.size() != 2 || fork.isEmpty() ||
+            !integer(frame["branch"], 0, fork["expected"].toInt() - 1))
+          return false;
+      }
+    }
+    const auto snapshots = r["snapshots"].toObject();
+    if (snapshots.size() != routes.size())
+      return false;
+    for (const auto &nv : r["graph"].toObject()["nodes"].toArray()) {
+      const auto n = nv.toObject();
+      if (n["kind"] != 1)
+        continue;
+      const auto s = snapshots[n["id"].toString()].toObject();
+      if (!routes.contains(n["id"].toString()) ||
+          s["member"] != n["employee"] || s["team"] != r["team"] ||
+          !integer(s["revision"], 1, 1000000000) ||
+          !bounded(s["adapter"], 128) || !bounded(s["model"], 128))
+        return false;
+    }
+    for (const auto &event : r["history"].toArray()) {
+      const auto e = event.toObject();
+      if (!nodes.contains(e["node"].toString()) || !integer(e["state"], 0, 7) ||
+          !bounded(e["at"], 64) || !bounded(e["task"], 128, true))
+        return false;
+    }
+  }
+  return true;
+}
+} // namespace exagent::teams::orchestration

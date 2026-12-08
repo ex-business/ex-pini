@@ -147,6 +147,9 @@ QString TeamRuntime::createTask(const QVariantMap &request) {
     if (!commit([&](QJsonObject &root, QString *error) {
             // 已保存计划的步骤集合固定，不能经单项入口暗中追加未预览工作。
             const auto workflow = request.value("run").toString();
+            if (!workflow.isEmpty() && !find(root,"graphRuns",workflow).isEmpty()) {
+                *error=QStringLiteral("此批次由流程图管理，不能从单项入口追加任务。");return false;
+            }
             if (!workflow.isEmpty())
                 for (const auto &v : root["tasks"].toArray()) {
                     const auto prior = v.toObject();

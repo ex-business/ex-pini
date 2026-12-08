@@ -1,4 +1,5 @@
 #include "runtime_repository.h"
+#include "orchestration/graph_execution.h"
 #include "orchestration/plan_contract.h"
 #include "orchestration/project_task.h"
 #include "orchestration/project_requirement.h"
@@ -65,13 +66,13 @@ QByteArray fileStamp(QFile &file,const QString &path,bool *ok) {
 #endif
 }
 bool valid(const QJsonObject &root) {
-    const QSet<QString> allowed{"version","revision","bindings","tasks","messages","replanning","workflowControls","projectTasks","requirements","requirementFlows"};
+    const QSet<QString> allowed{"version","revision","bindings","tasks","messages","replanning","workflowControls","projectTasks","requirements","requirementFlows","graphRuns"};
     for(auto it=root.begin();it!=root.end();++it) if(!allowed.contains(it.key())) return false;
-    if (root.size() < 5 || root.size() > 10 || (root["version"] != 1 && root["version"] != 2 && root["version"] != 3 && root["version"] != 4) || !root["revision"].isDouble() ||
+    if (root.size() < 5 || root.size() > 11 || (root["version"] != 1 && root["version"] != 2 && root["version"] != 3 && root["version"] != 4 && root["version"] != 5) || !root["revision"].isDouble() ||
         root["revision"].toDouble() != root["revision"].toInt(-1) || root["revision"].toInt() < 0)
         return false;
     // 新版读取旧账本；任务归属写入后显式升级格式，旧程序拒绝读取而非丢弃新字段。
-    if (root.contains("projectTasks") && root["version"] != 2 && root["version"] != 3 && root["version"] != 4) return false;
+    if (root.contains("projectTasks") && root["version"] != 2 && root["version"] != 3 && root["version"] != 4 && root["version"] != 5) return false;
     for (const auto &collection : {"bindings", "tasks", "messages"}) {
         if (!root[collection].isArray() || root[collection].toArray().size() > 2048)
             return false;
@@ -212,7 +213,7 @@ bool valid(const QJsonObject &root) {
             b.isEmpty() || a["project"] != r["project"] || b["project"] != r["project"])
             return false;
     }
-    return orchestration::validRequirementFlows(root) && orchestration::validRequirements(root) && orchestration::validReplanning(root) && orchestration::validWorkflowControls(root) && orchestration::validProjectTasks(root);
+    return orchestration::validGraphRuns(root) && orchestration::validRequirementFlows(root) && orchestration::validRequirements(root) && orchestration::validReplanning(root) && orchestration::validWorkflowControls(root) && orchestration::validProjectTasks(root);
 }
 } // namespace
 RuntimeRepository::RuntimeRepository(QString directory) : m_directory(std::move(directory)) {}

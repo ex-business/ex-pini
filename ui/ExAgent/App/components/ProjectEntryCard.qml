@@ -20,9 +20,9 @@ AbstractButton {
         ColumnLayout {
             Layout.fillWidth: true; spacing: 4
             Text { text: root.title; Layout.fillWidth: true; elide: Text.ElideRight; color: Design.Theme.text; font.pixelSize: 13; font.weight: Font.DemiBold }
-            Text { visible: !!root.detail; text: root.detail; Layout.fillWidth: true; elide: Text.ElideMiddle; color: Design.Theme.secondary; font.pixelSize: 11 }
+            Text { visible: !!root.detail; text: root.detail; Layout.fillWidth: true; elide: Text.ElideMiddle; color: Design.Theme.secondary; font.pixelSize: 12 }
         }
-        Text { visible: !!root.badge; text: root.badge; color: Design.Theme.secondary; font.pixelSize: 11 }
+        Text { visible: !!root.badge; text: root.badge; color: Design.Theme.secondary; font.pixelSize: 12 }
         Design.Icon { name: "right"; implicitWidth: 14; implicitHeight: 14 }
     }
 }

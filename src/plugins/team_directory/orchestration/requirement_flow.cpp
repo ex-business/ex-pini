@@ -116,7 +116,7 @@ QJsonArray requirementFlowWorkflows(const QJsonObject &flow) {
 bool validRequirementFlows(const QJsonObject &root) {
     if (!root.contains("requirementFlows"))
         return true;
-    if (root["version"] != 4 || !root["requirementFlows"].isArray() ||
+    if ((root["version"] != 4 && root["version"] != 5) || !root["requirementFlows"].isArray() ||
         root["requirementFlows"].toArray().size() > 64)
         return false;
     QSet<QString> ids, claimed, versions;

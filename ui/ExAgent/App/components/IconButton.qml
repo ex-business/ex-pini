@@ -8,7 +8,7 @@ AbstractButton {
     property string iconName: "plus"
     property string tooltip: ""
     property color iconColor: Design.Theme.secondary
-    property real iconSize: 17
+    property real iconSize: 16
     implicitWidth: Design.Theme.metrics.iconButtonSize
     implicitHeight: Design.Theme.metrics.iconButtonSize
     transform: Design.PressFeedback { button: root }

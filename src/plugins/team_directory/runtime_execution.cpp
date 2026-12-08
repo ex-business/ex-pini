@@ -268,6 +268,8 @@ void TeamRuntime::pump() {
     publishProjectDocuments();
     stopCancelledWorkflows();
     if (!m_error.isEmpty()) return;
+    pumpGraphRuns();
+    if(!m_error.isEmpty())return;
     pumpRequirementFlows();
     if(!m_error.isEmpty())return;
     pumpReplanning();

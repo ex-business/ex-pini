@@ -230,7 +230,7 @@ Rectangle {
             anchors.topMargin: 2; anchors.rightMargin: 6
             focusPolicy: Qt.StrongFocus
             visible: !root.detached
-            implicitWidth: 28; implicitHeight: 28
+            implicitWidth: 32; implicitHeight: 32
             iconName: "expand"; tooltip: "在独立窗口打开"
             onClicked: root.openInWindow()
         }

@@ -11,7 +11,7 @@ ColumnLayout {
     spacing: 7
     Label {
         Layout.fillWidth: true; text: root.heading; textFormat: Text.PlainText
-        font.pixelSize: 22; font.weight: Font.DemiBold; color: Design.Theme.text
+        font.pixelSize: 18; font.weight: Font.DemiBold; color: Design.Theme.text
         wrapMode: Text.Wrap; maximumLineCount: 2; elide: Text.ElideRight
         HoverHandler { id: titleHover }
         ToolTip.visible: titleHover.hovered; ToolTip.text: root.heading; ToolTip.delay: 500

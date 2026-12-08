@@ -12,6 +12,7 @@ RowLayout {
     signal settingsRequested()
     signal profilesRequested()
     property bool hasText: false
+    property bool textSendButton: false
     property bool canPaste: false
     signal sendRequested()
     signal pasteRequested()
@@ -41,6 +42,7 @@ RowLayout {
     Item { Layout.fillWidth: true }
     Button {
         id: engineButton
+        visible:!root.textSendButton
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         Accessible.name: "会话执行设置"
         enabled: root.configurable && !root.agent.busy
@@ -56,6 +58,7 @@ RowLayout {
     }
 
     Design.SendButton {
+        textual:root.textSendButton
         running: root.agent.busy
         stopping: root.agent.stopping
         objectName: "sendMessage"

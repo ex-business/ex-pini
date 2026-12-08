@@ -8,6 +8,10 @@ ColumnLayout {
     id: board
     required property var controller
     property string selectedId: ""
+    property string selectedCardId: ""
+    property real viewportHeight: 800
+    readonly property var focusedCard: cards.find(t => t.id === selectedCardId && t.gate === 0) || cards.find(t => t.running && t.gate === 0) || cards.find(t => t.gate === 0) || ({})
+    signal employeeRequested(string member, string project, string task)
     property var rows: []
     property var options: []
     readonly property var selected: rows.find(r => r.id===selectedId) || ({})
@@ -43,7 +47,7 @@ ColumnLayout {
     }
     signal nodeRequested(string release,var record)
     function openCard(record) {
-        if(record.gate===0)nodeRequested(selectedId,record)
+        if(record.gate===0)selectedCardId=record.id
         else {inspect.taskId=record.id;inspect.open()}
     }
     function openExecution(record) {
@@ -53,7 +57,7 @@ ColumnLayout {
         else if(record.workflow)executionRequested(record.workflow,record.id)
     }
     onVisibleChanged:if(visible)refresh()
-    onSelectedIdChanged:{inspect.close();document.close();approvals.close();menu.close();deliver.close();hscroll.contentX=0}
+    onSelectedIdChanged:{inspect.close();document.close();approvals.close();menu.close();deliver.close();board.selectedCardId=""}
     Connections {
         target:board.controller
         function onWorkspaceChanged(){board.selectedId="";editor.close();board.refresh()}
@@ -96,26 +100,36 @@ ColumnLayout {
         actionText:Design.UiText.get(board.requirements.length?"新建版本":"查看项目需求")
         onActionRequested:board.requirements.length?editor.begin({}):board.requirementsRequested()
     }
-    // 固定六列，空列保留；窄窗口水平浏览，不将流程折成上下多排。
-    Flickable {
-        id:hscroll;visible:!!board.selected.id;Layout.fillWidth:true
-        implicitHeight:columns.height+12
-        contentWidth:Math.max(width,6*170+5*10);contentHeight:columns.height
-        flickableDirection:Flickable.HorizontalFlick;boundsBehavior:Flickable.StopAtBounds;clip:true
-        ScrollBar.horizontal:ScrollBar {policy:ScrollBar.AsNeeded}
-        Row {
-            id:columns;spacing:10
-            height:Math.max(260,...children.map(child => child.implicitHeight || 0))
-            Repeater {
-                model:["需求分析","任务分解","评审","开发实现","测试验证","验收"]
-                delegate:Design.VersionStageColumn {
-                    required property int index
-                    required property string modelData
-                    width:(hscroll.contentWidth-50)/6;height:columns.height
-                    heading:modelData;records:board.cards.filter(t => t.phase===index+1)
-                    onTaskRequested:record => board.openCard(record)
-                }
+    GridLayout {
+        visible: !!board.selected.id
+        Layout.fillWidth: true
+        columns: width < 820 ? 1 : 2
+        columnSpacing: 24; rowSpacing: 24
+        Design.WorkflowProgressPane {
+            Layout.preferredWidth: parent.columns === 1 ? parent.width : 280
+            Layout.minimumWidth: 200
+            Layout.maximumWidth: parent.columns === 1 ? parent.width : 320
+            Layout.fillWidth: parent.columns === 1
+            Layout.preferredHeight: parent.columns === 1 ? 300 : Math.max(600, board.viewportHeight - 170)
+            records: board.cards
+            selectedId: board.focusedCard.id || ""
+            onRecordRequested: record => board.openCard(record)
+        }
+        ColumnLayout {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 360
+            Design.NodeWorkbench {
+                Layout.fillWidth: true
+                visible: !!board.focusedCard.id
+                embedded: true
+                controller: board.controller
+                releaseId: board.selectedId
+                taskId: board.focusedCard.id || ""
+                viewportHeight: board.viewportHeight - 120
+                onEmployeeRequested: (member,project,task) => board.employeeRequested(member,project,task)
+                onExecutionRequested: (workflow,task) => board.executionRequested(workflow,task)
             }
+            Label { visible: !board.focusedCard.id; text: Design.UiText.get("选择节点查看文档、文件和 AI 讨论。"); color: Design.Theme.secondary; Layout.fillWidth: true; wrapMode: Text.Wrap }
         }
     }
     Label {visible:!!board.controller.teamRuntime?.versionError;Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.error(board.controller.teamRuntime?.versionError || "");color:Design.Theme.warning}

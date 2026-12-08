@@ -11,7 +11,88 @@ ScrollView {
     id: root
     required property ChatController controller
     signal employeeRequested(string member,string project,string task)
-    function inspectEmployeeTask(workflow,task){showRequirements=true;taskPane.inspectVersionExecution(workflow,task)}
+    function inspectEmployeeTask(workflow, task) { openExecution(workflow, task) }
+    function canNavigate(action) {
+        if (!workflowDesigner.visible && !(workflowDesigner.projectId && workflowDesigner.dirty)) return true;
+        workflowDesigner.requestLeave(action);
+        return false;
+    }
+    property var selectedRelease: ({})
+    function openNode(release, record) {
+        selectedRelease = controller.teamRuntime.projectVersionBoard(controller.currentProjectId).find(v => v.id === release) || ({});
+        selectedNode = ({release:release,id:record.id,phase:record.phase,title:record.title});
+    }
+    function openSection(section) {
+        if (!canNavigate(function() { root.openSection(section); })) return;
+        workspaceActive = false;
+        selectedNode = ({});
+        taskPane.selectedWorkflow = "";
+        taskPane.selectedRequirement = "";
+        showRequirements = section === 0;
+        showDeliverables = section === 2;
+        if(section===1 && !gallery && !group){
+            const releases=controller.teamRuntime.projectVersionBoard(controller.currentProjectId);
+            const runs=controller.teamRuntime.workflowGraphRuns(controller.currentProjectId);
+            if(!releases.length && runs.length)openDesigner(1,0,runs[0].id);
+        }
+    }
+    function showOverview() {
+        if (!canNavigate(function() { root.showOverview(); })) return;
+        workspaceActive = false;
+        selectedNode = ({});
+        showDeliverables = false;
+        showRequirements = true;
+        taskPane.selectedWorkflow = "";
+        taskPane.selectedRequirement = "";
+    }
+    function openRequirement(requirement, revision) {
+        if (!canNavigate(function() { root.openRequirement(requirement, revision); })) return;
+        workspaceActive = false;
+        selectedNode = ({});
+        showDeliverables = false;
+        showRequirements = true;
+        taskPane.selectedWorkflow = "";
+        taskPane.selectedRequirement = requirement;
+        if (revision !== undefined) taskPane.selectedRequirementRevision = revision;
+    }
+    function openExecution(workflow, task) {
+        const generic=controller.teamRuntime.workflowGraphRunDetails(workflow);
+        if(generic.id && generic.project===controller.currentProjectId){
+            if(!canNavigate(function(){root.openExecution(workflow,task)}))return;
+            openDesigner(1,0,workflow);
+            if(task)workflowDesigner.inspectTask(task);
+            return;
+        }
+        if (!canNavigate(function() { root.openExecution(workflow, task); })) return;
+        workspaceActive = false;
+        selectedNode = ({});
+        showDeliverables = false;
+        showRequirements = true;
+        taskPane.inspectVersionExecution(workflow, task || "");
+    }
+    function openWorkspace() {
+        if (!canNavigate(function(){root.openWorkspace()})) return;
+        workspaceActive=true;
+        showRequirements=false;
+        showDeliverables=false;
+        selectedNode=({});
+        taskPane.selectedWorkflow="";
+        taskPane.selectedRequirement="";
+    }
+    function openDesigner(mode,version,run) {
+        workspaceActive=false;
+        if (gallery || group) {
+            root.newProjectRequested();
+            return;
+        }
+        selectedNode = ({});
+        showDeliverables = false;
+        showRequirements = false;
+        workflowDesigner.begin(controller.currentProjectId, controller.teamRuntime.employeeOverview(controller.currentProjectId, ""));
+        workflowDesigner.viewMode=mode || 0;
+        if(version)workflowDesigner.loadPublished(version);
+        if(run)workflowDesigner.inspectRun(run);
+    }
     signal filesRequested()
     signal teamRequested(bool projectOnly)
     signal newProjectRequested()
@@ -27,17 +108,21 @@ ScrollView {
     property alias selectedWorkflow: taskPane.selectedWorkflow
     property alias selectedRequirement: taskPane.selectedRequirement
     readonly property bool taskActive: (!!taskPane.selectedWorkflow || !!taskPane.selectedRequirement) && !root.gallery && !root.group
-    readonly property bool boardActive: !gallery && !group && !showRequirements && !taskActive
+    readonly property bool boardActive: !gallery && !group && !showRequirements && !showDeliverables && !taskActive
     property var selectedNode: ({})
     readonly property bool nodeActive: !!selectedNode.id
-    readonly property bool detailActive: taskActive || boardActive || nodeActive
+    readonly property bool detailActive: workspaceActive || taskActive || boardActive || nodeActive || showDeliverables || showRequirements
     TeamDirectory { id: taskDirectory; projects: root.controller.projects }
     onVisibleChanged: if (visible) taskDirectory.reload()
-    property bool showRequirements: false
+    property bool workspaceActive: false
+    property alias workspaceHost: workspaceCanvas
+    readonly property real designerTop: {const width=availableWidth;const rowY=projectSections.y;return projectSections.mapToItem(root,0,projectSections.height).y+12}
+    property bool showRequirements: true
+    property bool showDeliverables: false
     property bool showConversations: false
     property int conversationLimit: 30
     onConversationsChanged: conversationLimit = 30
-    Connections { target: root.controller; function onWorkspaceChanged() { root.showConversations = false; root.selectedNode=({}); projectSearch.clear() } }
+    Connections { target: root.controller; function onWorkspaceChanged() { root.showConversations = false; root.selectedNode=({}); root.showDeliverables=false; projectSearch.clear() } }
     function addWorkspace() {
         if (root.group) folders.present(root.controller.currentProjectId)
         else { folder.projectId = root.controller.currentProjectId; folder.open() }
@@ -50,8 +135,10 @@ ScrollView {
     }
     Design.FolderWorkspaceDialog { id: folders; chat: root.controller }
     Design.ProjectTaskDialog { id: task; navigator: root.controller.projects }
+    Design.WorkflowDesigner { id: workflowDesigner; workspaceMode: true; workspaceTop: root.designerTop; controller: root.controller; runtime: root.controller.teamRuntime; parent: root }
     Design.ContextMenu {
         id: tools
+        Design.ContextMenuItem { visible: !root.gallery && !root.group; text: Design.UiText.get("流程设计器"); enabled: root.controller.projects.writable; onTriggered: root.openDesigner() }
         Design.ContextMenuItem { text: Design.UiText.get(root.gallery ? "团队工作台" : "当前项目团队"); onTriggered: root.teamRequested(!root.gallery) }
         Design.ContextMenuItem { visible: root.gallery; text: Design.UiText.get("添加工作区目录"); enabled: root.controller.projects.writable; onTriggered: root.addWorkspace() }
         MenuSeparator {}
@@ -59,22 +146,23 @@ ScrollView {
     }
     clip: true; contentWidth: availableWidth
     ColumnLayout {
-        width: Math.max(0, Math.min(root.taskActive ? 920 : 1100, root.availableWidth - 36)); x: Math.max(18, (root.availableWidth - width) / 2); spacing: 18
+        width: Math.max(0, root.availableWidth - 48); x: 24; spacing: 16
         Item { implicitHeight: 6 }
         GridLayout {
             visible: !root.taskActive && !root.nodeActive; Layout.fillWidth: true; columns: root.availableWidth < 700 ? 1 : 2; columnSpacing: 18; rowSpacing: 12
             Design.WorkbenchPageHeader { Layout.fillWidth: true; heading: root.gallery ? Design.UiText.get("项目") : (root.project.title || "") }
             Flow {
-                visible: !root.boardActive
+                // 项目级工具在版本看板同样可达，避免新项目无法配置流程。
+                visible: true
                 Layout.alignment: root.availableWidth < 700 ? Qt.AlignLeft : Qt.AlignRight; spacing: 8
                 Layout.preferredWidth: primaryAction.implicitWidth + more.implicitWidth + spacing + (browseAction.visible ? browseAction.implicitWidth + spacing : 0)
                 Layout.minimumWidth: 0; Layout.maximumWidth: Math.max(0, root.availableWidth - 36)
                 Design.DialogAction {
-                    id: primaryAction; primary: root.gallery || root.group; text: Design.UiText.get(root.gallery ? "新建项目" : root.group ? "文件夹工作区…" : "添加目录")
+                    id: primaryAction; primary: root.gallery || root.group; text: Design.UiText.get(root.gallery ? "新建项目" : root.group ? "文件夹工作区…" : "打开工作区")
                     enabled: root.controller.projects.writable
-                    onClicked: { if(root.gallery)root.newProjectRequested(); else root.addWorkspace() }
+                    onClicked: { if(root.gallery)root.newProjectRequested(); else if(root.controller.workspacePath)root.filesRequested(); else root.addWorkspace() }
                 }
-                Design.DialogAction { id: browseAction; visible: !root.gallery && !!root.controller.workspacePath; text: Design.UiText.get("浏览文件"); onClicked: root.filesRequested() }
+                Design.DialogAction { id: browseAction; visible: false; text: Design.UiText.get("浏览文件"); onClicked: root.filesRequested() }
                 Design.DialogAction { id: more; quiet: true; text: Design.UiText.get("更多工具"); onClicked: tools.popup(more, 0, more.height) }
             }
         }
@@ -102,29 +190,49 @@ ScrollView {
             onActionRequested: { if(projectSearch.text.trim())projectSearch.clear(); else if(root.group)root.addWorkspace(); else root.newProjectRequested() }
         }
         Label { visible: !root.detailActive && !root.gallery && !!root.controller.workspacePath; Layout.fillWidth: true; text: Design.UiText.get("工作目录") + " · " + root.controller.workspacePath; textFormat: Text.PlainText; elide: Text.ElideMiddle; color: Design.Theme.secondary }
-        Flow {
-            visible: !root.gallery && !root.group && !root.taskActive && !root.nodeActive; Layout.fillWidth: true; spacing: 8
-            Design.DialogAction { text: Design.UiText.get("版本看板"); primary: !root.showRequirements; quiet: root.showRequirements; onClicked: root.showRequirements=false }
-            Design.DialogAction { text: Design.UiText.get("项目需求"); primary: root.showRequirements; quiet: !root.showRequirements; onClicked: root.showRequirements=true }
+        RowLayout {
+            id:projectSections
+            visible: !root.gallery && !root.group && !root.nodeActive
+            Layout.fillWidth: true
+            spacing: 24
+            Design.WorkbenchTab { text: Design.UiText.get("需求"); checked: root.showRequirements && !root.showDeliverables; onClicked: root.openSection(0) }
+            Design.WorkbenchTab { text: Design.UiText.get("流程"); checked: !root.showRequirements && !root.showDeliverables; onClicked: root.openSection(1) }
+            Design.WorkbenchTab { text: Design.UiText.get("成果"); checked: root.showDeliverables || root.workspaceActive; onClicked: root.openSection(2) }
+            Item { Layout.fillWidth: true }
+        }
+        Rectangle { visible: !root.gallery && !root.group && !root.nodeActive; Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
+        Design.ProjectDeliverables {
+            visible: root.showDeliverables && !root.gallery && !root.group && !root.nodeActive
+            Layout.fillWidth: true
+            controller: root.controller
+            onNodeRequested: (release, record) => root.openNode(release, record)
+            onGraphTaskRequested:(run,task)=>root.openExecution(run,task)
+        }
+        Item {
+            id:workspaceCanvas
+            visible:root.workspaceActive
+            Layout.fillWidth:true
+            Layout.preferredHeight:Math.max(300,root.availableHeight-150)
         }
         Design.ProjectVersionBoard {
-            id: versionBoard; visible: !root.gallery && !root.group && !root.showRequirements && !root.taskActive && !root.nodeActive; Layout.fillWidth: true; controller: root.controller
-            onNodeRequested:(release,record)=>root.selectedNode=({release:release,id:record.id,phase:record.phase,title:record.title})
+            id: versionBoard; viewportHeight: root.availableHeight; visible: !root.workspaceActive && !root.showDeliverables && !root.gallery && !root.group && !root.showRequirements && !root.taskActive && !root.nodeActive; Layout.fillWidth: true; controller: root.controller
+            onEmployeeRequested: (member,project,task) => root.employeeRequested(member,project,task)
+            onNodeRequested:(release,record)=>root.openNode(release,record)
             onRequirementsRequested: root.showRequirements=true
-            onRequirementRequested: (requirement,revision) => {root.showRequirements=true;taskPane.selectedRequirement=requirement;taskPane.selectedRequirementRevision=revision}
-            onExecutionRequested: (workflow,task) => {root.showRequirements=true;taskPane.inspectVersionExecution(workflow,task)}
+            onRequirementRequested: (requirement,revision) => root.openRequirement(requirement,revision)
+            onExecutionRequested: (workflow,task) => root.openExecution(workflow,task)
         }
         Design.NodeWorkbench {
             visible:root.nodeActive;Layout.fillWidth:true;controller:root.controller;viewportHeight:root.availableHeight
-            projectTitle:root.project.title || "";versionName:versionBoard.selected.name || ""
+            projectTitle:root.project.title || "";versionName:root.selectedRelease.name || ""
             releaseId:root.selectedNode.release || "";taskId:root.selectedNode.id || ""
-            attempts:(versionBoard.selected.tasks || []).filter(t=>t.phase===root.selectedNode.phase && t.title===root.selectedNode.title).map((t,index)=>Object.assign({},t,{label:Design.UiText.format("第 %1 次执行",[index+1])+" · "+Qt.formatDateTime(new Date(t.createdAt),"MM-dd hh:mm")}))
+            attempts:(root.selectedRelease.tasks || []).filter(t=>t.phase===root.selectedNode.phase && t.title===root.selectedNode.title).map((t,index)=>Object.assign({},t,{label:Design.UiText.format("第 %1 次执行",[index+1])+" · "+Qt.formatDateTime(new Date(t.createdAt),"MM-dd hh:mm")}))
             onEmployeeRequested:(member,project,task)=>root.employeeRequested(member,project,task)
             onAttemptRequested:task=>root.selectedNode=Object.assign({},root.selectedNode,{id:task})
             onBackRequested:root.selectedNode=({})
-            onExecutionRequested:(workflow,task)=>{root.selectedNode=({});root.showRequirements=true;taskPane.inspectVersionExecution(workflow,task)}
+            onExecutionRequested:(workflow,task)=>root.openExecution(workflow,task)
         }
-        Design.ProjectTaskPane { id: taskPane; visible: !root.nodeActive && !root.gallery && !root.group && (root.showRequirements || root.taskActive); Layout.fillWidth: true; controller: root.controller; configuration: taskDirectory.data; onConfigureRequested: root.teamRequested(true) }
+        Design.ProjectTaskPane { id: taskPane; visible: !root.nodeActive && !root.gallery && !root.group && !root.showDeliverables && (root.showRequirements || root.taskActive); Layout.fillWidth: true; controller: root.controller; configuration: taskDirectory.data; onConfigureRequested: root.teamRequested(true) }
         RowLayout {
             visible: !root.detailActive && ((!root.gallery && !root.group) || root.workspaces.length > 0); Layout.fillWidth: true; spacing: 12
             Label { text: Design.UiText.get(root.gallery ? "未归档工作区" : "工作目录与工作树") + " · " + root.workspaces.length; color: Design.Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold; Layout.fillWidth: true }

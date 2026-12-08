@@ -1,5 +1,9 @@
 # 微型团队领域契约、持久化与本地执行由独立内置插件维护。
 list(APPEND EX_BUILTIN_PLUGIN_SOURCES
+    "${CMAKE_CURRENT_LIST_DIR}/employee_conversation.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/orchestration/graph_execution.h"
+    "${CMAKE_CURRENT_LIST_DIR}/orchestration/graph_execution.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/orchestration/runtime_graph_execution.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/node_outputs.h"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/node_outputs.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/project_version.h"
@@ -34,6 +38,7 @@ list(APPEND EX_BUILTIN_PLUGIN_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/runtime_repository.h"
     "${CMAKE_CURRENT_LIST_DIR}/runtime_repository.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/team_runtime.h"
+    "${CMAKE_CURRENT_LIST_DIR}/workflow_graph_store.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/team_runtime.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/local_dispatch_store.h"
     "${CMAKE_CURRENT_LIST_DIR}/local_dispatch_store.cpp"

@@ -67,6 +67,8 @@ class ChatController final : public QObject {
 public:
     explicit ChatController(QObject *parent = nullptr);
     QString createTeamConversation(const QString &project, const QString &workspace, const QString &title, QString *error);
+    QString employeeConversation(const QString &binding) const;
+    QVariantMap employeeConversationOwners() const;
     ~ChatController() override;
     BlockViewRegistry *blockViews() { return &m_blockViews; }
     MessageListModel *messages();

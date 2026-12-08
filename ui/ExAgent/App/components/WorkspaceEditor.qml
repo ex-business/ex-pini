@@ -103,7 +103,7 @@ ColumnLayout {
     Label {
         visible: !!root.document && root.document.largeFile
         text: Design.UiText.get("大文件模式：保留编辑、撤销与保存；关闭语法分析和 LSP，容量上限 8 MiB。")
-        font.pixelSize: 11; color: Design.Theme.secondary; wrapMode: Text.Wrap; Layout.fillWidth: true; Layout.leftMargin: 12; Layout.rightMargin: 12
+        font.pixelSize: 12; color: Design.Theme.secondary; wrapMode: Text.Wrap; Layout.fillWidth: true; Layout.leftMargin: 12; Layout.rightMargin: 12
     }
     Design.EditorDisplayBinding { id: displayBinding; textEditor: editor; viewport: scroll }
     ScrollView {

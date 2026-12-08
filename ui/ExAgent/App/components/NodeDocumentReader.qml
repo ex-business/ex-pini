@@ -69,7 +69,7 @@ Item {
                     Layout.fillWidth: true;spacing: 6
                     Label { visible: !!parent.modelData.quote;Layout.fillWidth: true;textFormat: Text.PlainText;wrapMode: Text.Wrap;text: parent.modelData.quote;color: Design.Theme.secondary }
                     TextArea { Layout.fillWidth: true;readOnly: true;selectByMouse: true;wrapMode: TextEdit.Wrap;textFormat: TextEdit.PlainText;text: parent.modelData.text;color: Design.Theme.text;background: Rectangle {color: Design.Theme.surface;radius: Design.Theme.controlRadius} }
-                    Label { text: parent.modelData.createdAt;color: Design.Theme.muted;font.pixelSize: 11 }
+                    Label { text: parent.modelData.createdAt;color: Design.Theme.muted;font.pixelSize: 12 }
                 }
             }
             Design.DialogInput { id: quote;Layout.fillWidth: true;maximumLength: 1000;placeholderText: Design.UiText.get("引用原文（可选，粘贴需要批注的片段）");Accessible.name: placeholderText }
