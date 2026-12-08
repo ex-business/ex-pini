@@ -7,6 +7,10 @@ ComboBox {
     id: select
     // 翻译只影响显示文本，保持模型索引和未保存的选择。
     property bool translateOptions: false
+    Accessible.name: translateOptions ? Design.UiText.get(displayText) : displayText
+    // 自绘下拉项不跟随系统失焦配色，保持四套主题中的选中态可辨认。
+    readonly property color selectionSurface: Qt.tint(palette.active.window, Qt.rgba(palette.active.highlight.r, palette.active.highlight.g, palette.active.highlight.b, 0.14))
+    readonly property color selectionText: Design.Theme.readableForeground(selectionSurface, palette.active.highlight, palette.active.windowText)
     implicitHeight: Design.Theme.controlHeight
     leftPadding: 11
     rightPadding: 32
@@ -16,21 +20,21 @@ ComboBox {
         selectByMouse: select.selectTextByMouse; validator: select.validator
         inputMethodHints: select.inputMethodHints
         text: select.editable ? select.editText : select.translateOptions ? Design.UiText.get(select.displayText) : select.displayText; font: select.font
-        color: select.enabled ? select.palette.text : select.palette.placeholderText
+        color: select.enabled ? select.palette.active.text : select.palette.active.placeholderText
         verticalAlignment: Text.AlignVCenter
     }
     indicator: Design.Icon {
-        name: "down"; color: select.palette.placeholderText
+        name: "down"; color: select.palette.active.placeholderText
         width: 14; height: 14; x: select.width - width - 11; y: (select.height - height) / 2
     }
     background: Rectangle {
-        radius: Design.Theme.controlRadius; color: select.palette.base
-        border.color: select.visualFocus || select.popup.visible ? select.palette.highlight : select.palette.mid
+        radius: Design.Theme.controlRadius; color: select.palette.active.base
+        border.color: select.visualFocus || select.popup.visible ? select.palette.active.highlight : select.palette.active.mid
     }
     popup: Popup {
         y: select.height + 4; width: select.width; padding: 4
         implicitHeight: Math.min(contentView.contentHeight + 8, 200)
-        background: Rectangle { radius: Design.Theme.controlRadius; color: select.palette.window; border.color: select.palette.mid }
+        background: Rectangle { radius: Design.Theme.controlRadius; color: select.palette.active.window; border.color: select.palette.active.mid }
         contentItem: ListView {
             id: contentView
             clip: true; model: select.popup.visible ? select.delegateModel : null
@@ -45,8 +49,8 @@ ComboBox {
         text: select.translateOptions ? Design.UiText.get(select.textAt(index)) : select.textAt(index); highlighted: select.highlightedIndex === index
         contentItem: Text {
             text: option.text; textFormat: Text.PlainText; font: select.font
-            color: select.palette.text; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
+            color: option.highlighted ? select.selectionText : select.palette.active.text; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
         }
-        background: Rectangle { radius: 4; color: option.highlighted ? select.palette.button : "transparent" }
+        background: Rectangle { radius: 4; color: option.highlighted ? select.selectionSurface : "transparent" }
     }
 }

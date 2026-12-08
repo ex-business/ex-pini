@@ -31,6 +31,9 @@ ScrollView {
                         Layout.fillWidth: true
                         spacing: 6
                         Label {
+                            Layout.fillWidth: true
+                            wrapMode: Text.Wrap
+                            textFormat: Text.PlainText
                             text: Design.UiText.get(card.modelData.title)
                             font.pixelSize: 13
                             font.weight: Font.DemiBold
@@ -45,7 +48,7 @@ ScrollView {
                         }
                     }
                     Design.DialogAction {
-                        Layout.preferredWidth: 72
+                        Layout.preferredWidth: Math.max(72, implicitWidth)
                         text: Design.UiText.get("配置")
                         Accessible.name: Design.UiText.get("配置") + " · " + Design.UiText.get(card.modelData.title)
                         enabled: card.modelData.available !== false

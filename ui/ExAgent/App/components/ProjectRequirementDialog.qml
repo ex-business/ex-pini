@@ -7,6 +7,8 @@ import ExAgent.App as Design
 // 需求版本由宿主原子追加；取消不写入，状态是人工记录，不能代替模型审查门禁。
 Design.WorkbenchDialog {
     id: dialog
+    // 编辑期间阻止切换底层项目，避免表单与保存目标脱离当前上下文。
+    modal: true
     required property var runtime
     required property string project
     property var record: ({})

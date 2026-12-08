@@ -13,7 +13,7 @@ AbstractButton {
     contentItem: Text {
         id: caption
         text: root.text; textFormat: Text.PlainText
-        color: Design.Theme.text; font.pixelSize: Design.Theme.bodySize
+        color: root.checked ? Design.Theme.accent : Design.Theme.text; font.pixelSize: Design.Theme.bodySize
         horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
     }
     background: Rectangle {

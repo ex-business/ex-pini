@@ -5,6 +5,8 @@ import QtQuick.Layouts
 import ExAgent.App as Design
 Design.WorkbenchDialog {
     id: dialog
+    // 版本编辑与需求选择属于同一项目，确认前不允许穿透切换工作台。
+    modal: true
     required property var runtime
     required property string project
     required property var requirements

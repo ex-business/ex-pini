@@ -22,14 +22,20 @@ Button {
     readonly property color emphasisText: Design.Theme.readableForeground(emphasisSurface, palette.active.brightText, palette.active.window)
     readonly property color emphasisSurface: palette.active.accent
     Accessible.name: caption
+    ToolTip.visible: hovered && captionLabel.truncated
+    ToolTip.text: caption
+    ToolTip.delay: 500
     contentItem: Text {
+        id: captionLabel
         text: action.caption; textFormat: Text.PlainText; font: action.font
+        elide: Text.ElideRight
         horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
         color: !action.enabled ? action.palette.placeholderText : action.primary ? (action.destructive ? Design.Theme.tokens.onDanger : action.emphasisText) : action.destructive ? Design.Theme.danger : action.palette.windowText
     }
     background: Rectangle {
         radius: Design.Theme.controlRadius
-        color: action.primary && action.enabled ? (action.destructive ? Design.Theme.danger : action.emphasisSurface) : action.quiet && !action.hovered && !action.down ? "transparent" : action.hovered && action.enabled ? action.palette.mid : action.palette.button
-        border.color: action.visualFocus ? action.palette.highlight : "transparent"
+        // 次要动作沿用 Figma 的细边框；安静动作只在悬停时提供表面反馈。
+        color: action.primary && action.enabled ? (action.destructive ? Design.Theme.danger : action.emphasisSurface) : action.quiet && !action.hovered && !action.down ? "transparent" : action.hovered && action.enabled ? action.palette.active.button : action.quiet ? action.palette.active.button : action.palette.active.window
+        border.color: action.visualFocus ? action.palette.active.highlight : !action.primary && !action.quiet ? action.palette.active.mid : "transparent"
     }
 }

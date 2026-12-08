@@ -36,10 +36,10 @@ ColumnLayout {
         Layout.fillWidth: true
         Repeater {
             model: ["全部", "需关注", "未读", "已读"]
-            delegate: Design.DialogAction {
+            delegate: Design.WorkbenchTab {
                 required property int index
                 required property string modelData
-                quiet: root.filter !== index
+                checked: root.filter === index
                 text: Design.UiText.get(modelData)
                 onClicked: root.filter = index
                 Accessible.name: text

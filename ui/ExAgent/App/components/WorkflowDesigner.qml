@@ -48,6 +48,26 @@ Control {
     property real workspaceTop: 120
     readonly property int nodeWidth: 224
     readonly property int nodeHeight: 76
+    property real viewScale: 1
+    // 缩放只影响画布展示；节点坐标、发布快照和拖动写回仍使用原始画布单位。
+    function zoomTo(scale) {
+        const next = Math.max(0.1, Math.min(1.5, scale));
+        const centerX = (viewport.contentX + viewport.width / 2) / viewScale;
+        const centerY = (viewport.contentY + viewport.height / 2) / viewScale;
+        viewScale = next;
+        viewport.contentX = Math.max(0, Math.min(viewport.contentWidth - viewport.width, centerX * next - viewport.width / 2));
+        viewport.contentY = Math.max(0, Math.min(viewport.contentHeight - viewport.height, centerY * next - viewport.height / 2));
+    }
+    function fitCanvas() {
+        if (!graph.nodes.length) { zoomTo(1); return; }
+        const left = Math.min(...graph.nodes.map(n => n.x));
+        const top = Math.min(...graph.nodes.map(n => n.y));
+        const right = Math.max(...graph.nodes.map(n => n.x + nodeWidth));
+        const bottom = Math.max(...graph.nodes.map(n => n.y + nodeHeight));
+        zoomTo(Math.min(1, (viewport.width - 48) / (right - left), (viewport.height - 48) / (bottom - top)));
+        viewport.contentX = Math.max(0, Math.min(viewport.contentWidth - viewport.width, (left + right) * viewScale / 2 - viewport.width / 2));
+        viewport.contentY = Math.max(0, Math.min(viewport.contentHeight - viewport.height, (top + bottom) * viewScale / 2 - viewport.height / 2));
+    }
     property string projectId: ""
     property string draftProjectLabel: ""
     property var employees: []
@@ -119,6 +139,9 @@ Control {
             return;
         }
         pendingLeaveAction = null;
+        viewScale = 1;
+        viewport.contentX = 0;
+        viewport.contentY = 0;
         draggingNode = "";
         pendingEdits = [];
         projectId = project;
@@ -375,15 +398,26 @@ Control {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 spacing: 16
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumWidth: 240
+                    spacing: 0
                 Flickable {
                     id: viewport
                     Layout.fillWidth: true
                     Layout.minimumWidth: 240
                     Layout.fillHeight: true
                     clip: true
-                    contentWidth: 1800
-                    contentHeight: 1400
+                    contentWidth: 1800 * root.viewScale
+                    contentHeight: 1400 * root.viewScale
                     boundsBehavior: Flickable.StopAtBounds
+                    Item {
+                        id: graphCanvas
+                        width: 1800
+                        height: 1400
+                        scale: root.viewScale
+                        transformOrigin: Item.TopLeft
                     Rectangle {
                         width: 1800
                         height: 1400
@@ -391,6 +425,8 @@ Control {
                     }
                     Canvas {
                         id: wires
+                        property color wireColor: Design.Theme.secondary
+                        onWireColorChanged: requestPaint()
                         onVisibleChanged: if (visible)
                             requestPaint()
                         Connections {
@@ -404,7 +440,7 @@ Control {
                         onPaint: {
                             const ctx = getContext("2d");
                             ctx.clearRect(0, 0, width, height);
-                            ctx.strokeStyle = Design.Theme.secondary;
+                            ctx.strokeStyle = wireColor;
                             ctx.lineWidth = 1.5;
                             for (const e of root.graph.edges) {
                                 const source = root.graph.nodes.find(n => n.id === e.from), target = root.graph.nodes.find(n => n.id === e.to);
@@ -497,7 +533,7 @@ Control {
                                     if (!pressed || !tile.moveOrigin)
                                         return;
                                     // 使用画布坐标计算位移，避免移动目标自身改变局部坐标后产生回跳。
-                                    const point = mapToItem(viewport.contentItem, mouse.x, mouse.y);
+                                    const point = mapToItem(graphCanvas, mouse.x, mouse.y);
                                     tile.x = Math.max(0, Math.min(1800 - root.nodeWidth, point.x - pressOffset.x));
                                     tile.y = Math.max(0, Math.min(1400 - root.nodeHeight, point.y - pressOffset.y));
                                 }
@@ -563,8 +599,19 @@ Control {
                             }
                         }
                     }
+                    }
                     ScrollBar.vertical: ScrollBar {}
                     ScrollBar.horizontal: ScrollBar {}
+                }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        Design.IconButton { iconName: "minus"; tooltip: Design.UiText.get("缩小"); enabled: root.viewScale > 0.1; onClicked: root.zoomTo(root.viewScale - 0.1) }
+                        Design.DialogAction { quiet: true; text: Math.round(root.viewScale * 100) + "%"; Accessible.name: Design.UiText.get("重置缩放"); onClicked: root.zoomTo(1) }
+                        Design.IconButton { iconName: "plus"; tooltip: Design.UiText.get("放大"); enabled: root.viewScale < 1.5; onClicked: root.zoomTo(root.viewScale + 0.1) }
+                        Design.DialogAction { quiet: true; text: Design.UiText.get("适合画布"); onClicked: root.fitCanvas() }
+                        Item { Layout.fillWidth: true }
+                    }
                 }
                 // 属性随连接数量增长时在本区滚动，保持画布和弹框尺寸稳定。
                 ScrollView {

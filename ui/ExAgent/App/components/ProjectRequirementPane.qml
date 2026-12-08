@@ -41,7 +41,7 @@ ColumnLayout {
         visible: !pane.selected.id && !pane.requirements.length; Layout.fillWidth: true; iconName: "file"
         heading: Design.UiText.get("先定义需求，再拆分任务")
         description: Design.UiText.get("需求记录目标和验收标准，任务承担交付，执行记录保留每次尝试。")
-        actionText: Design.UiText.get("新建需求"); actionEnabled: !!pane.controller.teamRuntime && pane.controller.teamRuntime.writable; onActionRequested: editor.begin({})
+        // 新建入口保留在分组标题右侧，空状态不再重复同一操作。
     }
     Repeater {
         model: pane.selected.id ? [] : pane.requirements
@@ -95,7 +95,7 @@ ColumnLayout {
         }
     }
     Design.WorkbenchDialog {
-        id: attach; title: Design.UiText.get("关联已有任务"); sizeClass: Design.WorkbenchDialog.Wide; anchors.centerIn: Overlay.overlay
+        id: attach; title: Design.UiText.get("关联已有任务"); sizeClass: Design.WorkbenchDialog.Wide; parent: Overlay.overlay; centered: true
         contentItem: ScrollView {
             id: body; clip: true; contentWidth: availableWidth
             ColumnLayout {

@@ -73,6 +73,27 @@ ScrollView {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 4
+                Label { text: Design.UiText.get("显示密度"); color: Design.Theme.text; font.weight: Font.DemiBold }
+                Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("仅调整公共控件高度，正文、源码和终端字号保持各自设置。"); color: Design.Theme.secondary; font.pixelSize: 12 }
+            }
+            Design.DialogSelect {
+                Layout.preferredWidth: Math.min(196, body.width * 0.5)
+                readonly property int currentHeight: AppearanceRegistry.metrics.controlHeight
+                readonly property var choices: [{title:Design.UiText.get("紧凑"),value:32},{title:Design.UiText.get("标准"),value:36},{title:Design.UiText.get("宽松"),value:40}].concat([32,36,40].includes(currentHeight) ? [] : [{title:Design.UiText.get("自定义") + " · " + currentHeight + " px",value:currentHeight}])
+                model: choices
+                textRole: "title"
+                currentIndex: choices.findIndex(row => row.value === currentHeight)
+                Accessible.name: Design.UiText.get("显示密度")
+                // 复用已有持久化和校验，只覆盖控件高度，不重置其他设计参数。
+                onActivated: index => AppearanceRegistry.setMetric("controlHeight", choices[index].value)
+            }
+        }
+
+        RowLayout {
+            Layout.fillWidth: true
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 4
                 Label {
                     text: Design.UiText.get("界面动画")
                     font.weight: Font.DemiBold
@@ -89,6 +110,14 @@ ScrollView {
                 onToggled: AppearanceRegistry.motionEnabled = checked
                 Accessible.name: Design.UiText.get("界面动画")
             }
+        }
+        Label {
+            Layout.fillWidth: true
+            visible: !!AppearanceRegistry.configurationError
+            text: Design.UiText.error(AppearanceRegistry.configurationError)
+            textFormat: Text.PlainText
+            color: Design.Theme.warning
+            wrapMode: Text.Wrap
         }
         Label {
             Layout.fillWidth: true

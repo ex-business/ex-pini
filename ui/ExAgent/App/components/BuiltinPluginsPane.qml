@@ -91,7 +91,8 @@ ColumnLayout {
                     spacing: 8
                     Design.DialogAction {
                         visible: !!row.modelData.configuration
-                        Layout.preferredWidth: 72
+                        // 译文按实际文字宽度保留，英文 Configure 不能被固定的中文宽度截断。
+                        Layout.preferredWidth: Math.max(72, implicitWidth)
                         text: Design.UiText.get("配置")
                         Accessible.name: Design.UiText.get("配置") + " · " + Design.UiText.get(row.modelData.name)
                         onClicked: pane.configureRequested(row.modelData.configuration)

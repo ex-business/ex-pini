@@ -38,7 +38,7 @@ Rectangle {
             visible: root.group && !root.entry.taskWorkflow
             implicitWidth: 32; implicitHeight: 32; iconSize: root.project ? 12 : 14
             iconName: root.collapsed ? "right" : "down"
-            tooltip: (root.collapsed ? "展开 " : "收起 ") + root.entry.title
+            tooltip: Design.UiText.format(root.collapsed ? "展开 %1" : "收起 %1", [root.entry.title])
             onClicked: root.toggled()
         }
         AbstractButton {

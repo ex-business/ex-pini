@@ -143,13 +143,7 @@ Rectangle {
             Design.IconButton { id: editorMenuButton; visible: root.hasPreview && !!root.workspace.document && root.workspace.document.editable && !!filePreview.currentPlugin && filePreview.currentPlugin.codeActionsAvailable === true; iconName: "dots"; tooltip: Design.UiText.get("编辑器操作"); onClicked: filePreview.showCodeActions(editorMenuButton) }
             Design.IconButton { visible: root.hasPreview && root.workspace.viewer.sourceToggle===true; iconName: "code"; tooltip: Design.UiText.get("切换源码和预览"); onClicked: filePreview.togglePreview() }
         }
-        Label {
-            visible: root.hasPreview
-            Layout.fillWidth: true; Layout.leftMargin: 14; Layout.rightMargin: 14
-            text: Design.UiText.get("当前文件") + " · " + root.workspace.activePath
-            textFormat: Text.PlainText; elide: Text.ElideMiddle
-            color: Design.Theme.secondary; font.pixelSize: 12
-        }
+        // 当前文件已在可点击路径中突出显示，不再占一行重复文件名。
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
         RowLayout {
             visible: root.directoryVisible && !!root.workspace.rootPath

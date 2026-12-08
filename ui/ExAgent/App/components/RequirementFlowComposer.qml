@@ -6,6 +6,8 @@ import ExAgent.App as Design
 
 Design.WorkbenchDialog {
     id: dialog
+    // 角色配置需要固定需求上下文，沿用统一的模态遮罩与焦点边界。
+    modal: true
     required property var runtime
     required property var choices
     property var requirement: ({})

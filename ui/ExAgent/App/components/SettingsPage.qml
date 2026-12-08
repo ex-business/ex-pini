@@ -186,6 +186,8 @@ Control {
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: root.width < 850 ? 16 : 32
+                    // Figma 设置内容最多 944px，宽屏不再把说明与操作拉到两端。
+                    anchors.rightMargin: Math.max(root.width < 850 ? 16 : 32, parent.width - 944 - (root.width < 850 ? 16 : 32))
                     spacing: 16
                     Label {
                         text: Design.UiText.get(root.categories[root.category])

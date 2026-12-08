@@ -108,7 +108,7 @@ ScrollView {
     property alias selectedWorkflow: taskPane.selectedWorkflow
     property alias selectedRequirement: taskPane.selectedRequirement
     readonly property bool taskActive: (!!taskPane.selectedWorkflow || !!taskPane.selectedRequirement) && !root.gallery && !root.group
-    readonly property bool boardActive: !gallery && !group && !showRequirements && !showDeliverables && !taskActive
+    readonly property bool boardActive: !workspaceActive && !gallery && !group && !showRequirements && !showDeliverables && !taskActive
     property var selectedNode: ({})
     readonly property bool nodeActive: !!selectedNode.id
     readonly property bool detailActive: workspaceActive || taskActive || boardActive || nodeActive || showDeliverables || showRequirements
@@ -196,7 +196,8 @@ ScrollView {
             Layout.fillWidth: true
             spacing: 24
             Design.WorkbenchTab { text: Design.UiText.get("需求"); checked: root.showRequirements && !root.showDeliverables; onClicked: root.openSection(0) }
-            Design.WorkbenchTab { text: Design.UiText.get("流程"); checked: !root.showRequirements && !root.showDeliverables; onClicked: root.openSection(1) }
+            // 文件工作区属于成果浏览，不能同时点亮流程和成果两个页签。
+            Design.WorkbenchTab { text: Design.UiText.get("流程"); checked: !root.workspaceActive && !root.showRequirements && !root.showDeliverables; onClicked: root.openSection(1) }
             Design.WorkbenchTab { text: Design.UiText.get("成果"); checked: root.showDeliverables || root.workspaceActive; onClicked: root.openSection(2) }
             Item { Layout.fillWidth: true }
         }

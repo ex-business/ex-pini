@@ -3,11 +3,13 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Effects
 import ExAgent.App as Design
-import ExAgent.Chat
 
 // 弹窗实例只选择尺寸档位和业务内容，视觉参数统一从 Theme 获取。
 Dialog {
     id: panel
+    property bool centered: false
+    x: centered && parent ? (parent.width - width) / 2 : 0
+    y: centered && parent ? (parent.height - height) / 2 : 0
     property bool darkSurface: Design.Theme.dark
     readonly property var surfaceTokens: darkSurface ? Design.Theme.terminalTokens : Design.Theme.lightSurfaceTokens
     readonly property color warningSurface: surfaceTokens.panelWarningSurface
@@ -46,6 +48,10 @@ Dialog {
     Overlay.modal: Rectangle { color: panel.surfaceTokens.scrim }
     header: Label {
         text: Design.UiText.get(panel.title); textFormat: Text.PlainText
+        // 长标题在窄窗口内换行，不能越过统一的左右内边距。
+        wrapMode: Text.Wrap
+        maximumLineCount: 2
+        elide: Text.ElideRight
         leftPadding: Design.Theme.dialogPadding; rightPadding: Design.Theme.dialogPadding; topPadding: Design.Theme.dialogPadding; bottomPadding: Design.Theme.dialogHeaderGap
         font.pixelSize: Design.Theme.dialogTitleSize; font.weight: Font.DemiBold; color: panel.palette.windowText
     }
