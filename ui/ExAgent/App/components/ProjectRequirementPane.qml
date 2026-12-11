@@ -17,6 +17,7 @@ ColumnLayout {
     signal createTaskRequested(string requirement)
     signal configureRequested()
     signal conversationRequested(string requirement)
+    signal stageLocated(var target)
     property string failure: ""
     property int selectedRevision: 0
     property bool showAllTaskVersions: false
@@ -27,6 +28,17 @@ ColumnLayout {
     onSelectedRequirementChanged: { selectedRevision = 0; showAllTaskVersions = false }
     spacing: 14
     onRequirementsChanged: if (selectedRequirement && !selected.id) selectedRequirement = ""
+    function inspectStage(requirement, revision, task) {
+        selectedRequirement = requirement
+        selectedRevision = revision
+        // 先完成需求上下文切换，再定位阶段；跳转期间用户切换需求时不覆盖新选择。
+        Qt.callLater(() => {
+            if (selectedRequirement === requirement && shown.revision === revision) {
+                requirementFlow.inspectTask(task)
+                stageLocated(requirementFlow)
+            }
+        })
+    }
     Design.ProjectRequirementDialog {
         id: editor; runtime: pane.controller.teamRuntime; project: pane.controller.currentProjectId
         onSaved: requirement => { pane.selectedRequirement = requirement; pane.selectedRevision = 0; pane.conversationRequested(requirement) }
@@ -65,10 +77,10 @@ ColumnLayout {
         }
         Label { visible: !!pane.selected.id && pane.shown.revision !== pane.selected.revision; Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("历史版本只读，返回最新版后新建任务。"); color: Design.Theme.secondary }
         Label { visible: !pane.shownFlow.id; text: "v" + (pane.shown.revision || 1) + " · " + Design.UiText.get(["草稿","待审核","已确认","已验收"][pane.shown.state || 0]); color: Design.Theme.secondary }
-        Design.ProjectTaskResult { Layout.fillWidth: true; controller: pane.controller; identity: "requirement:" + pane.selected.id + ":" + pane.shown.revision; source: pane.shown.description || "" }
+        Design.ProjectTaskResult { id: requirementBody; Layout.fillWidth: true; controller: pane.controller; identity: "requirement:" + pane.selected.id + ":" + pane.shown.revision; source: pane.shown.description || "" }
         Label { text: Design.UiText.get("验收标准"); color: Design.Theme.text; font.bold: true }
-        Design.ProjectTaskResult { Layout.fillWidth: true; controller: pane.controller; identity: "acceptance:" + pane.selected.id + ":" + pane.shown.revision; source: pane.shown.acceptance || "" }
-        Design.RequirementFlowPane { Layout.fillWidth: true; controller: pane.controller; requirement: Object.assign({},pane.shown,{id:pane.selected.id}); currentVersion: pane.shown.revision === pane.selected.revision; choices: pane.choices }
+        Design.ProjectTaskResult { id: acceptanceBody; Layout.fillWidth: true; controller: pane.controller; identity: "acceptance:" + pane.selected.id + ":" + pane.shown.revision; source: pane.shown.acceptance || "" }
+        Design.RequirementFlowPane { id: requirementFlow; navigationReady: requirementBody.layoutReady && acceptanceBody.layoutReady; Layout.fillWidth: true; controller: pane.controller; requirement: Object.assign({},pane.shown,{id:pane.selected.id}); currentVersion: pane.shown.revision === pane.selected.revision; choices: pane.choices }
         RowLayout {
             Layout.fillWidth: true
             Label { Layout.fillWidth: true; text: pane.showAllTaskVersions ? Design.UiText.get("全部版本任务") : Design.UiText.get("需求任务") + " · v" + (pane.shown.revision || 1); color: Design.Theme.text; font.bold: true }

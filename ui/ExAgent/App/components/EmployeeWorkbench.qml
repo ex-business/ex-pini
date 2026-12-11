@@ -37,7 +37,6 @@ Control {
     property int visitedMask:0
     onSectionChanged:if(visible)visitedMask|=1<<section
     property bool membersOpen:false
-    property bool attributesOpen:true
     // 员工主会话与任务记录分开，进入参与记录不会改变员工归属。
     property int workMode:0
     readonly property bool conversationSelecting:employeeConversation.selecting || teamConversation.selecting
@@ -141,46 +140,70 @@ Control {
                         iconName:"folder";tooltip:Design.UiText.get("查看工作区")
                         onClicked:root.workspaceRequested()
                     }
-                    Design.DialogAction {visible:root.width>=700&&root.width<1100;text:Design.UiText.get(root.workMode===3?"管理团队":"配置 Skill 与记忆");quiet:true;onClicked:root.configurationRequested(root.workMode===3?root.teamId:root.employee.team || root.teamId)}
-                    Design.IconButton {visible:root.width<700;iconName:"settings";tooltip:Design.UiText.get("配置 Skill 与记忆");onClicked:root.configurationRequested(root.employee.team || root.teamId)}
+                    Design.IconButton {
+                        visible:root.workMode===0 || root.workMode===3
+                        iconName:"sidebar";iconSize:20
+                        tooltip:Design.UiText.get(root.workMode===3?"团队成员":"员工属性")
+                        checkable:true
+                        checked:root.workMode===3?teamLayout.contextVisible:employeeLayout.contextVisible
+                        onClicked:root.workMode===3?teamLayout.toggle():employeeLayout.toggle()
+                    }
                     }
                 }
-                RowLayout {
+                Design.ConversationSplitView {
+                    id:employeeLayout
+                    property string pendingDraftFocus: ""
+                    onContextClosed: {
+                        const targetSession = pendingDraftFocus
+                        pendingDraftFocus = ""
+                        // 等抽屉完成焦点恢复，再将本次配置意见交回原会话输入框。
+                        if (targetSession) Qt.callLater(() => employeeConversation.focusDraft(targetSession))
+                    }
                     visible:!!root.employee.id && root.workMode===0
                     Layout.fillWidth:true;Layout.fillHeight:true
-                    spacing:0
+                    compactThreshold:868
                     Design.EmployeeConversationPane {
                         id:employeeConversation
                         visible:true
-                        Layout.fillWidth:true;Layout.fillHeight:true
-                        Layout.leftMargin:24;Layout.rightMargin:24;Layout.topMargin:24;Layout.bottomMargin:24
+                        anchors.fill:parent;anchors.margins:24
                         controller:root.controller;memberId:root.memberId;projectId:root.projectId
                         onFileRequested:path=>root.fileRequested(path)
                         onImageRequested:image=>root.imageRequested(image)
                         onApprovalRequested:root.approvalRequested()
                     }
-                    Rectangle {visible:root.width>=1100 && root.attributesOpen;Layout.fillHeight:true;implicitWidth:1;color:Design.Theme.border}
-                    Design.EmployeeDetailsPane {visible:root.width>=1100 && root.attributesOpen;Layout.preferredWidth:264;Layout.fillHeight:true;employee:root.employee;context:employeeConversation.contexts.find(c=>c.binding===employeeConversation.bindingId)||({});onConfigurationRequested:root.configurationRequested(root.employee.team || root.teamId)}
+                    contextContent: Design.EmployeeDetailsPane {
+                        anchors.fill:parent
+                        employee:root.employee;context:employeeConversation.contexts.find(c=>c.binding===employeeConversation.bindingId)||({})
+                        configurationReady:!!employeeConversation.sessionId && root.controller.currentSessionId===employeeConversation.sessionId && employeeConversation.inputReady && root.controller.projects.writable
+                        onConfigurationRequested:{
+                            const appended=employeeConversation.appendDraftReference(Design.UiText.get("请列出当前员工的技能与本上下文可见记忆，先讨论变更并预览，确认后再应用。"))
+                            if(appended && employeeLayout.compact) {
+                                employeeLayout.pendingDraftFocus = employeeConversation.sessionId
+                                employeeLayout.closeContext()
+                            }
+                        }
+                        onCloseRequested:employeeLayout.closeContext()
+                    }
                 }
-                RowLayout {
+                Design.ConversationSplitView {
+                    id:teamLayout
                     visible:root.workMode===3
-                    Layout.fillWidth:true;Layout.fillHeight:true;spacing:0
+                    Layout.fillWidth:true;Layout.fillHeight:true
+                    compactThreshold:868
                     Design.ConfigurationConversationPane {
                         id:teamConversation
-                        Layout.fillWidth:true;Layout.fillHeight:true
-                        Layout.margins:24
+                        anchors.fill:parent;anchors.margins:24
                         controller:root.controller;kind:1;ownerId:root.teamId;projectId:root.projectId
                         onFileRequested:path=>root.fileRequested(path)
                         onImageRequested:image=>root.imageRequested(image)
                         onApprovalRequested:root.approvalRequested()
                     }
-                    Rectangle {visible:root.width>=1100;Layout.fillHeight:true;implicitWidth:1;color:Design.Theme.border}
-                    Design.TeamConversationDetails {
-                        visible:root.width>=1100
-                        Layout.preferredWidth:264;Layout.fillHeight:true
+                    contextContent: Design.TeamConversationDetails {
+                        anchors.fill:parent
                         employees:root.employees
                         onSelected:member=>{root.memberId=member;root.workMode=0}
                         onConfigurationRequested:root.configurationRequested(root.teamId)
+                        onCloseRequested:teamLayout.closeContext()
                     }
                 }
                 Design.NotificationFeed {
@@ -210,24 +233,26 @@ Control {
                 Label {visible:root.workMode===1 && !!root.record.id && root.section===0;Layout.fillWidth:true;text:(root.record.state>=4?Design.UiText.get("最近工作")+" · ":"")+Design.UiText.get(root.record.rework===1?"需返工":["待开始","排队中","正在启动","执行中","已完成","失败","已取消","结果待核对","已阻塞"][root.record.state] || "");color:[5,7,8].includes(root.record.state)?Design.Theme.danger:Design.Theme.secondary}
                 Item {
                     visible:root.workMode===1
+                    // 阅读区沿用会话留白，避免文档和空状态紧贴分隔线。
+                    Layout.leftMargin:16;Layout.rightMargin:16;Layout.topMargin:12;Layout.bottomMargin:16
                     Layout.fillWidth:true;Layout.fillHeight:true
-                    Loader {
+                    Design.ContentTransitionLoader {
                         anchors.fill:parent;asynchronous:true;active:(root.visitedMask&1)!==0;visible:root.section===0 && !!root.record.id
                         sourceComponent:Component {Design.NodeDiscussionPane {controller:root.controller;memberId:root.memberId;taskId:root.taskId;details:root.details;section:2;compact:true;onExecutionRequested:{if(root.details.session)root.controller.selectSession(root.details.session)}}}
                     }
-                    Loader {
+                    Design.ContentTransitionLoader {
                         anchors.fill:parent;asynchronous:true;active:(root.visitedMask&2)!==0;visible:root.section===1
                         sourceComponent:Component {Design.EmployeeTaskHistory {records:root.tasks;projects:root.projects;selectedId:root.taskId;hasMore:!!root.cursor;onSelected:task=>{root.taskId=task;root.section=0};onMoreRequested:root.more()}}
                     }
-                    Loader {
+                    Design.ContentTransitionLoader {
                         anchors.fill:parent;asynchronous:true;active:(root.visitedMask&4)!==0;visible:root.section===2
                         sourceComponent:Component {Design.NodeFilesPane {controller:root.controller;taskId:root.taskId;files:root.section===2?root.details.files || []:[]}}
                     }
-                    Loader {
+                    Design.ContentTransitionLoader {
                         anchors.fill:parent;asynchronous:true;active:(root.visitedMask&8)!==0;visible:root.section===3
                         sourceComponent:Component {Design.NodeDiscussionPane {controller:root.controller;memberId:root.memberId;taskId:root.taskId;details:root.details;section:1;compact:false;onExecutionRequested:{if(root.details.session){root.controller.selectSession(root.details.session);root.projectRequested(root.record.project)}}}}
                     }
-                    Loader {
+                    Design.ContentTransitionLoader {
                         anchors.fill:parent;asynchronous:true;active:(root.visitedMask&16)!==0;visible:root.section===4
                         sourceComponent:Component {ScrollView {id:documentPane;contentWidth:availableWidth;clip:true;Design.ProjectTaskResult {width:documentPane.availableWidth;controller:root.controller;identity:root.taskId+":"+(root.details.document?.digest || "");source:root.details.document?.source || ""}}}
                     }

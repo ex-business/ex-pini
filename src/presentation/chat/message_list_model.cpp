@@ -3,6 +3,9 @@
 #include <utility>
 #include "presentation/text/markdown_formatter.h"
 #include <QRegularExpression>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QCryptographicHash>
 #include <QTextDocument>
 #include <QFutureWatcher>
 #include <QTimer>
@@ -30,6 +33,34 @@ void MessageListModel::setContentContext(const QString &conversationId, ContentB
     m_contentStore = store ? store : &m_fallbackBlocks;
     m_blocksCache.clear();
 }
+void MessageListModel::setParticipationRequest(const QString &request)
+{
+    if (m_participationRequest == request) return;
+    // 人工参与只影响展示投影；原始协议仍供执行器判定及整条消息复制。
+    m_participationRequest = request;
+    m_blocksCache.clear();
+    if (count()) emit dataChanged(index(0), index(count() - 1), {BlocksRole});
+}
+
+QString MessageListModel::presentationContent(const ChatMessage &message) const
+{
+    if (m_participationRequest.isEmpty() || message.role != MessageRole::Assistant
+            || message.status != MessageStatus::Complete || message.content.size() > 8192) return message.content;
+    const auto doc = QJsonDocument::fromJson(message.content.toUtf8());
+    if (!doc.isObject()) return message.content;
+    const auto value = doc.object();
+    const QStringList allowed{QStringLiteral("version"), QStringLiteral("request"), QStringLiteral("decision"), QStringLiteral("summary"), QStringLiteral("tasks")};
+    for (auto it = value.begin(); it != value.end(); ++it) if (!allowed.contains(it.key())) return message.content;
+    const auto decision = value.value("decision");
+    const auto summary = value.value("summary");
+    if (value.value("version") != 1 || value.value("request") != m_participationRequest
+            || !decision.isDouble() || decision.toDouble() != decision.toInt(-1)
+            || decision.toInt(-1) < 0 || decision.toInt(-1) > 2
+            || !summary.isString() || summary.toString().trimmed().isEmpty() || summary.toString().size() > 4096
+            || (value.contains("tasks") && !value.value("tasks").isArray())) return message.content;
+    return summary.toString();
+}
+
 int MessageListModel::rowCount(const QModelIndex &parent) const { return parent.isValid() ? 0 : m_messages.size() - m_firstLoaded; }
 int MessageListModel::count() const { return rowCount(); }
 int MessageListModel::totalCount() const { return m_pagedTotal >= 0 ? m_pagedTotal : m_messages.size(); }
@@ -123,7 +154,19 @@ QVariant MessageListModel::data(const QModelIndex &index, int role) const
     case BlocksRole: {
         if (message.role != MessageRole::Assistant && message.role != MessageRole::Notice) return QVariantList{};
         if (const auto *cached = m_blocksCache.object(message.id)) return *cached;
-        auto parsed = MarkdownFormatter().split(message.content);
+        const auto presented = presentationContent(message);
+        auto parsed = MarkdownFormatter().split(presented);
+        if (presented != message.content) {
+            // 显示与跨消息选区使用同一份块，摘要变化时旧选区按版本失效。
+            const auto version = QString::fromLatin1(QCryptographicHash::hash(presented.toUtf8(), QCryptographicHash::Sha256).toHex());
+            for (qsizetype i = 0; i < parsed.size(); ++i) {
+                auto block = parsed[i].toMap();
+                block.insert("blockId", message.id + ".participation." + version + "." + QString::number(i));
+                parsed[i] = block;
+            }
+            m_blocksCache.insert(message.id, new QVariantList(parsed));
+            return parsed;
+        }
         QString error;
         if (m_contentStore) {
             auto projected = ResourceBlockAdapter(*m_contentStore).project(m_conversationId, message.id, parsed, &error);
@@ -213,9 +256,9 @@ QStringList MessageListModel::selectionBlocks(int row) const
         return blocks;
     }
     QStringList result;
-    for (const auto &entry : MarkdownFormatter().format(message.content, m_dark)) {
+    for (const auto &entry : MarkdownFormatter().format(presentationContent(message), m_dark)) {
         const auto block = entry.toMap();
-        if(m_formattedProposals.contains(message.id) && block.value("kind").toInt() == 1 && block.value("language")=="pini-config")result.append(QString{});
+        if(m_formattedProposals.contains(message.id) && block.value("kind").toInt() == 1 && (block.value("language")=="pini-config" || block.value("language")=="pini-trigger"))result.append(QString{});
         else if (block.value("kind").toInt() == 1) result.append(block.value("text").toString());
         else {
             QTextDocument document;
@@ -229,6 +272,7 @@ QStringList MessageListModel::selectionBlocks(int row) const
 void MessageListModel::replace(QList<ChatMessage> messages)
 {
     m_formattedProposals.clear();
+    m_participationRequest.clear();
     ++m_pageGeneration; if (m_pageCancel) m_pageCancel->store(true);
     m_loadingPage = false; m_pageFailed = false; m_pageBuffer.clear();
     beginResetModel();
@@ -247,6 +291,7 @@ void MessageListModel::replacePaged(QList<ChatMessage> latest, int total, int ne
 {
     // 资源模式只保留已读取页和最多一个预取页，不在主线程读取历史文件。
     m_formattedProposals.clear();
+    m_participationRequest.clear();
     ++m_pageGeneration; if (m_pageCancel) m_pageCancel->store(true);
     m_loadingPage = false; m_pageFailed = false; m_pageBuffer.clear(); m_nextPage = nextPage;
     beginResetModel();

@@ -12,6 +12,50 @@ ColumnLayout {
     required property var controller
     property string source: ""
     property string identity: ""
+    property string selectedText: ""
+    property int selectedBlock: -1
+    // 同一文档宽度变化时模型会暂留旧结果，定位必须等待本轮输入完成。
+    property bool awaitingPreparation: true
+    readonly property bool layoutReady: !source || (!awaitingPreparation && (prepared.state === WorkspaceMarkdownModel.Ready || prepared.state === WorkspaceMarkdownModel.Failed))
+    readonly property var headings: {
+        if (!layoutReady) return []
+        const entries = []
+        for (const block of prepared.blocks)
+            for (const anchor of (block.anchors || []))
+                entries.push({ name: anchor.name, title: anchor.title || anchor.name, level: anchor.level || 1 })
+        return entries
+    }
+    // 仅显式目录跳转时刷新排版，返回真实字形位置，不按文档长度估算滚动距离。
+    function headingLocation(name) {
+        if (!layoutReady || prepared.state !== WorkspaceMarkdownModel.Ready) return null
+        result.ensurePolished()
+        for (let i = 0; i < sections.count; ++i) {
+            const slot = sections.itemAt(i) as Loader
+            if (slot?.item && typeof slot.item.prepareSourceLayout === "function") slot.item.prepareSourceLayout()
+        }
+        result.ensurePolished()
+        for (let i = 0; i < sections.count; ++i) {
+            const slot = sections.itemAt(i) as Loader
+            const anchor = (slot?.modelData.anchors || []).find(a => a.name === name)
+            if (anchor && slot.item && typeof slot.item.textRectangle === "function")
+                return { item: slot.item, y: slot.item.textRectangle(anchor.position).y }
+        }
+        return null
+    }
+    signal textSelected(string text)
+    signal headingRequested(string name)
+    onSourceChanged: clearSelection()
+    onIdentityChanged: clearSelection()
+    function clearSelection() {
+        selectedBlock = -1
+        selectedText = ""
+        if (!sections) return
+        for (let i = 0; i < sections.count; ++i) {
+            const loader = sections.itemAt(i) as Loader
+            const paragraph = loader?.item
+            if (paragraph && typeof paragraph.clearSelection === "function") paragraph.clearSelection()
+        }
+    }
     WorkspaceMarkdownModel {
         id: prepared
         source: Presentation.format(result.source, text => Design.UiText.get(text))
@@ -20,11 +64,15 @@ ColumnLayout {
         rootPath: ""
         dark: Design.Theme.dark
         previewWidth: Math.max(16, result.width)
+        onInputChanged: result.awaitingPreparation = true
+        onStateChanged: if (state === WorkspaceMarkdownModel.Ready || state === WorkspaceMarkdownModel.Failed) result.awaitingPreparation = false
+        onBlocksChanged: result.clearSelection()
     }
     spacing: 14
     Label { visible: !result.source; text: Design.UiText.get("暂无任务结果"); color: Design.Theme.secondary }
     Label { visible: !!prepared.error; textFormat: Text.PlainText; text: Design.UiText.error(prepared.error); wrapMode: Text.Wrap; Layout.fillWidth: true; color: Design.Theme.warning }
     Repeater {
+        id: sections
         model: prepared.blocks
         delegate: Loader {
             id: slot
@@ -43,8 +91,28 @@ ColumnLayout {
                     block: slot.modelData; messageId: result.identity; blockIndex: slot.index
                     suppliedPresentation: slot.modelData
                     preparation: Design.ProsePreparation { slot: paragraph; source: "" }
+                    onSelectionChanged: text => {
+                        if (text.length) {
+                            // 独立阅读器仅引用当前块的真实选区，不能混入此前选过的段落。
+                            if (result.selectedBlock !== slot.index) {
+                                const previousLoader = sections.itemAt(result.selectedBlock) as Loader
+                                const previous = previousLoader?.item
+                                result.selectedBlock = slot.index
+                                if (previous && typeof previous.clearSelection === "function") previous.clearSelection()
+                            }
+                            result.selectedText = text
+                            result.textSelected(text)
+                        } else if (result.selectedBlock === slot.index) result.selectedText = ""
+                    }
                     // 结果不提供文件系统根目录，链接不能借此打开任意本机路径。
-                    onLinkActivated: link => { if (/^https?:\/\//i.test(link)) Qt.openUrlExternally(link) }
+                    onLinkActivated: link => {
+                        if (/^https?:\/\//i.test(link)) Qt.openUrlExternally(link)
+                        else if (link.startsWith("#")) {
+                            // 页内链接只交给当前阅读器定位，不将相对路径升级为文件访问。
+                            try { result.headingRequested(decodeURIComponent(link.slice(1))) }
+                            catch (_) { /* 无效转义保留原文，不跳转到猜测的目标。 */ }
+                        }
+                    }
                 }
             }
         }

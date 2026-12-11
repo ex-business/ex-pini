@@ -13,6 +13,55 @@ ScrollView {
     signal requirementConversationRequested(string requirement)
     signal employeeRequested(string member,string project,string task)
     function inspectEmployeeTask(workflow, task) { openExecution(workflow, task) }
+    property var pendingStage: null
+    property string pendingStageContext: ""
+    property real pendingStageY: -1
+    property real pendingStageExtent: -1
+    property int stageLayoutAttempts: 0
+    function revealStage(target) {
+        pendingStage = target
+        pendingStageContext = target ? target.contextKey : ""
+        pendingStageY = -1
+        pendingStageExtent = -1
+        stageLayoutAttempts = 0
+        stageDeadline.restart()
+        stageLocation.restart()
+    }
+    Timer {
+        id: stageLocation
+        interval: 16
+        onTriggered: root.settleStageLocation()
+    }
+    Timer { id: stageDeadline; interval: 1500; onTriggered: { stageLocation.stop(); root.pendingStage = null } }
+    Connections {
+        target: root.pendingStage
+        function onNavigationReadyChanged() { if (root.pendingStage?.navigationReady) stageLocation.restart() }
+    }
+    Connections {
+        target: root.contentItem as Flickable
+        function onMovementStarted() { stageLocation.stop(); stageDeadline.stop(); root.pendingStage = null }
+    }
+    function settleStageLocation() {
+        // 后台 Markdown 准备就绪后再等布局稳定；用户滚动、切换或超时即放弃定位。
+        const target = pendingStage
+        const viewport = root.contentItem as Flickable
+        if (!root.visible || !target || !target.visible || !viewport || target.contextKey !== pendingStageContext) { pendingStage = null; return }
+        if (!target.navigationReady) return
+        const y = target.mapToItem(viewport.contentItem, 0, 0).y
+        const extent = Math.max(0, viewport.contentHeight - viewport.height)
+        if (++stageLayoutAttempts < 6 && (stageLayoutAttempts < 2 || Math.abs(y - pendingStageY) > 0.5 || Math.abs(extent - pendingStageExtent) > 0.5)) {
+            pendingStageY = y
+            pendingStageExtent = extent
+            stageLocation.restart()
+            return
+        }
+        pendingStage = null
+        stageDeadline.stop()
+        viewport.cancelFlick()
+        viewport.contentY = Math.max(0, Math.min(y - 16,
+            viewport.contentHeight - viewport.height))
+        target.forceActiveFocus()
+    }
     function canNavigate(action) {
         if (!workflowDesigner.visible && !(workflowDesigner.projectId && workflowDesigner.dirty)) return true;
         workflowDesigner.requestLeave(action);
@@ -114,7 +163,10 @@ ScrollView {
     readonly property bool nodeActive: !!selectedNode.id
     readonly property bool detailActive: workspaceActive || taskActive || boardActive || nodeActive || showDeliverables || showRequirements
     TeamDirectory { id: taskDirectory; projects: root.controller.projects }
-    onVisibleChanged: if (visible) taskDirectory.reload()
+    onVisibleChanged: {
+        if (visible) taskDirectory.reload()
+        else { stageLocation.stop(); stageDeadline.stop(); pendingStage = null }
+    }
     property bool workspaceActive: false
     property alias workspaceHost: workspaceCanvas
     readonly property real designerTop: {const width=availableWidth;const rowY=projectSections.y;return projectSections.mapToItem(root,0,projectSections.height).y+12}
@@ -234,7 +286,7 @@ ScrollView {
             onBackRequested:root.selectedNode=({})
             onExecutionRequested:(workflow,task)=>root.openExecution(workflow,task)
         }
-        Design.ProjectTaskPane { id: taskPane; visible: !root.nodeActive && !root.gallery && !root.group && !root.showDeliverables && (root.showRequirements || root.taskActive); Layout.fillWidth: true; controller: root.controller; configuration: taskDirectory.data; onConfigureRequested: root.teamRequested(true); onConversationRequested:requirement=>root.requirementConversationRequested(requirement) }
+        Design.ProjectTaskPane { id: taskPane; visible: !root.nodeActive && !root.gallery && !root.group && !root.showDeliverables && (root.showRequirements || root.taskActive); Layout.fillWidth: true; controller: root.controller; configuration: taskDirectory.data; onConfigureRequested: root.teamRequested(true); onConversationRequested:requirement=>root.requirementConversationRequested(requirement); onStageLocated:target=>root.revealStage(target) }
         RowLayout {
             visible: !root.detailActive && ((!root.gallery && !root.group) || root.workspaces.length > 0); Layout.fillWidth: true; spacing: 12
             Label { text: Design.UiText.get(root.gallery ? "未归档工作区" : "工作目录与工作树") + " · " + root.workspaces.length; color: Design.Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold; Layout.fillWidth: true }

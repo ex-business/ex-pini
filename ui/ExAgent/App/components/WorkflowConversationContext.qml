@@ -6,17 +6,28 @@ import ExAgent.App as Design
 
 Pane {
     id:root
+    required property var controller
     required property var record
+    property bool designEnabled: true
     signal designRequested()
+    signal closeRequested()
     padding:16
     background:Rectangle {color:Design.Theme.sidebar}
     contentItem:ColumnLayout {
         spacing:16
-        Label {text:Design.UiText.get("流程上下文");color:Design.Theme.text;font.pixelSize:14;font.weight:Font.Medium}
+        Design.ConversationContextHeading {Layout.fillWidth:true;title:Design.UiText.get("流程上下文");onCloseRequested:root.closeRequested()}
         Label {Layout.fillWidth:true;text:root.record.graph?.name || Design.UiText.get("项目流程");textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.text}
         Label {Layout.fillWidth:true;text:Design.UiText.get("已发布版本")+" · "+(root.record.versions?.length || 0);color:Design.Theme.secondary;font.pixelSize:12;wrapMode:Text.Wrap}
         Label {Layout.fillWidth:true;text:Design.UiText.get("运行固定版本；配置变更不扩大权限，不影响原回合。");color:Design.Theme.secondary;font.pixelSize:12;wrapMode:Text.Wrap}
-        Design.DialogAction {Layout.fillWidth:true;text:Design.UiText.get("展开流程图");onClicked:root.designRequested()}
-        Item {Layout.fillHeight:true}
+        Design.DialogAction {Layout.fillWidth:true;text:Design.UiText.get("展开流程图");enabled:root.designEnabled;onClicked:root.designRequested()}
+        ScrollView {
+            id:triggerScroll
+            Layout.fillWidth:true;Layout.fillHeight:true;contentWidth:availableWidth;clip:true
+            Design.WorkflowTriggerSummary {
+                width:triggerScroll.availableWidth
+                controller:root.controller
+                onConfigureRequested:text=>{root.controller.draft=root.controller.draft+(root.controller.draft.length?"\n":"")+text}
+            }
+        }
     }
 }

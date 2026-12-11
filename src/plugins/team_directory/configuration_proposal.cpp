@@ -1,4 +1,5 @@
 #include "configuration_proposal_store.h"
+#include "employee_configuration_store.h"
 #include "runtime_helpers.h"
 #include "team_runtime.h"
 #include "workflow_graph_store.h"
@@ -53,8 +54,12 @@ QString TeamRuntime::configurationRequirement(const QString &session) const {
 QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
                                                    const QString &message,
                                                    QString *error) {
-  const auto identity =
+  auto identity =
       m_host.chat.agent()->sessionExtension(session, "configuration-chat");
+  if (identity.isEmpty()) {
+    const auto employee=m_host.chat.agent()->sessionExtension(session,"employee-chat");
+    if (!employee.isEmpty()) identity={{"kind",5},{"owner",employee["member"]},{"binding",employee["binding"]}};
+  }
   if (identity.isEmpty())
     return {};
   const auto *source = m_host.chat.conversationMessage(session, message, error);
@@ -70,6 +75,9 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
     return {};
   }
   const auto sourceText = source->content;
+  if(sourceText.contains("```pini-trigger")) {
+    *error=QStringLiteral("请将流程图方案与触发方案分成两条消息，分别预览确认。");return {};
+  }
   if (sourceText.size() > 128000) {
     *error = QStringLiteral("方案消息过长，请分开讨论。");
     return {};
@@ -95,7 +103,7 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
   if (parse.error != QJsonParseError::NoError || !doc.isObject() ||
       !fields(input, {"schema", "kind", "revision", "payload"}) ||
       input["schema"] != 1 || !input["kind"].isDouble() ||
-      input["kind"].toDouble() != kind || kind < 1 || kind > 4 ||
+      input["kind"].toDouble() != kind || kind < 1 || kind > 5 ||
       !input["revision"].isDouble() ||
       input["revision"].toDouble() != revision || revision < 0 ||
       revision >= 1000000000 || !input["payload"].isObject()) {
@@ -133,18 +141,25 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
                ctx.workspaceId, "conversation.read", &allowed, error) ||
       !context(binding["assignment"].toString(), binding["grant"].toString(),
                ctx.workspaceId, "conversation.send", &allowed, error) ||
-      !configurationOwner(identity["kind"].toInt(),
+      (kind == 5 ? ctx.execution.memberId != identity["owner"].toString() : !configurationOwner(identity["kind"].toInt(),
                           identity["owner"].toString(), ctx, &summary, error,
-                          true)) {
+                          true))) {
     if (error->isEmpty())
       *error = QStringLiteral("方案上下文已失效或宿主只读。");
     return {};
   }
   const auto payload = input["payload"].toObject();
   const auto owner = identity["owner"].toString();
+  if (kind == 5) {
+    const auto employee=find(QJsonObject::fromVariantMap(m_directory.data()),"members",owner);
+    summary={{"name",employee["name"]}};
+  }
   const auto target = kind == 4 ? requirementId : owner;
   QJsonObject current;
-  if (kind == 1)
+  if (kind == 5) {
+    current=EmployeeConfigurationStore(rootPath()+"/employee-configurations").read(owner,error);
+    if(current.isEmpty())return {};
+  } else if (kind == 1)
     current = QJsonObject::fromVariantMap(m_directory.data());
   else if (kind == 2) {
     const auto g = workflowGraph(ctx.projectId);
@@ -191,7 +206,14 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
     return {};
   QJsonArray rows;
   QJsonObject after;
-  if (kind == 1) {
+  if (kind == 5) {
+    if (current["revision"] != revision) {
+      *error=QStringLiteral("员工配置版本已变化，请重新预览。"); return {};
+    }
+    after=employeeConfigurationChanges(ctx,current,payload,session,message,sourceKey,&rows,error);
+    if(after.isEmpty())return {};
+    plan["name"]=summary["name"];
+  } else if (kind == 1) {
     if (!fields(payload, {"operations"}) || !payload["operations"].isArray()) {
       *error = QStringLiteral("团队方案需要明确的变更记录。");
       return {};
@@ -467,6 +489,9 @@ QVariantMap TeamRuntime::applyConfigurationProposal(const QString &token) {
       (plan["state"] != 1 && plan["reconcile"] != 1 &&
        plan["before"] != saved["before"]))
     return fail(QStringLiteral("预览后配置已变化，请重新查看差异。"));
+  if (plan["kind"] == 5 && plan["state"] != 1 && plan["reconcile"] != 1
+      && plan["after"].toObject()["skills"] != saved["after"].toObject()["skills"])
+    return fail(QStringLiteral("预览后技能内容已变化，请重新查看差异。"));
   const auto key = plan["source"].toString();
   if (!QDir().mkpath(QFileInfo(proposal::receiptPath(key)).absolutePath()))
     return fail(QStringLiteral("方案记录目录不可写。"));
@@ -490,7 +515,10 @@ QVariantMap TeamRuntime::applyConfigurationProposal(const QString &token) {
     if (!proposal::writeReceipt(key, receipt, &error))
       return fail(error);
     bool ok = false;
-    if (kind == 1)
+    if (kind == 5) {
+      ok=EmployeeConfigurationStore(rootPath()+"/employee-configurations").save(target,
+          plan["revision"].toInt(),plan["after"].toObject(),&m_error);
+    } else if (kind == 1)
       ok = m_directory.applyConversationChanges(
           plan["owner"].toString(),
           plan["payload"].toObject()["operations"].toArray().toVariantList(),

@@ -1,4 +1,5 @@
 #include "requirement_flow.h"
+#include "requirement_acceptance.h"
 #include "../runtime_helpers.h"
 #include "domain/ipc/protocol.h"
 #include <QJsonDocument>
@@ -111,6 +112,7 @@ QJsonArray requirementFlowWorkflows(const QJsonObject &flow) {
     for (const auto &v : flow["jobs"].toArray())
         for (const auto &w : v.toObject()["attempts"].toArray())
             all.append(w);
+    for (const auto &v : flow["acceptance"].toArray()) all.append(v.toObject()["workflow"]);
     return all;
 }
 bool validRequirementFlows(const QJsonObject &root) {
@@ -124,7 +126,7 @@ bool validRequirementFlows(const QJsonObject &root) {
         const auto f = v.toObject();
         const auto parent = find(root, "requirements", f["requirement"].toString());
         const auto identity = f["requirement"].toString() + ":" + QString::number(f["revision"].toInt());
-        if (f.size() != 12 || !uuid(f["id"]) || ids.contains(f["id"].toString()) ||
+        if (f.size() != (f.contains("acceptance") ? 13 : 12) || !validAcceptanceRounds(root, f) || !uuid(f["id"]) || ids.contains(f["id"].toString()) ||
             versions.contains(identity) || parent.isEmpty() ||
             !ipc::integer(f["revision"], 1, parent["versions"].toArray().size()) ||
             !f["bindings"].isArray() || f["bindings"].toArray().size() != 4 ||
@@ -165,6 +167,11 @@ bool validRequirementFlows(const QJsonObject &root) {
         }
         for (const auto &w : requirementFlowWorkflows(f)) {
             const bool planning = f["planning"].toArray().contains(w);
+            int acceptanceIndex = -1;
+            const auto acceptance = f["acceptance"].toArray();
+            for (qsizetype i = 0; i < acceptance.size(); ++i)
+                if (acceptance[i].toObject()["workflow"] == w) acceptanceIndex = int(i);
+            const bool finalReview = acceptanceIndex >= 0;
             QJsonObject job;
             int attempt = -1;
             if (!planning)
@@ -174,7 +181,7 @@ bool validRequirementFlows(const QJsonObject &root) {
                         attempt = arrayIndex(job["attempts"].toArray(), w);
                         break;
                     }
-            const auto key = planning ? "planning:" + QString::number(arrayIndex(f["planning"].toArray(), w))
+            const auto key = finalReview ? "acceptance:" + QString::number(acceptanceIndex) : planning ? "planning:" + QString::number(arrayIndex(f["planning"].toArray(), w))
                                       : "delivery:" + job["key"].toString() + ":" + QString::number(attempt);
             if (QUuid::createUuidV5(QUuid(f["id"].toString()), key.toUtf8()).toString(QUuid::WithoutBraces) !=
                 w)
@@ -184,14 +191,14 @@ bool validRequirementFlows(const QJsonObject &root) {
                 if (p.toObject()["workflows"].toArray().contains(w)) {
                     logicalFound = true;
                     const auto logical = p.toObject();
-                    if (planning || logical["id"] != job["attempts"].toArray().first() ||
+                    if (planning || finalReview || logical["id"] != job["attempts"].toArray().first() ||
                         logical["workflows"] != job["attempts"] ||
                         logical["current"] != job["attempts"].toArray().last() ||
                         logical["requirement"] != f["requirement"] ||
                         logical["requirementVersion"] != f["revision"])
                         return false;
                 }
-            if (!planning && !logicalFound)
+            if (!planning && !finalReview && !logicalFound)
                 return false;
             for (const auto &p : root["replanning"].toArray()) {
                 const auto policy = p.toObject();
@@ -220,7 +227,9 @@ bool validRequirementFlows(const QJsonObject &root) {
                 if(stageKeys.contains(stage))return false;
                 stageKeys.insert(stage);
                 int role = -1;
-                if (planning)
+                if (finalReview)
+                    role = stage == "acceptance" ? 3 : -1;
+                else if (planning)
                     role = stage == "analysis" || stage == "decomposition" ? 0 : stage == "review" ? 1 : -1;
                 else
                     role = stage == "development" ? 2 : stage == "validation" ? 3 : -1;
@@ -232,7 +241,7 @@ bool validRequirementFlows(const QJsonObject &root) {
                 else if (team != t["team"].toString())
                     return false;
             }
-            if (count != (planning ? 3 : 2))
+            if (count != (finalReview ? 1 : planning ? 3 : 2))
                 return false;
         }
     }
@@ -260,6 +269,9 @@ QHash<QString, int> requirementWorkflowStates(const QJsonObject &root) {
         const auto planning = flow["planning"].toArray();
         for (const auto &w : planning)
             states[w.toString()] = w == planning.last() ? base : 2;
+        const auto acceptance = flow["acceptance"].toArray();
+        for (const auto &round : acceptance)
+            states[round.toObject()["workflow"].toString()] = round == acceptance.last() ? base : 2;
         QHash<QString, bool> jobsPassed;
         for (const auto &j : flow["jobs"].toArray()) {
             const auto job = j.toObject();

@@ -2,6 +2,7 @@
 #include "orchestration/plan_contract.h"
 #include "plugins/network_workers/protocol.h"
 #include "runtime_helpers.h"
+#include "employee_configuration_store.h"
 #include "team_runtime.h"
 #include "orchestration/workflow_control.h"
 #include <QCryptographicHash>
@@ -139,6 +140,11 @@ QJsonObject TeamRuntime::taskRecord(const QJsonObject &p, const QJsonObject &dat
                      {"result", ""}};
     if (p.contains("purpose"))
         task["purpose"] = p["purpose"];
+    const auto employee=EmployeeConfigurationStore(rootPath()+"/employee-configurations").read(ctx.execution.memberId,error);
+    if(employee.isEmpty())return {};
+    // 创建任务时冻结可见配置；后续员工对话修改不会影响已排队或正在运行的任务。
+    if(employee["revision"].toInt()>0)
+        task["employeeConfiguration"]=EmployeeConfigurationStore::visible(employee,ctx.execution.teamId,ctx.projectId);
     return task;
 }
 

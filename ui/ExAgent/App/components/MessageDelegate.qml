@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.App as Design
 import ExAgent.Chat
@@ -76,6 +77,7 @@ Item {
         ColumnLayout {
             readonly property bool layoutReady: userBubble.layoutReady
             spacing: 8
+            Label { visible: !!root.activity["human-participation"]; text: Design.UiText.get("人工参与"); color: Design.Theme.accent; font.pixelSize: 12 }
             Design.UserMessageBubble { id: userBubble; pooled: root.pooled; renderPolicy: root.outerWheel && root.outerWheel.view ? root.outerWheel.view.renderPolicy : null; Layout.fillWidth: true; text: root.content; messageId: root.messageId; selectionManager: root.outerWheel ? root.outerWheel.selectionManager : null; selectionView: root.outerWheel ? root.outerWheel.view : null; onLinkActivated: (link) => root.openLink(link) }
             Design.MessageAttachments { visible: root.attachments.length > 0; Layout.fillWidth: true; attachments: root.attachments; onImageRequested: (image) => root.imageRequested(image) }
         }
@@ -144,11 +146,11 @@ Item {
             readonly property alias blockLayout: assistantContent
             readonly property bool layoutReady: assistantContent.layoutReady
             spacing: 14
-            Design.MessageContent { pooled: root.pooled; id: assistantContent; Layout.fillWidth: true; blocks: root.contentBlocks; suppressedLanguages: proposalCard.item?.formatted?["pini-config"]:[]; messageId: root.messageId; controller: root.controller; outerWheel: root.outerWheel; onLinkActivated: (link) => root.openLink(link) }
+            Design.MessageContent { pooled: root.pooled; id: assistantContent; Layout.fillWidth: true; blocks: root.contentBlocks; suppressedLanguages: proposalCard.item?.formatted?["pini-config","pini-trigger"]:[]; messageId: root.messageId; controller: root.controller; outerWheel: root.outerWheel; onLinkActivated: (link) => root.openLink(link) }
             Loader {
                 id:proposalCard
                 Layout.fillWidth:true
-                active:root.messageStatus===0 && root.content.includes("```pini-config") && !!root.controller.teamRuntime
+                active:root.messageStatus===0 && (root.content.includes("```pini-config") || root.content.includes("```pini-trigger")) && !!root.controller.teamRuntime
                 visible:active && !!item?.hasProposal
                 sourceComponent:Design.ConfigurationProposalCard {controller:root.controller;messageId:root.messageId}
             }

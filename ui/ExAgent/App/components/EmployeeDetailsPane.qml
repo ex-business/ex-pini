@@ -4,24 +4,29 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.App as Design
 
-// 员工属性只展示当前授权上下文，配置动作统一回到已有团队配置入口。
+// 员工属性只展示当前授权上下文，配置意见回到员工会话，不直接修改团队或派发任务。
 Pane {
     id:root
     property var employee:({})
     property var context:({})
+    property bool configurationReady:false
     signal configurationRequested()
+    signal closeRequested()
     padding:16
     background:Rectangle {color:Design.Theme.sidebar}
     contentItem:ColumnLayout {
         spacing:20
-        Label {text:Design.UiText.get("员工属性");font.pixelSize:13;color:Design.Theme.text;Layout.topMargin:8}
+        Design.ConversationContextHeading {Layout.fillWidth:true;title:Design.UiText.get("员工属性");onCloseRequested:root.closeRequested()}
         ColumnLayout {
             Layout.fillWidth:true;spacing:10
             Label {text:Design.UiText.get("默认模型与 Skill");font.pixelSize:12;color:Design.Theme.secondary}
             Label {Layout.fillWidth:true;text:root.context.model || Design.UiText.get("选择任职后显示模型");textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:13}
             Label {visible:!!root.context.model;text:(root.context.skillCount||0)+" Skill";color:Design.Theme.secondary;font.pixelSize:12}
+            Label {visible:!!root.context.model;Layout.fillWidth:true;text:Design.UiText.get("当前范围记忆")+" · "+(root.context.memoryCount||0);color:Design.Theme.secondary;font.pixelSize:12}
+            Label {visible:!!root.context.configurationError;Layout.fillWidth:true;text:Design.UiText.error(root.context.configurationError||"");wrapMode:Text.Wrap;color:Design.Theme.warning;font.pixelSize:12}
             Design.DialogAction {
                 id:configure;Layout.fillWidth:true;text:Design.UiText.get("配置 Skill 与记忆");quiet:true
+                enabled:root.configurationReady
                 background:Rectangle {radius:Design.Theme.controlRadius;color:configure.hovered?Design.Theme.hover:"transparent";border.color:configure.visualFocus?Design.Theme.accent:Design.Theme.border}
                 onClicked:root.configurationRequested()
             }

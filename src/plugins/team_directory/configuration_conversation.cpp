@@ -1,5 +1,6 @@
 #include "runtime_helpers.h"
 #include "team_runtime.h"
+#include "orchestration/trigger_router.h"
 #include <QFileInfo>
 #include <QJsonDocument>
 
@@ -307,6 +308,14 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
       seen.insert(candidate.execution.memberId);
     }
     summary["employees"] = employees;
+    QJsonArray triggers;
+    if(const auto router=qobject_cast<orchestration::TriggerRouter *>(m_triggers)) {
+      for(const auto &v:QJsonObject::fromVariantMap(router->data())["triggers"].toArray()) {
+        const auto t=v.toObject();
+        if(t["project"]==ctx.projectId && t["binding"]==binding["id"])triggers.append(t);
+      }
+    }
+    summary["triggers"]=triggers;
   }
   const auto serialized = QJsonDocument(summary).toJson(QJsonDocument::Compact);
   if (serialized.size() > 64000) {
@@ -352,6 +361,16 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
                 .arg(kind)
                 .arg(summary.value("revision").toInt())
                 .arg(payload);
+  if(kind==2)prompt+=QStringLiteral(
+      "\n配置启动方式、来源或路由时，不生成 pini-config；改为唯一一个 pini-trigger 围栏块。员工委派kind=6的connection必须是已授权的来源任职ID，不凭昵称推断。"
+      "JSON 为 {\"schema\":1,\"id\":\"现有触发ID；新建留空\",\"revision\":当前触发修订或新建0,\"payload\":{"
+      "\"name\":\"名称\",\"kind\":1,\"state\":0,\"connection\":\"已授权来源标识\",\"routeMode\":2,"
+      "\"aggregationMs\":500,\"capacity\":1,\"flowVersion\":0,\"schedule\":{},\"condition\":{}}}。"
+      "kind 数字1人工2消息3定时4系统5条件6委派；state 0草稿1启用2暂停。新建必须草稿，启用单独提案确认。"
+      "routeMode 1每个新目标新会话，2同项目同连接可靠对象续接；缺对象待定位。flowVersion 0只读AI分析，正整数为已发布流程固定版本。"
+      "禁止虚构连接或密钥；没有连接信息先问。定时schedule沿用{kind:1,expression:五段cron,timeZone:IANA时区}或已有RRULE契约，错过合并一次。"
+      "条件condition必须含threshold、windowSeconds、cooldownSeconds、recoveryThreshold且恢复值小于阈值；非对应种类规则必须空对象。"
+      "项目与任职由宿主固定，不能在payload扩大范围；不要同时输出两种配置块。");
   return true;
 }
 } // namespace exagent::teams

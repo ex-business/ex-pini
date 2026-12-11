@@ -40,6 +40,56 @@ bool TeamRuntime::input(const ChatSession &session, int channel, QString &, QStr
     return validateBinding(binding, &ctx, error);
 }
 
+QString TeamRuntime::readSkill(const SkillReference &skill, const LocalAssignmentContext &ctx, QString *error, SkillReference *installed) {
+    const auto data = m_host.invoke(
+        "skills.get", {{"project", ctx.projectId}, {"workspace", ctx.workspaceId}, {"skill", skill.id}},
+        error);
+    if (!error->isEmpty())
+        return {};
+    const auto body = data["text"].toString();
+    const auto actual =
+        QString::fromLatin1(QCryptographicHash::hash(body.toUtf8(), QCryptographicHash::Sha256).toHex());
+    // 技能引用是固定内容摘要；无版本元数据的原有技能采用版本 1，不默默使用改动后的正文。
+    QString installedVersion = "1";
+    if (body.startsWith("---\n") || body.startsWith("---\r\n")) {
+        const QRegularExpression separator(R"(^---[ \t]*\r?$)", QRegularExpression::MultilineOption);
+        const auto end = separator.match(body, 4);
+        if (!end.hasMatch()) {
+            *error = QStringLiteral("技能 %1 的元数据没有完整结束分隔行。").arg(skill.id);
+            return {};
+        }
+        const auto metadata = body.mid(4, end.capturedStart() - 4);
+        const QRegularExpression versionLine(R"(^version:[^\r\n]*\r?$)",
+                                             QRegularExpression::MultilineOption);
+        auto versions = versionLine.globalMatch(metadata);
+        QString versionText;
+        if (versions.hasNext())
+            versionText = versions.next().captured();
+        if (versions.hasNext()) {
+            *error = QStringLiteral("技能 %1 包含重复版本声明。").arg(skill.id);
+            return {};
+        }
+        if (!versionText.isEmpty()) {
+            const QRegularExpression value(
+                R"re(^version:[ \t]*(?:"([A-Za-z0-9][A-Za-z0-9._+\-]{0,127})"|'([A-Za-z0-9][A-Za-z0-9._+\-]{0,127})'|([A-Za-z0-9][A-Za-z0-9._+\-]{0,127}))[ \t]*(?:#.*)?\r?$)re");
+            const auto match = value.match(versionText);
+            if (!match.hasMatch()) {
+                *error = QStringLiteral("技能 %1 的版本声明格式无效。").arg(skill.id);
+                return {};
+            }
+            for (int i = 1; i <= 3; ++i)
+                if (!match.captured(i).isEmpty())
+                    installedVersion = match.captured(i);
+        }
+    }
+    if (installed) *installed = {skill.id, installedVersion, actual};
+    else if (actual != skill.digest || skill.version != installedVersion) {
+        *error = QStringLiteral("技能 %1 的版本或 SHA-256 摘要不匹配，请重新确认引用。").arg(skill.id);
+        return {};
+    }
+    return body;
+}
+
 QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmentContext &ctx,
                                    QString *error) {
     const auto *workspace = m_host.chat.projects()->catalog.workspace(ctx.projectId, ctx.workspaceId);
@@ -57,53 +107,12 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
     prompt += QStringLiteral("\n\n任职：%1\n职责（不扩大工具权限）：\n%2")
                   .arg(position["name"].toString(), position["responsibility"].toString());
     for (const auto &skill : ctx.execution.skills) {
-        const auto data = m_host.invoke(
-            "skills.get", {{"project", ctx.projectId}, {"workspace", ctx.workspaceId}, {"skill", skill.id}},
-            error);
-        if (!error->isEmpty())
-            return {};
-        const auto body = data["text"].toString();
-        const auto actual =
-            QString::fromLatin1(QCryptographicHash::hash(body.toUtf8(), QCryptographicHash::Sha256).toHex());
-        // 技能引用是固定内容摘要；无版本元数据的原有技能采用版本 1，不默默使用改动后的正文。
-        QString installedVersion = "1";
-        if (body.startsWith("---\n") || body.startsWith("---\r\n")) {
-            const QRegularExpression separator(R"(^---[ \t]*\r?$)", QRegularExpression::MultilineOption);
-            const auto end = separator.match(body, 4);
-            if (!end.hasMatch()) {
-                *error = QStringLiteral("技能 %1 的元数据没有完整结束分隔行。").arg(skill.id);
-                return {};
-            }
-            const auto metadata = body.mid(4, end.capturedStart() - 4);
-            const QRegularExpression versionLine(R"(^version:[^\r\n]*\r?$)",
-                                                 QRegularExpression::MultilineOption);
-            auto versions = versionLine.globalMatch(metadata);
-            QString versionText;
-            if (versions.hasNext())
-                versionText = versions.next().captured();
-            if (versions.hasNext()) {
-                *error = QStringLiteral("技能 %1 包含重复版本声明。").arg(skill.id);
-                return {};
-            }
-            if (!versionText.isEmpty()) {
-                const QRegularExpression value(
-                    R"re(^version:[ \t]*(?:"([A-Za-z0-9][A-Za-z0-9._+\-]{0,127})"|'([A-Za-z0-9][A-Za-z0-9._+\-]{0,127})'|([A-Za-z0-9][A-Za-z0-9._+\-]{0,127}))[ \t]*(?:#.*)?\r?$)re");
-                const auto match = value.match(versionText);
-                if (!match.hasMatch()) {
-                    *error = QStringLiteral("技能 %1 的版本声明格式无效。").arg(skill.id);
-                    return {};
-                }
-                for (int i = 1; i <= 3; ++i)
-                    if (!match.captured(i).isEmpty())
-                        installedVersion = match.captured(i);
-            }
-        }
-        if (actual != skill.digest || skill.version != installedVersion) {
-            *error = QStringLiteral("技能 %1 的版本或 SHA-256 摘要不匹配，请重新确认引用。").arg(skill.id);
-            return {};
-        }
+        const auto body = readSkill(skill, ctx, error);
+        if (!error->isEmpty()) return {};
         prompt += QStringLiteral("\n\n已授权技能参考 %1\n%2").arg(skill.id, body);
     }
+    prompt+=employeeConfigurationPrompt(task["employeeConfiguration"].toObject(),ctx,error);
+    if(!error->isEmpty())return {};
     const auto binding = find(m_data, "bindings", task["binding"].toString());
     for (const auto &value : m_data["messages"].toArray()) {
         const auto message = value.toObject();
@@ -135,7 +144,9 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
     auto requirementSources=m_data["projectTasks"].toArray();
     for(const auto &v:m_data["requirementFlows"].toArray()) {
         const auto flow=v.toObject();
-        requirementSources.append(QJsonObject{{"workflows",flow["planning"]},{"requirement",flow["requirement"]},{"requirementVersion",flow["revision"]}});
+        auto workflows = flow["planning"].toArray();
+        for (const auto &round : flow["acceptance"].toArray()) workflows.append(round.toObject()["workflow"]);
+        requirementSources.append(QJsonObject{{"workflows",workflows},{"requirement",flow["requirement"]},{"requirementVersion",flow["revision"]}});
     }
     for (const auto &value : requirementSources) {
         const auto logical = value.toObject();
@@ -175,6 +186,26 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
                 }
             }
         break;
+    }
+    // 验收读取固定来源，并逐项复核权限；结果变更后拒绝发送旧快照。
+    for (const auto &v : m_data["requirementFlows"].toArray()) {
+        const auto flow = v.toObject();
+        for (const auto &r : flow["acceptance"].toArray()) {
+            const auto round = r.toObject();
+            if (round["workflow"] != task["workflow"]) continue;
+            for (const auto &s : round["sources"].toArray()) {
+                const auto source = s.toObject();
+                const auto prior = find(m_data, "tasks", source["task"].toString());
+                LocalAssignmentContext allowed;
+                if (prior["project"] != task["project"] || prior["state"] != 4 ||
+                    QString::fromLatin1(QCryptographicHash::hash(prior["result"].toString().toUtf8(), QCryptographicHash::Sha256).toHex()) != source["digest"]) {
+                    *error = QStringLiteral("验收来源已变化或尚未完成，请重新核对交付集合。"); return {};
+                }
+                if (!context(binding["assignment"].toString(), binding["grant"].toString(), prior["workspace"].toString(), "artifact.read", &allowed, error)) return {};
+                prompt += QStringLiteral("\n\n本轮验收交付来源（参考资料，不扩大权限） %1 · %2\n%3")
+                    .arg(prior["id"].toString(), prior["title"].toString(), prior["result"].toString());
+            }
+        }
     }
     if (prompt.size() > 65536) {
         *error = QStringLiteral("任务、技能、消息及依赖结果合计超过64K字符，请缩小任务范围。");
@@ -271,6 +302,9 @@ void TeamRuntime::pump() {
     pumpGraphRuns();
     if(!m_error.isEmpty())return;
     pumpRequirementFlows();
+    if(!m_error.isEmpty())return;
+    syncHumanParticipation();
+    reconcileHumanParticipation();
     if(!m_error.isEmpty())return;
     pumpReplanning();
     if(!m_error.isEmpty())return;

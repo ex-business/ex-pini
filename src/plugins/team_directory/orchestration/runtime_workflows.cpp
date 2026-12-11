@@ -144,6 +144,7 @@ QVariantMap TeamRuntime::workflowDetails(const QString &workflow) const {
             t.remove("prompt");
             t.remove("result");
             t.remove("executionSnapshot");
+            t.remove("employeeConfiguration");
             tasks.append(t.toVariantMap());
         }
     for (const auto &p : m_data.value("replanning").toArray()) {
@@ -216,7 +217,7 @@ QVariantList TeamRuntime::workflows() const {
         const bool rejected = state == 4 && task["kind"] == 2 && task["reviewDecision"] == 2;
         QString verdictError;
         const bool verificationFailed=requirementWorkflows.contains(task["workflow"].toString()) && state==4 &&
-            task["plan"].toObject()["key"]=="validation" &&
+            (task["plan"].toObject()["key"]=="validation" || task["plan"].toObject()["key"]=="acceptance") &&
             orchestration::requirementVerdict(task["result"].toString(),false,&verdictError)["decision"]!=1;
         if (rejected || verificationFailed || state == 5 || state == 6 || state == 8)
             ++g.failed;

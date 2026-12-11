@@ -42,6 +42,7 @@ public:
     bool olderReady() const { return m_pagedTotal < 0 || !m_pageBuffer.isEmpty(); }
     struct OlderPage { QList<ChatMessage> messages; QString error; };
     const QList<ChatMessage> &messages() const;
+    Q_INVOKABLE void setParticipationRequest(const QString &request);
     void setContentContext(const QString &conversationId, ContentBlockStore *store);
     void replace(QList<ChatMessage> messages);
     void replacePaged(QList<ChatMessage> latest, int total, int nextPage, std::function<OlderPage(int)> olderLoader);
@@ -64,6 +65,8 @@ signals:
     void pageFailure(QString error);
 
 private:
+    QString presentationContent(const ChatMessage &message) const;
+    QString m_participationRequest;
     QSet<QString> m_formattedProposals;
     void refreshGroups();
     ActivityGroupProjection m_groups;

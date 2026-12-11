@@ -84,6 +84,7 @@ Control {
                 onClicked: root.refresh()
             }
             Design.IconButton {id:actions;iconName:"dots";tooltip:Design.UiText.get("流程操作");onClicked:workflowMenu.popup(actions,0,actions.height)}
+            Design.IconButton {visible:root.section===2;iconName:"sidebar";iconSize:20;tooltip:Design.UiText.get("流程上下文");checkable:true;checked:conversationLayout.contextVisible;onClicked:conversationLayout.toggle()}
             Design.DialogAction {
                 visible:root.section!==2
                 text: Design.UiText.get("新建或编辑流程")
@@ -133,22 +134,22 @@ Control {
             actionEnabled: !!root.projectId
             onActionRequested: root.designRequested(root.projectId, 0)
         }
-        RowLayout {
+        Design.ConversationSplitView {
+            id:conversationLayout
             visible:root.section===2
-            Layout.fillWidth:true;Layout.fillHeight:true;spacing:0
+            Layout.fillWidth:true;Layout.fillHeight:true
             Design.ConfigurationConversationPane {
-                Layout.fillWidth:true;Layout.fillHeight:true;Layout.margins:24
+                anchors.fill:parent;anchors.margins:24
                 controller:root.controller;kind:2;ownerId:root.projectId;projectId:root.projectId
                 onFileRequested:path=>root.fileRequested(path)
                 onImageRequested:image=>root.imageRequested(image)
                 onApprovalRequested:root.approvalRequested()
             }
-            Rectangle {visible:root.width>=1000;Layout.fillHeight:true;implicitWidth:1;color:Design.Theme.border}
-            Design.WorkflowConversationContext {
-                visible:root.width>=1000
-                Layout.preferredWidth:264;Layout.fillHeight:true
-                record:root.graphRecord;enabled:!!root.projectId
+            contextContent: Design.WorkflowConversationContext {
+                anchors.fill:parent
+                controller:root.controller;record:root.graphRecord;designEnabled:!!root.projectId
                 onDesignRequested:root.designRequested(root.projectId,0)
+                onCloseRequested:conversationLayout.closeContext()
             }
         }
         ScrollView {

@@ -3,6 +3,7 @@
 #include "domain/ipc/protocol.h"
 #include "project_task.h"
 #include "requirement_flow.h"
+#include "requirement_acceptance.h"
 #include "workflow_control.h"
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -268,6 +269,7 @@ QString TeamRuntime::createRequirementFlow(const QVariantMap &request) {
                              {"detail", ""},
                              {"planning", QJsonArray{}},
                              {"jobs", QJsonArray{}},
+                             {"acceptance", QJsonArray{}},
                              {"createdAt", now()}};
             if (!addRequirementPlanning(root, flow, {}, error))
                 return false;
@@ -281,7 +283,9 @@ QString TeamRuntime::createRequirementFlow(const QVariantMap &request) {
     return id;
 }
 bool TeamRuntime::requirementFlowAction(const QString &id, int operation) {
-    return commit([&](QJsonObject &root, QString *error) {
+    return commit([&](QJsonObject &root, QString *error) { return applyRequirementFlowAction(root,id,operation,error); });
+}
+bool TeamRuntime::applyRequirementFlowAction(QJsonObject &root,const QString &id,int operation,QString *error) {
         auto flow = find(root, "requirementFlows", id);
         if (flow.isEmpty() || operation < 1 || operation > 8) {
             *error = QStringLiteral("需求流程或操作无效。");
@@ -348,8 +352,8 @@ bool TeamRuntime::requirementFlowAction(const QString &id, int operation) {
         } else if (operation == 4 && before == int(FlowState::Active) && !flow["jobs"].toArray().isEmpty())
             flow["deliveryConsent"] = 1;
         else if (operation == 5 && before == int(FlowState::Active) && !flow["jobs"].toArray().isEmpty()) {
-            if (!accepted(root, flow)) {
-                *error = QStringLiteral("仍有任务未通过测试或补充任务未完成，不能完成需求验收。");
+            if (!accepted(root, flow) || !orchestration::acceptancePassed(root, flow)) {
+                *error = QStringLiteral("任务交付或整体验收尚未通过，不能完成需求验收。");
                 return false;
             }
             flow["state"] = int(FlowState::Complete);
@@ -406,12 +410,15 @@ bool TeamRuntime::requirementFlowAction(const QString &id, int operation) {
                 retry.append(job);
             }
             if (retry.isEmpty()) {
-                *error = QStringLiteral("没有可重新派发的失败任务。");
-                return false;
+                // 独立验收失败不能重跑已通过的开发任务；用户明确重试只新建验收轮次。
+                if (!flow.contains("acceptance") || !accepted(root, flow) || !addRequirementAcceptance(root, flow, error)) {
+                    if (error->isEmpty()) *error = QStringLiteral("没有可重新派发的失败任务或待复验的交付。");
+                    return false;
+                }
+            } else {
+                root["tasks"] = tasks;
+                if (!addRequirementDelivery(root, flow, retry, error)) return false;
             }
-            root["tasks"] = tasks;
-            if (!addRequirementDelivery(root, flow, retry, error))
-                return false;
             flow["state"] = int(FlowState::Active);
             flow["detail"] = "";
         } else {
@@ -419,7 +426,6 @@ bool TeamRuntime::requirementFlowAction(const QString &id, int operation) {
             return false;
         }
         return replace(root, "requirementFlows", flow);
-    });
 }
 void TeamRuntime::pumpRequirementFlows() {
     for (const auto &v : m_data["requirementFlows"].toArray()) {
@@ -460,6 +466,14 @@ void TeamRuntime::pumpRequirementFlows() {
                      t.toObject()["state"] == 8))
                     transition = true;
         }
+        if (observed.contains("acceptance") && accepted(m_data, observed)) {
+            const auto finalTask = orchestration::acceptanceTask(m_data, observed);
+            const int state = finalTask["state"].toInt(-1);
+            const bool inFlight = state == 1 || state == 2 || state == 3;
+            transition |= finalTask.isEmpty() || (!inFlight && !orchestration::acceptanceCurrent(m_data, observed)) ||
+                          state == 0 || state == 5 || state == 6 || state == 7 || state == 8 ||
+                          (state == 4 && !orchestration::acceptancePassed(m_data, observed));
+        }
         if (!transition)
             continue;
         commit([&](QJsonObject &root, QString *error) {
@@ -477,6 +491,8 @@ void TeamRuntime::pumpRequirementFlows() {
             QJsonArray currentWorkflows{flow["planning"].toArray().last()};
             for (const auto &j : flow["jobs"].toArray())
                 currentWorkflows.append(j.toObject()["attempts"].toArray().last());
+            const auto acceptance = flow.value("acceptance").toArray();
+            if (!acceptance.isEmpty()) currentWorkflows.append(acceptance.last().toObject()["workflow"]);
             for (const auto &w : currentWorkflows)
                 for (const auto &t : root["tasks"].toArray()) {
                     const auto step = t.toObject();
@@ -534,6 +550,22 @@ void TeamRuntime::pumpRequirementFlows() {
                             return false;
                     }
             }
+            if (flow.contains("acceptance") && accepted(root, flow)) {
+                auto finalTask = orchestration::acceptanceTask(root, flow);
+                if (!orchestration::acceptanceCurrent(root, flow)) {
+                    // 在途验收先结束再判断，不能对同一交付同时派发两轮。
+                    if (!finalTask.isEmpty() && (finalTask["state"] == 1 || finalTask["state"] == 2 || finalTask["state"] == 3))
+                        return true;
+                    if (!addRequirementAcceptance(root, flow, &why)) return block();
+                    replace(root, "requirementFlows", flow);
+                    finalTask = orchestration::acceptanceTask(root, flow);
+                }
+                if (finalTask["state"] == 0 && !queuePlan(root, finalTask["workflow"].toString(), error)) return false;
+                if (finalTask["state"] == 4 && !orchestration::acceptancePassed(root, flow)) {
+                    why = QStringLiteral("整体验收未通过，请查看验收报告并将意见关联到原任务。");
+                    return block();
+                }
+            }
             return replace(root, "requirementFlows", flow);
         });
         return;
@@ -547,7 +579,10 @@ QVariantMap TeamRuntime::requirementFlowDetails(const QString &id) const {
     QJsonArray stages;
     for (const auto &key : {"analysis", "decomposition", "review"})
         stages.append(lastStage(m_data, flow, key));
+    const auto finalTask = orchestration::acceptanceTask(m_data, flow);
+    if (!finalTask.isEmpty()) stages.append(finalTask);
     out["stages"] = stages;
+    out["acceptanceReady"] = accepted(m_data, flow) && orchestration::acceptancePassed(m_data, flow);
     QString error;
     const auto verdict = orchestration::requirementVerdict(
         lastStage(m_data, flow, "review")["result"].toString(), true, &error);

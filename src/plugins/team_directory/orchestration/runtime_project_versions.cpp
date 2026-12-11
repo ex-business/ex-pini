@@ -16,7 +16,7 @@ namespace {
 QString refKey(const QJsonObject &r) {return r["id"].toString()+":"+QString::number(r["revision"].toInt());}
 int phaseFor(const QJsonObject &t) {
     const auto key=t["plan"].toObject()["key"].toString();
-    if(key=="analysis")return 1;if(key=="decomposition")return 2;if(key=="review")return 3;if(key=="validation")return 5;return 4;
+    if(key=="acceptance")return 6;if(key=="analysis")return 1;if(key=="decomposition")return 2;if(key=="review")return 3;if(key=="validation")return 5;return 4;
 }
 }
 QString TeamRuntime::saveProjectVersion(const QVariantMap &request) {
@@ -60,11 +60,14 @@ QVariantList TeamRuntime::projectVersionBoard(const QString &project) const {
             if(!flow.isEmpty()) {
                 const auto detail=flowDetails.value(refKey(ref));p=detail.value("phase").toInt();
                 ref["flow"]=flow["id"];ref["phase"]=p;ref["detail"]=flow["detail"];
-                if(flow["state"]==1 && ((flow["jobs"].toArray().size()>0 && flow["deliveryConsent"]==0) || p==6))
+                if(flow["state"]==1 && ((flow["jobs"].toArray().size()>0 && flow["deliveryConsent"]==0) || (p==6 && detail.value("acceptanceReady").toBool())))
                     gates.append(QJsonObject{{"requirement",ref["id"]},{"revision",ref["revision"]},{"phase",p==6?6:4},{"title",p==6?QStringLiteral("等待需求验收"):QStringLiteral("等待开发放行")}});
                 if(flow["state"]==4)++accepted;if(flow["state"]==5)++blocked;if(flow["state"]==2)++paused;if(flow["state"]==3)++cancelled;
                 for(const auto &w:orchestration::requirementFlowWorkflows(flow))flowControls.insert(w.toString(),flow["state"].toInt());
                 const auto planning=flow["planning"].toArray();for(const auto &w:planning){all.insert(w.toString());reviewThresholds.insert(w.toString(),flow["minScore"].toInt());}if(!planning.isEmpty())current.insert(planning.last().toString());
+                const auto acceptance=flow["acceptance"].toArray();
+                for(const auto &r:acceptance)all.insert(r.toObject()["workflow"].toString());
+                if(!acceptance.isEmpty())current.insert(acceptance.last().toObject()["workflow"].toString());
                 for(const auto &j:flow["jobs"].toArray()){const auto attempts=j.toObject()["attempts"].toArray();for(const auto &w:attempts){all.insert(w.toString());jobNames.insert(w.toString(),j.toObject()["title"].toString());}if(!attempts.isEmpty())current.insert(attempts.last().toString());}
             } else {++missing;ref["phase"]=0;}
             for(const auto &v:logicalTasks.value(refKey(ref))){const auto logical=v.toObject();if(logical["project"]==project && logical["requirement"]==ref["id"] && logical["requirementVersion"]==ref["revision"]) {for(const auto &w:logical["workflows"].toArray()){all.insert(w.toString());jobNames.insert(w.toString(),logical["name"].toString());}current.insert(logical["current"].toString());}}

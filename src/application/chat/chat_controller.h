@@ -67,6 +67,12 @@ class ChatController final : public QObject {
 public:
     explicit ChatController(QObject *parent = nullptr);
     QString createTeamConversation(const QString &project, const QString &workspace, const QString &title, QString *error, const QVariantMap &initialExtensions = {});
+    QString triggerConversation(const QString &identity) const;
+    bool triggerSessionMatches(const QString &session, const QString &identity, const QString &trigger, const QString &binding, const QString &project, const QString &workspace) const;
+    bool publishTriggerMessage(const QString &session,const QString &event,const QString &text,int role,QString *error);
+    QString participationConversation(const QString &request) const;
+    bool participationSessionMatches(const QString &session,const QString &request,const QString &binding,const QString &project,const QString &workspace) const;
+    QJsonArray participationReplies(const QString &session,const QString &request) const;
     QString employeeConversation(const QString &binding) const;
     QString configurationConversation(int kind, const QString &owner, const QString &binding) const;
     QVariantMap employeeConversationOwners() const;

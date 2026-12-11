@@ -113,6 +113,7 @@ bool AgentController::submitNative(const QString &session, const QString &text,
   ChatMessage user;
   user.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
   user.content = text;
+  if (!worker && review.isEmpty()) user.activity = inputMessageMetadata(*s);
   user.startsTurn = true;
   ChatMessage marker;
   marker.id = run;

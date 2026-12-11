@@ -365,9 +365,22 @@ void AgentController::reconsiderSessionInput(const QString &session)
 {
     deliverMail(session);
 }
-void AgentController::registerInputPolicy(const QString &plugin, QObject *owner, InputPolicy policy, bool global)
+void AgentController::registerInputPolicy(const QString &plugin, QObject *owner, InputPolicy policy, bool global, InputMetadata metadata)
 {
-    m_inputPolicies.insert(plugin, {owner, std::move(policy), global});
+    m_inputPolicies.insert(plugin, {owner, std::move(policy), global, std::move(metadata)});
+}
+QVariantMap AgentController::inputMessageMetadata(const ChatSession &session) const
+{
+    QVariantMap result;
+    const auto extensions=session.history.value("inputExtensions").toMap();
+    // 只允许已绑定且存活的宿主插件标注本轮消息，元数据与正文在同一次保存中落盘。
+    for(auto it=extensions.cbegin();it!=extensions.cend();++it) {
+        const auto policy=m_inputPolicies.constFind(it.key());
+        if(policy==m_inputPolicies.cend() || !policy->owner || !policy->metadata)continue;
+        const auto value=policy->metadata(session);
+        if(!value.isEmpty())result.insert(it.key(),value);
+    }
+    return result;
 }
 bool AgentController::applyInputPolicies(const ChatSession &session, int channel, QString &text, QString *error) const
 {
@@ -549,6 +562,7 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
     ChatMessage user;
     user.id = newId();
     user.content = text;
+    if (!worker && reviewNote.isEmpty()) user.activity = inputMessageMetadata(*s);
     // 页面附件只随普通草稿发送，与批注和手动选择的历史保持各自归属。
     if (!worker && reviewNote.isEmpty()) {
         QString path;

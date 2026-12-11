@@ -78,7 +78,10 @@ QVariantList prepareWorkspaceMarkdown(const QString &source, bool dark) {
           for (const auto &p : positions)
             if (p.toMap().value("position").toInt() <= b.position())
               headingLine = p.toMap().value("line").toInt();
+          // 目录复用实际渲染标题，保留既有锚点与源码位置契约。
           anchors.append(QVariantMap{{"name", name},
+                                     {"title", b.text()},
+                                     {"level", b.blockFormat().headingLevel()},
                                      {"position", b.position()},
                                      {"line", headingLine}});
         }

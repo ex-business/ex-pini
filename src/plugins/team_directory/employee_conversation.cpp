@@ -1,5 +1,7 @@
 #include "team_runtime.h"
 #include "runtime_helpers.h"
+#include "employee_configuration_store.h"
+#include "orchestration/human_participation.h"
 #include <QFileInfo>
 
 namespace exagent::teams {
@@ -22,6 +24,13 @@ QVariantMap TeamRuntime::employeeNotificationContexts() const {
         // 通知必须以运行标识匹配冻结身份，不能用同会话后来接手的员工追溯归属。
         result.insert(session + "/" + task["run"].toString(), QVariantMap{{"member", member}, {"project", task["project"].toString()}});
     }
+    for(const auto &v:m_data["participations"].toArray()) {
+        const auto request=v.toObject(),task=orchestration::participationRecord(m_data,request);
+        const auto binding=bindings.value(task["binding"].toString());
+        const auto member=assignments.value(binding["assignment"].toString())["memberId"].toString();
+        const auto session=request["session"].toString().isEmpty()?binding["session"].toString():request["session"].toString();
+        if(!member.isEmpty() && !session.isEmpty())result.insert(session+"/"+request["id"].toString(),QVariantMap{{"member",member},{"project",binding["project"].toString()}});
+    }
     return result;
 }
 
@@ -30,6 +39,8 @@ QVariantList TeamRuntime::employeeConversationContexts(const QString &member, co
     const auto definitions = QJsonObject::fromVariantMap(m_directory.data());
     QVariantList rows;
     if (!m_directory.error().isEmpty() || find(definitions, "members", member).isEmpty()) return rows;
+    QString configurationError;
+    const auto employeeConfiguration=EmployeeConfigurationStore(rootPath()+"/employee-configurations").read(member,&configurationError);
     for (const auto &value : m_data["bindings"].toArray()) {
         const auto binding = value.toObject();
         if (binding["state"] != 1 || (!project.isEmpty() && binding["project"] != project)) continue;
@@ -44,9 +55,15 @@ QVariantList TeamRuntime::employeeConversationContexts(const QString &member, co
         const auto *p = m_host.chat.projects()->catalog.find(binding["project"].toString());
         if (!p) continue;
         const auto *w = m_host.chat.projects()->catalog.workspace(p->id, binding["workspace"].toString());
+        QSet<QString> skillIds;
+        for (const auto &skill:valid.execution.skills) skillIds.insert(skill.id);
+        for (const auto &value:employeeConfiguration["skills"].toArray()) skillIds.insert(value.toObject()["id"].toString());
+        const auto visibleConfiguration=EmployeeConfigurationStore::visible(employeeConfiguration,valid.execution.teamId,p->id);
         rows.append(QVariantMap{{"binding", binding["id"].toString()}, {"project", p->id},
             {"label", p->name + QStringLiteral(" / ") + (w ? QFileInfo(w->path).fileName() : binding["workspace"].toString())},
-            {"model", valid.execution.model.modelId}, {"skillCount", valid.execution.skills.size()},
+            {"model", valid.execution.model.modelId}, {"skillCount", skillIds.size()},
+            {"memoryCount",visibleConfiguration["memories"].toArray().size()},
+            {"configurationError",configurationError},
             {"session", m_host.chat.employeeConversation(binding["id"].toString())}});
     }
     return rows;
@@ -115,10 +132,37 @@ bool TeamRuntime::employeeInput(const ChatSession &session, int channel, QString
     const auto definitions = QJsonObject::fromVariantMap(m_directory.data());
     const auto employee = find(definitions, "members", ctx.execution.memberId);
     const auto position = find(definitions, "positions", ctx.execution.positionId);
+    const auto stored=EmployeeConfigurationStore(rootPath()+"/employee-configurations").read(ctx.execution.memberId,error);
+    if(stored.isEmpty())return false;
+    const auto configuration=EmployeeConfigurationStore::visible(stored,ctx.execution.teamId,ctx.projectId);
+    const auto references=employeeConfigurationPrompt(configuration,ctx,error,true);
+    if(!error->isEmpty())return false;
+    const auto skills=m_host.invoke("skills.list",{{"project",ctx.projectId},{"workspace",ctx.workspaceId}},error);
+    if(!error->isEmpty())return false;
+    QJsonArray skillIds;
+    for (const auto &item:skills["items"].toArray()) {
+        skillIds.append(item.toObject()["id"]);
+        if (QJsonDocument(skillIds).toJson(QJsonDocument::Compact).size()>8000) {
+            skillIds.removeLast();
+            break;
+        }
+    }
     prompt = QStringLiteral("你是数字员工 %1，职位 %2。职责：%3。当前项目 %4。\n"
-        "这是员工沟通会话，不是任务派发。配置意见仅作为提案，不得声称已修改 Skill、记忆、权限或团队配置。\n\n用户消息\n%5")
+        "这是员工沟通会话，不是任务派发。配置意见仅作为提案，用户确认应用前不得声称已修改配置。\n\n用户消息\n%5")
         .arg(employee["name"].toString(), position["name"].toString(), position["responsibility"].toString(),
              ctx.projectId, prompt);
+    // 失效引用只给有界诊断；完整配置仍在下方，用户可以继续提出修复方案。
+    prompt+=references.left(4000);
+    // 只提供当前上下文可见的记忆；模型没有写入口，最终变更仍由宿主预览和人工确认。
+    prompt+=QStringLiteral("\n\n当前员工配置（仅当前范围）\n%1\n可选技能 ID\n%2\n"
+        "目录为有界候选列表，未列出的技能不代表不存在。需要变更时输出唯一 pini-config JSON 代码块：schema=1、kind=5、revision=当前配置版本，payload 包含 skills 和 memories。"
+        "skills 为完整员工默认技能 ID 数组，不改变职位技能；没有修改技能时沿用现值。"
+        "memories 为变更数组，每项仅有 operation、scope、id、text。operation=1 新增或修改，2 删除；"
+        "scope=1 员工偏好、2 当前团队、3 当前项目。新增 id 为空，修改/删除使用现有 id；删除 text 为空。"
+        "不得移动其他范围记忆，不得保存密码、密钥或凭据。删除须明确列明目标，确认前不生效。"
+        "变更只影响以后新建任务和下一轮员工沟通，现有任务使用冻结快照。")
+        .arg(QString::fromUtf8(QJsonDocument(configuration).toJson(QJsonDocument::Compact)),
+            QString::fromUtf8(QJsonDocument(skillIds).toJson(QJsonDocument::Compact)));
     return true;
 }
 } // namespace exagent::teams

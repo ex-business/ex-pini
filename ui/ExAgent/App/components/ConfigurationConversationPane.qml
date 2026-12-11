@@ -20,4 +20,11 @@ Design.ScopedConversationPane {
     emptyDescription: Design.UiText.get("选择已授权的员工与项目上下文，通过会话讨论方案。消息和草稿独立保留。")
     unavailableDescription: Design.UiText.get("当前归属下没有可读取的执行上下文，请先配置团队任职与项目授权。")
     readonlyDescription: ""
+    introduction:kind===2?triggerIntroduction:null
+    Component {
+        id:triggerIntroduction
+        Design.WorkflowTriggerIntroduction {
+            onConfigureRequested:text=>root.appendDraftReference(text)
+        }
+    }
 }

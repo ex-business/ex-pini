@@ -10,6 +10,7 @@
 #include <QLockFile>
 #include <QTimer>
 namespace exagent::teams {
+namespace orchestration { class TriggerRouter; }
 enum class TeamTaskState : int {
     Decision = 0,
     Queued = 1,
@@ -25,12 +26,14 @@ enum class TeamTaskState : int {
 enum class ConfigurationConversationKind : int { Team = 1, Workflow = 2, Requirement = 3, RequirementDraft = 4 };
 class TeamRuntime final : public QObject {
     Q_OBJECT
+    Q_PROPERTY(QObject *triggers READ triggers CONSTANT)
     Q_PROPERTY(QVariantMap data READ data NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QString versionError READ versionError NOTIFY changed)
     Q_PROPERTY(bool writable READ writable NOTIFY changed)
   public:
     explicit TeamRuntime(control::Host &host);
+    QObject *triggers() const { return m_triggers; }
     QVariantMap data() const {
         // 界面绑定可能多次读取同一账本，复用已转换快照，避免每次深层转换全部历史。
         return m_viewData;
@@ -42,8 +45,22 @@ class TeamRuntime final : public QObject {
         return m_owner.isLocked() && m_host.chat.projects()->writable();
     }
     QString versionError() const { return m_versionError; }
+    Q_INVOKABLE QVariantList graphParticipationContexts(const QString &run,const QString &token);
+    Q_INVOKABLE QVariantMap openGraphParticipation(const QString &run,const QString &token,const QString &binding);
+    Q_INVOKABLE QVariantList pendingParticipationNotices();
+    Q_INVOKABLE bool acknowledgeParticipationNotice(const QString &id,int level);
+    Q_INVOKABLE QVariantMap openParticipationNotice(const QString &id);
+    Q_INVOKABLE bool configureParticipationTiming(const QString &id,int remindSeconds,int escalateSeconds);
+    Q_INVOKABLE QVariantMap humanParticipation(const QString &task);
+    Q_INVOKABLE QVariantMap openHumanParticipation(const QString &task);
+    Q_INVOKABLE QVariantMap participationContext(const QString &session);
+    Q_INVOKABLE QVariantMap participationTag(const QString &session) const;
+    Q_INVOKABLE void clearParticipationTag(const QString &session);
     Q_INVOKABLE QString saveProjectVersion(const QVariantMap &record);
     Q_INVOKABLE bool annotateProjectDocument(const QVariantMap &record);
+    Q_INVOKABLE QString newRequirementNoteRequestId() const;
+    Q_INVOKABLE QVariantMap requirementDocumentNotes(const QString &requirement, int revision) const;
+    Q_INVOKABLE bool annotateRequirementDocument(const QVariantMap &record);
     Q_INVOKABLE QVariantList projectVersionBoard(const QString &project) const;
     Q_INVOKABLE QVariantList employeeOverview(const QString &project = {},const QString &team = {});
     Q_INVOKABLE QVariantMap employeeTasks(const QString &member,const QString &project = {},const QString &before = {});
@@ -92,9 +109,18 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE bool acknowledge(const QString &message, const QString &recipient);
   signals:
     void changed();
+    void participationOpened();
 
   private:
+    friend class orchestration::TriggerRouter;
+    QObject *m_triggers = nullptr;
     QJsonObject configurationProposalPlan(const QString &session, const QString &message, QString *error);
+    QJsonObject employeeConfigurationChanges(const LocalAssignmentContext &context, const QJsonObject &current,
+        const QJsonObject &payload, const QString &session, const QString &message, const QString &source,
+        QJsonArray *rows, QString *error);
+    QString readSkill(const SkillReference &skill, const LocalAssignmentContext &context, QString *error,
+        SkillReference *installed = nullptr);
+    QString employeeConfigurationPrompt(const QJsonObject &configuration, const LocalAssignmentContext &context, QString *error, bool configurationConversation = false);
     QHash<QString,QJsonObject> m_configurationPreviews;
     void publishProjectDocuments();
     QString m_outputRevision;
@@ -104,6 +130,18 @@ class TeamRuntime final : public QObject {
     void pumpGraphRuns();
     void pumpRequirementFlows();
     bool queuePlan(QJsonObject &root,const QString &workflow,QString *error);
+    void syncHumanParticipation();
+    void syncGraphParticipation();
+    QString ensureGraphParticipation(const QString &run,const QString &token,const QString &binding);
+    void reconcileHumanParticipation();
+    QVariantMap openParticipationRequest(const QString &task,const QString &request);
+    bool participationReadable(const QJsonObject &request,QString *error);
+    bool applyWorkflowGraphAction(QJsonObject &root,const QString &id,int operation,const QString &token,QString *error);
+    bool applyRequirementFlowAction(QJsonObject &root,const QString &id,int operation,QString *error);
+    bool participationInput(const ChatSession &session,int channel,QString &prompt,QString *error);
+    QHash<QString,QString> m_participationTags;
+    QHash<QString,QString> m_participationSeen;
+    bool addRequirementAcceptance(QJsonObject &root,QJsonObject &flow,QString *error);
     bool addRequirementPlanning(QJsonObject &root,QJsonObject &flow,const QString &feedback,QString *error);
     bool addRequirementDelivery(QJsonObject &root,QJsonObject &flow,const QJsonArray &jobs,QString *error);
     void pumpReplanning();

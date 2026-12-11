@@ -6,6 +6,78 @@
 #include <QScopeGuard>
 #include <QUuid>
 namespace exagent {
+QString ChatController::triggerConversation(const QString &identity) const {
+    for(const auto &session:m_sessions)
+        if(session.history.value("inputExtensions").toMap().value("trigger-route").toMap().value("identity")==identity)return session.id;
+    return {};
+}
+bool ChatController::triggerSessionMatches(const QString &id,const QString &identity,const QString &trigger,const QString &binding,const QString &project,const QString &workspace) const {
+    for(const auto &session:m_sessions)if(session.id==id) {
+        const auto extension=session.history.value("inputExtensions").toMap().value("trigger-route").toMap();
+        return session.projectId==project && session.workspaceId==workspace && extension.value("identity")==identity && extension.value("trigger")==trigger && extension.value("binding")==binding;
+    }
+    return false;
+}
+bool ChatController::publishTriggerMessage(const QString &id,const QString &event,const QString &text,int role,QString *error) {
+    if(role!=1 && role!=4){*error=QStringLiteral("触发消息类型无效。");return false;}
+    for(auto &session:m_sessions)if(session.id==id) {
+        const auto messageId=QUuid::createUuidV5(QUuid(event),QByteArray::number(role)).toString(QUuid::WithoutBraces);
+        for(const auto &m:session.messages)if(m.id==messageId)return true;
+        const auto before=session;
+        ChatMessage message;message.id=messageId;message.role=MessageRole(role);message.content=text.left(65536);
+        message.activity={{"triggerEvent",event}};
+        session.messages.append(message);session.updatedAt=QDateTime::currentDateTimeUtc();
+        if(!saveNow(error)){session=before;return false;}
+        if(currentSessionId()==id)m_messages.upsertServiceMessage(message);
+        emit conversationRowChanged(id,messageId);return true;
+    }
+    *error=QStringLiteral("触发会话不存在。");return false;
+}
+QString ChatController::participationConversation(const QString &request) const {
+    for(const auto &session:m_sessions)
+        if(session.history.value("inputExtensions").toMap().value("human-participation").toMap().value("request")==request)
+            return session.id;
+    return {};
+}
+bool ChatController::participationSessionMatches(const QString &id,const QString &request,const QString &binding,const QString &project,const QString &workspace) const {
+    for(const auto &session:m_sessions)if(session.id==id) {
+        const auto extension=session.history.value("inputExtensions").toMap().value("human-participation").toMap();
+        return session.projectId==project && session.workspaceId==workspace && extension.value("request")==request && extension.value("binding")==binding;
+    }
+    return false;
+}
+QJsonArray ChatController::participationReplies(const QString &id,const QString &request) const {
+    QJsonArray rows;
+    for(const auto &session:m_sessions)if(session.id==id) {
+        // 同一用户消息后的运行标记确定回合归属，下一条用户消息就是硬边界。
+        // 最多返回协议容量内的32条意见，不扫描其他会话或导出工具正文。
+        for(qsizetype i=0;i<session.messages.size() && rows.size()<32;++i) {
+            const auto &user=session.messages[i];
+            const auto tag=user.activity.value("human-participation").toMap();
+            if(user.role!=MessageRole::User || tag.value("request")!=request)continue;
+            QJsonObject row{{"message",user.id},{"text",user.content},{"source",tag.value("source").toString()},
+                {"revision",tag.value("revision").toInt()},{"createdAt",user.createdAt.toUTC().toString(Qt::ISODateWithMs)},
+                {"run",""},{"state",1},{"result",""}};
+            const ChatMessage *marker=nullptr;
+            QString answer;
+            for(qsizetype j=i+1;j<session.messages.size();++j) {
+                const auto &m=session.messages[j];
+                if(m.role==MessageRole::User)break;
+                if(m.role==MessageRole::Notice && m.activity.value("serviceId")=="codex-agent") {
+                    if(marker)break;
+                    marker=&m;row["run"]=m.id;
+                } else if(marker && m.role==MessageRole::Assistant) answer=m.content;
+            }
+            if(marker) {
+                row["state"]=marker->status==MessageStatus::Running?2:marker->status==MessageStatus::Complete?3:5;
+                row["result"]=answer.left(8193);
+            }
+            rows.append(row);
+        }
+        break;
+    }
+    return rows;
+}
 QString ChatController::employeeConversation(const QString &binding) const {
     // 员工聊天按任职工作区绑定复用，不能把某次任务的执行会话当作长期主会话。
     for (const auto &session : m_sessions)

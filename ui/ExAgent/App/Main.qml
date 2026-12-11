@@ -57,11 +57,12 @@ Design.WorkbenchWindow {
     function showTeams(projectOnly) { requirementMode=false;notificationMode=false; if(!projectWorkbench.canNavigate(function(){window.showTeams(projectOnly)}))return; dock.showPanel("chat"); dock.showPanel("navigation"); libraryMode=false; teamContext=currentContext(); teamMode = true; teamWorkbench.begin(projectOnly) }
     function showProject(project, workspace) { if(!projectWorkbench.canNavigate(function(){window.showProject(project,workspace)}))return; teamMode = false; controller.openProject(project, workspace || ""); dock.showPanel("navigation"); projectWorkbench.showOverview(); window.revealConversation() }
     function openProjectRequirement(project, requirement) { showRequirementConversation(project,requirement); }
-    function openProjectExecution(project, workflow, workspace) {
-        if (!projectWorkbench.canNavigate(function(){ window.openProjectExecution(project, workflow, workspace); })) return;
+    function openProjectExecution(project, workflow, workspace, task) {
+        if (!projectWorkbench.canNavigate(function(){ window.openProjectExecution(project, workflow, workspace, task); })) return;
         controller.openProject(project, workspace);
         window.revealConversation();
-        projectWorkbench.openExecution(workflow, "");
+        // 关联会话可定位具体阶段；原三参数入口仍打开整个执行批次。
+        projectWorkbench.openExecution(workflow, task || "");
     }
     function selectSessionSafely(session, after) {
         if(!projectWorkbench.canNavigate(function(){window.selectSessionSafely(session,after)}))return false;
@@ -74,6 +75,14 @@ Design.WorkbenchWindow {
     function showSettings(category) {
         if (!projectWorkbench.canNavigate(function(){ window.showSettings(category); })) return;
         settingsPage.begin(category);
+    }
+    Connections {
+        target:window.controller.teamRuntime?.triggers ?? null
+        function onConversationOpened(){window.revealConversation()}
+    }
+    Connections {
+        target: window.controller.teamRuntime
+        function onParticipationOpened() { window.revealConversation() }
     }
     property bool layoutReady: false
     property bool editorCloseApproved: false
@@ -397,7 +406,7 @@ Design.WorkbenchWindow {
             controller:window.controller
             onBackRequested:window.showProject(requirementWorkspace.projectId, "")
             onDetailsRequested:(project,requirement)=>{window.showProject(project, "");projectWorkbench.openRequirement(requirement)}
-            onExecutionRequested:(project,workflow)=>window.openProjectExecution(project,workflow,"")
+            onExecutionRequested:(project,workflow,task)=>window.openProjectExecution(project,workflow,"",task)
             onWorkspaceRequested:{window.revealConversation();dock.showPanel("files")}
             onFileRequested:path=>{window.revealConversation();window.revealFiles();workspaceController.open(path)}
             onImageRequested:image=>imagePreview.openImage(image)
@@ -455,7 +464,7 @@ Design.WorkbenchWindow {
                         Layout.fillHeight: true
                         Design.EmptyState {
                             anchors.fill: parent
-                            visible: (!!window.controller.currentSessionId || window.controller.previewMode) && window.controller.messages.count === 0
+                            visible: (!!window.controller.currentSessionId || window.controller.previewMode) && window.controller.messages.count === 0 && !window.controller.teamRuntime.participationContext(window.controller.currentSessionId).id
                             onPromptSelected: (prompt) => composer.setPrompt(prompt)
                             onPreviewRequested: window.controller.showPreview()
                         }

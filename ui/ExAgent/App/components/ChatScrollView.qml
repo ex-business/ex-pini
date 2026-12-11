@@ -8,6 +8,23 @@ import ExAgent.App as Design
 ListView {
     id: transcript
     required property ChatController controller
+    function refreshParticipationPresentation() {
+        const context = controller.teamRuntime?.participationContext(controller.currentSessionId) || ({})
+        controller.messages.setParticipationRequest(context.id || "")
+    }
+    Component.onCompleted: refreshParticipationPresentation()
+    Connections {
+        target: transcript.controller.messages
+        function onModelReset() { Qt.callLater(transcript.refreshParticipationPresentation) }
+    }
+    Connections {
+        target: transcript.controller.teamRuntime
+        function onChanged() { transcript.refreshParticipationPresentation() }
+    }
+    Connections {
+        target: transcript.controller
+        function onSessionChanged() { transcript.refreshParticipationPresentation() }
+    }
     signal fileRequested(string path)
     signal imageRequested(var image)
     readonly property alias selectionDocument: selectionLayer.document
@@ -236,7 +253,16 @@ ListView {
     }
     header: Item {
         width: transcript.width
-        height: transcript.controller.messages.hasOlder ? 48 : 0
+        height: transcript.controller.messages.hasOlder ? 48 : participationCard.visible ? participationCard.implicitHeight + 16 : 0
+        Design.HumanParticipationCard {
+            id: participationCard
+            runtime:transcript.controller.teamRuntime
+            readonly property var context: { const revision=transcript.controller.teamRuntime?.data.revision; return transcript.controller.teamRuntime?.participationContext(transcript.controller.currentSessionId) || ({}) }
+            request: context
+            visible: !transcript.controller.messages.hasOlder && !!context.id
+            width: Math.max(0,parent.width-48)
+            anchors.horizontalCenter: parent.horizontalCenter
+        }
         Button {
             id: olderMessagesButton
             anchors.centerIn: parent

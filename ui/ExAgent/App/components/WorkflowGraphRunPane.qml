@@ -219,6 +219,11 @@ ColumnLayout {
                     color: Design.Theme.text
                 }
                 Design.DialogAction {
+                    text: Design.UiText.get("在会话中处理")
+                    enabled: root.record.state === 1
+                    onClicked: participationDialog.show(root.selectedRun,gate.modelData.id)
+                }
+                Design.DialogAction {
                     text: Design.UiText.get("拒绝")
                     enabled: root.record.state === 1
                     onClicked: root.operate(5, gate.modelData.id)
@@ -368,6 +373,11 @@ ColumnLayout {
                 Layout.fillHeight: true
             }
         }
+    }
+    Design.GraphParticipationDialog {
+        id:participationDialog
+        runtime:root.runtime
+        onConversationOpened:session=>root.executionRequested(session)
     }
     Design.WorkbenchConfirmDialog {
         id: startReview

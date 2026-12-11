@@ -18,10 +18,18 @@ Design.WorkbenchDialog {
     sizeClass: WorkbenchDialog.Wide
     modal: true
     anchors.centerIn: Overlay.overlay
-    function show(id) {
+    function show(id, task) {
         workflow = id;
-        expanded = "";
+        // 阶段入口只展开本批次中真实存在的任务，普通批次入口仍保持全部收起。
+        expanded = (details.tasks || []).some(row => row.id === task) ? task : "";
         open();
+        const requestedWorkflow = workflow;
+        const requestedTask = expanded;
+        Qt.callLater(() => {
+            if (!visible || workflow !== requestedWorkflow || expanded !== requestedTask) return;
+            const index = (details.tasks || []).findIndex(row => row.id === requestedTask);
+            if (index >= 0) tasks.positionViewAtIndex(index, ListView.Beginning);
+        });
     }
     contentItem: ColumnLayout {
         spacing: 10
@@ -120,7 +128,7 @@ Design.WorkbenchDialog {
                     id: resultView
                     visible: dialog.expanded === row.modelData.id
                     Layout.fillWidth: true
-                    Layout.preferredHeight: visible ? 160 : 0
+                    Layout.preferredHeight: visible ? (row.full.result ? 160 : 48) : 0
                     contentWidth: availableWidth
                     clip: true
                     TextArea {

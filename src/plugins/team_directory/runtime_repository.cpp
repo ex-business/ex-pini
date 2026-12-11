@@ -1,9 +1,11 @@
 #include "runtime_repository.h"
+#include "employee_configuration_store.h"
 #include "orchestration/graph_execution.h"
 #include "orchestration/plan_contract.h"
 #include "orchestration/project_task.h"
 #include "orchestration/project_requirement.h"
 #include "orchestration/requirement_flow.h"
+#include "orchestration/human_participation.h"
 #include "orchestration/replan_contract.h"
 #include "orchestration/workflow_control.h"
 #include <QDateTime>
@@ -66,9 +68,9 @@ QByteArray fileStamp(QFile &file,const QString &path,bool *ok) {
 #endif
 }
 bool valid(const QJsonObject &root) {
-    const QSet<QString> allowed{"version","revision","bindings","tasks","messages","replanning","workflowControls","projectTasks","requirements","requirementFlows","graphRuns"};
+    const QSet<QString> allowed{"version","revision","bindings","tasks","messages","replanning","workflowControls","projectTasks","requirements","requirementFlows","graphRuns","participations"};
     for(auto it=root.begin();it!=root.end();++it) if(!allowed.contains(it.key())) return false;
-    if (root.size() < 5 || root.size() > 11 || (root["version"] != 1 && root["version"] != 2 && root["version"] != 3 && root["version"] != 4 && root["version"] != 5) || !root["revision"].isDouble() ||
+    if (root.size() < 5 || root.size() > 12 || (root["version"] != 1 && root["version"] != 2 && root["version"] != 3 && root["version"] != 4 && root["version"] != 5) || !root["revision"].isDouble() ||
         root["revision"].toDouble() != root["revision"].toInt(-1) || root["revision"].toInt() < 0)
         return false;
     // 新版读取旧账本；任务归属写入后显式升级格式，旧程序拒绝读取而非丢弃新字段。
@@ -86,6 +88,7 @@ bool valid(const QJsonObject &root) {
             ids.insert(id);
         }
     }
+    if (!orchestration::validParticipations(root)) return false;
     // 运行账本能触发真实执行，必须完整验证白名单、状态与引用，合法 JSON 不等于合法任务。
     QMap<QString, QJsonObject> bindings, tasks;
     static const QRegularExpression hash("^[0-9a-f]{64}$");
@@ -107,6 +110,13 @@ bool valid(const QJsonObject &root) {
     for (const auto &v : root["tasks"].toArray()) {
         const auto r = v.toObject();
         auto legacy=r;legacy.remove("executionSnapshot");
+        if(r.contains("employeeConfiguration")) {
+            const auto configuration=r["employeeConfiguration"].toObject();
+            if(!EmployeeConfigurationStore::valid(configuration)
+                || configuration["member"]!=r["executionSnapshot"].toObject()["member"]
+                || EmployeeConfigurationStore::visible(configuration,r["team"].toString(),r["project"].toString())!=configuration)return false;
+            legacy.remove("employeeConfiguration");
+        }
         if(r.contains("reviewFeedback")){if(r["kind"]!=2||r["state"]!=4||r["reviewDecision"]!=2||!string(r["reviewFeedback"],4096))return false;legacy.remove("reviewFeedback");}
         if(r.contains("plan")){
             const auto plan=r["plan"].toObject();

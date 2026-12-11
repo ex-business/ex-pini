@@ -1,4 +1,5 @@
 #include "team_runtime.h"
+#include "orchestration/trigger_router.h"
 #include "plugins/network_workers/protocol.h"
 #include "runtime_helpers.h"
 #include <QCryptographicHash>
@@ -33,6 +34,9 @@ TeamRuntime::TeamRuntime(control::Host &host)
         "configuration-chat", this, [this](const ChatSession &s, int channel, QString &prompt, QString *error) {
             return configurationInput(s, channel, prompt, error);
         });
+    host.chat.agent()->registerInputPolicy("human-participation",this,
+        [this](const ChatSession &s,int channel,QString &prompt,QString *error){return participationInput(s,channel,prompt,error);},
+        false,[this](const ChatSession &s){return participationTag(s.id);});
     connect(&m_outputWatcher, &QFutureWatcher<QString>::finished, this, [this] {
         const auto error=m_outputWatcher.result();
         if(!error.isEmpty()) {
@@ -49,6 +53,7 @@ TeamRuntime::TeamRuntime(control::Host &host)
     m_timer.setInterval(1000);
     m_timer.start();
     reload();
+    m_triggers=new orchestration::TriggerRouter(*this,host);
 }
 
 void TeamRuntime::reload() {

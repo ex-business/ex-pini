@@ -71,6 +71,8 @@ ColumnLayout {
                     Label {Layout.fillWidth:true;text:row.modelData.title;textFormat:Text.PlainText;wrapMode:Text.Wrap;font.weight:Font.Medium;color:Design.Theme.text}
                     Label {
                         Layout.fillWidth:true;textFormat:Text.PlainText;elide:Text.ElideRight;font.pixelSize:12;color:Design.Theme.secondary
+                        // 会话名与通知标题相同时省去重复摘要，保留原数据与跳转身份。
+                        visible: text.trim() !== String(row.modelData.title || "").trim()
                         text:root.sessionRows.find(s=>s.session===row.modelData.session)?.title || Design.UiText.get(row.modelData.terminal?"工作区终端":"原会话当前不可用")
                     }
                     Label {font.pixelSize:12;color:Design.Theme.secondary;text:Qt.formatDateTime(new Date(row.modelData.time),"MM-dd hh:mm")+" · "+Design.UiText.get(["","需要关注","已完成","执行失败","已停止","结果待核对"][row.modelData.category]||"活动")}

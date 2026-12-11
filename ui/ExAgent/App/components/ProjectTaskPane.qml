@@ -21,6 +21,7 @@ ColumnLayout {
     property bool showHistory: false
     signal configureRequested()
     signal conversationRequested(string requirement)
+    signal stageLocated(var target)
     readonly property var runtime: controller.teamRuntime
     readonly property var runtimeData: runtime ? runtime.data : ({})
     readonly property var groups: Tasks.build(runtimeData, configuration, controller.currentProjectId)
@@ -32,11 +33,10 @@ ColumnLayout {
     onGroupsChanged: if (selectedWorkflow && !groups.some(g => g.id === selectedWorkflow)) { selectedWorkflow = ""; selectedStep = "" }
     function inspect(id) { selectedWorkflow = id; selectedStep = ""; const group = groups.find(g => g.id === id); requirementsPane.selectedRequirement = group?.requirement || "" }
     function inspectVersionExecution(workflow,task) {
-        const planning=(runtimeData.requirementFlows || []).find(f => (f.planning || []).includes(workflow))
+        const planning=(runtimeData.requirementFlows || []).find(f => (f.planning || []).includes(workflow) || (f.acceptance || []).some(r => r.workflow === workflow))
         if(planning) {
             selectedWorkflow="";selectedStep=""
-            requirementsPane.selectedRequirement=planning.requirement
-            requirementsPane.selectedRevision=planning.revision
+            requirementsPane.inspectStage(planning.requirement, planning.revision, task)
         } else {inspect(workflow);selectedStep=task}
     }
     function act(operation, workflow) { if (!runtime.workflowAction(workflow || selected.id, operation)) failure = runtime.error; else failure = "" }
@@ -72,6 +72,7 @@ ColumnLayout {
         onCreateTaskRequested: requirement => composer.beginForRequirement(requirement)
         onConfigureRequested: pane.configureRequested()
         onConversationRequested: requirement => pane.conversationRequested(requirement)
+        onStageLocated: target => pane.stageLocated(target)
     }
     ColumnLayout {
         visible: !!pane.selected.id; Layout.fillWidth: true; spacing: 16

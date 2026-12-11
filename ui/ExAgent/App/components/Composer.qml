@@ -8,6 +8,7 @@ import ExAgent.Chat
 
 ColumnLayout {
     id: root
+    readonly property var participation: { const revision=controller.teamRuntime?.data.revision; return controller.teamRuntime?.participationTag(controller.currentSessionId) || ({}) }
     property bool textSendButton: false
     required property ChatController controller
     property alias input: editor
@@ -62,6 +63,13 @@ ColumnLayout {
                     color: Design.Theme.secondary; font.pixelSize: 12; textFormat: Text.PlainText; elide: Text.ElideMiddle
                 }
                 Design.IconButton { iconName: "close"; iconSize: 16; implicitHeight: 32; implicitWidth: 32; tooltip: Design.UiText.get("移除页面附件"); onClicked: root.controller.clearDesignSelection() }
+            }
+            RowLayout {
+                visible: !!root.participation.request
+                Layout.fillWidth: true
+                spacing: 8
+                Label { text: Design.UiText.get("人工参与") + " · " + Design.UiText.get(root.participation.title || ""); color: Design.Theme.accent; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText }
+                Design.DialogAction { quiet: true; text: Design.UiText.get("取消标记"); onClicked: root.controller.teamRuntime.clearParticipationTag(root.controller.currentSessionId) }
             }
             ScrollView {
                 id: inputScroll

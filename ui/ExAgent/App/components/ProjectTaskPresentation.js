@@ -11,8 +11,10 @@ function build(data, configuration, project) {
     const members = index(configuration.members), positions = index(configuration.positions);
     const grades = index(configuration.grades), groups = {};
     const planning = new Set();
-    for (const flow of data.requirementFlows || [])
+    for (const flow of data.requirementFlows || []) {
         for (const workflow of flow.planning || []) planning.add(workflow);
+        for (const round of flow.acceptance || []) planning.add(round.workflow);
+    }
     for (const task of data.tasks || []) {
         if (planning.has(task.workflow)) continue;
         if (task.project !== project) continue;

@@ -23,6 +23,9 @@ Item {
     function showInbox() { if (!guard.blocked(inbox)) { notificationError=""; hub.activateHost(); hub.inboxRequested() } }
     function jump(row, source): bool {
         if (guard.blocked(source)) return false
+        const participation=hub.chat.teamRuntime?.openParticipationNotice(row.run || "") || ({});
+        if(participation.error){notificationError=Design.UiText.error(participation.error);return false}
+        if(participation.session){hub.revealChat();return true}
         if (row.team) {
             teams.reload()
             if (!(teams.data.teams || []).some(t => t.id===row.team)) return false
@@ -75,6 +78,7 @@ Item {
             if (entry) inbox.visit(entry)
         }
     }
+    Design.ParticipationNotifications {runtime:hub.chat.teamRuntime;center:notices;writable:hub.chat.projects.writable}
     Connections {
         target: hub.chat.agent
         function onApprovalArrived(session: string, run: string, token: string, title: string) {

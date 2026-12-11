@@ -19,6 +19,29 @@ void install_team_directory(control::Host &host) {
     host.add("teams.graph-runs", {"project"}, [runtime](const QJsonObject &p,QString *error){runtime->reload();if(!runtime->error().isEmpty())*error=runtime->error();return QJsonObject{{"items",QJsonArray::fromVariantList(runtime->workflowGraphRuns(p["project"].toString()))}};});
     host.add("teams.graph-action", {"id","operation","token"}, [runtime](const QJsonObject &p,QString *error){if(!ipc::integer(p["operation"],1,5)||!runtime->workflowGraphAction(p["id"].toString(),p["operation"].toInt(),p["token"].toString()))*error=runtime->error().isEmpty()?QStringLiteral("图运行操作无效。"):runtime->error();return QJsonObject{{"ok",error->isEmpty()}};});
     host.add("teams.graph-task", {"id","task"}, [runtime](const QJsonObject &p,QString *error){const auto result=runtime->workflowGraphTaskDetails(p["id"].toString(),p["task"].toString());if(result.contains("error"))*error=result.value("error").toString();return QJsonObject::fromVariantMap(result);});
+    host.add("teams.graph-participation-contexts", {"id","token"}, [runtime](const QJsonObject &p,QString *){
+        runtime->reload();return QJsonObject{{"items",QJsonArray::fromVariantList(runtime->graphParticipationContexts(p["id"].toString(),p["token"].toString()))}};
+    });
+    host.add("teams.graph-participation-open", {"id","token","binding"}, [runtime](const QJsonObject &p,QString *error){
+        const auto result=runtime->openGraphParticipation(p["id"].toString(),p["token"].toString(),p["binding"].toString());
+        if(result.contains("error"))*error=result["error"].toString();return QJsonObject::fromVariantMap(result);
+    });
+    host.add("teams.participation-get", {"task"}, [runtime](const QJsonObject &p,QString *error){
+        runtime->reload();const auto result=runtime->humanParticipation(p["task"].toString());
+        if(result.contains("error"))*error=result["error"].toString();return QJsonObject::fromVariantMap(result);
+    });
+    host.add("teams.participation-open", {"task"}, [runtime](const QJsonObject &p,QString *error){
+        const auto result=runtime->openHumanParticipation(p["task"].toString());
+        if(result.contains("error"))*error=result["error"].toString();return QJsonObject::fromVariantMap(result);
+    });
+    host.add("teams.participation-timing", {"id","remindSeconds","escalateSeconds"}, [runtime](const QJsonObject &p,QString *error){
+        const bool ok=ipc::integer(p["remindSeconds"],60,604800)&&ipc::integer(p["escalateSeconds"],120,1209600)&&
+            runtime->configureParticipationTiming(p["id"].toString(),p["remindSeconds"].toInt(),p["escalateSeconds"].toInt());
+        if(!ok)*error=runtime->error().isEmpty()?QStringLiteral("提醒与升级时间无效。"):runtime->error();return QJsonObject{{"ok",ok}};
+    });
+    host.add("teams.participation-clear", {"session"}, [runtime](const QJsonObject &p,QString *){
+        runtime->clearParticipationTag(p["session"].toString());return QJsonObject{{"ok",true}};
+    });
     host.add("teams.runtime", {}, [runtime](const QJsonObject &, QString *error) {
         runtime->reload();
         if (!runtime->error().isEmpty())
@@ -48,6 +71,7 @@ void install_team_directory(control::Host &host) {
                      auto r = v.toObject();
                      r.remove("prompt");
                      r.remove("executionSnapshot");
+                     r.remove("employeeConfiguration");
                      r.remove("result");
                      if (r.contains("text"))
                          r["text"] = r["text"].toString().left(256);

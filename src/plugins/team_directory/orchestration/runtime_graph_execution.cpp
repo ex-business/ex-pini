@@ -254,6 +254,14 @@ bool TeamRuntime::workflowGraphAction(const QString &id, int operation,
                                       const QString &approvalToken) {
   // 操作1暂停、2恢复、3取消、4批准、5拒绝；审批只作用于确切等待节点。
   const bool ok = commit([&](QJsonObject &root, QString *error) {
+    return applyWorkflowGraphAction(root,id,operation,approvalToken,error);
+  });
+  if (ok && (operation == 3 || operation == 5))
+    stopCancelledWorkflows();
+  return ok;
+}
+bool TeamRuntime::applyWorkflowGraphAction(QJsonObject &root,const QString &id,int operation,const QString &approvalToken,QString *error) {
+
     auto run = find(root, "graphRuns", id);
     const int before = run["state"].toInt();
     if (run.isEmpty() || operation < 1 || operation > 5 || before == 4 ||
@@ -315,10 +323,6 @@ bool TeamRuntime::workflowGraphAction(const QString &id, int operation,
     }
     run["updatedAt"] = now();
     return replace(root, "graphRuns", run);
-  });
-  if (ok && (operation == 3 || operation == 5))
-    stopCancelledWorkflows();
-  return ok;
 }
 void TeamRuntime::pumpGraphRuns() {
   bool active = false;

@@ -21,6 +21,7 @@ ColumnLayout {
     property string emptyDescription: Design.UiText.get("选择任职上下文后打开会话。消息与草稿独立保存，任务执行记录在参与会话中查看。")
     property string unavailableDescription: Design.UiText.get("请先在团队配置中绑定项目、工作区和账号。已有任务记录仍可在参与会话中查看。")
     property string readonlyDescription: Design.UiText.get("员工沟通使用只读权限；配置意见为提案，任务执行与配置变更需另行确认。")
+    property Component introduction: null
     property string emptyConversationTitle: ""
     property string emptyConversationDescription: ""
     property var contexts: []
@@ -35,6 +36,25 @@ ColumnLayout {
     signal imageRequested(var image)
     signal approvalRequested()
     spacing: 12
+
+    // 文档引用只追加到已授权的当前会话草稿，不恢复其他会话，也不触发模型或审批。
+    function focusDraft(targetSession) {
+        // 弹层关闭后再次核对会话和权限，避免切换上下文时把焦点交给另一位员工。
+        if (visible && sessionId === targetSession && controller.currentSessionId === targetSession
+                && inputReady && controller.projects.writable)
+            composer.input.forceActiveFocus()
+    }
+
+    function appendDraftReference(text) {
+        if (!text || !sessionId || controller.currentSessionId !== sessionId
+                || !inputReady || !controller.projects.writable) return false
+        const targetSession = sessionId
+        controller.draft = controller.draft + (controller.draft.length ? "\n\n" : "") + text
+        Qt.callLater(() => {
+            root.focusDraft(targetSession)
+        })
+        return true
+    }
 
     function refresh() {
         const next=identityKey && typeof loadContexts === "function" ? loadContexts() : []
@@ -128,17 +148,23 @@ ColumnLayout {
     }
     Item {
         Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:0
+        Loader {
+            anchors.fill:parent
+            active:!!root.sessionId && root.controller.currentSessionId===root.sessionId && root.controller.messages.totalCount===0 && root.introduction!==null
+            visible:active
+            sourceComponent:root.introduction
+        }
         Design.ChatScrollView {
         id: transcript
         clip:true
         anchors.fill:parent
-        visible: !!root.sessionId && root.controller.currentSessionId === root.sessionId
+        visible: !!root.sessionId && root.controller.currentSessionId === root.sessionId && (root.controller.messages.totalCount>0 || root.introduction===null)
         controller: root.controller
         onFileRequested: path => root.fileRequested(path)
         onImageRequested: image => root.imageRequested(image)
     }
     }
-    Item { visible: !transcript.visible; Layout.fillHeight: true }
+    Item { visible: !root.sessionId; Layout.fillHeight: true }
     Label {
         visible: transcript.visible && !!root.readonlyDescription
         Layout.fillWidth: true
@@ -148,9 +174,10 @@ ColumnLayout {
         wrapMode: Text.Wrap
     }
     Design.Composer {
+        id: composer
         textSendButton:true
         Layout.fillWidth: true
-        visible: transcript.visible
+        visible: !!root.sessionId && root.controller.currentSessionId===root.sessionId
         controller: root.controller
         // 本地回显不经过 Agent 输入策略，员工会话不能降级为本地模拟回复。
         enabled:root.inputReady && (root.controller.agent.account!==0 || root.controller.agent.nativeAvailable)

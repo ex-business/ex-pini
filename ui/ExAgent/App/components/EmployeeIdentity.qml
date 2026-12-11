@@ -1,0 +1,40 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import ExAgent.App as Design
+
+// 对应 Figma 的员工身份行：24px 头像、13px 姓名、12px 身份与职位。
+RowLayout {
+    id: root
+    required property string name
+    property string position: ""
+    spacing: 8
+    Rectangle {
+        Layout.preferredWidth: 24
+        Layout.preferredHeight: 24
+        radius: 12
+        color: Design.Theme.selected
+        Label { anchors.centerIn: parent; text: Array.from(root.name)[0] || ""; color: Design.Theme.accent; font.pixelSize: 12 }
+    }
+    Label { text: "AI"; color: Design.Theme.accent; font.pixelSize: 12 }
+    Label {
+        Layout.fillWidth: true
+        Layout.minimumWidth: 24
+        text: root.name
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        color: Design.Theme.text
+        font.pixelSize: 13
+        font.weight: Font.Medium
+    }
+    Label {
+        visible: !!root.position
+        Layout.maximumWidth: 84
+        text: root.position
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        color: Design.Theme.secondary
+        font.pixelSize: 12
+    }
+}
