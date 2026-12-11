@@ -13,6 +13,7 @@ Design.ScopedConversationPane {
     openContext: binding => runtime.openConfigurationConversation(kind, ownerId, binding)
     emptyConversationTitle: kind===4?Design.UiText.get("和 AI 团队一起，把目标变成成果"):""
     emptyConversationDescription: kind===4?Design.UiText.get("描述你的目标。团队会通过交流整理需求、形成文档，并提出可审核的实施计划。"):""
+    openOnContextSelection: kind === 3 || kind === 4
     contextLabel: Design.UiText.get("主会话执行上下文")
     openLabel: Design.UiText.get("打开主会话")
     restoreLabel: Design.UiText.get("恢复主会话")

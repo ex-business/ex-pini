@@ -13,6 +13,9 @@ ColumnLayout {
     required property string identityKey
     required property var loadContexts
     required property var openContext
+    // 需求入口可省去重复的打开动作；其他使用方保留原有显式打开行为。
+    property bool openOnContextSelection: false
+    property string attemptedInitialContext: ""
     property string contextPlaceholder: Design.UiText.get("选择项目与任职上下文")
     property string contextLabel: Design.UiText.get("员工会话上下文")
     property string openLabel: Design.UiText.get("打开员工会话")
@@ -68,9 +71,22 @@ ColumnLayout {
         }
         const existing = contexts.find(c => c.binding === bindingId)?.session || ""
         if (!existing) sessionId=""
+        const initialKey = identityKey + ":" + bindingId
+        // 已创建身份但模型配置失败也停止自动重试，保留按钮供用户明确重试。
+        if (openOnContextSelection && attemptedInitialContext === initialKey && failure) return
+        // 只尝试一次创建：轮询授权不能反复重试失败，也不能触发任何模型执行。
+        if (!existing && openOnContextSelection && visible && bindingId
+                && contexts.find(c => c.binding === bindingId)?.ready === 1
+                && controller.projects.writable && attemptedInitialContext !== initialKey) {
+            attemptedInitialContext = initialKey
+            openConversation()
+        }
         if (existing) {
             // 自动恢复也经过宿主授权入口，不以本地历史标识绕过当前读取权限。
-            if (visible && (sessionId!==existing || controller.currentSessionId!==existing)) openConversation()
+            if (visible && (sessionId!==existing || controller.currentSessionId!==existing)) {
+                if (openOnContextSelection) attemptedInitialContext = initialKey
+                openConversation()
+            }
         }
     }
     function openConversation() {
@@ -84,7 +100,7 @@ ColumnLayout {
             if(sessionId)controller.clearError()
         } finally { selecting=false }
     }
-    onIdentityKeyChanged: { if(!migratingIdentity){bindingId=""; sessionId=""; failure=""; refresh()} }
+    onIdentityKeyChanged: { if(!migratingIdentity){bindingId=""; sessionId=""; failure=""; attemptedInitialContext=""; refresh()} }
     onVisibleChanged: if (visible) refresh()
     // 每个渲染实例独立清理旧选区、锚点与惯性，切换员工不能沿用上一会话的滚动状态。
     onSessionIdChanged:Qt.callLater(()=>transcript.resetForSession())
@@ -117,7 +133,7 @@ ColumnLayout {
             onModelChanged:Qt.callLater(restoreSelection)
             currentIndex: Math.max(0, root.contexts.findIndex(c => c.binding === root.bindingId) + 1)
             Accessible.name: root.contextLabel
-            onActivated: index => { root.bindingId=index>0?root.contexts[index-1].binding:""; root.sessionId=""; root.failure=""; root.refresh() }
+            onActivated: index => { root.bindingId=index>0?root.contexts[index-1].binding:""; root.sessionId=""; root.failure=""; root.attemptedInitialContext=""; root.refresh() }
         }
         Design.DialogAction {
             visible:!root.sessionId || root.controller.currentSessionId!==root.sessionId
