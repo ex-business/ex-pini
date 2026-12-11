@@ -266,6 +266,14 @@ Control {
                             trailingContent: Component {
                                 ColumnLayout {
                                     spacing:8
+                                    Repeater {
+                                        model:{const revision=root.controller.teamRuntime.data.revision;return root.controller.teamRuntime.taskParticipationRequests(root.taskId).filter(r=>r.kind>=4)}
+                                        delegate:Design.HumanParticipationCard {
+                                            required property var modelData
+                                            Layout.fillWidth:true;request:modelData;runtime:root.controller.teamRuntime;actionable:true
+                                            onParticipateRequested:{const result=runtime.openParticipationNotice(modelData.id);if(!result.error)root.projectRequested(root.record.project)}
+                                        }
+                                    }
                                     Label {visible:!!root.details.document?.source || !!root.details.files?.length;text:Design.UiText.get("任务成果");color:Design.Theme.secondary;font.pixelSize:12}
                                     DeliverableLink {visible:!!root.details.document?.source;Layout.fillWidth:true;text:root.details.document?.title || Design.UiText.get("阅读成果");onClicked:documentView.open()}
                                     Repeater {
@@ -305,6 +313,7 @@ Control {
     }
     Design.ContextMenu {
         id:employeeMenu
+        Design.ContextMenuItem {text:Design.UiText.get("发起人工参与");enabled:!!root.taskId && [3,4].includes(root.record.state);onTriggered:informationDialog.open()}
         Design.ContextMenuItem {text:Design.UiText.get("工作历史");onTriggered:root.section=1}
         Design.ContextMenuItem {text:Design.UiText.get("阅读成果");enabled:!!root.details.document?.id;onTriggered:documentView.open()}
         Design.ContextMenuItem {text:Design.UiText.get("完整会话");enabled:!!root.details.session;onTriggered:{root.controller.selectSession(root.details.session);root.projectRequested(root.record.project)}}
@@ -314,4 +323,9 @@ Control {
         contentItem:Design.EmployeeDocumentReader {controller:root.controller;memberId:root.memberId;sourceTaskId:root.taskId;canQuote:root.controller.projects.writable && !!root.details.session;onQuoteRequested:(reference,task,digest)=>root.appendDocumentReference(reference,task,digest);onExecutionRequested:task=>{root.taskId=task;root.section=0;documentView.close()}}
         footer:Design.WorkbenchDialogActions {primaryText:Design.UiText.get("完成");onPrimaryRequested:documentView.close();onCancelled:documentView.close()}
     }
+    Design.InformationRequestDialog {
+        id:informationDialog;controller:root.controller;task:root.details.task || ({})
+        onOpenedRequest:root.projectRequested(root.record.project)
+    }
+
 }

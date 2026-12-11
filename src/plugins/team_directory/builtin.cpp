@@ -26,6 +26,17 @@ void install_team_directory(control::Host &host) {
         const auto result=runtime->openGraphParticipation(p["id"].toString(),p["token"].toString(),p["binding"].toString());
         if(result.contains("error"))*error=result["error"].toString();return QJsonObject::fromVariantMap(result);
     });
+    host.add("teams.information-request", {"record"}, [runtime](const QJsonObject &p,QString *error){
+        const auto id=runtime->createInformationRequest(p["record"].toObject().toVariantMap());
+        if(id.isEmpty())*error=runtime->error();return QJsonObject{{"id",id}};
+    });
+    host.add("teams.participation-list", {"task"}, [runtime](const QJsonObject &p,QString *){
+        runtime->reload();return QJsonObject{{"items",QJsonArray::fromVariantList(runtime->taskParticipationRequests(p["task"].toString()))}};
+    });
+    host.add("teams.participation-open-request", {"id"}, [runtime](const QJsonObject &p,QString *error){
+        const auto result=runtime->openParticipationNotice(p["id"].toString());
+        if(result.contains("error"))*error=result["error"].toString();return QJsonObject::fromVariantMap(result);
+    });
     host.add("teams.participation-get", {"task"}, [runtime](const QJsonObject &p,QString *error){
         runtime->reload();const auto result=runtime->humanParticipation(p["task"].toString());
         if(result.contains("error"))*error=result["error"].toString();return QJsonObject::fromVariantMap(result);

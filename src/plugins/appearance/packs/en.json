@@ -2507,6 +2507,17 @@
     "整体验收报告": "Acceptance report",
     "关联交付任务": "Related delivery tasks",
     "补充任务意见": "Add task feedback",
-    "请核对原任务": "Please review the original task"
+    "请核对原任务": "Please review the original task",
+    "补充信息": "Additional information",
+    "选择请求": "Choice request",
+    "未回复不代表已选择；其他工作继续。意见只关联当前请求。": "No reply is not a choice. Other work continues; your response applies only to this request.",
+    "发起人工参与": "Request human input",
+    "请求类型": "Request type",
+    "事项标题": "Request title",
+    "需要补充的信息或选择的问题": "Information needed or question to decide",
+    "候选项，每行一项（2至6项）；仍可自由回复": "Options, one per line (2–6); free-text responses are welcome",
+    "创建并打开会话": "Create and open conversation",
+    "人工参与请求或来源版本无效，请重新打开当前任务。": "The request or source version is invalid. Reopen the current task.",
+    "人工参与请求标识已用于其他事项。": "This request ID is already used by another item."
   }
 }

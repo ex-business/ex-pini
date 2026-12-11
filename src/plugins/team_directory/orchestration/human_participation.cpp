@@ -19,6 +19,15 @@ bool canonicalId(const QJsonValue &v) {
     return v.isString() && !id.isNull() && id.toString(QUuid::WithoutBraces) == v;
 }
 }
+bool validInformationRequest(const QJsonObject &r) {
+    if(!ipc::integer(r["kind"],4,5) || !boundedText(r["title"],120) || !boundedText(r["question"],4096) || !r["options"].isArray())return false;
+    const auto options=r["options"].toArray();
+    if(r["kind"]==4)return options.isEmpty();
+    if(options.size()<2 || options.size()>6)return false;
+    QSet<QString> labels;
+    for(const auto &v:options){if(!boundedText(v,240) || labels.contains(v.toString().trimmed()))return false;labels.insert(v.toString().trimmed());}
+    return true;
+}
 QString participationSourceDigest(const QJsonObject &task) {
     // 请求绑定具体执行与成果；相同标题、同一员工或同一会话均不能替代版本身份。
     const QJsonObject source{{"task",task["id"]},{"workflow",task["workflow"]},
@@ -46,11 +55,11 @@ bool validParticipations(const QJsonObject &root) {
     for (const auto &v : rows) {
         const auto r=v.toObject();
         const auto task=participationRecord(root,r);
-        const bool graph=r["kind"]==3;
+        const bool graph=r["kind"]==3, general=r["kind"].toInt()>=4;
         const auto flow=find(root,graph?"graphRuns":"requirementFlows",r["flow"].toString());
-        if (r.size()!=((graph?16:14)+(r.contains("attention")?1:0)) || !canonicalId(r["id"]) || ids.contains(r["id"].toString()) || task.isEmpty() || flow.isEmpty() ||
-            r["revision"] != flow[graph?"version":"revision"] || !boundedText(r["source"],64) || !hash.match(r["source"].toString()).hasMatch() ||
-            !ipc::integer(r["kind"],1,3) || !ipc::integer(r["policy"],1,2) || !ipc::integer(r["state"],0,5) ||
+        if (r.size()!=((graph?16:general?15:14)+(r.contains("attention")?1:0)) || !canonicalId(r["id"]) || ids.contains(r["id"].toString()) || task.isEmpty() || (!general && flow.isEmpty()) ||
+            r["revision"] != (general?QJsonValue(1):flow[graph?"version":"revision"]) || !boundedText(r["source"],64) || !hash.match(r["source"].toString()).hasMatch() ||
+            !ipc::integer(r["kind"],1,5) || !ipc::integer(r["policy"],1,2) || !ipc::integer(r["state"],0,5) ||
             !boundedText(r["title"],120) || !boundedText(r["question"],4096) || !boundedText(r["session"],128,true) ||
             (!r["session"].toString().isEmpty() && (!canonicalId(r["session"]) || sessions.contains(r["session"].toString()))) ||
             !r["replies"].isArray() || r["replies"].toArray().size()>32 ||
@@ -64,7 +73,10 @@ bool validParticipations(const QJsonObject &root) {
         }
         // 请求来源必须属于本需求的评审或整体验收，不接受任意任务ID拼接。
         bool belongs=false;
-        if(graph) {
+        if(general) {
+            if(!validInformationRequest(r) || r["policy"]!=2 || !canonicalId(r["flow"]) || task["workflow"]!=r["flow"])return false;
+            belongs=true;
+        } else if(graph) {
             const auto snapshot=r["context"].toObject(),token=snapshot["token"].toObject();
             const auto node=find(flow["graph"].toObject(),"nodes",token["node"].toString());
             if(!canonicalId(r["binding"]) || !canonicalId(r["task"]) || snapshot.size()!=2 ||

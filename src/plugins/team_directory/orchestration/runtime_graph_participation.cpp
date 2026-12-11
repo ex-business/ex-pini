@@ -5,6 +5,14 @@
 namespace exagent::teams {
 using namespace runtime_detail;
 bool TeamRuntime::participationReadable(const QJsonObject &request,QString *error) {
+    if(request["kind"].toInt()>=4) {
+        const auto task=find(m_data,"tasks",request["task"].toString()),binding=find(m_data,"bindings",task["binding"].toString());
+        LocalAssignmentContext ctx;
+        if(task.isEmpty() || !validateBinding(binding,&ctx,error) || ctx.projectId!=task["project"].toString() || ctx.workspaceId!=task["workspace"].toString())return false;
+        for(const auto &cap:{"conversation.read","conversation.send","artifact.read"})
+            if(!context(binding["assignment"].toString(),binding["grant"].toString(),ctx.workspaceId,cap,&ctx,error))return false;
+        return true;
+    }
     if(request["kind"]!=3)return true;
     const auto run=find(m_data,"graphRuns",request["flow"].toString());
     const auto token=request.contains("context")?request["context"].toObject()["token"].toObject():find(run,"tokens",request["task"].toString());

@@ -83,6 +83,7 @@ list(APPEND EX_BUILTIN_PLUGIN_SOURCES
 target_include_directories(ex_agent_chat PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
 
 list(APPEND EX_BUILTIN_PLUGIN_SOURCES
+    "${CMAKE_CURRENT_LIST_DIR}/orchestration/runtime_information_requests.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/task_document_notes.h"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/task_document_notes.cpp"
 )

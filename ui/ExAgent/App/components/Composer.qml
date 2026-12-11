@@ -1,8 +1,8 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Effects
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Effects
 import ExAgent.App as Design
 import ExAgent.Chat
 
@@ -64,12 +64,17 @@ ColumnLayout {
                 }
                 Design.IconButton { iconName: "close"; iconSize: 16; implicitHeight: 32; implicitWidth: 32; tooltip: Design.UiText.get("移除页面附件"); onClicked: root.controller.clearDesignSelection() }
             }
-            RowLayout {
+            Pane {
                 visible: !!root.participation.request
-                Layout.fillWidth: true
-                spacing: 8
-                Label { text: Design.UiText.get("人工参与") + " · " + Design.UiText.get(root.participation.title || ""); color: Design.Theme.accent; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText }
-                Design.DialogAction { quiet: true; text: Design.UiText.get("取消标记"); onClicked: root.controller.teamRuntime.clearParticipationTag(root.controller.currentSessionId) }
+                Layout.fillWidth:true
+                padding:4
+                background:Rectangle {radius:6;color:Design.Theme.selected}
+                contentItem:RowLayout {
+                    spacing:8
+                    Image {source:Design.Theme.dark?"../assets/figma/human-participation-dark.svg":"../assets/figma/human-participation.svg";Layout.preferredWidth:20;Layout.preferredHeight:20;fillMode:Image.PreserveAspectFit}
+                    Label { text: Design.UiText.get(root.participation.kind===4?"补充信息":root.participation.kind===5?"选择请求":"人工参与") + " · " + Design.UiText.get(root.participation.title || ""); color: Design.Theme.accent; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText }
+                    Design.DialogAction { quiet: true; text: Design.UiText.get("取消标记"); onClicked: root.controller.teamRuntime.clearParticipationTag(root.controller.currentSessionId) }
+                }
             }
             ScrollView {
                 id: inputScroll

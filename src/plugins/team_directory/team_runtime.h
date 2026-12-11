@@ -51,6 +51,9 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE bool acknowledgeParticipationNotice(const QString &id,int level);
     Q_INVOKABLE QVariantMap openParticipationNotice(const QString &id);
     Q_INVOKABLE bool configureParticipationTiming(const QString &id,int remindSeconds,int escalateSeconds);
+    Q_INVOKABLE QString createInformationRequest(const QVariantMap &record);
+    Q_INVOKABLE QVariantList taskParticipationRequests(const QString &task);
+    Q_INVOKABLE bool prepareParticipationChoice(const QString &session, const QString &request, int option);
     Q_INVOKABLE QVariantMap humanParticipation(const QString &task);
     Q_INVOKABLE QVariantMap openHumanParticipation(const QString &task);
     Q_INVOKABLE QVariantMap participationContext(const QString &session);

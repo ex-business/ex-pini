@@ -272,6 +272,9 @@ ListView {
                 Layout.fillWidth:true
                 runtime:transcript.controller.teamRuntime
                 request:participationBody.context
+                sessionId:transcript.controller.currentSessionId
+                actionable:[0,5].includes(participationBody.context.state) && !transcript.controller.teamRuntime.participationTag(sessionId).request
+                onParticipateRequested:transcript.controller.teamRuntime.openParticipationNotice(participationBody.context.id)
             }
         }
         Button {

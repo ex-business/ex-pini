@@ -1,6 +1,7 @@
 #include "team_runtime.h"
 #include "runtime_helpers.h"
 #include "orchestration/node_outputs.h"
+#include "orchestration/human_participation.h"
 #include "orchestration/requirement_flow.h"
 #include "orchestration/task_document_notes.h"
 #include <QTextDocument>
@@ -29,7 +30,7 @@ QVariantMap taskRow(const QJsonObject &task,const Index &bindings,const Index &m
     }
     const auto binding=bindings.value(task["binding"].toString());
     return {{"rework",rework?1:0},{"id",task["id"].toString()},{"title",task["plan"].toObject()["goal"].toString().isEmpty()?task["title"].toString():task["plan"].toObject()["goal"].toString().simplified().left(80)+" · "+task["title"].toString()},{"project",task["project"].toString()},
-        {"workflow",task["workflow"].toString()},{"run",task["run"].toString()},{"state",task["state"].toInt()},
+        {"participationSource",orchestration::participationSourceDigest(task)},{"workflow",task["workflow"].toString()},{"run",task["run"].toString()},{"state",task["state"].toInt()},
         {"assignment",binding["assignment"].toString()},{"session",binding["session"].toString()},
         {"member",members.value(task["executionSnapshot"].toObject()["member"].toString())["name"].toString()},
         {"createdAt",task["createdAt"].toString()},{"updatedAt",task["updatedAt"].toString()}};
