@@ -4,6 +4,7 @@
 #include "requirement_acceptance.h"
 #include "requirement_flow.h"
 #include <QJsonDocument>
+#include <QHash>
 #include <QUuid>
 namespace exagent::teams {
 using namespace runtime_detail;
@@ -177,6 +178,49 @@ QVariantMap TeamRuntime::participationContext(const QString &session) {
         if(!participationReadable(request,&error))return {};
         auto result=request.toVariantMap();
         if(!currentRequest(m_data,request) && request["state"]!=3)result["state"]=4;
+        if(request["kind"]==2) {
+            // 验收消息流展示固定轮次的报告，成果权限独立核对，不能借会话读取权限泄露文件内容。
+            if(!context(binding["assignment"].toString(),binding["grant"].toString(),ctx.workspaceId,"artifact.read",&ctx,&error))return {};
+            const auto flow=find(m_data,"requirementFlows",request["flow"].toString());
+            QJsonArray frozenSources;
+            for(const auto &entry:flow["acceptance"].toArray()) {
+                const auto round=entry.toObject();
+                if(round["workflow"]==task["workflow"]){frozenSources=round["sources"].toArray();break;}
+            }
+            // 历史报告也可能引用已撤权的来源，必须按原验收轮次逐项校验，不能用最新任务替代。
+            if(frozenSources.isEmpty())return {};
+            QHash<QString,QJsonArray> tasksByWorkflow;
+            for(const auto &entry:frozenSources) {
+                const auto source=find(m_data,"tasks",entry.toObject()["task"].toString());
+                LocalAssignmentContext sourceContext;
+                if(source.isEmpty() || source["project"].toString()!=ctx.projectId ||
+                    !context(binding["assignment"].toString(),binding["grant"].toString(),source["workspace"].toString(),"artifact.read",&sourceContext,&error))return {};
+                tasksByWorkflow[source["workflow"].toString()].append(source);
+            }
+            QString verdictError;
+            const auto verdict=orchestration::requirementVerdict(task["result"].toString(),false,&verdictError);
+            result["report"]=verdict.isEmpty()?task["result"].toString():verdict["summary"].toString();
+            result["flowState"]=flow["state"].toInt();
+            QVariantList deliveries;
+            // 原任务 ID 与人工意见解析使用同一来源；只展示同项目且当前员工有成果权限的任务。
+            for(const auto &entry:flow["jobs"].toArray()) {
+                const auto job=entry.toObject();
+                const auto attempts=job["attempts"].toArray();
+                if(attempts.isEmpty())continue;
+                // 链接固定到本轮验收使用的交付，不跳向后续返工轮次。
+                QString workflow;
+                for(const auto &attempt:attempts)if(tasksByWorkflow.contains(attempt.toString()))workflow=attempt.toString();
+                const auto sources=tasksByWorkflow.value(workflow);
+                bool readable=!sources.isEmpty();
+                for(const auto &item:sources) {
+                    const auto source=item.toObject();
+                    LocalAssignmentContext sourceContext;
+                    if(source["project"].toString()!=ctx.projectId || !context(binding["assignment"].toString(),binding["grant"].toString(),source["workspace"].toString(),"artifact.read",&sourceContext,&error)){readable=false;break;}
+                }
+                if(readable)deliveries.append(QVariantMap{{"id",attempts.first().toString()},{"title",job["title"].toString()},{"workflow",workflow}});
+            }
+            result["deliveries"]=deliveries;
+        }
         return result;
     }
     return {};

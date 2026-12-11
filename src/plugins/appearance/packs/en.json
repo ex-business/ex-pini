@@ -2500,6 +2500,13 @@
     "人工接管中，新消息暂不自动派发。": "Human control is active. New messages remain queued.",
     "任务会话": "Task conversation",
     "返回任务会话": "Back to task conversation",
-    "任务成果": "Task deliverables"
+    "任务成果": "Task deliverables",
+    "进入验收会话": "Open acceptance conversation",
+    "验收已完成，报告与人工意见继续保留。": "Acceptance completed. The report and human feedback are retained.",
+    "在本会话查看验收报告并提出意见；明确返工范围后，由 AI 沿原任务继续处理。": "Review the acceptance report and leave feedback here. AI continues the original tasks once the rework scope is clear.",
+    "整体验收报告": "Acceptance report",
+    "关联交付任务": "Related delivery tasks",
+    "补充任务意见": "Add task feedback",
+    "请核对原任务": "Please review the original task"
   }
 }

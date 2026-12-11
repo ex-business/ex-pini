@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 import QtQml.Models
 import ExAgent.Chat
 import ExAgent.App as Design
@@ -253,15 +254,25 @@ ListView {
     }
     header: Item {
         width: transcript.width
-        height: transcript.controller.messages.hasOlder ? 48 : participationCard.visible ? participationCard.implicitHeight + 16 : 0
-        Design.HumanParticipationCard {
-            id: participationCard
-            runtime:transcript.controller.teamRuntime
+        height: transcript.controller.messages.hasOlder ? 48 : participationBody.visible ? participationBody.implicitHeight + 16 : 0
+        ColumnLayout {
+            id: participationBody
             readonly property var context: { const revision=transcript.controller.teamRuntime?.data.revision; return transcript.controller.teamRuntime?.participationContext(transcript.controller.currentSessionId) || ({}) }
-            request: context
             visible: !transcript.controller.messages.hasOlder && !!context.id
-            width: Math.max(0,parent.width-48)
+            width: Math.max(0,Math.min(parent.width-48,Design.ChatPreferences.textWidth))
             anchors.horizontalCenter: parent.horizontalCenter
+            spacing:12
+            Design.AcceptanceConversationContext {
+                Layout.fillWidth:true
+                visible:participationBody.context.kind===2
+                controller:transcript.controller
+                request:participationBody.context
+            }
+            Design.HumanParticipationCard {
+                Layout.fillWidth:true
+                runtime:transcript.controller.teamRuntime
+                request:participationBody.context
+            }
         }
         Button {
             id: olderMessagesButton

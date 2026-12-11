@@ -11,6 +11,9 @@ ColumnLayout {
     property string projectId: ""
     property string requirementId: ""
     property int revision: 0
+    property string failure: ""
+    onRequirementIdChanged:failure=""
+    onRevisionChanged:failure=""
     readonly property var runtimeData: runtime.data
     readonly property bool validParent: (runtimeData.requirements || []).some(r => r.id === requirementId && r.project === projectId)
     readonly property var flow: validParent ? (runtimeData.requirementFlows || []).find(f =>
@@ -25,6 +28,7 @@ ColumnLayout {
     readonly property var stageNames: ["需求分析", "任务分解", "需求与计划评审", "整体验收"]
     signal executionRequested(string workflow, string task)
     spacing: 12
+    Label {visible:!!root.failure;Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.error(root.failure);color:Design.Theme.warning}
     Repeater {
         model: root.stages
         delegate: Design.DialogAction {
@@ -35,7 +39,11 @@ ColumnLayout {
             quiet: true
             text: Design.UiText.get(root.stageNames[index] || "查看阶段执行")
             enabled: !!modelData.workflow
-            onClicked: root.executionRequested(modelData.workflow, modelData.id)
+            onClicked: {
+                // 已有验收请求直接进入人工意见会话；尚在执行时仍打开真实阶段。
+                if(index===3 && root.runtime.humanParticipation(modelData.id).id){const result=root.runtime.openHumanParticipation(modelData.id);root.failure=result.error || ""}
+                else root.executionRequested(modelData.workflow, modelData.id)
+            }
         }
     }
     Rectangle { visible: root.tasks.length > 0 && root.stages.some(s => !!s.id); Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
