@@ -77,7 +77,7 @@ Control {
         else membersOpen=true
     }
     function filterTeam(team){teamId=team;if(teamId){workMode=3;membersOpen=false}refresh()}
-    function openEmployee(member,project,task){projectId=project || "";teamId="";pinnedTask=task || "";memberId=member;workMode=task?1:0;refresh();loadTasks()}
+    function openEmployee(member,project,task){projectId=project || "";teamId="";pinnedTask=task || "";memberId=member;workMode=task?1:0;refresh();loadTasks();if(visible && task && taskId===task)openTaskConversation()}
     function refresh(){
         if(!visible)return
         directory.reload()
@@ -109,6 +109,19 @@ Control {
         if(controller.currentSessionId!==current.session)return
         controller.draft=controller.draft+(controller.draft.length?"\n\n":"")+reference
         documentView.close();root.projectRequested(current.task.project)
+    }
+    function openTaskConversation() {
+        // 先重新读取员工授权与任务归属，再进入原会话；失败保留记录和草稿。
+        if(!visible || !memberId || !taskId)return false
+        const current=runtime.employeeTaskDetails(memberId,taskId,"")
+        if(current.error || current.conversationError || !current.session){
+            failure=current.error || current.conversationError || Design.UiText.get("原会话当前不可用")
+            return false
+        }
+        controller.selectSession(current.session)
+        if(controller.currentSessionId!==current.session){failure=Design.UiText.get("原会话当前不可用");return false}
+        root.projectRequested(current.task.project)
+        return true
     }
     function readDetails(){if(!visible || !memberId || !taskId){details=({});return}const next=runtime.employeeTaskDetails(memberId,taskId,"");if(JSON.stringify(next)!==JSON.stringify(details))details=next}
     function more(){const response=runtime.employeeTasks(memberId,projectId,cursor);if(response.error){failure=response.error;return}const merged=new Map(tasks.map(t=>[t.id,t]));for(const t of response.items || [])merged.set(t.id,t);tasks=Array.from(merged.values()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));cursor=response.next || "";historyPaged=true}
@@ -149,7 +162,7 @@ Control {
                     scopeKey:root.projectId
                     loadConversations:(member,before)=>root.runtime.employeeTasks(member,root.projectId,before)
                     onSelected:member=>{root.memberId=member;root.workMode=0;root.membersOpen=false}
-                    onConversationSelected:(member,task)=>{root.memberId=member;root.pinnedTask=task;root.loadTasks();root.workMode=1;root.membersOpen=false}
+                    onConversationSelected:(member,task)=>{root.memberId=member;root.pinnedTask=task;root.loadTasks();root.workMode=1;root.membersOpen=false;root.openTaskConversation()}
                 }
                 Design.DialogAction {text:Design.UiText.get("管理团队");quiet:true;onClicked:root.configurationRequested(root.teamId)}
                 }
@@ -267,11 +280,11 @@ Control {
                     Design.DialogAction {visible:root.section!==0;quiet:true;text:Design.UiText.get("返回任务会话");onClicked:root.section=0}
                     Item {Layout.fillWidth:true}
                     // 完整对话复用既有虚拟列表与输入法路径，不复制聊天渲染实现。
-                    Design.DialogAction { text:Design.UiText.get("对话");enabled:!!root.details.session;onClicked:{root.controller.selectSession(root.details.session);root.projectRequested(root.record.project)} }
+                    Design.DialogAction { text:Design.UiText.get("对话");enabled:!!root.details.session;onClicked:{root.openTaskConversation()} }
                     Design.DialogAction {id:moreButton;text:"…";quiet:true;Accessible.name:Design.UiText.get("更多操作");onClicked:employeeMenu.popup(moreButton,0,moreButton.height)}
                     Design.DialogAction {visible:!!root.record.id;text:Design.UiText.get("项目看板");quiet:true;onClicked:root.projectTaskRequested(root.record.project,root.record.workflow,root.record.id)}
                 }
-                Design.DialogSelect {visible:root.workMode===1 && !!root.employee.id && root.conversationTasks.length>1;Layout.fillWidth:true;model:root.conversationTasks;textRole:"title";valueRole:"id";currentIndex:root.conversationTasks.findIndex(t=>t.id===root.taskId);Accessible.name:Design.UiText.get("会话内任务");onActivated:index=>{root.taskId=root.conversationTasks[index].id;root.section=0}}
+                Design.DialogSelect {visible:root.workMode===1 && !!root.employee.id && root.conversationTasks.length>1;Layout.fillWidth:true;model:root.conversationTasks;textRole:"title";valueRole:"id";currentIndex:root.conversationTasks.findIndex(t=>t.id===root.taskId);Accessible.name:Design.UiText.get("会话内任务");onActivated:index=>{root.taskId=root.conversationTasks[index].id;root.section=0;root.openTaskConversation()}}
                 Rectangle {visible:root.workMode===1;Layout.fillWidth:true;implicitHeight:1;color:Design.Theme.border}
                 Label {visible:root.workMode===1 && !!root.employee.id && !root.tasks.length;Layout.fillWidth:true;text:Design.UiText.get("暂无工作记录");color:Design.Theme.secondary}
                 Label {visible:root.workMode===1 && !!root.record.id && root.section===0;Layout.fillWidth:true;text:(root.record.state>=4?Design.UiText.get("最近工作")+" · ":"")+Design.UiText.get(root.record.rework===1?"需返工":["待开始","排队中","正在启动","执行中","已完成","失败","已取消","结果待核对","已阻塞"][root.record.state] || "");color:[5,7,8].includes(root.record.state)?Design.Theme.danger:Design.Theme.secondary}
@@ -307,11 +320,11 @@ Control {
                                     }
                                 }
                             }
-                            onExecutionRequested:{if(root.details.session){root.controller.selectSession(root.details.session);root.projectRequested(root.record.project)}}}}
+                            onExecutionRequested:{if(root.details.session){root.openTaskConversation()}}}}
                     }
                     Design.ContentTransitionLoader {
                         anchors.fill:parent;asynchronous:true;active:(root.visitedMask&2)!==0;visible:root.section===1
-                        sourceComponent:Component {Design.EmployeeTaskHistory {records:root.tasks;projects:root.projects;selectedId:root.taskId;hasMore:!!root.cursor;onSelected:task=>{root.taskId=task;root.section=0};onMoreRequested:root.more()}}
+                        sourceComponent:Component {Design.EmployeeTaskHistory {records:root.tasks;projects:root.projects;selectedId:root.taskId;hasMore:!!root.cursor;onSelected:task=>{root.taskId=task;root.section=0;root.openTaskConversation()};onMoreRequested:root.more()}}
                     }
                     Design.ContentTransitionLoader {
                         id:taskFiles
@@ -321,7 +334,7 @@ Control {
                     }
                     Design.ContentTransitionLoader {
                         anchors.fill:parent;asynchronous:true;active:(root.visitedMask&8)!==0;visible:root.section===3
-                        sourceComponent:Component {Design.NodeDiscussionPane {controller:root.controller;memberId:root.memberId;taskId:root.taskId;details:root.details;section:1;compact:false;onExecutionRequested:{if(root.details.session){root.controller.selectSession(root.details.session);root.projectRequested(root.record.project)}}}}
+                        sourceComponent:Component {Design.NodeDiscussionPane {controller:root.controller;memberId:root.memberId;taskId:root.taskId;details:root.details;section:1;compact:false;onExecutionRequested:{if(root.details.session){root.openTaskConversation()}}}}
                     }
                     Design.ContentTransitionLoader {
                         anchors.fill:parent;asynchronous:true;active:(root.visitedMask&16)!==0;visible:root.section===4
@@ -336,7 +349,7 @@ Control {
         Design.ContextMenuItem {text:Design.UiText.get("发起人工参与");enabled:!!root.taskId && [3,4].includes(root.record.state);onTriggered:informationDialog.open()}
         Design.ContextMenuItem {text:Design.UiText.get("工作历史");onTriggered:root.section=1}
         Design.ContextMenuItem {text:Design.UiText.get("阅读成果");enabled:!!root.details.document?.id;onTriggered:documentView.open()}
-        Design.ContextMenuItem {text:Design.UiText.get("完整会话");enabled:!!root.details.session;onTriggered:{root.controller.selectSession(root.details.session);root.projectRequested(root.record.project)}}
+        Design.ContextMenuItem {text:Design.UiText.get("完整会话");enabled:!!root.details.session;onTriggered:{root.openTaskConversation()}}
     }
     Design.WorkbenchDialog {
         id:documentView;title:root.details.document?.title || Design.UiText.get("节点文档");sizeClass:Design.WorkbenchDialog.Tool;anchors.centerIn:Overlay.overlay
