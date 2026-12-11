@@ -7,6 +7,7 @@ import ExAgent.App as Design
 Pane {
     id:root
     required property var employees
+    property bool configurationReady:false
     signal selected(string member)
     signal configurationRequested()
     signal closeRequested()
@@ -40,6 +41,6 @@ Pane {
                 }
             }
         }
-        Design.DialogAction {Layout.fillWidth:true;text:Design.UiText.get("管理团队");onClicked:root.configurationRequested()}
+        Design.DialogAction {Layout.fillWidth:true;text:Design.UiText.get("讨论团队配置");enabled:root.configurationReady;onClicked:root.configurationRequested()}
     }
 }

@@ -4,6 +4,8 @@
   "id": "en",
   "name": "English",
   "strings": {
+    "讨论团队配置": "Discuss team settings",
+    "请整理当前团队的成员、模型与项目授权，先讨论配置方案，确认后再应用。": "Summarize the current team members, models, and project access. Discuss the proposed configuration first and apply it only after confirmation.",
     "当前范围记忆": "Memory in this context",
     "请列出当前员工的技能与本上下文可见记忆，先讨论变更并预览，确认后再应用。": "List this employee’s skills and memory visible in this context. Discuss and preview changes before applying them with confirmation.",
     "仅保存明确范围的员工技能与记忆；不扩大权限，不修改已有任务。": "Save employee skills and memory within the stated scope. Permissions and existing tasks remain unchanged.",

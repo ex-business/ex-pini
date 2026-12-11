@@ -13,8 +13,10 @@ ColumnLayout {
     required property string identityKey
     required property var loadContexts
     required property var openContext
-    // 需求入口可省去重复的打开动作；其他使用方保留原有显式打开行为。
+    // 由归属页面明确启用直接打开，普通员工入口保留原有行为。
     property bool openOnContextSelection: false
+    property bool rememberContextSelection: false
+    property var selectedContexts: ({})
     property string attemptedInitialContext: ""
     property string contextPlaceholder: Design.UiText.get("选择项目与任职上下文")
     property string contextLabel: Design.UiText.get("员工会话上下文")
@@ -66,7 +68,10 @@ ColumnLayout {
         // 多项目任职不擅自选择上下文；仅有一个时可直接恢复长期会话。
         if (!contexts.some(c => c.binding === bindingId)) {
             if(sessionId)failure=Design.UiText.get("员工会话授权已失效，请重新选择有效任职。")
-            bindingId = contexts.length === 1 ? contexts[0].binding : ""
+            // 只恢复本归属中已成功打开且仍授权的身份，不能替用户跨项目选人。
+            const remembered = rememberContextSelection ? selectedContexts[identityKey] : ""
+            bindingId = contexts.some(c => c.binding === remembered) ? remembered
+                        : contexts.length === 1 ? contexts[0].binding : ""
             sessionId = ""
         }
         const existing = contexts.find(c => c.binding === bindingId)?.session || ""
@@ -97,7 +102,10 @@ ColumnLayout {
             failure = result.error || ""
             sessionId = result.session || ""
             // 重新授权并成功恢复后，先前的拒绝提示已失效；失败历史仍保留在原记录中。
-            if(sessionId)controller.clearError()
+            if(sessionId) {
+                controller.clearError()
+                if (rememberContextSelection) selectedContexts = Object.assign({}, selectedContexts, {[identityKey]: bindingId})
+            }
         } finally { selecting=false }
     }
     onIdentityKeyChanged: { if(!migratingIdentity){bindingId=""; sessionId=""; failure=""; attemptedInitialContext=""; refresh()} }

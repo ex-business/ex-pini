@@ -68,7 +68,7 @@ Control {
     readonly property var filteredEmployees:employees.filter(e=>(e.name+" "+e.position+" "+e.teamName).toLowerCase().includes(search.text.trim().toLowerCase()))
     TeamDirectory {id:directory;projects:root.controller.projects}
     function begin(projectOnly){projectId=projectOnly?controller.currentProjectId:"";refresh()}
-    function filterTeam(team){teamId=team;refresh()}
+    function filterTeam(team){teamId=team;if(teamId){workMode=3;membersOpen=false}refresh()}
     function openEmployee(member,project,task){projectId=project || "";teamId="";pinnedTask=task || "";memberId=member;workMode=task?1:0;refresh();loadTasks()}
     function refresh(){
         if(!visible)return
@@ -122,7 +122,7 @@ Control {
                 contentItem:ColumnLayout {spacing:8
                 Design.DialogAction {visible:root.width<900;quiet:true;text:Design.UiText.get("返回员工工作台");onClicked:root.membersOpen=false}
                 Label {text:Design.UiText.get("数字员工");color:Design.Theme.text;font.pixelSize:14;font.weight:Font.Medium;Layout.bottomMargin:8}
-                Design.DialogSelect {Layout.fillWidth:true;model:root.teamOptions;textRole:"name";valueRole:"id";currentIndex:root.teamOptions.findIndex(t=>t.id===root.teamId);Accessible.name:Design.UiText.get("选择团队");onActivated:index=>{root.teamId=root.teamOptions[index].id;if(root.teamId)root.workMode=3}}
+                Design.DialogSelect {Layout.fillWidth:true;model:root.teamOptions;textRole:"name";valueRole:"id";currentIndex:root.teamOptions.findIndex(t=>t.id===root.teamId);Accessible.name:Design.UiText.get("选择团队");onActivated:index=>root.filterTeam(root.teamOptions[index].id)}
                 Design.DialogAction {
                     Layout.fillWidth:true;quiet:true;enabled:!!root.teamId
                     text:Design.UiText.get("团队主会话")
@@ -158,7 +158,7 @@ Control {
                     Label {Layout.fillWidth:true;text:[Design.UiText.get("团队"),root.workMode===3?root.team.name:root.employee.teamName,root.workMode===3?"":root.employee.name].filter(Boolean).join(" / ");textFormat:Text.PlainText;font.pixelSize:12;color:Design.Theme.secondary;elide:Text.ElideRight}
                     Label {Layout.fillWidth:true;text:root.workMode===3?(root.team.name||"")+" · "+Design.UiText.get("团队主会话"):(root.employee.name||"")+" · "+Design.UiText.get(root.workMode===0?"员工主会话":root.workMode===1?"参与会话":"员工通知");textFormat:Text.PlainText;elide:Text.ElideRight;font.pixelSize:18;font.weight:Font.DemiBold;color:Design.Theme.text}
                     }
-                    Design.DialogAction {text:Design.UiText.get(root.workMode===0?"参与会话":"员工主会话");quiet:true;onClicked:{if(root.workMode===0){employeeTree.expand(root.memberId);if(root.width<900)root.membersOpen=true}else root.workMode=0}}
+                    Design.DialogAction {visible:root.workMode!==3;text:Design.UiText.get(root.workMode===0?"参与会话":"员工主会话");quiet:true;onClicked:{if(root.workMode===0){employeeTree.expand(root.memberId);if(root.width<900)root.membersOpen=true}else root.workMode=0}}
                     Design.IconButton {visible:root.workMode!==3;iconName:"bell";tooltip:Design.UiText.get("员工通知");onClicked:root.workMode=2}
                     Label {visible:root.workMode!==3 && employeeFeed.unreadCount>0;text:employeeFeed.unreadCount;color:Design.Theme.accent;font.pixelSize:12}
                     Design.IconButton {
@@ -214,6 +214,12 @@ Control {
                 }
                 Design.ConversationSplitView {
                     id:teamLayout
+                    property string pendingDraftFocus: ""
+                    onContextClosed: {
+                        const targetSession=pendingDraftFocus
+                        pendingDraftFocus=""
+                        if(targetSession)Qt.callLater(()=>teamConversation.focusDraft(targetSession))
+                    }
                     visible:root.workMode===3
                     Layout.fillWidth:true;Layout.fillHeight:true
                     compactThreshold:868
@@ -228,8 +234,13 @@ Control {
                     contextContent: Design.TeamConversationDetails {
                         anchors.fill:parent
                         employees:root.employees
+                        configurationReady:!!teamConversation.sessionId && root.controller.currentSessionId===teamConversation.sessionId && teamConversation.inputReady && root.controller.projects.writable
                         onSelected:member=>{root.memberId=member;root.workMode=0}
-                        onConfigurationRequested:root.configurationRequested(root.teamId)
+                        onConfigurationRequested:{
+                            // 配置入口只准备意见，发送、方案预览与应用仍由当前会话处理。
+                            const appended=teamConversation.appendDraftReference(Design.UiText.get("请整理当前团队的成员、模型与项目授权，先讨论配置方案，确认后再应用。"))
+                            if(appended && teamLayout.compact){teamLayout.pendingDraftFocus=teamConversation.sessionId;teamLayout.closeContext()}
+                        }
                         onCloseRequested:teamLayout.closeContext()
                     }
                 }
