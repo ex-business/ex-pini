@@ -9,6 +9,8 @@ ColumnLayout {
     property var details:({})
     // 员工工作区采用紧凑对话样式，项目节点保留原有详情布局。
     property bool compact:false
+    // 任务会话可把成果入口接在真实消息之后，其他节点视图保留原布局。
+    property Component trailingContent: null
     property var rows:[]
     property var messageIds:[]
     property var opened:({})
@@ -75,6 +77,7 @@ ColumnLayout {
             }
             Label {visible:!root.messageIds.length;text:Design.UiText.get("暂无此类记录");color:Design.Theme.secondary}
             Design.DialogAction {visible:!!root.cursor;text:Design.UiText.get("加载更多记录");onClicked:root.more()}
+            Loader { Layout.fillWidth:true; active:root.trailingContent!==null; sourceComponent:root.trailingContent }
             Label {visible:!!root.failure;Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.error(root.failure);color:Design.Theme.warning}
         }
     }

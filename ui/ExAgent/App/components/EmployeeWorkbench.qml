@@ -33,6 +33,24 @@ Control {
     property bool historyPaged:false
     property string historyScope:""
     property string failure:""
+    component DeliverableLink: AbstractButton {
+        id:link
+        implicitHeight:44
+        hoverEnabled:true
+        Accessible.name:text
+        contentItem:RowLayout {
+            spacing:10
+            Design.Icon {name:"file";Layout.preferredWidth:16;Layout.preferredHeight:16;color:Design.Theme.secondary}
+            Label {Layout.fillWidth:true;text:link.text;textFormat:Text.PlainText;elide:Text.ElideMiddle;color:Design.Theme.text}
+            Design.Icon {name:"right";Layout.preferredWidth:14;Layout.preferredHeight:14;color:Design.Theme.secondary}
+        }
+        leftPadding:12;rightPadding:12
+        background:Rectangle {radius:Design.Theme.controlRadius;color:link.hovered?Design.Theme.sidebar:Design.Theme.background;border.color:link.visualFocus?Design.Theme.accent:Design.Theme.border}
+        ToolTip.visible:hovered
+        ToolTip.text:text
+        ToolTip.delay:500
+    }
+    property int selectedFile:0
     property int section:0
     property int visitedMask:0
     onSectionChanged:if(visible)visitedMask|=1<<section
@@ -80,7 +98,7 @@ Control {
     onMemberIdChanged:{taskId="";tasks=[];historyScope="";details=({});section=0;membersOpen=false;if(workMode!==3)workMode=0;Qt.callLater(loadTasks)}
     onProjectIdChanged:{taskId="";tasks=[];historyScope="";Qt.callLater(refresh)}
     onTeamIdChanged:{if(!teamId && workMode===3)workMode=0;Qt.callLater(refresh)}
-    onTaskIdChanged:{section=0;visitedMask=visible?1:0;details=({});Qt.callLater(readDetails)}
+    onTaskIdChanged:{selectedFile=0;section=0;visitedMask=visible?1:0;details=({});Qt.callLater(readDetails)}
     onVisibleChanged:if(visible){visitedMask|=1<<section;Qt.callLater(refresh)}
     Connections {target:root.controller.teamRuntime;function onChanged(){if(root.visible){Qt.callLater(root.refresh);employeeTree.refreshExpanded()}}}
     Timer {interval:2000;repeat:true;running:root.visible && [1,2,3].includes(root.record.state);onTriggered:root.readDetails()}
@@ -215,12 +233,9 @@ Control {
                     onVisit:entry=>root.notificationRequested(entry)
                 }
                 RowLayout {
-                    visible:!!root.employee.id && root.workMode===1;Layout.fillWidth:true
-                    Repeater {model:[{label:"讨论",page:0},{label:"文件",page:2},{label:"操作记录",page:3},{label:"文档",page:4}]
-                        delegate:Design.DialogAction {required property var modelData;quiet:true;text:Design.UiText.get(modelData.label);font.weight:root.section===modelData.page?Font.DemiBold:Font.Normal;onClicked:root.section=modelData.page
-                            Rectangle {anchors.bottom:parent.bottom;anchors.horizontalCenter:parent.horizontalCenter;width:parent.width-20;height:2;color:Design.Theme.accent;visible:root.section===parent.modelData.page}
-                        }
-                    }
+                    visible:!!root.employee.id && root.workMode===1;Layout.fillWidth:true;Layout.leftMargin:16;Layout.rightMargin:16
+                    Label {visible:root.section===0;text:Design.UiText.get("任务会话");color:Design.Theme.text;font.weight:Font.Medium}
+                    Design.DialogAction {visible:root.section!==0;quiet:true;text:Design.UiText.get("返回任务会话");onClicked:root.section=0}
                     Item {Layout.fillWidth:true}
                     // 完整对话复用既有虚拟列表与输入法路径，不复制聊天渲染实现。
                     Design.DialogAction { text:Design.UiText.get("对话");enabled:!!root.details.session;onClicked:{root.controller.selectSession(root.details.session);root.projectRequested(root.record.project)} }
@@ -238,15 +253,34 @@ Control {
                     Layout.fillWidth:true;Layout.fillHeight:true
                     Design.ContentTransitionLoader {
                         anchors.fill:parent;asynchronous:true;active:(root.visitedMask&1)!==0;visible:root.section===0 && !!root.record.id
-                        sourceComponent:Component {Design.NodeDiscussionPane {controller:root.controller;memberId:root.memberId;taskId:root.taskId;details:root.details;section:2;compact:true;onExecutionRequested:{if(root.details.session)root.controller.selectSession(root.details.session)}}}
+                        sourceComponent:Component {Design.NodeDiscussionPane {controller:root.controller;memberId:root.memberId;taskId:root.taskId;details:root.details;section:2;compact:true
+                            trailingContent: Component {
+                                ColumnLayout {
+                                    spacing:8
+                                    Label {visible:!!root.details.document?.source || !!root.details.files?.length;text:Design.UiText.get("任务成果");color:Design.Theme.secondary;font.pixelSize:12}
+                                    DeliverableLink {visible:!!root.details.document?.source;Layout.fillWidth:true;text:root.details.document?.title || Design.UiText.get("阅读成果");onClicked:documentView.open()}
+                                    Repeater {
+                                        model:root.details.files || []
+                                        delegate:DeliverableLink {
+                                            required property int index
+                                            required property var modelData
+                                            Layout.fillWidth:true;text:modelData.file
+                                            onClicked:{root.selectedFile=index;root.section=2;Qt.callLater(()=>{if(taskFiles.item)taskFiles.item.selectFile(index)})}
+                                        }
+                                    }
+                                }
+                            }
+                            onExecutionRequested:{if(root.details.session){root.controller.selectSession(root.details.session);root.projectRequested(root.record.project)}}}}
                     }
                     Design.ContentTransitionLoader {
                         anchors.fill:parent;asynchronous:true;active:(root.visitedMask&2)!==0;visible:root.section===1
                         sourceComponent:Component {Design.EmployeeTaskHistory {records:root.tasks;projects:root.projects;selectedId:root.taskId;hasMore:!!root.cursor;onSelected:task=>{root.taskId=task;root.section=0};onMoreRequested:root.more()}}
                     }
                     Design.ContentTransitionLoader {
+                        id:taskFiles
                         anchors.fill:parent;asynchronous:true;active:(root.visitedMask&4)!==0;visible:root.section===2
-                        sourceComponent:Component {Design.NodeFilesPane {controller:root.controller;taskId:root.taskId;files:root.section===2?root.details.files || []:[]}}
+                        onLoaded:if(item)item.selectFile(root.selectedFile)
+                        sourceComponent:Component {Design.NodeFilesPane {controller:root.controller;taskId:root.taskId;files:root.details.files || []}}
                     }
                     Design.ContentTransitionLoader {
                         anchors.fill:parent;asynchronous:true;active:(root.visitedMask&8)!==0;visible:root.section===3

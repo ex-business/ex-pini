@@ -2497,6 +2497,9 @@
     "本机来源正在监听": "Local source is listening",
     "正在准备来源连接": "Preparing source connection",
     "来源连接失败": "Source connection failed",
-    "人工接管中，新消息暂不自动派发。": "Human control is active. New messages remain queued."
+    "人工接管中，新消息暂不自动派发。": "Human control is active. New messages remain queued.",
+    "任务会话": "Task conversation",
+    "返回任务会话": "Back to task conversation",
+    "任务成果": "Task deliverables"
   }
 }

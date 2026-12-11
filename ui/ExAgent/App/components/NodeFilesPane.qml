@@ -15,6 +15,8 @@ ColumnLayout {
     readonly property var file:files[selected] || ({})
     onFilesChanged: {if(selected>=files.length)selected=0;Qt.callLater(openFile)}
     onSelectedChanged:Qt.callLater(openFile)
+    // 消息中的成果链接明确选择文件，避免内部列表选择破坏外部属性绑定。
+    function selectFile(index){if(index>=0 && index<files.length){selected=index;Qt.callLater(openFile)}}
     function openFile(){if(preview && file.directory && file.file){preview.bindReadOnlyFolder(file.directory);preview.previewWorkspaceFile(file.file)}}
     WorkspaceController {id:preview}
     spacing:12
