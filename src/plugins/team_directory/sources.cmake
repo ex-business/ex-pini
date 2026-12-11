@@ -81,3 +81,8 @@ list(APPEND EX_BUILTIN_PLUGIN_SOURCES
 )
 # Qt 自动类型注册使用短头文件名，插件显式贡献自己的头文件搜索目录。
 target_include_directories(ex_agent_chat PRIVATE "${CMAKE_CURRENT_LIST_DIR}")
+
+list(APPEND EX_BUILTIN_PLUGIN_SOURCES
+    "${CMAKE_CURRENT_LIST_DIR}/orchestration/task_document_notes.h"
+    "${CMAKE_CURRENT_LIST_DIR}/orchestration/task_document_notes.cpp"
+)

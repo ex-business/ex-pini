@@ -201,6 +201,13 @@ void install_team_directory(control::Host &host) {
         if(result.contains("error"))*error=result.value("error").toString();
         return QJsonObject::fromVariantMap(result);
     });
+    host.add("teams.employee-document-versions", {"member","task"}, [runtime](const QJsonObject &p, QString *) {
+        runtime->reload();return QJsonObject{{"items",QJsonArray::fromVariantList(runtime->employeeDocumentVersions(p["member"].toString(),p["task"].toString()))}};
+    });
+    host.add("teams.employee-document-annotate", {"member","record"}, [runtime](const QJsonObject &p, QString *error) {
+        const bool ok=runtime->annotateEmployeeDocument(p["member"].toString(),p["record"].toObject().toVariantMap());
+        if(!ok)*error=runtime->versionError();return QJsonObject{{"ok",ok}};
+    });
     host.add("teams.version-document", {"release","task"}, [runtime](const QJsonObject &p, QString *error) {
         runtime->reload();const auto doc=runtime->projectVersionDocument(p["release"].toString(),p["task"].toString());
         if(doc.isEmpty())*error=QStringLiteral("节点文档不存在或尚未完成。");return QJsonObject::fromVariantMap(doc);

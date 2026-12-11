@@ -93,6 +93,15 @@ Control {
         else if(!tasks.some(t=>t.id===taskId))taskId=response.current?.id || tasks[0]?.id || ""
         readDetails()
     }
+    function appendDocumentReference(reference, task, digest) {
+        // 用户明确引用时才打开原任务会话，保留已有草稿且不自动发送。
+        const current=runtime.employeeTaskDetails(memberId,task,"")
+        if(current.error || !current.session || current.document?.digest!==digest || !current.document?.canQuote || !controller.projects.writable)return
+        controller.selectSession(current.session)
+        if(controller.currentSessionId!==current.session)return
+        controller.draft=controller.draft+(controller.draft.length?"\n\n":"")+reference
+        documentView.close();root.projectRequested(current.task.project)
+    }
     function readDetails(){if(!visible || !memberId || !taskId){details=({});return}const next=runtime.employeeTaskDetails(memberId,taskId,"");if(JSON.stringify(next)!==JSON.stringify(details))details=next}
     function more(){const response=runtime.employeeTasks(memberId,projectId,cursor);if(response.error){failure=response.error;return}const merged=new Map(tasks.map(t=>[t.id,t]));for(const t of response.items || [])merged.set(t.id,t);tasks=Array.from(merged.values()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));cursor=response.next || "";historyPaged=true}
     onMemberIdChanged:{taskId="";tasks=[];historyScope="";details=({});section=0;membersOpen=false;if(workMode!==3)workMode=0;Qt.callLater(loadTasks)}
@@ -288,7 +297,7 @@ Control {
                     }
                     Design.ContentTransitionLoader {
                         anchors.fill:parent;asynchronous:true;active:(root.visitedMask&16)!==0;visible:root.section===4
-                        sourceComponent:Component {ScrollView {id:documentPane;contentWidth:availableWidth;clip:true;Design.ProjectTaskResult {width:documentPane.availableWidth;controller:root.controller;identity:root.taskId+":"+(root.details.document?.digest || "");source:root.details.document?.source || ""}}}
+                        sourceComponent:Component {Design.EmployeeDocumentReader {controller:root.controller;memberId:root.memberId;sourceTaskId:root.taskId;canQuote:root.controller.projects.writable && !!root.details.session;onQuoteRequested:(reference,task,digest)=>root.appendDocumentReference(reference,task,digest);onExecutionRequested:task=>{root.taskId=task;root.section=0}}}
                     }
                 }
             }
@@ -302,7 +311,7 @@ Control {
     }
     Design.WorkbenchDialog {
         id:documentView;title:root.details.document?.title || Design.UiText.get("节点文档");sizeClass:Design.WorkbenchDialog.Tool;anchors.centerIn:Overlay.overlay
-        contentItem:ScrollView {id:documentScroll;contentWidth:availableWidth;clip:true;Design.ProjectTaskResult {width:documentScroll.availableWidth;controller:root.controller;identity:root.taskId+":"+(root.details.document?.digest || "");source:root.details.document?.source || ""}}
+        contentItem:Design.EmployeeDocumentReader {controller:root.controller;memberId:root.memberId;sourceTaskId:root.taskId;canQuote:root.controller.projects.writable && !!root.details.session;onQuoteRequested:(reference,task,digest)=>root.appendDocumentReference(reference,task,digest);onExecutionRequested:task=>{root.taskId=task;root.section=0;documentView.close()}}
         footer:Design.WorkbenchDialogActions {primaryText:Design.UiText.get("完成");onPrimaryRequested:documentView.close();onCancelled:documentView.close()}
     }
 }

@@ -1,4 +1,6 @@
 #include "project_version.h"
+#include "requirement_flow.h"
+#include <QTextDocument>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -93,11 +95,13 @@ bool ProjectVersionRepository::annotate(const QJsonObject &input,const QJsonObje
     const auto release=find(root,"releases",input["release"].toString()),task=find(runtime,"tasks",input["task"].toString());
     QSet<QString> workflows;
     for(const auto &v:release["requirements"].toArray()) {const auto ref=v.toObject();
-        for(const auto &v:runtime["requirementFlows"].toArray()) {const auto f=v.toObject();if(f["requirement"]!=ref["id"] || f["revision"]!=ref["revision"])continue;for(const auto &w:f["planning"].toArray())workflows.insert(w.toString());for(const auto &j:f["jobs"].toArray())for(const auto &w:j.toObject()["attempts"].toArray())workflows.insert(w.toString());}
+        for(const auto &v:runtime["requirementFlows"].toArray()) {const auto f=v.toObject();if(f["requirement"]!=ref["id"] || f["revision"]!=ref["revision"])continue;for(const auto &w:requirementFlowWorkflows(f))workflows.insert(w.toString());}
         for(const auto &v:runtime["projectTasks"].toArray()){const auto t=v.toObject();if(t["requirement"]==ref["id"] && t["requirementVersion"]==ref["revision"])for(const auto &w:t["workflows"].toArray())workflows.insert(w.toString());}
     }
     const auto source=task["result"].toString();
-    if(release.isEmpty() || task.isEmpty() || task["project"]!=release["project"] || !workflows.contains(task["workflow"].toString()) || source.isEmpty() || task["state"]!=4 || input["digest"]!=digest(source) || !input["quote"].isString() || (!input["quote"].toString().isEmpty() && !source.contains(input["quote"].toString()))) {*error=QStringLiteral("文档版本已变化或不属于此版本，请重新打开成果后批注。");return false;}
+    // 富文本选择返回显示文字；同时接受原文和同一 Markdown 的显示文本。
+    QTextDocument plain;plain.setMarkdown(source);
+    if(release.isEmpty() || task.isEmpty() || task["project"]!=release["project"] || !workflows.contains(task["workflow"].toString()) || source.isEmpty() || task["state"]!=4 || input["digest"]!=digest(source) || !input["quote"].isString() || (!input["quote"].toString().isEmpty() && !source.contains(input["quote"].toString()) && !plain.toPlainText().contains(input["quote"].toString()))) {*error=QStringLiteral("文档版本已变化或不属于此版本，请重新打开成果后批注。");return false;}
     auto comment=input;comment["id"]=QUuid::createUuid().toString(QUuid::WithoutBraces);comment["createdAt"]=now();auto comments=root["annotations"].toArray();comments.append(comment);root["annotations"]=comments;return write(root,error);
 }
 }

@@ -2,6 +2,8 @@
 #include "runtime_helpers.h"
 #include "orchestration/node_outputs.h"
 #include "orchestration/requirement_flow.h"
+#include "orchestration/task_document_notes.h"
+#include <QTextDocument>
 #include <QCryptographicHash>
 #include <QFileInfo>
 #include <QUrl>
@@ -63,10 +65,111 @@ QVariantMap TeamRuntime::employeeTaskDetails(const QString &member,const QString
     if(!members.contains(member) || task.isEmpty() || employee(task,bindings,assignments)!=member || !m_host.chat.projects()->catalog.find(task["project"].toString()))return {{"error",QStringLiteral("此执行不属于所选数字员工。")}};
     const auto binding=bindings.value(task["binding"].toString());if(binding.isEmpty() || binding["project"]!=task["project"])return {{"error",QStringLiteral("员工执行会话归属不匹配。")}};
     auto row=taskRow(task,bindings,members,reviewLimits(m_data));row["memberId"]=member;row["member"]=members.value(member)["name"].toString();
+    LocalAssignmentContext artifactAccess;QString accessError;
+    // 成果、版本与批注共用实时授权，撤权后的已打开窗口也必须清空旧内容。
+    const bool artifactReadable=context(binding["assignment"].toString(),binding["grant"].toString(),task["workspace"].toString(),"artifact.read",&artifactAccess,&accessError);
+    LocalAssignmentContext conversationAccess;QString quoteError;
+    const bool conversationReadable=context(binding["assignment"].toString(),binding["grant"].toString(),task["workspace"].toString(),"conversation.read",&conversationAccess,&quoteError);
+    const bool canQuote=artifactReadable && conversationReadable && context(binding["assignment"].toString(),binding["grant"].toString(),task["workspace"].toString(),"conversation.send",&conversationAccess,&quoteError);
     const auto source=task["result"].toString(),digest=QString::fromLatin1(QCryptographicHash::hash(source.toUtf8(),QCryptographicHash::Sha256).toHex());
     QVariantMap document;QVariantList files;
-    if(task["state"]==4 && !source.isEmpty()) {const auto outputs=orchestration::nodeOutputs(runtime_detail::rootPath(),taskId,digest);document={{"id",taskId},{"title",task["plan"].toObject()["goal"].toString().isEmpty()?task["title"].toString():task["plan"].toObject()["goal"].toString().simplified().left(80)+" · "+task["title"].toString()},{"source",source},{"digest",digest},{"outputs",outputs.toVariantMap()}};for(const auto &v:outputs["items"].toArray()){auto file=v.toObject().toVariantMap();file["directory"]=QFileInfo(QUrl(file["url"].toString()).toLocalFile()).canonicalPath();files.append(file);}}
-    QString error;QJsonObject conversation;if(!task["run"].toString().isEmpty())conversation=m_host.chat.conversationRunSnapshot(binding["session"].toString(),task["run"].toString(),after,&error);
+    if(artifactReadable && task["state"]==4 && !source.isEmpty()) {const auto outputs=orchestration::nodeOutputs(runtime_detail::rootPath(),taskId,digest);document={{"id",taskId},{"title",task["plan"].toObject()["goal"].toString().isEmpty()?task["title"].toString():task["plan"].toObject()["goal"].toString().simplified().left(80)+" · "+task["title"].toString()},{"source",source},{"digest",digest},{"outputs",outputs.toVariantMap()}};for(const auto &v:outputs["items"].toArray()){auto file=v.toObject().toVariantMap();file["directory"]=QFileInfo(QUrl(file["url"].toString()).toLocalFile()).canonicalPath();files.append(file);}}
+    if (!document.isEmpty()) {
+        QString noteError;
+        const auto stored=orchestration::TaskDocumentNotes(m_store.directory()).read(&noteError);
+        QVariantList notes;
+        for(const auto &value:stored["notes"].toArray()) {
+            const auto note=value.toObject();
+            if(note["task"]==taskId && note["project"]==task["project"] && note["digest"]==digest)
+                notes.append(note.toVariantMap());
+        }
+        // 兼容旧版本看板批注，同一成果从任一入口阅读都能看到已有意见。
+        for(const auto &value:m_versionData["annotations"].toArray()) {
+            const auto note=value.toObject();
+            if(note["task"]==taskId && note["digest"]==digest)notes.append(note.toVariantMap());
+        }
+        document["canQuote"]=canQuote;document["annotations"]=notes; document["annotationError"]=noteError;
+        document["updatedAt"]=task["updatedAt"].toString();
+    }
+    QString error=conversationReadable?QString{}:quoteError;QJsonObject conversation;if(conversationReadable && !task["run"].toString().isEmpty())conversation=m_host.chat.conversationRunSnapshot(binding["session"].toString(),task["run"].toString(),after,&error);
     return {{"task",row},{"document",document},{"files",files},{"conversation",conversation.toVariantMap()},{"conversationError",error},{"session",binding["session"].toString()}};
 }
+QVariantList TeamRuntime::employeeDocumentVersions(const QString &member,const QString &taskId) {
+    m_directory.reload();
+    if(!m_directory.error().isEmpty())return {};
+    const auto configuration=QJsonObject::fromVariantMap(m_directory.data());
+    const auto bindings=index(m_data,"bindings"),assignments=index(configuration,"assignments");
+    const auto task=runtime_detail::find(m_data,"tasks",taskId);
+    if(task.isEmpty() || employee(task,bindings,assignments)!=member
+        || !m_host.chat.projects()->catalog.find(task["project"].toString()))return {};
+    QSet<QString> workflows{task["workflow"].toString()};
+    // 只有显式归属同一逻辑任务的执行轮次才是成果版本，不能按标题或员工猜测关联。
+    auto includeGroup=[&](const QJsonArray &group) {
+        bool contains=false;for(const auto &id:group)if(id==task["workflow"])contains=true;
+        if(contains)for(const auto &id:group)workflows.insert(id.toString());
+    };
+    for(const auto &v:m_data["projectTasks"].toArray()) {
+        const auto logical=v.toObject();if(logical["project"]==task["project"])includeGroup(logical["workflows"].toArray());
+    }
+    for(const auto &v:m_data["requirementFlows"].toArray()) {
+        const auto flow=v.toObject();
+        const auto requirement=runtime_detail::find(m_data,"requirements",flow["requirement"].toString());
+        if(requirement["project"]!=task["project"])continue;
+        includeGroup(flow["planning"].toArray());
+        for(const auto &job:flow["jobs"].toArray())includeGroup(job.toObject()["attempts"].toArray());
+        QJsonArray acceptance;for(const auto &round:flow["acceptance"].toArray())acceptance.append(round.toObject()["workflow"]);
+        includeGroup(acceptance);
+    }
+    QList<QJsonObject> versions;
+    for(const auto &v:m_data["tasks"].toArray()) {
+        const auto candidate=v.toObject();
+        if(candidate["project"]==task["project"] && workflows.contains(candidate["workflow"].toString())
+            && (candidate["id"]==task["id"] || (!task["plan"].toObject()["key"].toString().isEmpty() && candidate["plan"].toObject()["key"]==task["plan"].toObject()["key"]))
+            && employee(candidate,bindings,assignments)==member && candidate["state"]==4
+            && !candidate["result"].toString().isEmpty()) {
+            const auto binding=bindings.value(candidate["binding"].toString());LocalAssignmentContext access;QString error;
+            if(context(binding["assignment"].toString(),binding["grant"].toString(),candidate["workspace"].toString(),"artifact.read",&access,&error))versions.append(candidate);
+        }
+    }
+    std::sort(versions.begin(),versions.end(),[](const QJsonObject &a,const QJsonObject &b){
+        return a["createdAt"]==b["createdAt"]?a["id"].toString()<b["id"].toString():a["createdAt"].toString()<b["createdAt"].toString();
+    });
+    QVariantList out;int revision=0;
+    for(const auto &v:versions)out.append(QVariantMap{{"id",v["id"].toString()},{"revision",++revision},{"updatedAt",v["updatedAt"].toString()}});
+    return out;
+}
+bool TeamRuntime::annotateEmployeeDocument(const QString &member,const QVariantMap &request) {
+    m_versionError.clear();
+    if(!writable())m_versionError=QStringLiteral("请在可写项目中管理交付版本。");
+    const auto runtime=m_versionError.isEmpty()?m_store.read(&m_versionError):QJsonObject{};
+    m_directory.reload();
+    if(m_versionError.isEmpty())m_versionError=m_directory.error();
+    const auto configuration=QJsonObject::fromVariantMap(m_directory.data());
+    const auto input=QJsonObject::fromVariantMap(request),task=runtime_detail::find(runtime,"tasks",input["task"].toString());
+    const auto bindings=index(runtime,"bindings"),assignments=index(configuration,"assignments");
+    const auto *project=m_host.chat.projects()->catalog.find(task["project"].toString());
+    const auto source=task["result"].toString();
+    const auto digest=QString::fromLatin1(QCryptographicHash::hash(source.toUtf8(),QCryptographicHash::Sha256).toHex());
+    // 保存时重新验证员工、项目、冻结内容及读产物授权，不信任已打开窗口的旧快照。
+    if(m_versionError.isEmpty() && (input.size()!=5 || !project || project->kind()!=ProjectKind::Normal
+        || task.isEmpty() || employee(task,bindings,assignments)!=member || task["state"]!=4
+        || source.isEmpty() || input["digest"]!=digest || !input["quote"].isString() || !input["text"].isString()))
+        m_versionError=QStringLiteral("文档版本已变化或不属于此版本，请重新打开成果后批注。");
+    if(m_versionError.isEmpty()) {
+        const auto binding=bindings.value(task["binding"].toString());LocalAssignmentContext access;
+        context(binding["assignment"].toString(),binding["grant"].toString(),task["workspace"].toString(),"artifact.read",&access,&m_versionError);
+    }
+    if(m_versionError.isEmpty()) {
+        QTextDocument plain;plain.setMarkdown(source);
+        if(!input["quote"].toString().isEmpty() && !source.contains(input["quote"].toString()) && !plain.toPlainText().contains(input["quote"].toString()))
+            m_versionError=QStringLiteral("文档批注参数无效。");
+    }
+    bool ok=false;
+    if(m_versionError.isEmpty()) {
+        auto note=input;note["project"]=task["project"];note["createdAt"]=runtime_detail::now();
+        ok=orchestration::TaskDocumentNotes(m_store.directory()).append(note,&m_versionError);
+    }
+    emit changed();return ok;
+}
+
 }

@@ -64,6 +64,8 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE QVariantList projectVersionBoard(const QString &project) const;
     Q_INVOKABLE QVariantList employeeOverview(const QString &project = {},const QString &team = {});
     Q_INVOKABLE QVariantMap employeeTasks(const QString &member,const QString &project = {},const QString &before = {});
+    Q_INVOKABLE bool annotateEmployeeDocument(const QString &member, const QVariantMap &record);
+    Q_INVOKABLE QVariantList employeeDocumentVersions(const QString &member, const QString &task);
     Q_INVOKABLE QVariantMap employeeTaskDetails(const QString &member,const QString &task,const QString &after = {});
     Q_INVOKABLE QVariantList employeeConversationContexts(const QString &member, const QString &project = {});
     Q_INVOKABLE QVariantMap openEmployeeConversation(const QString &member, const QString &binding);
@@ -81,8 +83,8 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE bool workflowGraphAction(const QString &run, int operation, const QString &approvalToken = {});
     Q_INVOKABLE QVariantMap workflowGraph(const QString &project) const;
     Q_INVOKABLE bool saveWorkflowGraph(const QString &project, const QVariantMap &record, int expectedRevision);
-    Q_INVOKABLE QVariantMap projectNodeDetails(const QString &release,const QString &task,const QString &after = {}) const;
-    Q_INVOKABLE QVariantMap projectVersionDocument(const QString &release, const QString &task) const;
+    Q_INVOKABLE QVariantMap projectNodeDetails(const QString &release,const QString &task,const QString &after = {});
+    Q_INVOKABLE QVariantMap projectVersionDocument(const QString &release, const QString &task);
     Q_INVOKABLE void reload();
     Q_INVOKABLE QString bind(const QVariantMap &request);
     Q_INVOKABLE bool bindingAction(const QString &binding, int state);

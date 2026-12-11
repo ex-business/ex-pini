@@ -2,6 +2,7 @@
 #include "../runtime_helpers.h"
 #include "project_version.h"
 #include "node_outputs.h"
+#include "task_document_notes.h"
 #include "requirement_flow.h"
 #include "workflow_control.h"
 #include <QtConcurrent/QtConcurrentRun>
@@ -30,7 +31,14 @@ QString TeamRuntime::saveProjectVersion(const QVariantMap &request) {
 }
 bool TeamRuntime::annotateProjectDocument(const QVariantMap &request) {
     if(!writable()){m_versionError=QStringLiteral("请在可写项目中管理交付版本。");emit changed();return false;}
-    QString error;const auto runtime=m_store.read(&error);const bool ok=error.isEmpty() && m_versions.annotate(QJsonObject::fromVariantMap(request),runtime,&error);
+    QString error;const auto runtime=m_store.read(&error);
+    const auto task=find(runtime,"tasks",request.value("task").toString());
+    const auto binding=find(runtime,"bindings",task["binding"].toString());
+    LocalAssignmentContext access;
+    // 旧版本看板保存也重新核权，不能通过旧窗口给已撤权的共享成果追加批注。
+    if(error.isEmpty() && !m_host.chat.projects()->catalog.find(task["project"].toString()))error=QStringLiteral("文档批注参数无效。");
+    const bool allowed=error.isEmpty() && context(binding["assignment"].toString(),binding["grant"].toString(),task["workspace"].toString(),"artifact.read",&access,&error);
+    const bool ok=allowed && m_versions.annotate(QJsonObject::fromVariantMap(request),runtime,&error);
     m_versionError=error;QString readError;const auto saved=m_versions.read(&readError);if(readError.isEmpty())m_versionData=saved;emit changed();return ok;
 }
 QVariantList TeamRuntime::projectVersionBoard(const QString &project) const {
@@ -123,7 +131,7 @@ QVariantList TeamRuntime::projectVersionBoard(const QString &project) const {
     }
     return out;
 }
-QVariantMap TeamRuntime::projectVersionDocument(const QString &release,const QString &taskId) const {
+QVariantMap TeamRuntime::projectVersionDocument(const QString &release,const QString &taskId) {
     // 文档只读原始成果；访问先确认项目、版本和执行归属，批注使用内容摘要冻结引用。
     QJsonObject version;for(const auto &v:m_versionData["releases"].toArray())if(v.toObject()["id"]==release)version=v.toObject();
     if(version.isEmpty())return {};
@@ -132,7 +140,20 @@ QVariantMap TeamRuntime::projectVersionDocument(const QString &release,const QSt
     const auto task=find(m_data,"tasks",taskId);if(task["state"]!=4 || task["result"].toString().isEmpty())return {};
     const auto source=task["result"].toString();const auto hash=QString::fromLatin1(QCryptographicHash::hash(source.toUtf8(),QCryptographicHash::Sha256).toHex());
     QJsonArray notes;for(const auto &v:m_versionData["annotations"].toArray()){const auto o=v.toObject();if(o["release"]==release && o["task"]==taskId && o["digest"]==hash)notes.append(o);}
-    return QJsonObject{{"id",taskId},{"title",title},{"source",source},{"digest",hash},{"updatedAt",task["updatedAt"]},{"annotations",notes},{"outputs",orchestration::nodeOutputs(rootPath(),taskId,hash)}}.toVariantMap();
+    QString annotationError;LocalAssignmentContext access;
+    const auto binding=find(m_data,"bindings",task["binding"].toString());
+    // 新旧入口共享批注前重新核对成果授权，不能凭交付版本关联越过工作区权限。
+    if(!context(binding["assignment"].toString(),binding["grant"].toString(),task["workspace"].toString(),"artifact.read",&access,&annotationError))return {};
+    const auto shared=orchestration::TaskDocumentNotes(m_store.directory()).read(&annotationError);
+    for(const auto &value:shared["notes"].toArray()) {
+        const auto note=value.toObject();
+        if(note["task"]==taskId && note["project"]==task["project"] && note["digest"]==hash)notes.append(note);
+    }
+    QString quoteError;LocalAssignmentContext conversationAccess;
+    const bool canQuote=context(binding["assignment"].toString(),binding["grant"].toString(),task["workspace"].toString(),"conversation.read",&conversationAccess,&quoteError)
+        && context(binding["assignment"].toString(),binding["grant"].toString(),task["workspace"].toString(),"conversation.send",&conversationAccess,&quoteError);
+    const auto versions=employeeDocumentVersions(task["executionSnapshot"].toObject()["member"].toString(),taskId);
+    return QJsonObject{{"versions",QJsonArray::fromVariantList(versions)},{"session",binding["session"]},{"canQuote",canQuote},{"annotationError",annotationError},{"id",taskId},{"title",title},{"source",source},{"digest",hash},{"updatedAt",task["updatedAt"]},{"annotations",notes},{"outputs",orchestration::nodeOutputs(rootPath(),taskId,hash)}}.toVariantMap();
 }
 void TeamRuntime::publishProjectDocuments() {
     if(!writable() || m_outputWatcher.isRunning() || m_outputWatcher.property("retryAfter").toLongLong()>QDateTime::currentMSecsSinceEpoch())return;

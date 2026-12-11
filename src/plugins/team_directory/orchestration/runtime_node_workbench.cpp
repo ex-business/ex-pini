@@ -5,7 +5,7 @@
 #include <QFileInfo>
 #include <QUrl>
 namespace exagent::teams {
-QVariantMap TeamRuntime::projectNodeDetails(const QString &release,const QString &taskId,const QString &after) const {
+QVariantMap TeamRuntime::projectNodeDetails(const QString &release,const QString &taskId,const QString &after) {
     // 复用版本冻结的任务归属，拒绝凭会话或文件路径跨项目读取。
     QJsonObject version;for(const auto &v:m_versionData["releases"].toArray())if(v.toObject()["id"]==release)version=v.toObject();
     if(version.isEmpty())return {{"error",QStringLiteral("版本不存在。")}};
