@@ -16,6 +16,7 @@ ColumnLayout {
     // 由归属页面明确启用直接打开，普通员工入口保留原有行为。
     property bool openOnContextSelection: false
     property bool rememberContextSelection: false
+    property bool compactContextSelection: false
     property var selectedContexts: ({})
     property string attemptedInitialContext: ""
     property string contextPlaceholder: Design.UiText.get("选择项目与任职上下文")
@@ -129,11 +130,21 @@ ColumnLayout {
     RowLayout {
         visible:root.contexts.length>1 || !root.sessionId
         Layout.fillWidth: true
+        Item {visible:root.compactContextSelection && !!root.sessionId;Layout.fillWidth:true}
         Design.DialogSelect {
             id:contextSelector
-            Layout.fillWidth: true
+            Layout.fillWidth: !root.compactContextSelection || !root.sessionId
+            Layout.preferredWidth: root.compactContextSelection && !!root.sessionId ? Math.min(root.width,360) : -1
+            Layout.minimumWidth:0
             model: [{binding:"",label:root.contextPlaceholder}].concat(root.contexts)
             textRole: "label"
+            // 紧凑入口显示项目与员工，完整工作区仍保留在下拉选项和悬停提示中。
+            displayText: root.compactContextSelection && root.sessionId
+                         ? (root.contexts.find(c=>c.binding===root.bindingId)?.label || root.contextPlaceholder).replace(/ \/ .* · /, " · ")
+                         : currentText
+            ToolTip.visible: hovered
+            ToolTip.text: root.contexts.find(c=>c.binding===root.bindingId)?.label || root.contextPlaceholder
+            ToolTip.delay:500
             // 语言重建占位项时 ComboBox 会重置索引；按稳定绑定ID恢复，不改实际会话或草稿。
             function restoreSelection() {
                 currentIndex=Qt.binding(() => Math.max(0, root.contexts.findIndex(c=>c.binding===root.bindingId)+1))
@@ -144,7 +155,7 @@ ColumnLayout {
             onActivated: index => { root.bindingId=index>0?root.contexts[index-1].binding:""; root.sessionId=""; root.failure=""; root.attemptedInitialContext=""; root.refresh() }
         }
         Design.DialogAction {
-            visible:!root.sessionId || root.controller.currentSessionId!==root.sessionId
+            visible:(!root.openOnContextSelection || !!root.failure) && (!root.sessionId || root.controller.currentSessionId!==root.sessionId)
             text: root.sessionId ? root.restoreLabel : root.openLabel
             enabled: !!root.bindingId && root.controller.projects.writable
             onClicked: root.openConversation()

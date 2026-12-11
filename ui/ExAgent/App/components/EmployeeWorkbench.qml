@@ -67,7 +67,15 @@ Control {
     readonly property var teamOptions:[{id:"",name:Design.UiText.get("全部团队")}].concat(directory.data.teams || [])
     readonly property var filteredEmployees:employees.filter(e=>(e.name+" "+e.position+" "+e.teamName).toLowerCase().includes(search.text.trim().toLowerCase()))
     TeamDirectory {id:directory;projects:root.controller.projects}
-    function begin(projectOnly){projectId=projectOnly?controller.currentProjectId:"";refresh()}
+    function begin(projectOnly){
+        projectId=projectOnly?controller.currentProjectId:""
+        refresh()
+        // 团队入口优先恢复本团队；仅有一个团队时直接进入，多团队仍由用户选择。
+        const teams=teamOptions.filter(t=>!!t.id)
+        if(!teamId && teams.length===1)teamId=teams[0].id
+        if(teamId){workMode=3;membersOpen=false}
+        else membersOpen=true
+    }
     function filterTeam(team){teamId=team;if(teamId){workMode=3;membersOpen=false}refresh()}
     function openEmployee(member,project,task){projectId=project || "";teamId="";pinnedTask=task || "";memberId=member;workMode=task?1:0;refresh();loadTasks()}
     function refresh(){
@@ -124,6 +132,7 @@ Control {
                 Label {text:Design.UiText.get("数字员工");color:Design.Theme.text;font.pixelSize:14;font.weight:Font.Medium;Layout.bottomMargin:8}
                 Design.DialogSelect {Layout.fillWidth:true;model:root.teamOptions;textRole:"name";valueRole:"id";currentIndex:root.teamOptions.findIndex(t=>t.id===root.teamId);Accessible.name:Design.UiText.get("选择团队");onActivated:index=>root.filterTeam(root.teamOptions[index].id)}
                 Design.DialogAction {
+                    visible:root.workMode!==3
                     Layout.fillWidth:true;quiet:true;enabled:!!root.teamId
                     text:Design.UiText.get("团队主会话")
                     Accessible.name:text
@@ -156,7 +165,7 @@ Control {
                     contentItem:RowLayout {spacing:8
                     ColumnLayout {Layout.fillWidth:true;Layout.minimumWidth:0;spacing:4
                     Label {Layout.fillWidth:true;text:[Design.UiText.get("团队"),root.workMode===3?root.team.name:root.employee.teamName,root.workMode===3?"":root.employee.name].filter(Boolean).join(" / ");textFormat:Text.PlainText;font.pixelSize:12;color:Design.Theme.secondary;elide:Text.ElideRight}
-                    Label {Layout.fillWidth:true;text:root.workMode===3?(root.team.name||"")+" · "+Design.UiText.get("团队主会话"):(root.employee.name||"")+" · "+Design.UiText.get(root.workMode===0?"员工主会话":root.workMode===1?"参与会话":"员工通知");textFormat:Text.PlainText;elide:Text.ElideRight;font.pixelSize:18;font.weight:Font.DemiBold;color:Design.Theme.text}
+                    Label {Layout.fillWidth:true;text:root.workMode===3?(root.team.name||""):(root.employee.name||"")+" · "+Design.UiText.get(root.workMode===0?"员工主会话":root.workMode===1?"参与会话":"员工通知");textFormat:Text.PlainText;elide:Text.ElideRight;font.pixelSize:18;font.weight:Font.Medium;color:Design.Theme.text}
                     }
                     Design.DialogAction {visible:root.workMode!==3;text:Design.UiText.get(root.workMode===0?"参与会话":"员工主会话");quiet:true;onClicked:{if(root.workMode===0){employeeTree.expand(root.memberId);if(root.width<900)root.membersOpen=true}else root.workMode=0}}
                     Design.IconButton {visible:root.workMode!==3;iconName:"bell";tooltip:Design.UiText.get("员工通知");onClicked:root.workMode=2}
