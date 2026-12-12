@@ -510,7 +510,7 @@ Design.WorkbenchWindow {
                             composer.input.forceActiveFocus()
                         }
                         onContextClosed: focusPreparedComment()
-                        readonly property var acceptance: {const revision=window.controller.teamRuntime.data.revision;return window.controller.teamRuntime.participationContext(window.controller.currentSessionId)}
+                        readonly property var acceptance: transcript.participation
                         contextEnabled: sessionContext.available
                         Layout.fillWidth: true
                         Layout.fillHeight: true
@@ -562,13 +562,14 @@ Design.WorkbenchWindow {
                                 Layout.fillHeight: true
                                 Design.EmptyState {
                                     anchors.fill: parent
-                                    visible: (!!window.controller.currentSessionId || window.controller.previewMode) && window.controller.messages.count === 0 && !window.controller.teamRuntime.participationContext(window.controller.currentSessionId).id
+                                    visible: (!!window.controller.currentSessionId || window.controller.previewMode) && window.controller.messages.count === 0 && !transcriptContainer.acceptance.id
                                     onPromptSelected: (prompt) => composer.setPrompt(prompt)
                                     onPreviewRequested: window.controller.showPreview()
                                 }
                                 Design.ChatScrollView {
                                     id: transcript
                                     showAcceptanceContext:false
+                                    onDeliveryRequested: workflow => sessionContext.openConversation(workflow, "")
                                     visible: !!window.controller.currentSessionId || window.controller.previewMode
                                     anchors.fill: parent
                                     controller: window.controller
@@ -587,7 +588,9 @@ Design.WorkbenchWindow {
                                     onEmployeeRequested:(member,project,task)=>{window.showTeams(false);teamWorkbench.openEmployee(member,project,task)}
                                 }
                                 Design.ChatOverview {
-                                    visible: !!window.controller.currentSessionId || window.controller.previewMode
+                                    // 只有验收汇总、尚无聊天消息时没有可定位的历史记录。
+                                    visible: (!!window.controller.currentSessionId || window.controller.previewMode)
+                                        && (transcriptContainer.acceptance.kind !== 2 || messageCount > 1)
                                     anchors.left: parent.left
                                     anchors.top: parent.top
                                     anchors.bottom: parent.bottom
@@ -638,8 +641,11 @@ Design.WorkbenchWindow {
                                 visible: !!window.controller.currentSessionId || window.controller.previewMode
                                 onApprovalRequested: agentApproval.present(window.controller.agent.approval.token || "")
                                 id: composer
+                                readonly property bool inAcceptance: transcriptContainer.acceptance.kind === 2
+                                textSendButton: inAcceptance
+                                conversationHint: inAcceptance && participation.request ? Design.UiText.get("输入验收意见") : ""
                                 Layout.fillWidth: true
-                                Layout.maximumWidth: Math.min(parent.width - 48, 780)
+                                Layout.maximumWidth: Math.min(parent.width - 48, inAcceptance ? 904 : 780)
                                 Layout.alignment: Qt.AlignHCenter
                                 Layout.bottomMargin: 15
                                 Layout.topMargin: 8

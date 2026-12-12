@@ -1,0 +1,93 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import ExAgent.App as Design
+import "AcceptancePresentation.js" as Presentation
+
+// 每轮验收只有一条汇总，始终位于人工参与提示之前，回复仍由原聊天列表承载。
+ColumnLayout {
+    id: root
+    required property var controller
+    required property var request
+    signal deliveryRequested(string workflow)
+    readonly property var deliveries: request.deliveries || []
+    readonly property string identity: request.id || ""
+    readonly property string status: Presentation.status(request, key => Design.UiText.get(key))
+    onIdentityChanged: if (summary) summary.checked = false
+    spacing: 12
+
+    Design.EmployeeIdentity {
+        Layout.fillWidth: true
+        inlineRole: true
+        name: root.request.employee || Design.UiText.get("整体验收")
+        position: root.request.employee ? Design.UiText.get("整体验收") : ""
+    }
+    Label {
+        Layout.fillWidth: true
+        text: Design.UiText.format("本轮汇总 %1 项交付，请结合验收报告核对整体结果。", [root.deliveries.length])
+        textFormat: Text.PlainText
+        font.pixelSize: 13
+        wrapMode: Text.Wrap
+        color: Design.Theme.text
+    }
+    AbstractButton {
+        id: summary
+        Layout.fillWidth: true
+        implicitHeight: 56
+        horizontalPadding: 12
+        checkable: true
+        activeFocusOnTab: true
+        hoverEnabled: true
+        text: Design.UiText.get("任务交付汇总")
+        Accessible.name: text + " · " + names.text
+        background: Rectangle {
+            radius: 6
+            color: summary.hovered ? Design.Theme.hover : "transparent"
+            border.color: summary.visualFocus ? Design.Theme.accent : "transparent"
+        }
+        contentItem: RowLayout {
+            spacing: 8
+            Design.Icon { name: "right"; rotation: summary.checked ? 90 : 0; implicitWidth: 14; implicitHeight: 14 }
+            ColumnLayout {
+                Layout.fillWidth: true
+                spacing: 4
+                Label { text: summary.text; color: Design.Theme.text; font.pixelSize: 13; font.weight: Font.Medium }
+                Label {
+                    id: names
+                    Layout.fillWidth: true
+                    text: root.deliveries.map(item => item.title).join(" · ")
+                    textFormat: Text.PlainText
+                    elide: Text.ElideRight
+                    color: Design.Theme.secondary
+                    font.pixelSize: 12
+                }
+            }
+        }
+    }
+    Repeater {
+        model: summary.checked ? root.deliveries : []
+        delegate: Design.ConversationRelatedItem {
+            required property var modelData
+            Layout.fillWidth: true
+            Layout.leftMargin: 20
+            text: modelData.title
+            caption: Presentation.delivery(modelData, key => Design.UiText.get(key))
+            onClicked: root.deliveryRequested(modelData.workflow)
+        }
+    }
+    Design.ConversationDocumentCard {
+        Layout.fillWidth: true
+        text: Design.UiText.get("整体验收报告")
+        enabled: !!root.request.report
+        subtitle: [Design.UiText.format("第 %1 轮", [root.request.round]), root.status].join(" · ")
+        onClicked: reader.show(false)
+    }
+    Design.ConversationDocumentCard {
+        Layout.fillWidth: true
+        text: Design.UiText.get("交付文件索引")
+        subtitle: Design.UiText.get("文件、来源会话与固定版本")
+        onClicked: reader.show(true)
+    }
+    Design.AcceptanceReadingDialog { id: reader; controller: root.controller; request: root.request }
+}

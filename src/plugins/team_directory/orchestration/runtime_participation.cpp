@@ -5,6 +5,8 @@
 #include "requirement_flow.h"
 #include <QJsonDocument>
 #include <QHash>
+#include <QSet>
+#include <QCryptographicHash>
 #include <QUuid>
 namespace exagent::teams {
 using namespace runtime_detail;
@@ -190,41 +192,93 @@ QVariantMap TeamRuntime::participationContext(const QString &session) {
             if(!context(binding["assignment"].toString(),binding["grant"].toString(),ctx.workspaceId,"artifact.read",&ctx,&error))return {};
             const auto flow=find(m_data,"requirementFlows",request["flow"].toString());
             QJsonArray frozenSources;
+            int number = 0;
             for(const auto &entry:flow["acceptance"].toArray()) {
+                ++number;
                 const auto round=entry.toObject();
                 if(round["workflow"]==task["workflow"]){frozenSources=round["sources"].toArray();break;}
             }
             // 历史报告也可能引用已撤权的来源，必须按原验收轮次逐项校验，不能用最新任务替代。
             if(frozenSources.isEmpty())return {};
+            // 身份与轮次来自当时的验收执行；旧记录没有执行快照时不猜测员工。
+            const auto directory = QJsonObject::fromVariantMap(m_directory.data());
+            const auto member = task["executionSnapshot"].toObject()["member"].toString();
+            if (!member.isEmpty() && member == ctx.execution.memberId)
+                result["employee"] = find(directory, "members", member)["name"].toString();
+            result["round"] = number;
+            result["roundCount"] = flow["acceptance"].toArray().size();
+            result["directoryRevision"] = directory["revision"].toInt();
             QHash<QString,QJsonArray> tasksByWorkflow;
-            for(const auto &entry:frozenSources) {
-                const auto source=find(m_data,"tasks",entry.toObject()["task"].toString());
-                LocalAssignmentContext sourceContext;
-                if(source.isEmpty() || source["project"].toString()!=ctx.projectId ||
-                    !context(binding["assignment"].toString(),binding["grant"].toString(),source["workspace"].toString(),"artifact.read",&sourceContext,&error))return {};
+            QHash<QString,QString> digests;
+            // 一个请求只使用同一项任职授权。每个来源都校验项目和摘要，同工作区的权限在本次读取内复用。
+            QSet<QString> authorized{ctx.workspaceId};
+            QHash<QString, QJsonObject> byId;
+            for (const auto &value : m_data["tasks"].toArray()) {
+                const auto row = value.toObject();
+                byId.insert(row["id"].toString(), row);
+            }
+            for (const auto &entry : frozenSources) {
+                const auto id = entry.toObject()["task"].toString();
+                const auto source = byId.value(id);
+                const auto workspace = source["workspace"].toString();
+                const auto digest = entry.toObject()["digest"].toString();
+                if (source.isEmpty() || source["project"].toString() != ctx.projectId || workspace.isEmpty() ||
+                    QString::fromLatin1(QCryptographicHash::hash(source["result"].toString().toUtf8(),
+                                                                QCryptographicHash::Sha256).toHex()) != digest)
+                    return {};
+                if (!authorized.contains(workspace)) {
+                    LocalAssignmentContext access;
+                    if (!context(binding["assignment"].toString(), binding["grant"].toString(), workspace,
+                                 "artifact.read", &access, &error) || access.projectId != ctx.projectId)
+                        return {};
+                    authorized.insert(workspace);
+                }
                 tasksByWorkflow[source["workflow"].toString()].append(source);
+                digests.insert(id, digest);
             }
             QString verdictError;
             const auto verdict=orchestration::requirementVerdict(task["result"].toString(),false,&verdictError);
             result["report"]=verdict.isEmpty()?task["result"].toString():verdict["summary"].toString();
             result["flowState"]=flow["state"].toInt();
             QVariantList deliveries;
-            // 原任务 ID 与人工意见解析使用同一来源；只展示同项目且当前员工有成果权限的任务。
-            for(const auto &entry:flow["jobs"].toArray()) {
-                const auto job=entry.toObject();
-                const auto attempts=job["attempts"].toArray();
-                if(attempts.isEmpty())continue;
-                // 链接固定到本轮验收使用的交付，不跳向后续返工轮次。
-                QString workflow;
-                for(const auto &attempt:attempts)if(tasksByWorkflow.contains(attempt.toString()))workflow=attempt.toString();
-                const auto sources=tasksByWorkflow.value(workflow);
-                bool readable=!sources.isEmpty();
-                for(const auto &item:sources) {
-                    const auto source=item.toObject();
-                    LocalAssignmentContext sourceContext;
-                    if(source["project"].toString()!=ctx.projectId || !context(binding["assignment"].toString(),binding["grant"].toString(),source["workspace"].toString(),"artifact.read",&sourceContext,&error)){readable=false;break;}
+            const auto appendDelivery = [&](const QString &workflow, const QString &title, const QString &jobId) {
+                const auto sources = tasksByWorkflow.take(workflow);
+                if (sources.isEmpty()) return;
+                QVariantList documents;
+                int validation = 0;
+                for (const auto &value : sources) {
+                    const auto source = value.toObject();
+                    const auto id = source["id"].toString();
+                    const auto stage = source["plan"].toObject()["key"].toString();
+                    // 冻结清单按 ID 排序，展示时把开发说明排在验证资料之前。
+                    const QVariantMap document{{"task",id},{"digest",digests.value(id)},{"stage",stage}};
+                    if (stage == "development") documents.prepend(document);
+                    else documents.append(document);
+                    // 历史验收的测试结论只能取自这一轮的验证任务，不能套用返工后的新结论。
+                    if (stage == "validation") {
+                        QString error;
+                        validation = orchestration::requirementVerdict(source["result"].toString(), false, &error)["decision"].toInt();
+                    }
                 }
-                if(readable)deliveries.append(QVariantMap{{"id",attempts.first().toString()},{"title",job["title"].toString()},{"workflow",workflow}});
+                deliveries.append(QVariantMap{{"id",jobId},{"title",title},{"workflow",workflow},
+                                              {"documents",documents},{"validation",validation}});
+            };
+            // 只有自动拆解任务具有意见解析所需的原任务 ID。链接固定在验收当时的工作流。
+            for (const auto &entry : flow["jobs"].toArray()) {
+                const auto job = entry.toObject();
+                const auto attempts = job["attempts"].toArray();
+                if (attempts.isEmpty()) continue;
+                for (const auto &attempt : attempts)
+                    appendDelivery(attempt.toString(), job["title"].toString(), attempts.first().toString());
+            }
+            // 手动关联的任务也在冻结清单内，允许阅读，但不能借此扩大定向返工的范围。
+            for (const auto &value : m_data["projectTasks"].toArray()) {
+                if (tasksByWorkflow.isEmpty()) break;
+                const auto record = value.toObject();
+                if (record["project"].toString() != ctx.projectId || record["requirement"] != flow["requirement"]
+                    || record["requirementVersion"] != flow["revision"]) continue;
+                for (const auto &workflow : record["workflows"].toArray())
+                    appendDelivery(workflow.toString(), record["name"].toString(), {});
             }
             result["deliveries"]=deliveries;
         }

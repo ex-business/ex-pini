@@ -9,7 +9,11 @@ import ExAgent.Chat
 ColumnLayout {
     id: root
     property string conversationHint: ""
-    readonly property var participation: { const revision=controller.teamRuntime?.data.revision; return controller.teamRuntime?.participationTag(controller.currentSessionId) || ({}) }
+    readonly property var participation: {
+        if (controller.previewMode) return {}
+        const revision = controller.teamRuntime?.data.revision
+        return controller.teamRuntime?.participationTag(controller.currentSessionId) || ({})
+    }
     property bool textSendButton: false
     required property ChatController controller
     property alias input: editor
@@ -68,6 +72,7 @@ ColumnLayout {
             Pane {
                 visible: !!root.participation.request
                 Layout.fillWidth:true
+                Layout.maximumWidth: root.participation.kind === 2 ? 340 : Number.POSITIVE_INFINITY
                 padding:4
                 background:Rectangle {radius:6;color:Design.Theme.selected}
                 contentItem:RowLayout {

@@ -12,6 +12,29 @@ ListView {
     property string speakerPosition: ""
     required property ChatController controller
     property bool showAcceptanceContext: true
+    // 主窗口的消息和侧栏共用同一份已授权快照。嵌入式会话仍可独立工作。
+    property string monitoredAcceptance: ""
+    property int accessVersion: 0
+    readonly property var participation: {
+        // 资源预览保留原会话 ID，不能将原会话的验收信息带入预览。
+        if (controller.previewMode) return {}
+        const access = accessVersion
+        const revision = controller.teamRuntime?.data.revision
+        return controller.teamRuntime?.participationContext(controller.currentSessionId) || ({})
+    }
+    Timer {
+        interval: 2000
+        repeat: true
+        running: transcript.visible && !transcript.controller.previewMode && !!transcript.monitoredAcceptance
+            && transcript.monitoredAcceptance === transcript.controller.currentSessionId
+        onTriggered: {
+            // 授权目录和执行账本独立变更。失权后清空摘要，授权恢复后仍能重新进入。
+            const context = transcript.participation
+            if (!context.id || !transcript.controller.teamRuntime.taskMessageAccessCurrent(context.directoryRevision))
+                ++transcript.accessVersion
+        }
+    }
+    signal deliveryRequested(string workflow)
     Design.TaskMessageLinks {
         id: links
         controller: transcript.controller
@@ -32,21 +55,15 @@ ListView {
         }
     }
     function refreshParticipationPresentation() {
-        const context = controller.teamRuntime?.participationContext(controller.currentSessionId) || ({})
-        controller.messages.setParticipationRequest(context.id || "")
+        if (participation.kind === 2) monitoredAcceptance = participation.session
+        else if (controller.currentSessionId !== monitoredAcceptance) monitoredAcceptance = ""
+        controller.messages.setParticipationRequest(participation.id || "")
     }
     Component.onCompleted: refreshParticipationPresentation()
+    onParticipationChanged: if (controller && participation) refreshParticipationPresentation()
     Connections {
         target: transcript.controller.messages
         function onModelReset() { Qt.callLater(transcript.refreshParticipationPresentation) }
-    }
-    Connections {
-        target: transcript.controller.teamRuntime
-        function onChanged() { transcript.refreshParticipationPresentation() }
-    }
-    Connections {
-        target: transcript.controller
-        function onSessionChanged() { transcript.refreshParticipationPresentation() }
     }
     signal fileRequested(string path)
     signal imageRequested(var image)
@@ -318,11 +335,22 @@ ListView {
         height: transcript.controller.messages.hasOlder ? 48 : participationBody.visible ? participationBody.implicitHeight + 16 : 0
         ColumnLayout {
             id: participationBody
-            readonly property var context: { const revision=transcript.controller.teamRuntime?.data.revision; return transcript.controller.teamRuntime?.participationContext(transcript.controller.currentSessionId) || ({}) }
+            readonly property var context: transcript.participation
+            readonly property bool acceptanceMessage: !transcript.showAcceptanceContext && context.kind === 2
             visible: !transcript.controller.messages.hasOlder && !!context.id
-            width: Math.max(0,Math.min(parent.width-48,Design.ChatPreferences.textWidth))
+            width: Math.max(0,Math.min(parent.width-48,acceptanceMessage ? 904 : Design.ChatPreferences.textWidth))
             anchors.horizontalCenter: parent.horizontalCenter
             spacing:12
+            Loader {
+                Layout.fillWidth: true
+                active: participationBody.visible && participationBody.acceptanceMessage
+                visible: active
+                sourceComponent: Design.AcceptanceMessage {
+                    request: participationBody.context
+                    controller: transcript.controller
+                    onDeliveryRequested: workflow => transcript.deliveryRequested(workflow)
+                }
+            }
             Design.AcceptanceConversationContext {
                 Layout.fillWidth:true
                 visible:transcript.showAcceptanceContext && participationBody.context.kind===2
@@ -331,6 +359,7 @@ ListView {
             }
             Design.HumanParticipationCard {
                 Layout.fillWidth:true
+                acceptanceSummary: participationBody.acceptanceMessage
                 runtime:transcript.controller.teamRuntime
                 request:participationBody.context
                 sessionId:transcript.controller.currentSessionId

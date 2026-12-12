@@ -58,7 +58,7 @@ ColumnLayout {
     }
 
     function refreshTask() {
-        if (!active || !controller.currentSessionId || request.kind === 2) { task = ({}); return }
+        if (!active || controller.previewMode || !controller.currentSessionId || request.kind === 2) { task = ({}); return }
         const bindings = (runtimeData.bindings || []).filter(b => b.session === controller.currentSessionId && b.project === controller.currentProjectId)
         const ids = new Set(bindings.map(b => b.id))
         let candidate = null

@@ -52,6 +52,25 @@ QString contentDigest(const QJsonObject &task) {
     return QString::fromLatin1(QCryptographicHash::hash(task["result"].toString().toUtf8(),
                                                         QCryptographicHash::Sha256).toHex());
 }
+
+QVariantMap verifiedOutput(const QJsonObject &data, const QString &version, const QString &digest,
+                           const QString &file, const QString &sha256) {
+    const auto task = runtime_detail::find(data, "tasks", version);
+    if (task.isEmpty() || contentDigest(task) != digest) return {};
+    const auto manifest = orchestration::nodeOutputs(runtime_detail::rootPath(), version, digest);
+    for (const auto &entry : manifest["items"].toArray()) {
+        const auto item = entry.toObject();
+        if (item["file"] != file || item["sha256"] != sha256) continue;
+        const QFileInfo info(QUrl(item["url"].toString()).toLocalFile());
+        QFile input(info.absoluteFilePath());
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        if (!info.isFile() || info.isSymLink() || info.size() > 16 * 1024 * 1024 ||
+            !input.open(QIODevice::ReadOnly) || !hash.addData(&input) ||
+            QString::fromLatin1(hash.result().toHex()) != sha256) return {};
+        return {{"directory", info.canonicalPath()}, {"file", info.fileName()}};
+    }
+    return {};
+}
 } // namespace
 
 bool TeamRuntime::taskMessageAccessCurrent(int directoryRevision) {
@@ -151,19 +170,48 @@ QVariantMap TeamRuntime::verifiedTaskFile(const QString &message, const QString 
     for (const auto &entry : versions)
         if (entry.toMap()["id"].toString() == version) allowed = true;
     if (!allowed) return {};
-    const auto task = runtime_detail::find(m_data, "tasks", version);
-    if (task.isEmpty() || contentDigest(task) != digest) return {};
-    const auto manifest = orchestration::nodeOutputs(runtime_detail::rootPath(), version, digest);
-    for (const auto &entry : manifest["items"].toArray()) {
-        const auto item = entry.toObject();
-        if (item["file"] != file || item["sha256"] != sha256) continue;
-        const QFileInfo info(QUrl(item["url"].toString()).toLocalFile());
-        QFile input(info.absoluteFilePath());
-        QCryptographicHash hash(QCryptographicHash::Sha256);
-        if (!info.isFile() || info.isSymLink() || info.size() > 16 * 1024 * 1024 ||
-            !input.open(QIODevice::ReadOnly) || !hash.addData(&input) ||
-            QString::fromLatin1(hash.result().toHex()) != sha256) return {};
-        return {{"directory", info.canonicalPath()}, {"file", info.fileName()}};
+    return verifiedOutput(m_data, version, digest, file, sha256);
+}
+
+// 只在打开文件索引时读取本轮清单，不在每次输入和消息重排时扫描磁盘。
+QVariantList TeamRuntime::acceptanceFiles(const QString &request) {
+    if (request.isEmpty() || m_host.chat.previewMode()) return {};
+    const auto context = participationContext(m_host.chat.currentSessionId());
+    if (context["kind"].toInt() != 2 || context["id"].toString() != request) return {};
+    QVariantList rows;
+    for (const auto &value : context["deliveries"].toList()) {
+        const auto delivery = value.toMap();
+        for (const auto &source : delivery["documents"].toList()) {
+            const auto document = source.toMap();
+            const auto id = document["task"].toString();
+            const auto digest = document["digest"].toString();
+            const auto record = runtime_detail::find(m_data, "tasks", id);
+            if (record.isEmpty() || contentDigest(record) != digest) continue;
+            const auto manifest = orchestration::nodeOutputs(runtime_detail::rootPath(), id, digest);
+            for (const auto &item : manifest["items"].toArray()) {
+                const auto file = item.toObject();
+                rows.append(QVariantMap{{"title", delivery["title"]}, {"task", id}, {"digest", digest},
+                    {"stage", document["stage"]}, {"file", file["file"].toString()},
+                    {"sha256", file["sha256"].toString()}});
+            }
+        }
+    }
+    return rows;
+}
+
+QVariantMap TeamRuntime::verifiedAcceptanceFile(const QString &request, const QVariantMap &entry) {
+    // 不信任界面传回的路径和轮次；重新核对当前会话、来源授权、版本与文件指纹。
+    if (request.isEmpty() || m_host.chat.previewMode()) return {};
+    const auto context = participationContext(m_host.chat.currentSessionId());
+    if (context["kind"].toInt() != 2 || context["id"].toString() != request) return {};
+    for (const auto &delivery : context["deliveries"].toList()) {
+        for (const auto &source : delivery.toMap()["documents"].toList()) {
+            const auto document = source.toMap();
+            if (entry["task"].toString() == document["task"].toString() &&
+                entry["digest"].toString() == document["digest"].toString())
+                return verifiedOutput(m_data, document["task"].toString(), document["digest"].toString(),
+                                      entry["file"].toString(), entry["sha256"].toString());
+        }
     }
     return {};
 }
