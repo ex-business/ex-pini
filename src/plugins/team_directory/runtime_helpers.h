@@ -7,6 +7,10 @@
 #include <QStandardPaths>
 #include <QUuid>
 namespace exagent::teams::runtime_detail {
+// 执行、停止、对账和成果跳转必须指向同一会话。旧记录继续使用原任职会话。
+inline QString executionSession(const QJsonObject &task, const QJsonObject &binding) {
+    return task.value("acceptanceSession").toString(binding.value("session").toString());
+}
 inline QJsonObject freezeExecution(const ExecutionSnapshot &s) {
     QJsonArray skills;
     for(const auto &ref:s.skills)skills.append(QJsonObject{{"id",ref.id},{"version",ref.version},{"digest",ref.digest}});

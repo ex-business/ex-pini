@@ -4,6 +4,7 @@
 #include "project_task.h"
 #include "requirement_flow.h"
 #include "flow_recovery.h"
+#include "delivery_evidence.h"
 #include "requirement_acceptance.h"
 #include "workflow_control.h"
 #include <QJsonArray>
@@ -299,7 +300,7 @@ bool TeamRuntime::requirementFlowAction(const QString &id, int operation) {
 }
 bool TeamRuntime::applyRequirementFlowAction(QJsonObject &root,const QString &id,int operation,QString *error) {
         auto flow = find(root, "requirementFlows", id);
-        if (flow.isEmpty() || operation < 1 || operation > 8) {
+        if (flow.isEmpty() || operation < 1 || operation > 10) {
             *error = QStringLiteral("需求流程或操作无效。");
             return false;
         }
@@ -307,6 +308,24 @@ bool TeamRuntime::applyRequirementFlowAction(QJsonObject &root,const QString &id
         if (before == int(FlowState::Cancelled) || before == int(FlowState::Complete)) {
             *error = QStringLiteral("已取消或完成的需求流程不能重新执行。");
             return false;
+        }
+        // 旧版只升级本需求的验收契约，不派发、不代替放行，也不重置轮次或未知回执。
+        if (operation == 9) {
+            if (flow.contains("acceptance") || before == int(FlowState::Active)) {
+                *error = QStringLiteral("仅可升级未启用整体验收且未运行的需求流程。");
+                return false;
+            }
+            const auto batch = orchestration::requirementFlowWorkflows(flow);
+            for (const auto &value : root["tasks"].toArray()) {
+                const auto task = value.toObject();
+                if (batch.contains(task["workflow"]) &&
+                    (task["state"] == 2 || task["state"] == 3 || task["state"] == 7)) {
+                    *error = QStringLiteral("请先核对未结束的执行，或检查恢复次数。");
+                    return false;
+                }
+            }
+            flow["acceptance"] = QJsonArray{};
+            return replace(root, "requirementFlows", flow);
         }
         flow.remove("pendingDispatch");
         if (operation == 1 && (before == int(FlowState::Draft) || before == int(FlowState::Paused))) {
@@ -364,9 +383,34 @@ bool TeamRuntime::applyRequirementFlowAction(QJsonObject &root,const QString &id
                 return false;
         } else if (operation == 4 && before == int(FlowState::Active) && !flow["jobs"].toArray().isEmpty())
             flow["deliveryConsent"] = 1;
-        else if (operation == 5 && before == int(FlowState::Active) && !flow["jobs"].toArray().isEmpty()) {
+        else if ((operation == 5 || operation == 10) && before == int(FlowState::Active) && !flow["jobs"].toArray().isEmpty()) {
             if (!accepted(root, flow) || !orchestration::acceptancePassed(root, flow)) {
                 *error = QStringLiteral("任务交付或整体验收尚未通过，不能完成需求验收。");
+                return false;
+            }
+            // 用户最终确认与人工参与回写走同一校验，禁止沿用已变化的文件快照。
+            auto finalTask = orchestration::acceptanceTask(root, flow);
+            if (finalTask["evidencePolicy"] == 1) {
+                const auto binding = find(root, "bindings", finalTask["binding"].toString());
+                LocalAssignmentContext ctx;
+                if (!validateBinding(binding, &ctx, error) ||
+                    !context(binding["assignment"].toString(), binding["grant"].toString(),
+                             binding["workspace"].toString(), "artifact.read", &ctx, error)) return false;
+                const auto cwd = m_host.chat.agent()->teamSessionSettings(binding["session"].toString())
+                    .value("executionCwd").toString();
+                const auto issue = orchestration::verifyDelivery(root, finalTask, cwd, false);
+                if (!issue.isEmpty()) {
+                    if (operation != 10) { *error = issue; return false; }
+                    // 仅作废本次失效的整体验收，保留原回执、开发任务和业务轮次。重新派发须再次确认。
+                    finalTask["state"] = int(TeamTaskState::Failed);
+                    finalTask["updatedAt"] = now();
+                    flow["state"] = int(FlowState::Blocked);
+                    flow["detail"] = issue;
+                    return replace(root, "tasks", finalTask) && replace(root, "requirementFlows", flow);
+                }
+            }
+            if (operation == 10) {
+                *error = QStringLiteral("验收证据仍然有效，无需重新派发。");
                 return false;
             }
             flow["state"] = int(FlowState::Complete);
@@ -397,7 +441,7 @@ bool TeamRuntime::applyRequirementFlowAction(QJsonObject &root,const QString &id
                     LocalAssignmentContext ctx;
                     if (!validateBinding(binding,&ctx,error))return false;
                     if (task["executionSnapshot"]!=freezeExecution(ctx.execution) ||
-                        m_host.chat.agent()->activeSession(binding["session"].toString()) ||
+                        m_host.chat.agent()->activeSession(executionSession(task, binding)) ||
                         orchestration::workflowControl(root,task["workflow"].toString())!=0) {
                         *error=QStringLiteral("任职已变化、会话仍在执行或批次不可调度，请核对后再恢复。");return false;
                     }
@@ -690,6 +734,9 @@ QVariantMap TeamRuntime::requirementFlowDetails(const QString &id) const {
                                            : Phase::Development;
     }
     out["recovery"] = orchestration::recoveryStatus(m_data,flow);
+    out["canUpgrade"] = !flow.contains("acceptance") &&
+        (flow["state"] == int(FlowState::Draft) || flow["state"] == int(FlowState::Paused)
+         || flow["state"] == int(FlowState::Blocked));
     out["repeatAcceptance"] = flow["state"]==int(FlowState::Blocked) && flow.contains("acceptance") &&
         flow["acceptance"].toArray().size()<flow["maxRounds"].toInt() && accepted(m_data,flow)
         && !orchestration::acceptancePassed(m_data,flow);

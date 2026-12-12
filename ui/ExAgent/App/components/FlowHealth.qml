@@ -19,7 +19,7 @@ ColumnLayout {
     readonly property var notices: ["", "等待人工审批", "连续重复操作", "疑似循环操作", "长时间未见新消息", "结果待核对"]
     readonly property var faults: ["", "执行失败", "执行中断", "结果待核对", "前置条件不满足", "需要返工", "结果格式异常"]
     readonly property string identity: flow.id || ""
-    onIdentityChanged: { expanded = false; failure = ""; recovery.close() }
+    onIdentityChanged: { expanded = false; failure = ""; recovery.close(); migration.close() }
     spacing: 6
     function usage(row) {
         if (!row.runs) return Design.UiText.get("暂无用量")
@@ -54,6 +54,34 @@ ColumnLayout {
         visible: health.mode === 1
         text: Design.UiText.get("从断点继续") + " · " + (health.flow.recovery?.steps?.length || 0)
         onClicked: recovery.open()
+    }
+    Design.DialogAction {
+        visible: !!health.flow.acceptanceReady && health.flow.state === 1 && health.flow.stages?.[3]?.evidencePolicy === 1
+        enabled: health.runtime.writable
+        text: Design.UiText.get("复核交付文件并标记失效报告")
+        onClicked: health.failure = health.runtime.requirementFlowAction(health.identity, 10) ? "" : Design.UiText.error(health.runtime.error)
+    }
+    Design.DialogAction {
+        visible: !!health.flow.canUpgrade
+        enabled: health.runtime.writable && health.mode !== 2 && health.mode !== 4
+        text: Design.UiText.get("启用独立整体验收")
+        onClicked: migration.open()
+    }
+    Design.WorkbenchConfirmDialog {
+        id: migration
+        property string target: ""
+        title: Design.UiText.get("启用独立整体验收")
+        message: Design.UiText.get("保留原任务和已完成的验证。恢复后将核对成果文件，并在全部任务通过后进行整体验收。升级本身不派发任务。")
+        primaryText: Design.UiText.get("启用独立整体验收")
+        onAboutToShow: target = health.identity
+        onPrimaryRequested: {
+            if (target !== health.identity || !health.flow.canUpgrade) {
+                health.failure = Design.UiText.get("任务状态已变化，请重新读取。")
+            } else {
+                health.failure = health.runtime.requirementFlowAction(target, 9) ? "" : Design.UiText.error(health.runtime.error)
+            }
+            close()
+        }
     }
     Design.WorkbenchConfirmDialog {
         id: recovery

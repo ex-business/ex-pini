@@ -1,0 +1,202 @@
+#include "delivery_evidence.h"
+#include "requirement_flow.h"
+#include "../runtime_helpers.h"
+#include <QJsonDocument>
+#include <QCryptographicHash>
+#include <QDir>
+#include <QFile>
+#include <QRegularExpression>
+#ifdef Q_OS_UNIX
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
+namespace exagent::teams::orchestration {
+bool needsEvidence(const QJsonObject &root, const QJsonObject &task) {
+    const auto key = task["plan"].toObject().value("key").toString();
+    if (key != "validation" && key != "acceptance") return false;
+    // 仅约束需求流程新派发的验收步骤，不能误伤用户自定义的同名节点。
+    for (const auto &v : root["requirementFlows"].toArray()) {
+        const auto flow = v.toObject();
+        if (flow.contains("acceptance") && requirementFlowWorkflows(flow).contains(task["workflow"])) return true;
+    }
+    return false;
+}
+namespace {
+constexpr int maxFiles = 12;
+// 本次验证只接受同批开发明确申报的一项主成果。旧报告没有专用标记时，仍须在原报告中找到文件名。
+QString outputPath(const QString &text) {
+    const auto last = text.lastIndexOf("PINI_OUTPUT=");
+    return last < 0 ? QString{} : text.mid(last + 12).section('\n', 0, 0).trimmed();
+}
+bool validPath(const QString &path) {
+    if (path.isEmpty() || path.size() > 512 || QDir::isAbsolutePath(path) ||
+        path.contains('\\') || path.contains(':') || path.contains(QChar::Null)) return false;
+    for (const auto &part : path.split('/'))
+        if (part.isEmpty() || part.startsWith('.')) return false;
+    // 交付证据只接收可核对的实现和设计文件，排除计划、日志、凭据和临时产物。
+    static const QSet<QString> formats{"html","htm","js","mjs","jsx","tsx","ts","vue","svelte","css","scss",
+        "c","cc","cpp","h","hpp","qml","rs","py","go","java","kt","swift","cs","rb","php","sql","sh",
+        "dart","scala","lua","zig","ex","exs","r","m","mm","svg","png","webp","jpg","jpeg","fig","pdf"};
+    return formats.contains(QFileInfo(path).suffix().toLower());
+}
+struct Manifest {
+    QSet<QString> paths;
+    // 旧交付尚无结构化清单，按工作流逐项匹配原开发报告，不允许拿另一任务的材料顶替。
+    QHash<QString, QString> legacy;
+};
+Manifest deliverables(const QJsonObject &root, const QJsonObject &task) {
+    Manifest result;
+    QSet<QString> workflows;
+    if (task["plan"].toObject()["key"] == "validation") {
+        workflows.insert(task["workflow"].toString());
+    } else {
+        for (const auto &v : root["requirementFlows"].toArray()) {
+            const auto flow = v.toObject();
+            const auto rounds = flow["acceptance"].toArray();
+            if (rounds.isEmpty() || rounds.last().toObject()["workflow"] != task["workflow"]) continue;
+            for (const auto &job : flow["jobs"].toArray())
+                workflows.insert(job.toObject()["attempts"].toArray().last().toString());
+        }
+    }
+    for (const auto &v : root["tasks"].toArray()) {
+        const auto dev = v.toObject();
+        const auto workflow = dev["workflow"].toString();
+        if (!workflows.contains(workflow) || dev["plan"].toObject()["key"] != "development" ||
+            dev["state"] != 4 || dev["project"] != task["project"] || dev["workspace"] != task["workspace"]) continue;
+        const auto text = dev["result"].toString();
+        const auto path = outputPath(text);
+        if (path.isEmpty()) result.legacy.insert(workflow, text);
+        else result.paths.insert(path);
+        workflows.remove(workflow);
+    }
+    if (!workflows.isEmpty()) result.paths.insert(QString{});
+    return result;
+}
+}
+QString evidenceInstructions(const QJsonObject &root, const QJsonObject &task) {
+    const auto manifest = deliverables(root, task);
+    auto paths = manifest.paths;
+    for (auto it = manifest.legacy.cbegin(); it != manifest.legacy.cend(); ++it)
+        paths.insert(QStringLiteral("旧任务 %1 须核对其开发报告中的实际交付路径").arg(it.key()));
+    return QStringLiteral(
+        "\n\n本次测试或整体验收以此为最终回执格式：只输出一个 JSON 对象，version=1，summary 最多4096字。"
+        "对照本阶段实际交付范围独立核查。decision=1 时必须额外提供 evidence 数组（单任务1项，整体验收最多12项），"
+        "每项严格为 {\"path\":\"工作区内实际交付文件相对路径\",\"sha256\":\"该文件当前字节的小写SHA256；受限无Shell时填host由宿主核算\","
+        "\"check\":\"已执行的验证动作或已复核的证据来源\",\"observed\":\"具体观测值和范围\"}。"
+        "单文件最多4MiB，合计最多8MiB，不得引用密钥或临时文件。优先选择实际实现，不能只引用计划。"
+        "已有证据只在版本、文件及覆盖范围相符时复用，说明来源，不把计划当作实测。"
+        "decision=2 时不带 evidence，必须提供 replan 对象，包含 cause（512字）、action（1024字）、"
+        "verify（512字），写清原因、局部修正方案和可复用及需重新检查的证据。禁止扩大权限或自动批准。"
+        "仅列本轮开发实际申报的主成果，整体验收必须复核各项交付，文件不一致时以当前内容重新验证。"
+        "每个动作和结果至少4个字符，严禁仅提供计划。需覆盖的路径：") + QStringList(paths.values()).join("、");
+}
+bool validEvidence(const QJsonValue &records) {
+    const auto entries = records.toArray();
+    if (entries.isEmpty() || entries.size() > maxFiles) return false;
+    static const QRegularExpression hash(QStringLiteral("\\A[a-f0-9]{64}\\z"));
+    QSet<QString> paths;
+    for (const auto &item : entries) {
+        const auto row = item.toObject();
+        const auto path = row["path"].toString();
+        if (!validPath(path) || row.size() != 4 || paths.contains(path) || !hash.match(row["sha256"].toString()).hasMatch() ||
+            path.isEmpty() || path.size() > 512 || QDir::isAbsolutePath(path) || path.contains('\\') ||
+            path.contains(':') || path.contains(QChar::Null)) return false;
+        for (const auto &part : path.split('/'))
+            if (part.isEmpty() || part.startsWith('.')) return false;
+        paths.insert(path);
+        for (const auto &key : {"check", "observed"}) {
+            const auto text = row[key].toString().trimmed();
+            if (text.size() < 4 || text == "尚未执行" || text == "未做验证" || text.size() > 1024 || text.contains(QChar::Null)) return false;
+        }
+    }
+    return true;
+}
+namespace {
+// 只读取授权目录中的普通文件。逐段拒绝符号链接，不允许模型指定外部路径或阻塞设备。
+bool matches(const QString &dir, const QString &path, QString &hash, qint64 &remaining) {
+    QFile file;
+#ifdef Q_OS_UNIX
+    int fd = ::open(QFile::encodeName(dir).constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    const auto parts = path.split('/');
+    for (int i = 0; fd >= 0 && i < parts.size(); ++i) {
+        const int flags = O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK |
+                          (i + 1 < parts.size() ? O_DIRECTORY : 0);
+        const int child = ::openat(fd, QFile::encodeName(parts[i]).constData(), flags);
+        ::close(fd);
+        fd = child;
+    }
+    if (fd < 0) return false;
+    struct stat meta{};
+    if (::fstat(fd, &meta) != 0 || !S_ISREG(meta.st_mode) || meta.st_nlink != 1 ||
+        !file.open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle)) {
+        ::close(fd);
+        return false;
+    }
+#else
+    const QFileInfo info(QDir(dir).filePath(path));
+    if (!info.isFile() || info.canonicalFilePath() != info.absoluteFilePath()) return false;
+    file.setFileName(info.absoluteFilePath());
+    if (!file.open(QIODevice::ReadOnly)) return false;
+#endif
+    const auto size = file.size();
+    if (size <= 0 || size > remaining || size > 4 * 1024 * 1024) return false;
+    remaining -= size;
+    const auto data = file.read(size + 1);
+    if (data.size() != size) return false;
+    const auto digest = QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
+    if (hash == "host") hash = digest;
+    return digest == hash;
+}
+}
+QString verifyDelivery(const QJsonObject &root, QJsonObject &task, const QString &directory, bool capture) {
+    const auto missing = QStringLiteral("缺少有效交付证据或返工方案，请按回执格式补齐。");
+    const auto changed = QStringLiteral("交付文件不可核对或摘要已变化，请复核当前文件并更新验证证据。");
+    qint64 remaining = 8 * 1024 * 1024;
+    auto raw = task["result"].toString().trimmed();
+    if (raw.startsWith("\x60\x60\x60json\n") && raw.endsWith("\n\x60\x60\x60")) raw = raw.mid(8, raw.size()-12);
+    auto parsed = QJsonDocument::fromJson(raw.toUtf8()).object();
+    auto records = parsed["evidence"].toArray();
+    QString error;
+    if (parsed["decision"] == 2)
+        return requirementVerdict(raw, false, &error).contains("replan") ? QString{} : missing;
+    if (directory.isEmpty() || records.isEmpty() || records.size() > maxFiles) return missing;
+    auto expected = deliverables(root, task);
+    const bool validation = task["plan"].toObject()["key"] == "validation";
+    if (validation && records.size() != 1) return missing;
+    if (expected.paths.contains(QString{})) return missing;
+    QSet<QString> covered;
+    for (qsizetype i = 0; i < records.size(); ++i) {
+        auto item = records[i].toObject();
+        const auto path = item["path"].toString();
+        if (!validPath(path)) return missing;
+        bool claimed = expected.paths.remove(path);
+        // 历史报告可能交叉引用，分别检查每个路径的归属和工作流覆盖，不能依赖回执顺序。
+        for (auto it = expected.legacy.cbegin(); it != expected.legacy.cend(); ++it) {
+            const QRegularExpression match(QStringLiteral("(?<![\\w./-])") + QRegularExpression::escape(path) +
+                                           QStringLiteral("(?![\\w./-])"));
+            if (match.match(it.value()).hasMatch()) {
+                claimed = true;
+                covered.insert(it.key());
+            }
+        }
+        if (!claimed) return missing;
+        auto digest = item["sha256"].toString();
+        if ((!capture && digest == "host") || !matches(directory, path, digest, remaining)) return changed;
+        item["sha256"] = digest;
+        records[i] = item;
+    }
+    if (!expected.paths.isEmpty() || covered.size() != expected.legacy.size()) return missing;
+    parsed["evidence"] = records;
+    const auto canonical = QString::fromUtf8(QJsonDocument(parsed).toJson(QJsonDocument::Compact));
+    if (requirementVerdict(canonical, false, &error).isEmpty()) return missing;
+    if (capture) {
+        // 原回复只以摘要保留匹配关系。消息卡仍须精确归属到本轮，展示采用宿主核验后的结果。
+        task["receiptDigest"] = QString::fromLatin1(QCryptographicHash::hash(
+            task["result"].toString().trimmed().toUtf8(), QCryptographicHash::Sha256).toHex());
+        task["result"] = canonical;
+    }
+    return {};
+}
+}

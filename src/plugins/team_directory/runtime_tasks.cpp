@@ -236,7 +236,7 @@ bool TeamRuntime::action(const QString &id, int operation) {
         }
         QString error;
         const auto reply =
-            m_host.chat.agent()->remoteAgentAccess(binding["session"].toString(), 1, {{"run", run}}, &error);
+            m_host.chat.agent()->remoteAgentAccess(executionSession(task, binding), 1, {{"run", run}}, &error);
         Q_UNUSED(reply);
         m_error = error;
         emit changed();
@@ -245,7 +245,7 @@ bool TeamRuntime::action(const QString &id, int operation) {
     // 不确定任务只有人工确认结束后可关闭；不会以“重试”名义重放已执行输入。
     if (operation == 3 && before == 7) {
         const auto binding = find(m_data, "bindings", task["binding"].toString());
-        if (m_host.chat.agent()->activeSession(binding["session"].toString())) {
+        if (m_host.chat.agent()->activeSession(executionSession(task, binding))) {
             m_error = QStringLiteral("执行会话仍在运行，不能关闭待核对任务。");
             emit changed();
             return false;
@@ -273,14 +273,14 @@ bool TeamRuntime::action(const QString &id, int operation) {
             }
         }
         const auto info =
-            m_host.chat.agent()->remoteAgentAccess(binding["session"].toString(), 0, {}, &error);
+            m_host.chat.agent()->remoteAgentAccess(executionSession(task, binding), 0, {}, &error);
         const auto approvals = info["approvals"].toArray();
         if (!error.isEmpty() || approvals.isEmpty()) {
             m_error = error.isEmpty() ? QStringLiteral("当前没有可处理的执行审批。") : error;
             emit changed();
             return false;
         }
-        m_host.chat.agent()->remoteAgentAccess(binding["session"].toString(), 2,
+        m_host.chat.agent()->remoteAgentAccess(executionSession(task, binding), 2,
                                                {{"run", task["run"]},
                                                 {"token", approvals.first().toObject()["token"]},
                                                 {"allow", operation == 4 ? 1 : 0}},

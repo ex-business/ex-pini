@@ -112,7 +112,7 @@ void TeamRuntime::stopCancelledWorkflows() {
             continue;
         const auto binding = find(m_data, "bindings", t["binding"].toString());
         QString error;
-        m_host.chat.agent()->remoteAgentAccess(binding["session"].toString(), 1, {{"run", run}}, &error);
+        m_host.chat.agent()->remoteAgentAccess(runtime_detail::executionSession(t, binding), 1, {{"run", run}}, &error);
         // 失败不释放任职；详情持久保留，下一次调度继续对账与请求停止。
         auto workflow = t["workflow"].toString();
         if (find(m_data, "workflowControls", workflow).isEmpty())

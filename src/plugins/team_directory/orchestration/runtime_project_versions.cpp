@@ -88,7 +88,7 @@ QVariantList TeamRuntime::projectVersionBoard(const QString &project) const {
             const auto task=value.toObject();const int state=task["state"].toInt();const int p=phaseFor(task);const bool latest=current.contains(workflow);
             QString wait;
             int approval=0;
-            if(latest && state==3) {QString error;const auto info=m_host.chat.agent()->remoteAgentAccess(bindings.value(task["binding"].toString())["session"].toString(),0,{},&error);if(error.isEmpty() && info["run"]==task["run"] && !info["approvals"].toArray().isEmpty()){approval=1;wait=QStringLiteral("等待工具审批");}}
+            if(latest && state==3) {QString error;const auto info=m_host.chat.agent()->remoteAgentAccess(runtime_detail::executionSession(task,bindings.value(task["binding"].toString())),0,{},&error);if(error.isEmpty() && info["run"]==task["run"] && !info["approvals"].toArray().isEmpty()){approval=1;wait=QStringLiteral("等待工具审批");}}
             if(latest && flowControls.value(workflow,1)==1 && orchestration::workflowControl(m_data,workflow)==0 && task["kind"]==2 && state==4 && task["reviewDecision"]==0){approval=1;wait=QStringLiteral("等待评审放行");}
             if(latest && wait.isEmpty() && (state==0 || state==1))wait=state==0?QStringLiteral("等待启动或流程放行"):QStringLiteral("排队或等待前置任务");
             auto row=QJsonObject{{"id",task["id"]},{"workflow",workflow},{"title",jobNames.value(workflow).isEmpty()?task["title"]:QJsonValue(jobNames.value(workflow)+" · "+task["title"].toString())},{"state",state},{"phase",p},{"current",latest?1:0},{"approval",approval},{"wait",wait},{"updatedAt",task["updatedAt"]},{"run",task["run"]},{"createdAt",task["createdAt"]},{"document",state==4 && !task["result"].toString().isEmpty()?1:0}};
@@ -153,7 +153,7 @@ QVariantMap TeamRuntime::projectVersionDocument(const QString &release,const QSt
     const bool canQuote=context(binding["assignment"].toString(),binding["grant"].toString(),task["workspace"].toString(),"conversation.read",&conversationAccess,&quoteError)
         && context(binding["assignment"].toString(),binding["grant"].toString(),task["workspace"].toString(),"conversation.send",&conversationAccess,&quoteError);
     const auto versions=employeeDocumentVersions(task["executionSnapshot"].toObject()["member"].toString(),taskId);
-    return QJsonObject{{"versions",QJsonArray::fromVariantList(versions)},{"session",binding["session"]},{"canQuote",canQuote},{"annotationError",annotationError},{"id",taskId},{"title",title},{"source",source},{"digest",hash},{"updatedAt",task["updatedAt"]},{"annotations",notes},{"outputs",orchestration::nodeOutputs(rootPath(),taskId,hash)}}.toVariantMap();
+    return QJsonObject{{"versions",QJsonArray::fromVariantList(versions)},{"session",runtime_detail::executionSession(task,binding)},{"canQuote",canQuote},{"annotationError",annotationError},{"id",taskId},{"title",title},{"source",source},{"digest",hash},{"updatedAt",task["updatedAt"]},{"annotations",notes},{"outputs",orchestration::nodeOutputs(rootPath(),taskId,hash)}}.toVariantMap();
 }
 void TeamRuntime::publishProjectDocuments() {
     if(!writable() || m_outputWatcher.isRunning() || m_outputWatcher.property("retryAfter").toLongLong()>QDateTime::currentMSecsSinceEpoch())return;

@@ -214,11 +214,18 @@ void TeamRuntime::syncHumanParticipation() {
             const auto id=QUuid::createUuidV5(QUuid(task["id"].toString()),source.toUtf8()).toString(QUuid::WithoutBraces);
             if(!find(m_data,"participations",id).isEmpty())continue;
             const auto stamp=now();
-            const QJsonObject request{{"id",id},{"task",task["id"]},{"flow",flow["id"]},{"revision",flow["revision"]},
+            QJsonObject request{{"id",id},{"task",task["id"]},{"flow",flow["id"]},{"revision",flow["revision"]},
                 {"source",source},{"kind",kind},{"policy",1},{"state",0},{"title",kind==1?QStringLiteral("计划审核意见"):QStringLiteral("交付确认")},
                 {"question",kind==1?QStringLiteral("请查看计划审核，直接说明范围、修改意见或是否符合预期。"):QStringLiteral("请查看整体验收报告，直接说明是否达到预期及需要调整的位置。")},
                 {"session",""},{"replies",QJsonArray{}},{"createdAt",stamp},{"updatedAt",stamp}};
-            if(currentRequest(m_data,request))additions.append(request);
+            if (!currentRequest(m_data,request)) continue;
+            // 验收报告生成后即拥有独立反馈会话，不抢焦点、不自动提交意见。创建失败仍保留通知供手动重试。
+            if (kind == 2 && m_data["participations"].toArray().size() + additions.size() < 512) {
+                QString error;
+                const auto binding = find(m_data, "bindings", task["binding"].toString());
+                request["session"] = participationSession(request, binding, &error);
+            }
+            additions.append(request);
         }
     }
     if(additions.isEmpty())return;
@@ -228,6 +235,35 @@ void TeamRuntime::syncHumanParticipation() {
         if(rows.size()>512){*error=QStringLiteral("人工参与记录已达到容量上限，原记录继续保留。");return false;}
         root["participations"]=rows;root["version"]=5;return true;
     });
+}
+QString TeamRuntime::participationSession(const QJsonObject &request, const QJsonObject &binding, QString *error) {
+    LocalAssignmentContext ctx;
+    if (!validateBinding(binding, &ctx, error)) return {};
+    const auto id = request["id"].toString();
+    QString title = request["title"].toString();
+    if (request["kind"] == 2) {
+        for (const auto &cap : {"conversation.read", "conversation.send", "artifact.read"})
+            if (!context(binding["assignment"].toString(), binding["grant"].toString(),
+                         ctx.workspaceId, cap, &ctx, error)) return {};
+        const auto task = find(m_data, "tasks", request["task"].toString());
+        title = QStringLiteral("整体验收 · v%1 · %2").arg(request["revision"].toInt())
+            .arg(task["plan"].toObject()["goal"].toString()).left(120);
+    }
+    // 请求标识绑定版本和报告摘要，重启及重复打开沿用原会话，不能借用其他版本的反馈。
+    auto session = m_host.chat.participationConversation(id);
+    if (session.isEmpty() && request["session"].toString().isEmpty())
+        session = m_host.chat.createTeamConversation(ctx.projectId, ctx.workspaceId, title, error,
+            {{"human-participation", QVariantMap{{"request", id}, {"binding", binding["id"].toString()}}}});
+    if (session.isEmpty() || (!request["session"].toString().isEmpty() && request["session"] != session) ||
+        !m_host.chat.participationSessionMatches(session, id, binding["id"].toString(), ctx.projectId, ctx.workspaceId)) {
+        if (error->isEmpty()) *error = QStringLiteral("人工参与会话归属已变化。");
+        return {};
+    }
+    const auto original = m_host.chat.agent()->teamSessionSettings(binding["session"].toString());
+    if (m_host.chat.agent()->teamSessionSettings(session)["model"].toString().isEmpty() &&
+        !m_host.chat.agent()->configureTeamConversation(session, ctx.execution.model.adapter,
+            ctx.execution.model.modelId, original["profile"].toString(), false, false, error)) return {};
+    return session;
 }
 QVariantMap TeamRuntime::openHumanParticipation(const QString &taskId) {
     return openParticipationRequest(taskId,{});
@@ -241,13 +277,8 @@ QVariantMap TeamRuntime::openParticipationRequest(const QString &taskId,const QS
     if(!writable() || !validateBinding(binding,&ctx,&m_error))return {{"error",m_error}};
     if(!participationReadable(request,&m_error))return {{"error",m_error}};
     const auto id=request["id"].toString();
-    auto session=m_host.chat.participationConversation(id);
-    if(session.isEmpty())session=m_host.chat.createTeamConversation(ctx.projectId,ctx.workspaceId,request["title"].toString(),&m_error,
-        {{"human-participation",QVariantMap{{"request",id},{"binding",binding["id"].toString()}}}});
-    if(session.isEmpty())return {{"error",m_error}};
-    const auto original=m_host.chat.agent()->teamSessionSettings(binding["session"].toString());
-    if(m_host.chat.agent()->teamSessionSettings(session)["model"].toString().isEmpty() &&
-        !m_host.chat.agent()->configureTeamConversation(session,ctx.execution.model.adapter,ctx.execution.model.modelId,original["profile"].toString(),false,false,&m_error))return {{"error",m_error}};
+    const auto session = participationSession(request, binding, &m_error);
+    if (session.isEmpty()) return {{"error",m_error}};
     if(!commit([&](QJsonObject &root,QString *error){
         auto saved=find(root,"participations",id);
         if(saved.isEmpty() || (!saved["session"].toString().isEmpty() && saved["session"]!=session)){

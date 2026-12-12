@@ -164,7 +164,7 @@ void install_team_directory(control::Host &host) {
         if(id.isEmpty())*error=runtime->error();return QJsonObject{{"id",id}};
     });
     host.add("teams.requirement-flow-action", {"id","operation"}, [runtime](const QJsonObject &p, QString *error) {
-        if(!ipc::integer(p["operation"],1,8) || !runtime->requirementFlowAction(p["id"].toString(),p["operation"].toInt()))*error=runtime->error().isEmpty()?QStringLiteral("需求流程操作无效。"):runtime->error();return QJsonObject{{"ok",error->isEmpty()}};
+        if(!ipc::integer(p["operation"],1,10) || !runtime->requirementFlowAction(p["id"].toString(),p["operation"].toInt()))*error=runtime->error().isEmpty()?QStringLiteral("需求流程操作无效。"):runtime->error();return QJsonObject{{"ok",error->isEmpty()}};
     });
     host.add("teams.requirement-metrics", {"id"}, [runtime](const QJsonObject &p,QString *) {
         return QJsonObject::fromVariantMap(runtime->requirementMetrics(p["id"].toString()));

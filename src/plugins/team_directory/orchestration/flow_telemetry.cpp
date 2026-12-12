@@ -113,7 +113,7 @@ QJsonObject TeamRuntime::flowTelemetry(const QJsonObject &flow) const {
     if (!workflows.contains(t["workflow"].toString()))
       continue;
     rows.append(t);
-    auto &selected = bySession[sessions.value(t["binding"].toString())];
+    auto &selected = bySession[t.value("acceptanceSession").toString(sessions.value(t["binding"].toString()))];
     if (!t["run"].toString().isEmpty())
       selected.insert(t["run"].toString());
     for (auto c : t["checkpoints"].toArray())
@@ -134,7 +134,7 @@ QJsonObject TeamRuntime::flowTelemetry(const QJsonObject &flow) const {
   int alerts = 0, recovered = 0, active = 0;
   for (auto row : rows) {
     const auto t = row.toObject();
-    const auto session = sessions.value(t["binding"].toString());
+    const auto session = t.value("acceptanceSession").toString(sessions.value(t["binding"].toString()));
     const auto employee =
         t["executionSnapshot"].toObject()["member"].toString();
     auto records = t["checkpoints"].toArray();

@@ -1,4 +1,5 @@
 #include "requirement_flow.h"
+#include "delivery_evidence.h"
 #include "requirement_acceptance.h"
 #include "../runtime_helpers.h"
 #include "domain/ipc/protocol.h"
@@ -45,8 +46,9 @@ QJsonObject requirementVerdict(const QString &source, bool scored, QString *erro
     // 仅退回时允许模型提出局部新方案，不允许改变执行人、依赖、权限或验收门槛。
     const bool adjusted=!scored && r["decision"]==2 && r.contains("replan");
     const auto plan=r["replan"].toObject();
+    const bool verified=!scored && r["decision"]==1 && validEvidence(r["evidence"]);
     if ((adjusted && (plan.size()!=3 || !text(plan["cause"],512) || !text(plan["action"],1024) || !text(plan["verify"],512)))
-        || r.size() != (scored ? 4 : adjusted ? 4 : 3) || r["version"] != 1 || !ipc::integer(r["decision"], 1, 2) ||
+        || r.size() != ((scored || adjusted || verified) ? 4 : 3) || r["version"] != 1 || !ipc::integer(r["decision"], 1, 2) ||
         !text(r["summary"], 4096) || (scored && !ipc::integer(r["score"], 0, 100))) {
         if (error->isEmpty())
             *error = QStringLiteral("评审或验证结果格式无效，未自动放行。");

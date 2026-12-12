@@ -104,6 +104,11 @@ bool valid(const QJsonObject &root) {
             return false;
         bindings.insert(r["id"].toString(), r);
     }
+    QSet<QString> sessions, acceptanceWorkflows;
+    for (const auto &entry : std::as_const(bindings)) sessions.insert(entry["session"].toString());
+    for (const auto &flow : root["requirementFlows"].toArray())
+        for (const auto &round : flow.toObject()["acceptance"].toArray())
+            acceptanceWorkflows.insert(round.toObject()["workflow"].toString());
     QSet<QString> dispatches;
     QMap<QString, QString> workflows;
     QMap<QString, QString> planGoals;
@@ -111,6 +116,22 @@ bool valid(const QJsonObject &root) {
     for (const auto &v : root["tasks"].toArray()) {
         const auto r = v.toObject();
         auto legacy=r;legacy.remove("executionSnapshot");
+        if (r.contains("acceptanceSession")) {
+            const auto session = r["acceptanceSession"].toString();
+            if (!uuid(session) || sessions.contains(session) || !acceptanceWorkflows.contains(r["workflow"].toString()) ||
+                r["plan"].toObject()["key"] != "acceptance") return false;
+            sessions.insert(session);
+            legacy.remove("acceptanceSession");
+        }
+        if (r.contains("receiptDigest")) {
+            if (r["evidencePolicy"] != 1 || !hash.match(r["receiptDigest"].toString()).hasMatch()) return false;
+            legacy.remove("receiptDigest");
+        }
+        if (r.contains("evidencePolicy")) {
+            const auto key = r["plan"].toObject().value("key").toString();
+            if (r["evidencePolicy"] != 1 || (key != "validation" && key != "acceptance")) return false;
+            legacy.remove("evidencePolicy");
+        }
         if(r.contains("checkpoints")) {
             if(!r.contains("plan") || !orchestration::validCheckpoints(r,dispatches))return false;
             legacy.remove("checkpoints");

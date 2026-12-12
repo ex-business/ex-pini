@@ -67,7 +67,7 @@ Design.WorkbenchDialog {
         if (checked) values.push(value)
         setField(key,values)
     }
-    function clearForm() { selectedId = ""; name.text = ""; draft = section === 6 ? {instanceId:"local",capacity:1,state:0} : {}; executionPreview = {}; localError.text = ""; dirty=false }
+    function clearForm() { selectedId = ""; name.text = ""; draft = section === 6 ? {instanceId:"local",capacity:2,state:0} : {}; executionPreview = {}; localError.text = ""; dirty=false }
     function requestChange(action) {
         if (dirty) { pendingAction=action; discard.open() }
         else action()
@@ -239,7 +239,7 @@ Design.WorkbenchDialog {
                             if (panel.section === 2) row.state = row.state === undefined ? 0 : row.state
                             if (panel.section === 4 || panel.section === 5) { row.state=row.state === undefined ? 0 : row.state;row.workspaces=row.workspaces || [];row.capabilities=row.capabilities || [] }
                             if (panel.section >= 6) row.state=row.state === undefined ? 0 : row.state
-                            if (panel.section === 6) { row.instanceId=row.instanceId || "local";row.capacity=row.capacity === undefined ? 1 : row.capacity }
+                            if (panel.section === 6) { row.instanceId=row.instanceId || "local";row.capacity=row.capacity === undefined ? 2 : row.capacity }
                             if (directory.put(panel.keys[panel.section], row, directory.data.revision)) panel.clearForm()
                         }
                     }

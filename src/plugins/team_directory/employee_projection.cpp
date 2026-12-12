@@ -31,7 +31,7 @@ QVariantMap taskRow(const QJsonObject &task,const Index &bindings,const Index &m
     const auto binding=bindings.value(task["binding"].toString());
     return {{"rework",rework?1:0},{"id",task["id"].toString()},{"title",task["plan"].toObject()["goal"].toString().isEmpty()?task["title"].toString():task["plan"].toObject()["goal"].toString().simplified().left(80)+" · "+task["title"].toString()},{"project",task["project"].toString()},
         {"participationSource",orchestration::participationSourceDigest(task)},{"workflow",task["workflow"].toString()},{"run",task["run"].toString()},{"state",task["state"].toInt()},
-        {"assignment",binding["assignment"].toString()},{"session",binding["session"].toString()},
+        {"assignment",binding["assignment"].toString()},{"session",runtime_detail::executionSession(task, binding)},
         {"member",members.value(task["executionSnapshot"].toObject()["member"].toString())["name"].toString()},
         {"createdAt",task["createdAt"].toString()},{"updatedAt",task["updatedAt"].toString()}};
 }
@@ -92,8 +92,8 @@ QVariantMap TeamRuntime::employeeTaskDetails(const QString &member,const QString
         document["canQuote"]=canQuote;document["annotations"]=notes; document["annotationError"]=noteError;
         document["updatedAt"]=task["updatedAt"].toString();
     }
-    QString error=conversationReadable?QString{}:quoteError;QJsonObject conversation;if(conversationReadable && !task["run"].toString().isEmpty())conversation=m_host.chat.conversationRunSnapshot(binding["session"].toString(),task["run"].toString(),after,&error);
-    return {{"task",row},{"document",document},{"files",files},{"conversation",conversation.toVariantMap()},{"conversationError",error},{"session",binding["session"].toString()}};
+    QString error=conversationReadable?QString{}:quoteError;QJsonObject conversation;if(conversationReadable && !task["run"].toString().isEmpty())conversation=m_host.chat.conversationRunSnapshot(runtime_detail::executionSession(task, binding),task["run"].toString(),after,&error);
+    return {{"task",row},{"document",document},{"files",files},{"conversation",conversation.toVariantMap()},{"conversationError",error},{"session",runtime_detail::executionSession(task, binding)}};
 }
 QVariantList TeamRuntime::employeeDocumentVersions(const QString &member,const QString &taskId) {
     m_directory.reload();

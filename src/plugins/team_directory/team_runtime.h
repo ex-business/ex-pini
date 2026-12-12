@@ -150,6 +150,7 @@ class TeamRuntime final : public QObject {
     void pumpRequirementFlows();
     bool queuePlan(QJsonObject &root,const QString &workflow,QString *error);
     void syncHumanParticipation();
+    QString participationSession(const QJsonObject &request, const QJsonObject &binding, QString *error);
     void syncGraphParticipation();
     QString ensureGraphParticipation(const QString &run,const QString &token,const QString &binding);
     void reconcileHumanParticipation();
@@ -160,6 +161,8 @@ class TeamRuntime final : public QObject {
     bool applyRequirementFlowAction(QJsonObject &root,const QString &id,int operation,QString *error);
     bool participationInput(const ChatSession &session,int channel,QString &prompt,QString *error);
     QHash<QString,QString> m_participationSeen;
+    bool prepareAcceptanceSession(QJsonObject &task, const QJsonObject &binding,
+                                  const LocalAssignmentContext &ctx, QString *error);
     bool addRequirementAcceptance(QJsonObject &root,QJsonObject &flow,QString *error);
     bool addRequirementPlanning(QJsonObject &root,QJsonObject &flow,const QString &feedback,QString *error);
     bool addRequirementDelivery(QJsonObject &root,QJsonObject &flow,const QJsonArray &jobs,QString *error);

@@ -155,6 +155,7 @@ bool resumeSteps(QJsonObject &root, QJsonObject &flow, QString *error) {
     t["result"] = "";
     t["reviewDecision"] = 0;
     t.remove("reviewFeedback");
+    t.remove("receiptDigest");
     t["state"] = int(TeamTaskState::Queued);
     t["updatedAt"] = now();
     tasks[i] = t;

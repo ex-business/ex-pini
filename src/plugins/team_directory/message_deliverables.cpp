@@ -101,9 +101,12 @@ QVariantMap TeamRuntime::taskMessageIndex() {
     // 同一任职下的消息共用一次权限核对。列表不加载文档、文件或整段对话快照。
     QHash<QString, QString> readers;
     QSet<QString> artifactBindings;
+    const auto extension = m_host.chat.agent()->sessionExtension(session, "micro-team");
+    const auto owner = runtime_detail::find(m_data, "tasks", extension.value("acceptance").toString());
     for (const auto &entry : m_data["bindings"].toArray()) {
         const auto binding = entry.toObject();
-        if (binding["session"] != session || binding["project"] != project || binding["state"] != 1 ||
+        const bool acceptance = owner["binding"] == binding["id"] && owner["acceptanceSession"] == session;
+        if ((!acceptance && binding["session"] != session) || binding["project"] != project || binding["state"] != 1 ||
             binding["workspace"] != m_host.chat.currentWorkspaceId()) continue;
         const auto authorizedMember = [&](const QString &capability) {
             LocalAssignmentContext access;
@@ -126,6 +129,7 @@ QVariantMap TeamRuntime::taskMessageIndex() {
         const auto task = entry.toObject();
         const auto run = task["run"].toString();
         const auto member = task["executionSnapshot"].toObject()["member"].toString();
+        if (task.contains("acceptanceSession") ? task["acceptanceSession"] != session : owner["acceptanceSession"] == session) continue;
         if (run.isEmpty() || task["project"] != project || member.isEmpty() ||
             task["workspace"] != m_host.chat.currentWorkspaceId() ||
             readers.value(task["binding"].toString()) != member) continue;
@@ -170,9 +174,11 @@ QVariantMap TeamRuntime::taskMessageIndex() {
             // 仅已授权任务的最终回复可以使用阶段协议。示例 JSON、普通聊天及解析失败均保留原文。
             const auto stage = row.value("stage").toString();
             if (!notice && (stage == "review" || stage == "validation" || stage == "acceptance")
-                && it->content.trimmed() == task["result"].toString().trimmed()) {
+                && (it->content.trimmed() == task["result"].toString().trimmed() ||
+                    (task.contains("receiptDigest") && task["receiptDigest"] == QString::fromLatin1(
+                        QCryptographicHash::hash(it->content.trimmed().toUtf8(), QCryptographicHash::Sha256).toHex())))) {
                 QString error;
-                const auto verdict = orchestration::requirementVerdict(it->content, stage == "review", &error);
+                const auto verdict = orchestration::requirementVerdict(task["result"].toString(), stage == "review", &error);
                 if (!verdict.isEmpty()) {
                     const auto summary = verdict["summary"].toString();
                     summaries.insert(it->id, summary);
@@ -220,7 +226,7 @@ bool TeamRuntime::canQuoteDocument(const QString &target, const QString &version
     if (session.isEmpty() || binding["state"] != 1 || binding["project"] != project ||
         binding["workspace"] != workspace || receiver["project"] != project ||
         receiver["workspace"] != workspace || source["project"] != project) return false;
-    if (binding["session"] != session) {
+    if (runtime_detail::executionSession(receiver,binding) != session) {
         const auto request = participationContext(session);
         if (request["kind"].toInt() != 2 || request["task"].toString() != target) return false;
     }

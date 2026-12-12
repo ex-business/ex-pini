@@ -4,6 +4,13 @@
   "id": "en",
   "name": "English",
   "strings": {
+    "启用独立整体验收": "Enable independent acceptance",
+    "保留原任务和已完成的验证。恢复后将核对成果文件，并在全部任务通过后进行整体验收。升级本身不派发任务。": "Keep existing tasks and checks. After resuming, verify delivered files and run final acceptance when all tasks pass. This upgrade does not dispatch work.",
+    "仅可升级未启用整体验收且未运行的需求流程。": "Only inactive legacy requirement flows can be upgraded.",
+    "缺少有效交付证据或返工方案，请按回执格式补齐。": "Provide valid delivery evidence or a rework plan in the required format.",
+    "交付文件不可核对或摘要已变化，请复核当前文件并更新验证证据。": "A delivery file is unavailable or has changed. Verify the current file and update the evidence.",
+    "复核交付文件并标记失效报告": "Recheck files and flag stale report",
+    "验收证据仍然有效，无需重新派发。": "The acceptance evidence is still current. No rerun needed.",
     "确认恢复": "Confirm resume",
     "从断点继续": "Resume from checkpoint",
     "执行与用量": "Execution and usage",
