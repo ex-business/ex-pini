@@ -4,6 +4,9 @@
   "id": "en",
   "name": "English",
   "strings": {
+    "本轮交付": "Delivery for this round",
+    "本轮验收资料": "Acceptance materials for this round",
+    "查看主会话": "Open main conversation",
     "讨论团队配置": "Discuss team settings",
     "请整理当前团队的成员、模型与项目授权，先讨论配置方案，确认后再应用。": "Summarize the current team members, models, and project access. Discuss the proposed configuration first and apply it only after confirmation.",
     "当前范围记忆": "Memory in this context",

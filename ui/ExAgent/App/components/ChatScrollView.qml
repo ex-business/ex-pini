@@ -9,6 +9,7 @@ import ExAgent.App as Design
 ListView {
     id: transcript
     required property ChatController controller
+    property bool showAcceptanceContext: true
     function refreshParticipationPresentation() {
         const context = controller.teamRuntime?.participationContext(controller.currentSessionId) || ({})
         controller.messages.setParticipationRequest(context.id || "")
@@ -264,7 +265,7 @@ ListView {
             spacing:12
             Design.AcceptanceConversationContext {
                 Layout.fillWidth:true
-                visible:participationBody.context.kind===2
+                visible:transcript.showAcceptanceContext && participationBody.context.kind===2
                 controller:transcript.controller
                 request:participationBody.context
             }

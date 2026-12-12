@@ -26,6 +26,7 @@ Control {
     }
     Connections {target:root.runtime;function onChanged(){Qt.callLater(root.restoreRequirement)}}
     signal executionRequested(string project,string workflow,string task)
+    signal conversationRequested(string session, string task)
     signal detailsRequested(string project,string requirement)
     signal backRequested()
     signal workspaceRequested()
@@ -35,20 +36,18 @@ Control {
     background:Rectangle {color:Design.Theme.background}
     contentItem:ColumnLayout {
         spacing:0
-        Pane {
-            Layout.fillWidth:true;implicitHeight:72;padding:16
-            background:Rectangle {color:Design.Theme.background;Rectangle {anchors.bottom:parent.bottom;width:parent.width;height:1;color:Design.Theme.border}}
-            contentItem:RowLayout {
-                spacing:12
-                Design.IconButton {iconName:"back";tooltip:Design.UiText.get("返回项目工作台");onClicked:root.backRequested()}
-                ColumnLayout {Layout.fillWidth:true;Layout.minimumWidth:0;spacing:4
-                    Label {Layout.fillWidth:true;text:root.version.name || Design.UiText.get("需求");color:Design.Theme.secondary;font.pixelSize:12;elide:Text.ElideRight;textFormat:Text.PlainText}
-                    Label {text:Design.UiText.get("需求与计划");color:Design.Theme.text;font.pixelSize:18;font.weight:Font.DemiBold}
-                }
-                Design.IconButton {id:actions;iconName:"dots";tooltip:Design.UiText.get("需求操作");onClicked:requirementMenu.popup(actions,0,actions.height)}
-                Design.DialogAction {visible:root.width>=700;text:Design.UiText.get("查看工作区");enabled:!!conversation.sessionId;onClicked:root.workspaceRequested()}
-                Design.IconButton {visible:!root.readingDocument;iconName:"sidebar";iconSize:20;tooltip:Design.UiText.get("关联会话");checked:conversationLayout.contextVisible;checkable:true;onClicked:conversationLayout.toggle()}
-            }
+        Design.ConversationPageHeader {
+            Layout.fillWidth: true
+            title: Design.UiText.get("需求与计划")
+            subtitle: [root.controller.projectName, root.version.name].filter(Boolean).join(" / ")
+            workspaceEnabled: !!conversation.sessionId
+            contextEnabled: !root.readingDocument
+            contextVisible: conversationLayout.contextVisible
+            actionsVisible: true
+            onBackRequested: root.backRequested()
+            onWorkspaceRequested: root.workspaceRequested()
+            onContextRequested: conversationLayout.toggle()
+            onActionsRequested: anchor => requirementMenu.popup(anchor, 0, anchor.height)
         }
         Item {
             id: readingArea
@@ -84,6 +83,7 @@ Control {
                             runtime:root.runtime;projectId:root.projectId
                             requirementId:root.requirementId;revision:root.version.revision || 0
                             onExecutionRequested:(workflow,task)=>root.executionRequested(root.projectId,workflow,task)
+                            onConversationRequested:(session,task)=>root.conversationRequested(session,task)
                         }
                     }
                     Design.DialogAction {Layout.fillWidth:true;text:Design.UiText.get("需求文档");enabled:!!root.record.id;onClicked:root.readingDocument=true}

@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.App as Design
 import ExAgent.Chat
@@ -407,6 +408,7 @@ Design.WorkbenchWindow {
             onBackRequested:window.showProject(requirementWorkspace.projectId, "")
             onDetailsRequested:(project,requirement)=>{window.showProject(project, "");projectWorkbench.openRequirement(requirement)}
             onExecutionRequested:(project,workflow,task)=>window.openProjectExecution(project,workflow,"",task)
+            onConversationRequested:(session,task)=>window.selectSessionSafely(session,()=>sessionContext.selectTask(task))
             onWorkspaceRequested:{window.revealConversation();dock.showPanel("files")}
             onFileRequested:path=>{window.revealConversation();window.revealFiles();workspaceController.open(path)}
             onImageRequested:image=>imagePreview.openImage(image)
@@ -440,112 +442,173 @@ Design.WorkbenchWindow {
             onWorkspaceRequested:window.revealFiles()
         }
                 ColumnLayout {
+                    id: sessionColumn
                     visible: !window.requirementMode && !window.teamMode && !window.libraryMode && !window.notificationMode
                     anchors.fill: parent
                     spacing: 0
-                    Design.DialogAction { visible: !!window.controller.currentSessionId && !window.controller.previewMode; text: Design.UiText.get("返回项目工作台"); onClicked: window.controller.openProject(window.controller.currentProjectId, window.controller.currentWorkspaceId) }
-                    Design.BotSessionBar { Layout.fillWidth: true; controller: window.controller; onManageRequested: botDialog.begin() }
-                    Rectangle {
-                        visible: window.controller.errorMessage.length > 0
+                    Design.ConversationPageHeader {
+                        visible: !!window.controller.currentSessionId && !window.controller.previewMode
                         Layout.fillWidth: true
-                        implicitHeight: errorRow.implicitHeight + 16
-                        color: Design.Theme.surface
-                        RowLayout {
-                            id: errorRow
-                            anchors.fill: parent
-                            anchors.margins: 8
-                            Text { text: window.controller.errorMessage; wrapMode: Text.Wrap; Layout.fillWidth: true; color: Design.Theme.warning; font.pixelSize: 12 }
-                            Design.IconButton { iconName: "close"; tooltip: "关闭提示"; onClicked: window.controller.clearError() }
-                        }
+                        title: sessionContext.heading
+                        subtitle: window.controller.projectName
+                        contextEnabled: transcriptContainer.contextEnabled
+                        contextVisible: transcriptContainer.contextVisible
+                        onBackRequested: window.controller.openProject(window.controller.currentProjectId, window.controller.currentWorkspaceId)
+                        onWorkspaceRequested: window.revealFiles()
+                        onContextRequested: transcriptContainer.toggle()
                     }
-                    Item {
+                    Design.ConversationSplitView {
                         id: transcriptContainer
+                        property string replyFocusSession: ""
+                        function focusPreparedComment() {
+                            const session = replyFocusSession
+                            replyFocusSession = ""
+                            if (!session || session !== window.controller.currentSessionId || !sessionColumn.visible) return
+                            composer.input.cursorPosition = composer.input.length
+                            composer.input.forceActiveFocus()
+                        }
+                        onContextClosed: focusPreparedComment()
+                        readonly property var acceptance: {const revision=window.controller.teamRuntime.data.revision;return window.controller.teamRuntime.participationContext(window.controller.currentSessionId)}
+                        contextEnabled: sessionContext.available
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        Design.EmptyState {
-                            anchors.fill: parent
-                            visible: (!!window.controller.currentSessionId || window.controller.previewMode) && window.controller.messages.count === 0 && !window.controller.teamRuntime.participationContext(window.controller.currentSessionId).id
-                            onPromptSelected: (prompt) => composer.setPrompt(prompt)
-                            onPreviewRequested: window.controller.showPreview()
-                        }
-                        Design.ChatScrollView {
-                            id: transcript
-                            visible: !!window.controller.currentSessionId || window.controller.previewMode
-                            anchors.fill: parent
-                            controller: window.controller
-                            onFileRequested: (path) => { window.revealFiles(); workspaceController.open(path) }
-                            onImageRequested: (image) => imagePreview.openImage(image)
-                        }
-                        Design.ProjectWorkbench {
-                            id: projectWorkbench
-                            anchors.fill: parent
-                            visible: !window.controller.currentSessionId && !window.controller.previewMode
-                            controller: window.controller
-                            onRequirementConversationRequested:requirement=>window.showRequirementConversation(window.controller.currentProjectId,requirement)
-                            onFilesRequested: window.revealFiles()
-                            onNewProjectRequested: sidebar.createProject()
-                            onTeamRequested: projectOnly => window.showTeams(projectOnly)
-                            onEmployeeRequested:(member,project,task)=>{window.showTeams(false);teamWorkbench.openEmployee(member,project,task)}
-                        }
-                        Design.ChatOverview {
-                            visible: !!window.controller.currentSessionId || window.controller.previewMode
-                            anchors.left: parent.left
-                            anchors.top: parent.top
-                            anchors.bottom: parent.bottom
-                            anchors.topMargin: 18
-                            anchors.bottomMargin: 18
-                            view: transcript
-                            messageCount: window.controller.messages.totalCount
-                            loadedCount: window.controller.messages.count
-                            currentFraction: {
-                                const row = Math.max(0, transcript.indexAt(transcript.width / 2, transcript.contentY + 2))
-                                return (messageCount - loadedCount + row) / Math.max(1, messageCount - 1)
+                        contextContent: Pane {
+                            anchors.fill: parent; padding: 16
+                            background: Rectangle {color: Design.Theme.sidebar}
+                            contentItem: ScrollView {
+                                id: relatedScroll; clip: true; contentWidth: availableWidth
+                                ColumnLayout {
+                                    width: relatedScroll.availableWidth; spacing: 16
+                                    Design.ConversationContextHeading {Layout.fillWidth:true;title:Design.UiText.get("关联会话");onCloseRequested:transcriptContainer.closeContext()}
+                                    Design.SessionConversationContext {
+                                        id: sessionContext
+                                        Layout.fillWidth: true
+                                        active: sessionColumn.visible
+                                        controller: window.controller
+                                        request: transcriptContainer.acceptance
+                                        onRequirementRequested: (project,requirement) => window.showRequirementConversation(project,requirement)
+                                        onExecutionRequested: (project,workflow,task) => window.openProjectExecution(project,workflow,"",task)
+                                        onConversationRequested: (session,task) => window.selectSessionSafely(session,()=>{
+                                            sessionContext.selectTask(task)
+                                            if (transcriptContainer.compact) transcriptContainer.closeContext()
+                                        })
+                                        onCommentPrepared: {
+                                            transcriptContainer.replyFocusSession = window.controller.currentSessionId
+                                            // 等窄窗抽屉关闭后再定位草稿，避免弹层还原焦点盖过输入框；宽屏保留停靠偏好。
+                                            if (transcriptContainer.compact && transcriptContainer.narrowOpen) transcriptContainer.closeContext()
+                                            else Qt.callLater(transcriptContainer.focusPreparedComment)
+                                        }
+                                    }
+                                }
                             }
-                            onSeekRequested: (fraction) => transcript.seekFraction(fraction)
                         }
-                    }
-                    // 为历史定位预留固定高度，按钮显隐不会覆盖文字或改变列表视口。
-                    Item {
-                        Layout.fillWidth: true
-                        implicitHeight: window.controller.messages.count > 0 ? 36 : 0
-                        Design.IconButton {
-                            anchors.centerIn: parent
-                            visible: transcript.visible && !transcript.followingEnd && !transcript.atYEnd
-                            iconName: "down"
-                            tooltip: "回到最新消息"
-                            background: Rectangle { radius: 16; color: Design.Theme.surface; border.color: Design.Theme.border }
-                            onClicked: transcript.revealLatest()
+                        ColumnLayout {
+                            anchors.fill: parent; spacing: 0
+                            Design.BotSessionBar { Layout.fillWidth: true; controller: window.controller; onManageRequested: botDialog.begin() }
+                            Rectangle {
+                                visible: window.controller.errorMessage.length > 0
+                                Layout.fillWidth: true
+                                implicitHeight: errorRow.implicitHeight + 16
+                                color: Design.Theme.surface
+                                RowLayout {
+                                    id: errorRow
+                                    anchors.fill: parent
+                                    anchors.margins: 8
+                                    Text { text: window.controller.errorMessage; wrapMode: Text.Wrap; Layout.fillWidth: true; color: Design.Theme.warning; font.pixelSize: 12 }
+                                    Design.IconButton { iconName: "close"; tooltip: "关闭提示"; onClicked: window.controller.clearError() }
+                                }
+                            }
+                            Item {
+                                id: transcriptArea
+                                Layout.fillWidth: true
+                                Layout.fillHeight: true
+                                Design.EmptyState {
+                                    anchors.fill: parent
+                                    visible: (!!window.controller.currentSessionId || window.controller.previewMode) && window.controller.messages.count === 0 && !window.controller.teamRuntime.participationContext(window.controller.currentSessionId).id
+                                    onPromptSelected: (prompt) => composer.setPrompt(prompt)
+                                    onPreviewRequested: window.controller.showPreview()
+                                }
+                                Design.ChatScrollView {
+                                    id: transcript
+                                    showAcceptanceContext:false
+                                    visible: !!window.controller.currentSessionId || window.controller.previewMode
+                                    anchors.fill: parent
+                                    controller: window.controller
+                                    onFileRequested: (path) => { window.revealFiles(); workspaceController.open(path) }
+                                    onImageRequested: (image) => imagePreview.openImage(image)
+                                }
+                                Design.ProjectWorkbench {
+                                    id: projectWorkbench
+                                    anchors.fill: parent
+                                    visible: !window.controller.currentSessionId && !window.controller.previewMode
+                                    controller: window.controller
+                                    onRequirementConversationRequested:requirement=>window.showRequirementConversation(window.controller.currentProjectId,requirement)
+                                    onFilesRequested: window.revealFiles()
+                                    onNewProjectRequested: sidebar.createProject()
+                                    onTeamRequested: projectOnly => window.showTeams(projectOnly)
+                                    onEmployeeRequested:(member,project,task)=>{window.showTeams(false);teamWorkbench.openEmployee(member,project,task)}
+                                }
+                                Design.ChatOverview {
+                                    visible: !!window.controller.currentSessionId || window.controller.previewMode
+                                    anchors.left: parent.left
+                                    anchors.top: parent.top
+                                    anchors.bottom: parent.bottom
+                                    anchors.topMargin: 18
+                                    anchors.bottomMargin: 18
+                                    view: transcript
+                                    messageCount: window.controller.messages.totalCount
+                                    loadedCount: window.controller.messages.count
+                                    currentFraction: {
+                                        const row = Math.max(0, transcript.indexAt(transcript.width / 2, transcript.contentY + 2))
+                                        return (messageCount - loadedCount + row) / Math.max(1, messageCount - 1)
+                                    }
+                                    onSeekRequested: (fraction) => transcript.seekFraction(fraction)
+                                }
+                            }
+                            // 为历史定位预留固定高度，按钮显隐不会覆盖文字或改变列表视口。
+                            Item {
+                                Layout.fillWidth: true
+                                implicitHeight: window.controller.messages.count > 0 ? 36 : 0
+                                Design.IconButton {
+                                    anchors.centerIn: parent
+                                    visible: transcript.visible && !transcript.followingEnd && !transcript.atYEnd
+                                    iconName: "down"
+                                    tooltip: "回到最新消息"
+                                    background: Rectangle { radius: 16; color: Design.Theme.surface; border.color: Design.Theme.border }
+                                    onClicked: transcript.revealLatest()
+                                }
+                            }
+                            Item {
+                                visible: window.controller.activityStatus === 1
+                                Layout.fillWidth: true
+                                implicitHeight: 40
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: 36; height: 32; radius: 16
+                                    color: Design.Theme.background; border.color: Design.Theme.border
+                                    Design.Icon { anchors.centerIn: parent; name: "dots"; width: 20; height: 20; color: Design.Theme.muted }
+                                    Accessible.name: "正在处理"
+                                }
+                            }
+                            Design.ChangesSummary {
+                                visible: Number(window.controller.changeSummary.fileCount || 0) > 0
+                                Layout.fillWidth: true
+                                summary: window.controller.changeSummary
+                                onFileRequested: (path) => { window.revealFiles(); workspaceController.open(path) }
+                            }
+                            Design.Composer {
+                                visible: !!window.controller.currentSessionId || window.controller.previewMode
+                                onApprovalRequested: agentApproval.present(window.controller.agent.approval.token || "")
+                                id: composer
+                                Layout.fillWidth: true
+                                Layout.maximumWidth: Math.min(parent.width - 48, 780)
+                                Layout.alignment: Qt.AlignHCenter
+                                Layout.bottomMargin: 15
+                                Layout.topMargin: 8
+                                controller: window.controller
+                                onSubmitted: transcript.revealLatest()
+                            }
                         }
-                    }
-                    Item {
-                        visible: window.controller.activityStatus === 1
-                        Layout.fillWidth: true
-                        implicitHeight: 40
-                        Rectangle {
-                            anchors.centerIn: parent
-                            width: 36; height: 32; radius: 16
-                            color: Design.Theme.background; border.color: Design.Theme.border
-                            Design.Icon { anchors.centerIn: parent; name: "dots"; width: 20; height: 20; color: Design.Theme.muted }
-                            Accessible.name: "正在处理"
-                        }
-                    }
-                    Design.ChangesSummary {
-                        visible: Number(window.controller.changeSummary.fileCount || 0) > 0
-                        Layout.fillWidth: true
-                        summary: window.controller.changeSummary
-                        onFileRequested: (path) => { window.revealFiles(); workspaceController.open(path) }
-                    }
-                    Design.Composer {
-                        visible: !!window.controller.currentSessionId || window.controller.previewMode
-                        onApprovalRequested: agentApproval.present(window.controller.agent.approval.token || "")
-                        id: composer
-                        Layout.fillWidth: true
-                        Layout.maximumWidth: Math.min(parent.width - 30, 780)
-                        Layout.alignment: Qt.AlignHCenter
-                        Layout.bottomMargin: 15
-                        Layout.topMargin: 8
-                        controller: window.controller
-                        onSubmitted: transcript.revealLatest()
                     }
                 }
             }
