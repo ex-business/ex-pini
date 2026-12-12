@@ -48,7 +48,7 @@ Item {
         readonly property real estimatedLines: Math.ceil(root.displayText.length / Math.max(1, (width - 32) / 8))
         readonly property real reservedHeight: Number(preparation.layoutHint.height || Math.max(20, Math.min(480, estimatedLines * 20)))
         height: (root.hasPresentation ? messageText.implicitHeight : reservedHeight) + (root.flat ? 0 : 24)
-        radius: 18
+        radius: Design.Theme.controlRadius
         color: root.flat ? "transparent" : Design.Theme.accent
         Text {
             anchors.centerIn: parent

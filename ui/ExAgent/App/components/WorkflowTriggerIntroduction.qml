@@ -30,7 +30,7 @@ ScrollView {
                 implicitHeight:Math.max(64,contentItem.implicitHeight+24)
                 padding:12
                 Accessible.name:Design.UiText.get(modelData.title)
-                background:Rectangle {radius:6;color:entry.hovered||entry.activeFocus?Design.Theme.sidebar:"transparent";border.width:entry.activeFocus?1:0;border.color:Design.Theme.accent}
+                background:Rectangle {radius:Design.Theme.controlRadius;color:entry.hovered||entry.activeFocus?Design.Theme.sidebar:"transparent";border.width:entry.activeFocus?1:0;border.color:Design.Theme.accent}
                 contentItem:RowLayout {
                     spacing:16
                     ColumnLayout {

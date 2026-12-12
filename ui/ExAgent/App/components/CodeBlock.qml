@@ -74,7 +74,7 @@ Rectangle {
     readonly property int firstVisibleLine: Math.max(1, Math.floor(codeView.contentY / lineHeight) + 1)
     readonly property int lastVisibleLine: Math.min(lines.lineCount, Math.ceil((codeView.contentY + codeView.height) / lineHeight))
     implicitHeight: codeHeader.height + viewportHeight
-    radius: shell || headerContent ? 10 : 18
+    radius: Design.Theme.controlRadius
     color: shell ? Design.Theme.tokens.shellSurface : Design.Theme.code
     border.color: shell ? Design.Theme.tokens.shellBorder : Design.Theme.border
     clip: true

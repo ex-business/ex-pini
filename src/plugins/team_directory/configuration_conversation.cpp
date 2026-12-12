@@ -170,17 +170,24 @@ TeamRuntime::configurationConversationContexts(int kind, const QString &owner,
     const auto *w = m_host.chat.projects()->catalog.workspace(ctx.projectId,
                                                               ctx.workspaceId);
     const auto member = find(definitions, "members", ctx.execution.memberId);
+    const auto session = m_host.chat.configurationConversation(kind, owner, binding["id"].toString());
+    const auto &catalog = m_host.chat.projects()->catalog;
     result.append(QVariantMap{
         {"binding", binding["id"].toString()},
         {"project", ctx.projectId},
+        // 原标签继续供选择器使用，消息署名不依赖拆分含路径或分隔符的展示文字。
+        {"employeeName", member["name"].toString()},
         {"label", p->name + QStringLiteral(" / ") +
                       (w ? QFileInfo(w->path).fileName() : ctx.workspaceId) +
                       QStringLiteral(" · ") + member["name"].toString()},
         {"model", ctx.execution.model.modelId},
         {"skillCount", ctx.execution.skills.size()},
         {"ready", bindingReady ? 1 : 0},
-        {"session", m_host.chat.configurationConversation(
-                        kind, owner, binding["id"].toString())}});
+        // 仅为已经通过读取授权的同项目、同工作区会话标记恢复偏好，不能由此授予访问权。
+        {"workspace", ctx.workspaceId},
+        {"lastSelected", !session.isEmpty() && session == catalog.selectedSession &&
+                             ctx.projectId == catalog.selectedProject && ctx.workspaceId == catalog.selectedWorkspace},
+        {"session", session}});
   }
   return result;
 }

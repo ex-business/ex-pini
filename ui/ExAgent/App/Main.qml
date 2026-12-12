@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import ExAgent.App as Design
 import ExAgent.Chat
 import QtQuick.Dialogs
+import "components/ConversationTaskNavigation.js" as TaskNavigation
 
 Design.WorkbenchWindow {
     id: window
@@ -26,12 +27,42 @@ Design.WorkbenchWindow {
     function revealConversation() { requirementMode=false; notificationMode=false; libraryMode=false; teamMode=false; dock.showPanel("chat") }
     property bool requirementMode:false
     property string requirementContext:""
-    function showRequirementConversation(project,requirement) {
-        if(!projectWorkbench.canNavigate(function(){window.showRequirementConversation(project,requirement)}))return;
+    // 项目入口只恢复本项目已明确的需求。没有唯一归属时留给用户选择，工作区、项目组仍走资源页。
+    function canEnterConversation(project) {
+        const row = controller.projects.rows.find(item => item.project === project && item.kind === ProjectNavigator.ProjectRow)
+        return !!row && project !== "inbox" && !row.sampleGroup && row.organizationKind !== 2 && controller.projects.writable
+    }
+    function enterProject(project, workspace) {
+        if (workspace || !canEnterConversation(project)) {
+            showProject(project, workspace)
+            return
+        }
+        if (requirementMode && requirementWorkspace.projectId === project) return
+        showRequirementConversation(project, requirementWorkspace.resumeTarget(project), true)
+    }
+    function restoreProjectConversation() {
+        // 启动只接管尚未选择会话的普通项目。预览、外部唤起和已选择的界面均保留原入口。
+        const project = controller.currentProjectId
+        if (!canEnterConversation(project) || controller.previewMode || controller.currentSessionId ||
+                requirementMode || teamMode || libraryMode || notificationMode || !projectWorkbench.visible) return
+        requirementWorkspace.restoreWorkspace = controller.currentWorkspaceId || ""
+        requirementWorkspace.browsing = true
+        requirementWorkspace.projectId = project
+        requirementWorkspace.requirementId = requirementWorkspace.resumeTarget(project)
+        requirementWorkspace.rememberTarget()
+        requirementContext = currentContext()
+        requirementMode = true
+    }
+    function showRequirementConversation(project,requirement, browsing = false) {
+        if(!projectWorkbench.canNavigate(function(){window.showRequirementConversation(project,requirement,browsing)}))return;
         window.revealConversation();
         controller.openProject(project, "");
+        if (controller.currentProjectId !== project) return
+        requirementWorkspace.restoreWorkspace = null
+        requirementWorkspace.browsing = browsing
         requirementWorkspace.projectId=project;
         requirementWorkspace.requirementId=requirement;
+        requirementWorkspace.rememberTarget()
         requirementContext=currentContext();
         requirementMode=true;
         dock.showPanel("chat");
@@ -55,7 +86,17 @@ Design.WorkbenchWindow {
         else dock.togglePanel("navigation")
     }
     property bool libraryMode: false
-    function showWorkflowLibrary(){requirementMode=false;notificationMode=false;if(!projectWorkbench.canNavigate(function(){window.showWorkflowLibrary()}))return;teamMode=false;libraryMode=true;dock.showPanel("chat");flowLibrary.begin()}
+    function showWorkflowLibrary() {
+        if (!projectWorkbench.canNavigate(function(){ window.showWorkflowLibrary() })) return
+        // 先固定目标再显示面板，防止旧流程会话在显示瞬间把宿主切回上一项目。
+        const target = controller.currentProjectId
+        requirementMode = false
+        notificationMode = false
+        teamMode = false
+        flowLibrary.begin(target)
+        libraryMode = true
+        dock.showPanel("chat")
+    }
     function openLibraryFlow(project,mode,version,run){requirementMode=false;if(!projectWorkbench.canNavigate(function(){window.openLibraryFlow(project,mode,version,run)}))return;libraryMode=false;teamMode=false;controller.openProject(project, "");dock.showPanel("chat");projectWorkbench.openDesigner(mode,version,run)}
     property string teamContext: ""
     function currentContext() { return JSON.stringify([controller.currentProjectId,controller.currentWorkspaceId,controller.currentSessionId]) }
@@ -67,14 +108,31 @@ Design.WorkbenchWindow {
         if (teamMode && teamWorkbench.conversationSelecting) { teamContext=currentContext(); return }
         if (teamMode && teamContext !== currentContext()) teamMode=false
     }
-    function showTeams(projectOnly) { requirementMode=false;notificationMode=false; if(!projectWorkbench.canNavigate(function(){window.showTeams(projectOnly)}))return; dock.showPanel("chat"); dock.showPanel("navigation"); libraryMode=false; teamContext=currentContext(); teamMode = true; teamWorkbench.begin(projectOnly) }
+    function showTeams(projectOnly) {
+        if (!projectWorkbench.canNavigate(function(){ window.showTeams(projectOnly) })) return
+        const target = projectOnly ? controller.currentProjectId : ""
+        requirementMode = false
+        notificationMode = false
+        libraryMode = false
+        teamContext = currentContext()
+        teamWorkbench.projectId = target
+        teamMode = true
+        dock.showPanel("chat")
+        dock.showPanel("navigation")
+        teamWorkbench.begin()
+    }
     function showProject(project, workspace) { if(!projectWorkbench.canNavigate(function(){window.showProject(project,workspace)}))return; teamMode = false; controller.openProject(project, workspace || ""); dock.showPanel("navigation"); projectWorkbench.showOverview(); window.revealConversation() }
     function openProjectRequirement(project, requirement) { showRequirementConversation(project,requirement); }
     function openProjectExecution(project, workflow, workspace, task) {
         if (!projectWorkbench.canNavigate(function(){ window.openProjectExecution(project, workflow, workspace, task); })) return;
+        // 与需求关联区使用同一个授权解析器。没有可打开的原回合时保留原执行详情。
+        const target = TaskNavigation.resolve(controller.teamRuntime, project, workflow, task || "")
+        if (target.session) {
+            openRelatedConversation(target.session, target.task, target.anchor)
+            return
+        }
         controller.openProject(project, workspace);
         window.revealConversation();
-        // 关联会话可定位具体阶段；原三参数入口仍打开整个执行批次。
         projectWorkbench.openExecution(workflow, task || "");
     }
     function openRelatedConversation(session, task, anchor) {
@@ -304,6 +362,11 @@ Design.WorkbenchWindow {
             b:{axis:1,fraction:1-files/(width-nav),a:{tabs:["chat"],active:"chat"},b:{tabs:["files","browser"],active:"files"}}}
     }
     function revealFiles() {
+        // 会话与标题栏共用文件入口；选人时不能把后台残留的上一个员工会话重新显示出来。
+        if (requirementMode && !requirementWorkspace.hasConversation)
+            showProject(requirementWorkspace.projectId, "")
+        else if (requirementMode || libraryMode || notificationMode)
+            revealConversation()
         window.teamMode=false
         if(projectWorkbench.visible){projectWorkbench.openWorkspace();dock.showPanel("chat")}
         else dock.showPanel("files")
@@ -359,6 +422,7 @@ Design.WorkbenchWindow {
         layoutReady = true
         dock.restore(layoutScope())
         Qt.callLater(() => consoleWindow.restoreWindow())
+        Qt.callLater(window.restoreProjectConversation)
         controller.setDarkTheme(Design.Theme.dark)
         workspaceController.bindFolder(controller.workspacePath, controller.previewMode)
     }
@@ -394,10 +458,11 @@ Design.WorkbenchWindow {
             initialHidden: ["browser"].concat(layoutSettings.sidebarShown ? [] : ["navigation"]).concat(layoutSettings.filesShown ? [] : ["files"])
             // 空目录的上下文策略与窄窗口策略合并，不覆盖已保存的面板树和显式预设。
             suppressed: {
-                // 图标栏在停靠区外占 64px。显式打开文件仍按原布局策略处理。
+                // 主会话优先占用自动布局。用户主动打开文件、浏览器或自定义停靠后沿用原布局。
                 const hideTools = window.requirementMode || window.notificationMode || window.libraryMode ||
                     window.teamMode || projectWorkbench.visible || emptyWorkspacePanel.suppressed ||
-                    (!customized && window.width < 1100 && emptyWorkspacePanel.intent !== 1)
+                    (!customized && emptyWorkspacePanel.intent !== 1 &&
+                     (window.width < 1100 || (!!window.controller.currentSessionId && dock.hidden.includes("browser"))))
                 return (window.compactRail ? ["navigation"] : []).concat(hideTools ? ["files", "browser"] : [])
             }
             makeDefault: window.defaultPanels
@@ -409,7 +474,9 @@ Design.WorkbenchWindow {
                     activeSection: window.libraryMode ? 2 : window.teamMode ? 1 : connectionsMenu.visible ? 3 : 0
                     pendingCount: workspaceActivity.pendingCount
                     unread: navigation.unread
-                    onContextRequested: (project, workspace) => window.showProject(project, workspace)
+                    onContextRequested: (project, workspace) => window.enterProject(project, workspace)
+                    onSessionRequested: session => window.selectSessionSafely(session)
+                    onChatCreated: window.revealConversation()
                     onJumpRequested: navigation.begin(false)
                     onTeamRequested: window.showTeams(false)
                     onTemplatesRequested: window.showWorkflowLibrary()
@@ -418,7 +485,8 @@ Design.WorkbenchWindow {
                     onSettingsRequested: anchor => window.showSettings(0)
                     onInboxRequested: navigation.showInbox()
                     workflowSelection: projectWorkbench.selectedWorkflow
-                    requirementSelection: projectWorkbench.selectedRequirement
+                    requirementSelection: window.requirementMode ? requirementWorkspace.requirementId : projectWorkbench.selectedRequirement
+                    inRequirement: window.requirementMode
                     onRequirementRequested: (project, requirement) => window.openProjectRequirement(project, requirement)
                     onWorkflowRequested: (project, workflow, workspace) => window.openProjectExecution(project, workflow, workspace)
                     sleepingWorkspaces: consoleWindow.sleepingWorkspaces
@@ -445,9 +513,11 @@ Design.WorkbenchWindow {
             anchors.fill:parent
             controller:window.controller
             onBackRequested:window.showProject(requirementWorkspace.projectId, "")
+            onRequirementRequested: id => window.showRequirementConversation(requirementWorkspace.projectId, id)
+            onTeamRequested: window.showTeams(true)
             onDetailsRequested:(project,requirement)=>{window.showProject(project, "");projectWorkbench.openRequirement(requirement)}
             onConversationRequested: (session, task, anchor) => window.openRelatedConversation(session, task, anchor)
-            onWorkspaceRequested:{window.revealConversation();dock.showPanel("files")}
+            onWorkspaceRequested:window.revealFiles()
             onFileRequested:path=>{window.revealConversation();window.revealFiles();workspaceController.open(path)}
             onImageRequested:image=>imagePreview.openImage(image)
             onApprovalRequested:agentApproval.present(window.controller.agent.approval.token)
@@ -609,6 +679,7 @@ Design.WorkbenchWindow {
                                 }
                                 Design.ProjectWorkbench {
                                     id: projectWorkbench
+                                    onProjectRequested: project => window.enterProject(project, "")
                                     anchors.fill: parent
                                     visible: !window.controller.currentSessionId && !window.controller.previewMode
                                     controller: window.controller
@@ -678,12 +749,13 @@ Design.WorkbenchWindow {
                                 id: composer
                                 readonly property bool inAcceptance: transcriptContainer.acceptance.kind === 2
                                 participationContext: transcriptContainer.acceptance
-                                textSendButton: !!transcriptContainer.acceptance.id
+                                textSendButton: true
+                                showEngine: !transcriptContainer.acceptance.id
                                 conversationHint: participation.unavailable ? Design.UiText.get("参与事项暂不可读，请核对访问权限。")
                                     : participation.expired ? Design.UiText.get("请取消标记后继续普通讨论")
                                     : !participation.request ? "" : Design.UiText.get(inAcceptance ? "输入验收意见" : "直接聊天表达意见，或补充信息…")
                                 Layout.fillWidth: true
-                                Layout.maximumWidth: Math.min(parent.width - 48, textSendButton ? 904 : 780)
+                                Layout.maximumWidth: Math.min(parent.width - 48, Design.ChatPreferences.textWidth)
                                 Layout.alignment: Qt.AlignHCenter
                                 Layout.bottomMargin: 15
                                 Layout.topMargin: 8

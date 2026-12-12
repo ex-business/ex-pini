@@ -41,9 +41,10 @@ Control {
             onRunRequested: run => root.runRequested(root.projectId, run)
         }
     }
-    function begin() {
+    function begin(target) {
+        projectId = projects.some(p => p.project === target) ? target : projects[0]?.project || ""
+        section = 2
         overview.active = false
-        projectId = projects.some(p => p.project === controller.currentProjectId) ? controller.currentProjectId : projects[0]?.project || "";
         refresh();
     }
     function refresh() {
@@ -70,8 +71,7 @@ Control {
             runs = next;
     }
     onProjectIdChanged: refresh()
-    onVisibleChanged: if (visible)
-        begin()
+    onVisibleChanged: if (visible) refresh()
     Connections {
         target: root.controller.teamRuntime
         function onChanged() {

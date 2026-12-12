@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Effects
 import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.App as Design
@@ -23,6 +22,10 @@ ColumnLayout {
     }
     readonly property bool participationBlocked: !!participation.unavailable || !!participation.expired
     property bool textSendButton: false
+    property bool showEngine: !textSendButton
+    property string employeeName: ""
+    property string employeeLabel: ""
+    signal employeeRequested()
     required property ChatController controller
     property alias input: editor
     signal submitted()
@@ -45,26 +48,17 @@ ColumnLayout {
     Rectangle {
         id: composerSurface
         Layout.fillWidth: true
-        implicitHeight: inputColumn.implicitHeight + 20
-        radius: 8
+        implicitHeight: inputColumn.implicitHeight + 16
+        radius: Design.Theme.controlRadius
         color: Design.Theme.tokens.composer
         border.width: 1
-        border.color: editor.activeFocus ? Design.Theme.tokens.composerBorder : Design.Theme.border
-        // 阴影独立于聊天视口，使用解析圆角阴影，不对消息列表做离屏模糊。
-        RectangularShadow {
-            anchors.fill: parent
-            z: -1
-            radius: composerSurface.radius
-            blur: 24
-            offset: Qt.vector2d(0, 3)
-            color: Design.Theme.tokens.composerShadow
-        }
+        border.color: editor.activeFocus ? Design.Theme.accent : Design.Theme.tokens.composerBorder
         ColumnLayout {
             id: inputColumn
             visible: true
-            x: 12; y: 10
+            x: 12; y: 8
             width: parent.width - 24
-            spacing: 5
+            spacing: 4
             RowLayout {
                 Layout.fillWidth: true
                 visible: root.controller.designCaptureBusy || !!root.controller.designSelection.selector
@@ -82,7 +76,7 @@ ColumnLayout {
                 Layout.fillWidth:true
                 Layout.minimumWidth: 0
                 padding:4
-                background:Rectangle {radius:6;color:Design.Theme.selected}
+                background:Rectangle {radius:Design.Theme.controlRadius;color:Design.Theme.selected}
                 contentItem:RowLayout {
                     spacing:8
                     Image {source:Design.Theme.dark?"../assets/figma/human-participation-dark.svg":"../assets/figma/human-participation.svg";Layout.preferredWidth:20;Layout.preferredHeight:20;fillMode:Image.PreserveAspectFit}
@@ -93,7 +87,7 @@ ColumnLayout {
             ScrollView {
                 id: inputScroll
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(240, Math.max(40, editor.implicitHeight))
+                Layout.preferredHeight: Math.min(240, Math.max(28, editor.implicitHeight))
                 clip: true
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
                 TextArea {
@@ -157,6 +151,10 @@ ColumnLayout {
             }
             Design.ComposerToolbar {
                 textSendButton:root.textSendButton
+                showEngine:root.showEngine
+                employeeName: root.employeeName
+                employeeLabel: root.employeeLabel
+                onEmployeeRequested: root.employeeRequested()
                 agent: root.controller.agent
                 configurable: root.controller.projects.writable && !root.controller.previewMode
                 onSettingsRequested: { if(root.controller.agent.terminalAgent)nativeSettings.open();else agentSettings.open() }

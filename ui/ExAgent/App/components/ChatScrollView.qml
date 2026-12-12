@@ -391,7 +391,7 @@ ListView {
             flat: true
             onClicked: transcript.loadPreviousPage(true)
             contentItem: Text { text: olderMessagesButton.text; color: Design.Theme.secondary; font.pixelSize: 12 }
-            background: Rectangle { radius: 8; color: olderMessagesButton.hovered ? Design.Theme.hover : "transparent" }
+            background: Rectangle { radius: Design.Theme.controlRadius; color: olderMessagesButton.hovered ? Design.Theme.hover : "transparent" }
         }
     }
     onDraggingChanged: if (dragging) {

@@ -125,7 +125,7 @@ Flickable {
                 onClicked: view.inspect(modelData.id)
                 onVisualFocusChanged: if (visualFocus) view.reveal(modelData.id)
                 background: Rectangle {
-                    radius: 8
+                    radius: Design.Theme.controlRadius
                     color: tile.modelData.id === view.selected ? Design.Theme.selected : Design.Theme.background
                     border.color: tile.hovered || tile.visualFocus || tile.modelData.id === view.selected ? Design.Theme.accent : Design.Theme.border
                 }

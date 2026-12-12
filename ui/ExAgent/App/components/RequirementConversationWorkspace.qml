@@ -11,6 +11,21 @@ Control {
     property string requirementId:""
     property string projectId:""
     property bool readingDocument: false
+    property bool browsing: false
+    property var restoreWorkspace: null
+    readonly property bool hasConversation: !!conversation.sessionId && conversation.sessionId === controller.currentSessionId
+    property var lastRequirement: ({})
+    signal requirementRequested(string id)
+    signal teamRequested()
+    function rememberTarget() {
+        if (projectId) lastRequirement = Object.assign({}, lastRequirement, {[projectId]: requirementId})
+    }
+    function resumeTarget(project) {
+        const candidates = (runtime.data.requirements || []).filter(r => r.project === project && r.versions?.length)
+        const remembered = lastRequirement[project]
+        if (remembered === "" || candidates.some(r => r.id === remembered)) return remembered
+        return candidates.length === 1 ? candidates[0].id : ""
+    }
     onRequirementIdChanged: {
         readingDocument = false
         explanation.checked = false
@@ -24,7 +39,7 @@ Control {
     readonly property var version:record.versions?.[record.versions.length-1] || ({})
     // 新需求确认后升级同一会话归属，页面同步引用正式需求，不复制历史或丢失草稿。
     function restoreRequirement(){
-        if(!requirementId && conversation.sessionId){const id=runtime.configurationRequirement(conversation.sessionId);if(id)conversation.preserveIdentity(()=>{root.requirementId=id})}
+        if(!requirementId && conversation.sessionId){const id=runtime.configurationRequirement(conversation.sessionId);if(id)conversation.preserveIdentity(()=>{root.requirementId=id; root.rememberTarget()})}
     }
     Connections {target:root.runtime;function onChanged(){Qt.callLater(root.restoreRequirement)}}
     signal conversationRequested(string session, string task, var anchor)
@@ -61,6 +76,9 @@ Control {
             anchors.fill: parent
             Design.ConfigurationConversationPane {
                 id:conversation
+                requireExplicitStart: root.browsing
+                restoreWorkspace: root.restoreWorkspace
+                onTeamRequested: root.teamRequested()
                 anchors.fill:parent;anchors.margins:24
                 controller:root.controller;kind:root.requirementId?3:4;ownerId:root.requirementId || root.projectId;projectId:root.projectId
                 onFileRequested:path=>root.fileRequested(path)
@@ -115,13 +133,31 @@ Control {
                                 color: Design.Theme.secondary
                                 font.pixelSize: 12
                             }
+                            // 多需求项目保留直接切换入口，不必退出会话返回看板。
+                            Design.DialogAction {
+                                visible: !!root.requirementId
+                                text: Design.UiText.get("新建需求")
+                                quiet: true
+                                enabled: root.controller.projects.writable
+                                onClicked: root.requirementRequested("")
+                            }
+                            Repeater {
+                                model: !root.requirementId && root.visible ? (root.runtime.data.requirements || []).filter(r => r.project === root.projectId && r.versions?.length) : []
+                                delegate: Design.ConversationRelatedItem {
+                                    required property var modelData
+                                    Layout.fillWidth: true
+                                    text: modelData.versions[modelData.versions.length-1].name
+                                    caption: Design.UiText.get("需求与计划")
+                                    onClicked: root.requirementRequested(modelData.id)
+                                }
+                            }
                             Design.RequirementRelatedConversations {
                                 Layout.fillWidth: true
                                 runtime: root.runtime
                                 projectId: root.projectId
                                 requirementId: root.requirementId
                                 revision: root.version.revision || 0
-                                mainConversation: true
+                                mainConversation: !!root.record.id
                                 showPlan: explanation.checked
                                 onMainRequested: {
                                     if (conversationLayout.compact) conversationLayout.closeContext()
@@ -129,9 +165,10 @@ Control {
                                 }
                                 onConversationRequested: (session, task, anchor) => root.conversationRequested(session, task, anchor)
                             }
-                            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
+                            Rectangle { visible: !!root.record.id; Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
                             Label {
                                 Layout.fillWidth: true
+                                visible: !!root.record.id
                                 text: Design.UiText.get("文档与成果在消息中查看")
                                 font.pixelSize: 12
                                 color: Design.Theme.secondary
@@ -166,6 +203,13 @@ Control {
     }
     Design.ContextMenu {
         id:requirementMenu
+        Design.ContextMenuItem {
+            visible: conversation.contexts.length > 1 && root.hasConversation
+            text: Design.UiText.get("切换员工")
+            onTriggered: conversation.chooseAgain()
+        }
+        Design.ContextMenuItem {text:Design.UiText.get("新建需求"); enabled:root.controller.projects.writable; onTriggered:root.requirementRequested("")}
+        Design.ContextMenuItem {text:Design.UiText.get("项目工作台");onTriggered:root.backRequested()}
         // 关联侧栏收起后仍能进入文档和工作区，窄窗口不能丢失专业入口。
         Design.ContextMenuItem {text:Design.UiText.get("需求文档");enabled:!!root.record.id;onTriggered:root.readingDocument=true}
         Design.ContextMenuItem {text:Design.UiText.get("需求文档与任务");enabled:!!root.record.id;onTriggered:root.detailsRequested(root.projectId,root.requirementId)}

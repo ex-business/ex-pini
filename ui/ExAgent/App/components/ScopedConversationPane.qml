@@ -19,6 +19,51 @@ ColumnLayout {
     property bool openOnContextSelection: false
     property bool rememberContextSelection: false
     property bool compactContextSelection: false
+    property bool showPeople: false
+    property bool inlinePeople: false
+    readonly property bool inlineChooser: inlinePeople && inputReady && !!sessionId &&
+                                          (controller.agent.account !== 0 || controller.agent.nativeAvailable)
+    property bool requireExplicitStart: false
+    property var restoreWorkspace: null
+    property bool needsSelection: false
+    function releaseSelection() {
+        // 主窗口也持有当前会话。仅解除本面板仍持有的选择，避免标题栏或返回操作继续暴露旧正文。
+        if (!visible || !sessionId || sessionId !== controller.currentSessionId) return
+        const previous = selecting
+        selecting = true
+        try { controller.openProject(controller.currentProjectId, controller.currentWorkspaceId) }
+        finally { selecting = previous }
+    }
+    function chooseAgain() {
+        releaseSelection()
+        needsSelection = true
+        bindingId = ""
+        sessionId = ""
+        attemptedInitialContext = ""
+    }
+    readonly property bool choosing: showPeople && !sessionId && contexts.length > 0
+    readonly property var selectedContext: contexts.find(c => c.binding === bindingId)
+    // 只允许显式选中的任职开始新会话，项目浏览和权限轮询都不得创建空会话。
+    function choosePerson(binding) {
+        if (!binding || !visible || !controller.projects.writable) return
+        const owner = identityKey
+        const current = loadContexts()
+        if (!visible || owner !== identityKey) return
+        contexts = current
+        if (!current.some(c => c.binding === binding)) {
+            chooseAgain()
+            failure = Design.UiText.get("员工会话授权已失效，请重新选择有效任职。")
+            return
+        }
+        needsSelection = false
+        bindingId = binding
+        attemptedInitialContext = identityKey + ":" + binding
+        openConversation()
+        if (sessionId) {
+            const target = sessionId
+            Qt.callLater(() => root.focusDraft(target))
+        }
+    }
     property var selectedContexts: ({})
     property string attemptedInitialContext: ""
     property string contextPlaceholder: Design.UiText.get("选择项目与任职上下文")
@@ -44,6 +89,7 @@ ColumnLayout {
     signal fileRequested(string path)
     signal imageRequested(var image)
     signal approvalRequested()
+    signal teamRequested()
     spacing: 12
 
     // 文档引用只追加到已授权的当前会话草稿，不恢复其他会话，也不触发模型或审批。
@@ -71,20 +117,36 @@ ColumnLayout {
         if(JSON.stringify(contexts)!==JSON.stringify(next))contexts=next
         // 多项目任职不擅自选择上下文；仅有一个时可直接恢复长期会话。
         if (!contexts.some(c => c.binding === bindingId)) {
-            if(sessionId)failure=Design.UiText.get("员工会话授权已失效，请重新选择有效任职。")
+            // 授权被收回时，不能把另一名员工的会话自动放到原员工输入框中。
+            if (bindingId && (sessionId || showPeople)) {
+                chooseAgain()
+                failure = Design.UiText.get("员工会话授权已失效，请重新选择有效任职。")
+            }
+            if (needsSelection) return
             // 只恢复本归属中已成功打开且仍授权的身份，不能替用户跨项目选人。
             const remembered = rememberContextSelection ? selectedContexts[identityKey] : ""
-            bindingId = contexts.some(c => c.binding === remembered) ? remembered
-                        : contexts.length === 1 ? contexts[0].binding : ""
+            // 启动时严格匹配原工作区，空值也须相同。手动进入项目仍可选择任一已授权员工。
+            const workspace = restoreWorkspace ?? controller.currentWorkspaceId
+            const linked = showPeople ? contexts.filter(c => c.session &&
+                    (!requireExplicitStart || (restoreWorkspace === null && !workspace) || c.workspace === workspace)) : []
+            const restored = requireExplicitStart ? linked.find(c => c.lastSelected) : null
+            // 仅有一条可读历史时可直接续接。多条历史保留明确选择，不按排列顺序猜测。
+            bindingId = (requireExplicitStart ? linked : contexts).some(c => c.binding === remembered) ? remembered
+                        : restored ? restored.binding
+                        : linked.length === 1 ? linked[0].binding
+                        : contexts.length === 1 && !requireExplicitStart ? contexts[0].binding : ""
             sessionId = ""
         }
         const existing = contexts.find(c => c.binding === bindingId)?.session || ""
-        if (!existing) sessionId=""
+        if (!existing && sessionId) {
+            chooseAgain()
+            return
+        }
         const initialKey = identityKey + ":" + bindingId
         // 已创建身份但模型配置失败也停止自动重试，保留按钮供用户明确重试。
         if (openOnContextSelection && attemptedInitialContext === initialKey && failure) return
         // 只尝试一次创建：轮询授权不能反复重试失败，也不能触发任何模型执行。
-        if (!existing && openOnContextSelection && visible && bindingId
+        if (!existing && !requireExplicitStart && openOnContextSelection && visible && bindingId
                 && contexts.find(c => c.binding === bindingId)?.ready === 1
                 && controller.projects.writable && attemptedInitialContext !== initialKey) {
             attemptedInitialContext = initialKey
@@ -104,6 +166,7 @@ ColumnLayout {
         try {
             const result = openContext(bindingId)
             failure = result.error || ""
+            if (!result.session) releaseSelection()
             sessionId = result.session || ""
             // 重新授权并成功恢复后，先前的拒绝提示已失效；失败历史仍保留在原记录中。
             if(sessionId) {
@@ -112,7 +175,13 @@ ColumnLayout {
             }
         } finally { selecting=false }
     }
-    onIdentityKeyChanged: { if(!migratingIdentity){bindingId=""; sessionId=""; failure=""; attemptedInitialContext=""; refresh()} }
+    onIdentityKeyChanged: {
+        if (migratingIdentity) return
+        if (showPeople) releaseSelection()
+        needsSelection = false
+        bindingId = ""; sessionId = ""; failure = ""; attemptedInitialContext = ""
+        refresh()
+    }
     onVisibleChanged: if (visible) refresh()
     // 每个渲染实例独立清理旧选区、锚点与惯性，切换员工不能沿用上一会话的滚动状态。
     onSessionIdChanged:Qt.callLater(()=>transcript.resetForSession())
@@ -131,7 +200,7 @@ ColumnLayout {
     }
     Component.onCompleted: refresh()
     RowLayout {
-        visible:root.contexts.length>1 || !root.sessionId
+        visible:!root.inlineChooser && !root.choosing && (root.contexts.length>1 || !root.sessionId) && (!root.showPeople || root.contexts.length>0)
         Layout.fillWidth: true
         Item {visible:root.compactContextSelection && !!root.sessionId;Layout.fillWidth:true}
         Design.DialogSelect {
@@ -139,7 +208,7 @@ ColumnLayout {
             Layout.fillWidth: !root.compactContextSelection || !root.sessionId
             Layout.preferredWidth: root.compactContextSelection && !!root.sessionId ? Math.min(root.width,360) : -1
             Layout.minimumWidth:0
-            model: [{binding:"",label:root.contextPlaceholder}].concat(root.contexts)
+            model: [{binding:"",label:root.showPeople ? Design.UiText.get("切换员工") : root.contextPlaceholder}].concat(root.contexts)
             textRole: "label"
             // 紧凑入口显示项目与员工，完整工作区仍保留在下拉选项和悬停提示中。
             displayText: root.compactContextSelection && root.sessionId
@@ -155,7 +224,21 @@ ColumnLayout {
             onModelChanged:Qt.callLater(restoreSelection)
             currentIndex: Math.max(0, root.contexts.findIndex(c => c.binding === root.bindingId) + 1)
             Accessible.name: root.contextLabel
-            onActivated: index => { root.bindingId=index>0?root.contexts[index-1].binding:""; root.sessionId=""; root.failure=""; root.attemptedInitialContext=""; root.refresh() }
+            onActivated: index => {
+                if (root.showPeople && index > 0) {
+                    root.choosePerson(root.contexts[index-1].binding)
+                    return
+                }
+                if (root.showPeople) {
+                    root.chooseAgain()
+                    contextSelector.restoreSelection()
+                    return
+                }
+                root.needsSelection=false
+                root.bindingId=index>0?root.contexts[index-1].binding:""
+                root.sessionId=""; root.failure=""; root.attemptedInitialContext=""
+                root.refresh()
+            }
         }
         Design.DialogAction {
             visible:(!root.openOnContextSelection || !!root.failure) && (!root.sessionId || root.controller.currentSessionId!==root.sessionId)
@@ -171,20 +254,33 @@ ColumnLayout {
         text: Design.UiText.error(root.failure || root.controller.errorMessage || Design.UiText.get("模型配置已变化，当前会话仅保留历史；请在任职配置中重新绑定后继续。"))
         color: Design.Theme.warning
     }
-    Design.WorkbenchEmptyState {
-        visible: !root.sessionId
+    Design.ConversationEntryList {
+        visible: root.choosing
+        enabled: root.controller.projects.writable
         Layout.fillWidth: true
+        Layout.fillHeight: true
+        contexts: root.choosing ? root.contexts : []
+        title: root.emptyConversationTitle || root.heading
+        description: Design.UiText.get("选择一位数字员工，开始或继续对话。")
+        onChosen: binding => root.choosePerson(binding)
+    }
+    Design.WorkbenchEmptyState {
+        visible: !root.sessionId && !root.choosing
+        Layout.fillWidth: true
+        actionText: root.showPeople && root.requireExplicitStart && !root.contexts.length ? Design.UiText.get("当前项目团队") : ""
+        onActionRequested: root.teamRequested()
         heading: root.contexts.length ? root.heading : Design.UiText.get("尚未绑定执行上下文")
         description: root.contexts.length ? root.emptyDescription : root.unavailableDescription
     }
     ColumnLayout {
         visible:!!root.sessionId && root.controller.currentSessionId===root.sessionId && root.controller.messages.totalCount===0 && !!root.emptyConversationTitle
         Layout.fillWidth:true;spacing:16
-        Label {Layout.fillWidth:true;text:root.emptyConversationTitle;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:18;font.weight:Font.DemiBold}
+        Label {Layout.fillWidth:true;text:root.emptyConversationTitle;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:18;font.weight:Font.Medium}
         Label {Layout.fillWidth:true;text:root.emptyConversationDescription;wrapMode:Text.Wrap;color:Design.Theme.secondary;font.pixelSize:13}
         Label {Layout.fillWidth:true;text:Design.UiText.get("先聊目标，不用先画流程");color:Design.Theme.secondary;font.pixelSize:13}
     }
     Design.MessageReadingArea {
+        visible: !root.choosing
         Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:0
         links: transcript.documentLinks
         inputReady: root.inputReady
@@ -208,7 +304,7 @@ ColumnLayout {
         onImageRequested: image => root.imageRequested(image)
     }
     }
-    Item { visible: !root.sessionId; Layout.fillHeight: true }
+    Item { visible: !root.sessionId && !root.choosing; Layout.fillHeight: true }
     Label {
         visible: transcript.visible && !!root.readonlyDescription
         Layout.fillWidth: true
@@ -219,6 +315,9 @@ ColumnLayout {
     }
     Design.Composer {
         id: composer
+        employeeName: root.inlineChooser && root.contexts.length > 1 ? root.selectedContext?.employeeName || "" : ""
+        employeeLabel: root.selectedContext?.label || ""
+        onEmployeeRequested: root.chooseAgain()
         conversationHint: root.composerHint
         textSendButton:true
         Layout.fillWidth: true

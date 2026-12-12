@@ -27,7 +27,7 @@ ListView {
             onActivated:root.imageRequested(tile.modelData)
         }}
         Component {id:fileCard;Rectangle {
-            color:Design.Theme.surface;radius:8;border.color:Design.Theme.border
+            color:Design.Theme.surface;radius:Design.Theme.controlRadius;border.color:Design.Theme.border
             Column {anchors.fill:parent;anchors.margins:12;spacing:8
                 Label {width:parent.width;text:tile.modelData.name||Design.UiText.get("文件附件");textFormat:Text.PlainText;elide:Text.ElideMiddle;color:Design.Theme.text}
                 Label {text:Math.ceil(Number(tile.modelData.size||0)/1024)+" KiB";font.pixelSize:12;color:Design.Theme.secondary}

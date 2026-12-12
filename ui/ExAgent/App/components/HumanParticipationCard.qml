@@ -24,7 +24,7 @@ Pane {
     readonly property bool general: request.kind >= 4
     padding: root.general ? 0 : 16
     implicitHeight: body.implicitHeight + topPadding + bottomPadding
-    background: Rectangle { radius: 6; color: root.general ? "transparent" : Design.Theme.selected }
+    background: Rectangle { radius: Design.Theme.controlRadius; color: root.general ? "transparent" : Design.Theme.selected }
     contentItem: ColumnLayout {
         id: body
         spacing: 8

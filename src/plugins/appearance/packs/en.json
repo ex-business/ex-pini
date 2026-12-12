@@ -4,6 +4,13 @@
   "id": "en",
   "name": "English",
   "strings": {
+    "选择一位数字员工，开始或继续对话。": "Choose a team member to start or resume a conversation.",
+    "开始会话": "Start chat",
+    "继续会话": "Resume chat",
+    "描述你想完成的目标…": "Describe what you want to achieve…",
+    "描述你希望怎样协作…": "Describe how your team should work together…",
+    "继续讨论需求和计划…": "Discuss the requirements and plan…",
+    "切换员工": "Switch team member",
     "员工汇总": "Employees",
     "通知 · 员工汇总": "Notifications · Employees",
     "通知消息流": "Notifications",

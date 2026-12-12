@@ -10,6 +10,7 @@ import ExAgent.App as Design
 ScrollView {
     id: root
     required property ChatController controller
+    signal projectRequested(string project)
     signal requirementConversationRequested(string requirement)
     signal employeeRequested(string member,string project,string task)
     function inspectEmployeeTask(workflow, task) { openExecution(workflow, task) }
@@ -227,7 +228,7 @@ ScrollView {
                 required property var modelData
                 Layout.fillWidth: true; implicitHeight: 72
                 title: modelData.title; detail: Design.UiText.get("进入项目工作台"); iconName: modelData.organizationKind === 2 ? "workspace" : "folder"
-                onClicked: root.controller.openProject(modelData.project, "")
+                onClicked: root.projectRequested(modelData.project)
             }
         }
         Design.WorkbenchEmptyState {

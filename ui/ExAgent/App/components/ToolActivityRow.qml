@@ -62,7 +62,7 @@ ColumnLayout {
         Accessible.name: (root.shellSummary && root.status === 2 ? "命令失败，" : "") + (root.showingScript ? headingLabel.text : root.shellSummary ? shellLabel.text : root.summary) + (root.canExpand ? root.expanded ? "，收起" : "，展开" : "")
         onClicked: if (root.canExpand) root.toggleRequested()
         background: Rectangle {
-            radius: 6
+            radius: Design.Theme.controlRadius
             color: toggle.hovered && root.canExpand ? Design.Theme.code : "transparent"
             border.color: toggle.visualFocus ? Design.Theme.secondary : "transparent"
         }

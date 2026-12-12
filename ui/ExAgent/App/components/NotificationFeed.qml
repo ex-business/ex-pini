@@ -107,7 +107,7 @@ ColumnLayout {
                 Accessible.role:Accessible.Button
                 Accessible.onPressAction:root.openEntry(row.modelData)
                 activeFocusOnTab:true
-                background:Rectangle {radius:6;color:notice.hovered||notice.visualFocus?Design.Theme.hover:"transparent"}
+                background:Rectangle {radius:Design.Theme.controlRadius;color:notice.hovered||notice.visualFocus?Design.Theme.hover:"transparent"}
                 contentItem:ColumnLayout {
                     spacing:4
                     Label {Layout.fillWidth:true;text:row.modelData.title;textFormat:Text.PlainText;wrapMode:Text.Wrap;font.weight:Font.Medium;color:Design.Theme.text}

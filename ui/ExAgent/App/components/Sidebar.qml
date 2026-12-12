@@ -11,6 +11,9 @@ Rectangle {
     id: root
     required property ChatController controller
     signal contextRequested(string project, string workspace)
+    signal sessionRequested(string session)
+    signal chatCreated()
+    property bool inRequirement: false
     signal collapseRequested
     signal teamRequested
     signal templatesRequested
@@ -420,7 +423,11 @@ Rectangle {
                 writable: !library && !entry.taskWorkflow && !entry.requirementId && root.controller.projects.writable
                 collapsed: entry.taskWorkflow || entry.kind === ProjectNavigator.ProjectRow ? root.folded[key] !== false : !!root.folded[key]
                 canMove: !root.controller.previewMode && entry.project === root.controller.currentProjectId && entry.workspace !== root.controller.currentWorkspaceId
-                selected: root.controller.previewMode ? !!entry.resource && entry.resource === root.controller.currentResourceId : entry.requirementId ? entry.requirementId === root.requirementSelection && !root.workflowSelection && !root.controller.currentSessionId : entry.taskWorkflow ? entry.taskWorkflow === root.workflowSelection && !root.controller.currentSessionId : entry.session ? entry.session === root.controller.currentSessionId : entry.project === root.controller.currentProjectId && (root.controller.currentWorkspaceId ? entry.kind === ProjectNavigator.WorkspaceRow && entry.workspace === root.controller.currentWorkspaceId : entry.kind === ProjectNavigator.ProjectRow)
+                selected: root.inRequirement
+                          ? (entry.project === root.controller.currentProjectId &&
+                             (root.requirementSelection && root.folded[entry.project] === false
+                              ? entry.requirementId === root.requirementSelection : entry.kind === ProjectNavigator.ProjectRow))
+                          : root.controller.previewMode ? !!entry.resource && entry.resource === root.controller.currentResourceId : entry.requirementId ? entry.requirementId === root.requirementSelection && !root.workflowSelection && !root.controller.currentSessionId : entry.taskWorkflow ? entry.taskWorkflow === root.workflowSelection && !root.controller.currentSessionId : entry.session ? entry.session === root.controller.currentSessionId : entry.project === root.controller.currentProjectId && (root.controller.currentWorkspaceId ? entry.kind === ProjectNavigator.WorkspaceRow && entry.workspace === root.controller.currentWorkspaceId : entry.kind === ProjectNavigator.ProjectRow)
                 onToggled: root.toggle(key)
                 onOpened: {
                     if (entry.requirementId) {
@@ -444,10 +451,8 @@ Rectangle {
                     } else if (library || entry.kind === ProjectNavigator.UnboundRow)
                         root.toggle(key);
                     else if (entry.session) {
-                        const session = entry.session;
-                        root.navigate(function () {
-                            root.controller.selectSession(session);
-                        });
+                        // 由宿主同时退出流程、团队或通知覆盖层，避免只改变后方会话。
+                        root.sessionRequested(entry.session)
                     } else {
                         // 单击项目只切换项目；层级展开由独立箭头负责，避免导航突然变成长树。
                         if (entry.kind !== ProjectNavigator.ProjectRow && collapsed)
@@ -464,7 +469,10 @@ Rectangle {
                         root.toggle(key);
                     const project = entry.project, workspace = entry.workspace;
                     root.navigate(function () {
+                        const previous = root.controller.currentSessionId
                         root.controller.newGroupSession(project, workspace);
+                        if (root.controller.currentSessionId && previous !== root.controller.currentSessionId)
+                            root.chatCreated()
                     });
                 }
                 providers: root.controller.projects.taskProviders

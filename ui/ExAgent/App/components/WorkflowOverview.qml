@@ -74,7 +74,7 @@ Pane {
             Rectangle {
                 visible: !root.compact || !root.showPanel
                 Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumWidth: 0
-                radius: 8; color: Design.Theme.sidebar
+                radius: Design.Theme.controlRadius; color: Design.Theme.sidebar
                 Design.WorkflowOverviewCanvas {
                     id: canvas
                     anchors.fill: parent

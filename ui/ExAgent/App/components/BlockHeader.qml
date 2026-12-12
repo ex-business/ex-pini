@@ -52,7 +52,7 @@ Item {
             hoverEnabled: true
             Accessible.name: "内容操作"
             contentItem: RowLayout { spacing: 3; Text { text: actions.text; color: Design.Theme.secondary; font.pixelSize: 12 } Design.Icon { name: "down"; implicitWidth: 11; implicitHeight: 11 } }
-            background: Rectangle { radius: 7; color: actions.hovered || actions.activeFocus || menu.opened ? Design.Theme.hover : "transparent" }
+            background: Rectangle { radius: Design.Theme.controlRadius; color: actions.hovered || actions.activeFocus || menu.opened ? Design.Theme.hover : "transparent" }
             onClicked: menu.popup(actions, Math.min(0, actions.width - menu.width), actions.height + 3)
             HoverHandler { cursorShape: Qt.PointingHandCursor }
         }

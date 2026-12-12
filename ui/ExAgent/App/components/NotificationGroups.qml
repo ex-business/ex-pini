@@ -30,7 +30,7 @@ ListView {
         activeFocusOnTab: true
         onClicked: root.selected(modelData.id, title)
         background: Rectangle {
-            radius: 6
+            radius: Design.Theme.controlRadius
             color: group.hovered || group.visualFocus ? Design.Theme.hover : "transparent"
         }
         contentItem: RowLayout {

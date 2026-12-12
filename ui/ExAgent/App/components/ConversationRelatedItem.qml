@@ -24,5 +24,5 @@ ItemDelegate {
         Label { id: heading; Layout.fillWidth: true; text: root.text; textFormat: Text.PlainText; font.pixelSize: 13; font.weight: root.highlighted ? Font.Medium : Font.Normal; elide: Text.ElideRight; color: root.enabled ? Design.Theme.text : Design.Theme.secondary }
         Label { id: subtitle; Layout.fillWidth: true; visible: !!root.caption; text: root.caption; textFormat: Text.PlainText; font.pixelSize: 12; elide: Text.ElideRight; color: root.emphasized ? Design.Theme.accent : Design.Theme.secondary }
     }
-    background: Rectangle { radius: 6; color: root.highlighted ? Design.Theme.selected : root.enabled && root.hovered ? Design.Theme.hover : "transparent"; border.color: root.visualFocus ? Design.Theme.accent : "transparent" }
+    background: Rectangle { radius: Design.Theme.controlRadius; color: root.highlighted ? Design.Theme.selected : root.enabled && root.hovered ? Design.Theme.hover : "transparent"; border.color: root.visualFocus ? Design.Theme.accent : "transparent" }
 }
