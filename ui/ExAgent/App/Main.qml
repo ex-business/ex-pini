@@ -499,6 +499,15 @@ Design.WorkbenchWindow {
                         onWorkspaceRequested: window.revealFiles()
                         onContextRequested: transcriptContainer.toggle()
                     }
+                    Design.MessageReadingArea {
+                        id: sessionReading
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        links: transcript.documentLinks
+                        onReferenceAdded: session => {
+                            transcriptContainer.replyFocusSession = session
+                            Qt.callLater(transcriptContainer.focusPreparedComment)
+                        }
                     Design.ConversationSplitView {
                         id: transcriptContainer
                         property string replyFocusSession: ""
@@ -511,9 +520,8 @@ Design.WorkbenchWindow {
                         }
                         onContextClosed: focusPreparedComment()
                         readonly property var acceptance: transcript.participation
-                        contextEnabled: sessionContext.available
-                        Layout.fillWidth: true
-                        Layout.fillHeight: true
+                        contextEnabled: sessionContext.available && !sessionReading.reading
+                        anchors.fill: parent
                         contextContent: Pane {
                             anchors.fill: parent; padding: 16
                             background: Rectangle {color: Design.Theme.sidebar}
@@ -528,6 +536,7 @@ Design.WorkbenchWindow {
                                         active: sessionColumn.visible
                                         controller: window.controller
                                         request: transcriptContainer.acceptance
+                                        onReportRequested: transcript.documentLinks.showAcceptance(transcriptContainer.acceptance, false)
                                         onRequirementRequested: (project,requirement) => window.showRequirementConversation(project,requirement)
                                         onConversationRequested: (session, task, anchor) => window.openRelatedConversation(session, task, anchor)
                                         onCommentPrepared: {
@@ -653,6 +662,7 @@ Design.WorkbenchWindow {
                                 onSubmitted: transcript.revealLatest()
                             }
                         }
+                    }
                     }
                 }
             }

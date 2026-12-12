@@ -35,6 +35,7 @@ ListView {
         }
     }
     signal deliveryRequested(string workflow)
+    readonly property alias documentLinks: links
     Design.TaskMessageLinks {
         id: links
         controller: transcript.controller
@@ -245,6 +246,7 @@ ListView {
         jumpMessageId = ""
     }
     function seekMessage(anchor, task = "") {
+        links.userScrolled()
         if (controller.previewMode || !anchor.message || anchor.session !== controller.currentSessionId || anchor.position < 0) return
         // 保留原有分页读取节奏，显式定位时取消贴底和旧布局补偿。
         transcriptWheel.stop()
@@ -260,6 +262,7 @@ ListView {
         jumpPage.restart()
     }
     function seekFraction(fraction: real) {
+        links.userScrolled()
         cancelJump()
         transcriptWheel.stop()
         followingEnd = false
@@ -302,7 +305,7 @@ ListView {
         maxSpeed: Math.max(1, transcript.height) * 8
         view: transcript
         selectionManager: selectionLayer
-        onScrollingStarted: { if (transcript.jumpMessageId) transcript.cancelJump(); renderPolicy.beginScroll(); transcript.layoutAnchor = null; transcript.pinnedMessage = ""; pinLayout.stop(); groupDisclosure.stop(); transcript.disclosureGroupId = ""; transcript.followingEnd = false }
+        onScrollingStarted: { links.userScrolled(); if (transcript.jumpMessageId) transcript.cancelJump(); renderPolicy.beginScroll(); transcript.layoutAnchor = null; transcript.pinnedMessage = ""; pinLayout.stop(); groupDisclosure.stop(); transcript.disclosureGroupId = ""; transcript.followingEnd = false }
         onScrollingSettled: {
             if (transcriptScrollBar.pressed || selectionLayer.origin) return
             if (transcript.atYEnd) transcript.followingEnd = Design.ChatPreferences.followMode === 1
@@ -349,6 +352,7 @@ ListView {
                     request: participationBody.context
                     controller: transcript.controller
                     onDeliveryRequested: workflow => transcript.deliveryRequested(workflow)
+                    onReadingRequested: files => links.showAcceptance(participationBody.context, files)
                 }
             }
             Design.AcceptanceConversationContext {
@@ -356,6 +360,7 @@ ListView {
                 visible:transcript.showAcceptanceContext && participationBody.context.kind===2
                 controller:transcript.controller
                 request:participationBody.context
+                onReportRequested: links.showAcceptance(participationBody.context, false)
             }
             Design.HumanParticipationCard {
                 Layout.fillWidth:true
@@ -379,6 +384,7 @@ ListView {
         }
     }
     onDraggingChanged: if (dragging) {
+        links.userScrolled()
         if (jumpMessageId) cancelJump()
         followingEnd = false
     }
@@ -392,11 +398,12 @@ ListView {
         policy: ScrollBar.AsNeeded
         // cancelFlick 会同步触发 movementEnded，必须最后再关闭自动贴底。
         onPressedChanged: {
-            if (pressed) { if (transcript.jumpMessageId) transcript.cancelJump(); transcriptWheel.stop(); transcript.followingEnd = false }
+            if (pressed) { links.userScrolled(); if (transcript.jumpMessageId) transcript.cancelJump(); transcriptWheel.stop(); transcript.followingEnd = false }
             else if (transcript.atYEnd) transcript.revealLatest()
         }
     }
     function revealLatest() {
+        links.userScrolled()
         if (jumpMessageId) cancelJump()
         forceLayout(); positionViewAtEnd()
         followingEnd = Design.ChatPreferences.followMode === 1
@@ -412,7 +419,21 @@ ListView {
     Timer {
         id: latestLayout
         interval: 0
-        onTriggered: if (transcript.followingEnd) { transcript.forceLayout(); transcript.positionViewAtEnd() }
+        onTriggered: {
+            if (!transcript.followingEnd) return
+            transcript.forceLayout()
+            // 短验收会话的汇总在列表头，全部可见时从头排；只贴尾可能裁掉员工头像。
+            if (transcript.participation.kind === 2 && !transcript.controller.messages.hasOlder && transcript.headerItem) {
+                const last = transcript.count ? transcript.itemAtIndex(transcript.count - 1) : null
+                const header = transcript.headerItem
+                const extent = last ? last.y + last.height - header.y : header.height
+                if ((!transcript.count || last) && extent + transcript.topMargin + transcript.bottomMargin <= transcript.height) {
+                    transcript.positionViewAtBeginning()
+                    return
+                }
+            }
+            transcript.positionViewAtEnd()
+        }
     }
     // 不同消息类型分别复用，避免工具记录把已创建的长回复控件反复替换掉。
     delegate: DelegateChooser {

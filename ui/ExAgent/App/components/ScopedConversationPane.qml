@@ -184,8 +184,11 @@ ColumnLayout {
         Label {Layout.fillWidth:true;text:root.emptyConversationDescription;wrapMode:Text.Wrap;color:Design.Theme.secondary;font.pixelSize:13}
         Label {Layout.fillWidth:true;text:Design.UiText.get("先聊目标，不用先画流程");color:Design.Theme.secondary;font.pixelSize:13}
     }
-    Item {
+    Design.MessageReadingArea {
         Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:0
+        links: transcript.documentLinks
+        inputReady: root.inputReady
+        onReferenceAdded: session => Qt.callLater(() => root.focusDraft(session))
         Loader {
             anchors.fill:parent
             active:!!root.sessionId && root.controller.currentSessionId===root.sessionId && root.controller.messages.totalCount===0 && root.introduction!==null

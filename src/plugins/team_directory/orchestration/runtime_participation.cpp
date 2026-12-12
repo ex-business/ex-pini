@@ -179,8 +179,15 @@ QVariantMap TeamRuntime::openParticipationRequest(const QString &taskId,const QS
 }
 QVariantMap TeamRuntime::participationContext(const QString &session) {
     if(session.isEmpty())return {};
-    for(const auto &v:m_data["participations"].toArray())if(v.toObject()["session"]==session) {
-        const auto request=v.toObject();
+    for(const auto &value:m_data["participations"].toArray()) {
+        const auto request = value.toObject();
+        if(request["session"] == session) return participationDetails(request);
+    }
+    return {};
+}
+
+// 从会话入口和历史版本入口读取均校验该轮次的原始授权与所有冻结来源。
+QVariantMap TeamRuntime::participationDetails(const QJsonObject &request) {
         const auto task=orchestration::participationRecord(m_data,request),binding=find(m_data,"bindings",task["binding"].toString());
         LocalAssignmentContext ctx;QString error;
         if(!validateBinding(binding,&ctx,&error) || !context(binding["assignment"].toString(),binding["grant"].toString(),ctx.workspaceId,"conversation.read",&ctx,&error))return {};
@@ -203,8 +210,12 @@ QVariantMap TeamRuntime::participationContext(const QString &session) {
             // 身份与轮次来自当时的验收执行；旧记录没有执行快照时不猜测员工。
             const auto directory = QJsonObject::fromVariantMap(m_directory.data());
             const auto member = task["executionSnapshot"].toObject()["member"].toString();
-            if (!member.isEmpty() && member == ctx.execution.memberId)
+            if (!member.isEmpty() && member == ctx.execution.memberId) {
                 result["employee"] = find(directory, "members", member)["name"].toString();
+                result["reportMember"] = member;
+            }
+            result["reportDigest"] = QString::fromLatin1(QCryptographicHash::hash(
+                task["result"].toString().toUtf8(), QCryptographicHash::Sha256).toHex());
             result["round"] = number;
             result["roundCount"] = flow["acceptance"].toArray().size();
             result["directoryRevision"] = directory["revision"].toInt();
@@ -283,8 +294,6 @@ QVariantMap TeamRuntime::participationContext(const QString &session) {
             result["deliveries"]=deliveries;
         }
         return result;
-    }
-    return {};
 }
 QVariantMap TeamRuntime::participationTag(const QString &session) const {
     const auto id=m_participationTags.value(session);

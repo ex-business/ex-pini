@@ -58,8 +58,9 @@ qt_add_qml_module(ex_agent_workbench
         components/ToolActivityRow.qml components/MessageAttachments.qml
         components/ImagePreview.qml components/ChangesSummary.qml
         components/MessageContent.qml
+        components/ConversationReadingArea.qml components/DocumentReaderToolbar.qml components/MessageReadingArea.qml
         components/ConversationDocumentCard.qml components/TaskFilePreview.qml
-        components/AcceptanceMessage.qml components/AcceptanceReadingDialog.qml components/AcceptancePresentation.js
+        components/AcceptanceMessage.qml components/AcceptanceFileIndex.qml components/AcceptancePresentation.js
         components/TaskMessageLinks.qml components/TaskDeliverablesCard.qml components/TaskDeliverableReader.qml
         components/MessageDelegate.qml components/CodeBlock.qml
         components/EmptyState.qml

@@ -168,7 +168,7 @@ Control {
         controller.selectSession(current.session)
         if(controller.currentSessionId!==current.session)return
         controller.draft=controller.draft+(controller.draft.length?"\n\n":"")+reference
-        documentView.close();root.projectRequested(current.task.project)
+        employeeReading.reading = false;root.projectRequested(current.task.project)
     }
     function openTaskConversation() {
         // 先重新读取员工授权与任务归属，再进入原会话；失败保留记录和草稿。
@@ -188,7 +188,7 @@ Control {
     onMemberIdChanged:{participationOpen=false;cursor="";taskId="";tasks=[];historyScope="";details=({});section=0;if(workMode!==3)workMode=0;Qt.callLater(loadTasks)}
     onProjectIdChanged:{participationOpen=false;cursor="";details=({});taskId="";tasks=[];historyScope="";Qt.callLater(refresh)}
     onTeamIdChanged:{if(!teamId && workMode===3)workMode=0;Qt.callLater(refresh)}
-    onTaskIdChanged:{selectedFile=0;section=0;visitedMask=visible?1:0;details=({});Qt.callLater(readDetails)}
+    onTaskIdChanged:{employeeReading.reading=false;selectedFile=0;section=0;visitedMask=visible?1:0;details=({});Qt.callLater(readDetails)}
     onVisibleChanged:if(visible){visitedMask|=1<<section;Qt.callLater(refresh)}
     Connections {target:root.controller.teamRuntime;function onChanged(){if(root.visible){Qt.callLater(root.refresh);employeeTree.refreshExpanded()}}}
     Timer {interval:2000;repeat:true;running:root.visible && [1,2,3].includes(root.record.state);onTriggered:root.readDetails()}
@@ -409,8 +409,10 @@ Control {
                 Rectangle {visible:root.workMode===1;Layout.fillWidth:true;implicitHeight:1;color:Design.Theme.border}
                 Label {visible:root.workMode===1 && !!root.employee.id && !root.tasks.length;Layout.fillWidth:true;text:Design.UiText.get("暂无工作记录");color:Design.Theme.secondary}
                 Label {visible:root.workMode===1 && !!root.record.id && root.section===0;Layout.fillWidth:true;text:(root.record.state>=4?Design.UiText.get("最近工作")+" · ":"")+Design.UiText.get(root.record.rework===1?"需返工":["待开始","排队中","正在启动","执行中","已完成","失败","已取消","结果待核对","已阻塞"][root.record.state] || "");color:[5,7,8].includes(root.record.state)?Design.Theme.danger:Design.Theme.secondary}
-                Item {
+                Design.ConversationReadingArea {
+                    id: employeeReading
                     visible:root.workMode===1
+                    onVisibleChanged: if (!visible) reading = false
                     // 阅读区沿用会话留白，避免文档和空状态紧贴分隔线。
                     Layout.leftMargin:16;Layout.rightMargin:16;Layout.topMargin:12;Layout.bottomMargin:16
                     Layout.fillWidth:true;Layout.fillHeight:true
@@ -429,7 +431,7 @@ Control {
                                         }
                                     }
                                     Label {visible:!!root.details.document?.source || !!root.details.files?.length;text:Design.UiText.get("任务成果");color:Design.Theme.secondary;font.pixelSize:12}
-                                    DeliverableLink {visible:!!root.details.document?.source;Layout.fillWidth:true;text:root.details.document?.title || Design.UiText.get("阅读成果");onClicked:documentView.open()}
+                                    DeliverableLink {visible:!!root.details.document?.source;Layout.fillWidth:true;text:root.details.document?.title || Design.UiText.get("阅读成果");onClicked:employeeReading.reading = true}
                                     Repeater {
                                         model:root.details.files || []
                                         delegate:DeliverableLink {
@@ -457,9 +459,32 @@ Control {
                         anchors.fill:parent;asynchronous:true;active:(root.visitedMask&8)!==0;visible:root.section===3
                         sourceComponent:Component {Design.NodeDiscussionPane {controller:root.controller;memberId:root.memberId;taskId:root.taskId;details:root.details;section:1;compact:false;onExecutionRequested:{if(root.details.session){root.openTaskConversation()}}}}
                     }
-                    Design.ContentTransitionLoader {
-                        anchors.fill:parent;asynchronous:true;active:(root.visitedMask&16)!==0;visible:root.section===4
-                        sourceComponent:Component {Design.EmployeeDocumentReader {controller:root.controller;memberId:root.memberId;sourceTaskId:root.taskId;canQuote:root.controller.projects.writable && !!root.details.session;onQuoteRequested:(reference,task,digest)=>root.appendDocumentReference(reference,task,digest);onExecutionRequested:task=>{root.taskId=task;root.section=0}}}
+                    reader: Loader {
+                        anchors.fill: parent
+                        active: employeeReading.reading
+                        sourceComponent: Pane {
+                            padding: 24
+                            background: Rectangle { color: Design.Theme.sidebar }
+                            contentItem: Design.EmployeeDocumentReader {
+                                controller: root.controller
+                                memberId: root.memberId
+                                id: employeeReader
+                                sourceTaskId: root.taskId
+                                validateAction: (task, digest) => employeeReader.accessCurrent()
+                                Timer {
+                                    interval: 2000; repeat: true; running: employeeReader.visible
+                                    onTriggered: if (!employeeReader.accessCurrent()) employeeReading.reading = false
+                                }
+                                canQuote: root.controller.projects.writable && !!root.details.session
+                                canResize: employeeReading.canResize
+                                expanded: employeeReading.expanded
+                                closable: true
+                                onCloseRequested: employeeReading.reading = false
+                                onResizeRequested: employeeReading.expanded = !employeeReading.expanded
+                                onQuoteRequested: (reference, task, digest) => root.appendDocumentReference(reference, task, digest)
+                                onExecutionRequested: task => { employeeReading.reading = false; root.taskId = task; root.section = 0 }
+                            }
+                        }
                     }
                 }
             }
@@ -469,13 +494,8 @@ Control {
         id:employeeMenu
         Design.ContextMenuItem {text:Design.UiText.get("发起人工参与");enabled:!!root.taskId && [3,4].includes(root.record.state);onTriggered:informationDialog.open()}
         Design.ContextMenuItem {text:Design.UiText.get("工作历史");onTriggered:root.section=1}
-        Design.ContextMenuItem {text:Design.UiText.get("阅读成果");enabled:!!root.details.document?.id;onTriggered:documentView.open()}
+        Design.ContextMenuItem {text:Design.UiText.get("阅读成果");enabled:!!root.details.document?.id;onTriggered:employeeReading.reading = true}
         Design.ContextMenuItem {text:Design.UiText.get("完整会话");enabled:!!root.details.session;onTriggered:{root.openTaskConversation()}}
-    }
-    Design.WorkbenchDialog {
-        id:documentView;title:root.details.document?.title || Design.UiText.get("节点文档");sizeClass:Design.WorkbenchDialog.Tool;anchors.centerIn:Overlay.overlay
-        contentItem:Design.EmployeeDocumentReader {controller:root.controller;memberId:root.memberId;sourceTaskId:root.taskId;canQuote:root.controller.projects.writable && !!root.details.session;onQuoteRequested:(reference,task,digest)=>root.appendDocumentReference(reference,task,digest);onExecutionRequested:task=>{root.taskId=task;root.section=0;documentView.close()}}
-        footer:Design.WorkbenchDialogActions {primaryText:Design.UiText.get("完成");onPrimaryRequested:documentView.close();onCancelled:documentView.close()}
     }
     Design.InformationRequestDialog {
         id:informationDialog;controller:root.controller;task:root.details.task || ({})

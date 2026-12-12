@@ -11,6 +11,7 @@ ColumnLayout {
     required property var controller
     required property var request
     property string failure:""
+    signal reportRequested()
     signal commentPrepared()
     property bool useConversationNavigation: false
     signal conversationRequested(string workflow)
@@ -62,7 +63,7 @@ ColumnLayout {
         text:Design.UiText.get("整体验收报告")
         caption:Design.UiText.get("本轮验收资料")
         enabled:!!root.request.report
-        onClicked: report.show(false)
+        onClicked: root.reportRequested()
     }
     Label {
         visible: root.useConversationNavigation && !root.controller.messages.hasOlder
@@ -85,5 +86,4 @@ ColumnLayout {
     }
     Label {visible:!!root.failure;Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.error(root.failure);color:Design.Theme.warning}
     Design.TeamWorkflowDetails {id:execution;runtime:root.controller.teamRuntime}
-    Design.AcceptanceReadingDialog { id: report; controller: root.controller; request: root.request }
 }

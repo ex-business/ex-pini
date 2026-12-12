@@ -11,9 +11,6 @@ Control {
     property string requirementId:""
     property string projectId:""
     property bool readingDocument: false
-    property bool expandedDocument: false
-    readonly property bool documentOnly: readingDocument && (expandedDocument || width < 1000)
-    onReadingDocumentChanged: if (!readingDocument) expandedDocument = false
     onRequirementIdChanged: {
         readingDocument = false
         explanation.checked = false
@@ -53,16 +50,15 @@ Control {
             onContextRequested: conversationLayout.toggle()
             onActionsRequested: anchor => requirementMenu.popup(anchor, 0, anchor.height)
         }
-        Item {
+        Design.ConversationReadingArea {
             id: readingArea
+            reading: root.readingDocument
             Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumWidth: 0
         // 阅读面板与会话各保留一个实例；展开和缩窄只调整可见区域，避免销毁草稿及批注。
         Design.ConversationSplitView {
             id:conversationLayout
             contextEnabled: !root.readingDocument
-            visible: !root.documentOnly
-            width: Math.max(0, readingArea.width - (root.readingDocument && !root.documentOnly ? 424 : 0))
-            height: readingArea.height
+            anchors.fill: parent
             Design.ConfigurationConversationPane {
                 id:conversation
                 anchors.fill:parent;anchors.margins:24
@@ -153,14 +149,11 @@ Control {
                 }
             }
         }
-        Design.RequirementDocumentReader {
-            visible: root.readingDocument
-            x: root.documentOnly ? 0 : readingArea.width - width
-            width: root.documentOnly ? readingArea.width : 424
-            height: readingArea.height
-            expanded: root.expandedDocument
-            canResize: root.width >= 1000
-            onResizeRequested: root.expandedDocument = !root.expandedDocument
+        reader: Design.RequirementDocumentReader {
+            anchors.fill: parent
+            expanded: readingArea.expanded
+            canResize: readingArea.canResize
+            onResizeRequested: readingArea.expanded = !readingArea.expanded
             controller: root.controller; record: root.record
             canQuote: !!conversation.sessionId && root.controller.currentSessionId === conversation.sessionId
                       && conversation.inputReady && root.controller.projects.writable

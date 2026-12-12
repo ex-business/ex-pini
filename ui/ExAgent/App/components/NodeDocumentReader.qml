@@ -18,6 +18,30 @@ Item {
     property string memberId: ""
     property var versions: []
     property bool canQuote: false
+    property string readerTitle: Design.UiText.get("节点成果")
+    property bool closable: false
+    property bool canResize: false
+    property bool expanded: false
+    property var validateAction: null
+    signal closeRequested()
+    signal resizeRequested()
+    readonly property int versionIndex: versions.findIndex(v => v.id === taskId)
+    readonly property string versionName: versionIndex >= 0 ? "v" + versions[versionIndex].revision : ""
+    property var noteDrafts: ({})
+    property string editedKey: ""
+    // 批注草稿按任务及原始内容指纹保存，版本号仅用于显示，不能用于判定归属。
+    function restoreNote() {
+        if (!comment || !quote || editedKey === documentKey) return
+        if (editedKey) noteDrafts[editedKey] = {text: comment.text, quote: quote.text, request: noteRequestId}
+        editedKey = documentKey
+        const saved = noteDrafts[editedKey] || {}
+        comment.text = saved.text || ""
+        quote.text = saved.quote || ""
+        noteRequestId = saved.request || ""
+    }
+    function permitted() {
+        return !!document.digest && document.id === taskId && (!validateAction || validateAction(taskId, document.digest))
+    }
     property bool contentsOpen: false
     property string noteRequestId: ""
     property var pendingHeading: null
@@ -26,7 +50,7 @@ Item {
     signal versionRequested(string task)
     signal quoteRequested(string reference, string task, string digest)
     function referenceText() {
-        return (document.title || "") + " · " + taskId + " · " + (document.digest || "").slice(0, 12)
+        return [document.title || readerTitle, versionName, taskId, (document.digest || "").slice(0, 12)].filter(Boolean).join(" · ")
             + "\n" + prose.selectedText.replace(/\r\n?/g,"\n").split("\n").map(line=>"> "+line).join("\n")
     }
     function locate(item, offset = 0) {
@@ -34,7 +58,12 @@ Item {
     }
     function openHeading(name) {pendingHeading={key:documentKey,name:name,attempts:0};headingNavigation.restart()}
     function cancelNavigation(){pendingHeading=null;headingNavigation.stop()}
-    onDocumentKeyChanged: {cancelNavigation();noteRequestId="";Qt.callLater(()=>{prose.clearSelection();if(viewport)viewport.contentY=0})}
+    onDocumentKeyChanged: {
+        cancelNavigation()
+        restoreNote()
+        Qt.callLater(() => { prose.clearSelection(); if(viewport)viewport.contentY=0 })
+    }
+    Component.onCompleted: restoreNote()
     onVisibleChanged: if(!visible)cancelNavigation()
     Timer {
         id:headingNavigation;interval:16;repeat:true
@@ -56,41 +85,69 @@ Item {
     readonly property string displaySource: raw ? (document.source || "") : Presentation.format(document.source || "", text => Design.UiText.get(text))
     signal executionRequested(string task)
     signal refreshRequested()
-    onTaskIdChanged: {raw=false;filesExpanded=false;notesExpanded=false;if(quote)quote.clear();if(comment)comment.text="";failure=""}
+    onTaskIdChanged: {raw=false;filesExpanded=false;notesExpanded=false;failure=""}
     Connections {target: dialog.controller.teamRuntime; function onChanged(){ if(dialog.visible)dialog.refreshRequested() }}
     ColumnLayout {
         anchors.fill:parent;spacing:12
-        RowLayout {
-            Layout.fillWidth:true;spacing:8
-            Label {Layout.fillWidth:true;text:Design.UiText.get("节点成果");color:Design.Theme.text;font.pixelSize:14;font.weight:Font.Medium}
-            Design.IconButton {iconName:"copy";tooltip:Design.UiText.get("复制文档");onClicked:dialog.controller.copyText(dialog.document.source || "")}
-            Design.IconButton {id:options;iconName:"dots";tooltip:Design.UiText.get("文档操作");onClicked:documentMenu.popup(options,0,options.height)}
-        }
-        Flow {
-            Layout.fillWidth:true;spacing:8
-            Design.DialogSelect {
-                id:versionSelector;width:88;visible:dialog.versions.length>0
-                model:dialog.versions.map(v=>"v"+v.revision)
-                currentIndex:Math.max(0,dialog.versions.findIndex(v=>v.id===dialog.taskId))
-                onModelChanged:Qt.callLater(()=>{versionSelector.currentIndex=Qt.binding(()=>Math.max(0,dialog.versions.findIndex(v=>v.id===dialog.taskId)))})
-                Accessible.name:Design.UiText.get("执行轮次")
-                onActivated:index=>dialog.versionRequested(dialog.versions[index].id)
+        Design.DocumentReaderToolbar {
+            Layout.fillWidth: true
+            title: dialog.readerTitle
+            versions: dialog.versions
+            versionLabel: Design.UiText.get("执行轮次")
+            versionIndex: dialog.versionIndex
+            noteCount: (dialog.document.annotations || []).length
+            expanded: dialog.expanded
+            canResize: dialog.canResize
+            closable: dialog.closable
+            copyEnabled: !!dialog.document.digest
+            hasOptions: true
+            contentsEnabled: !dialog.raw
+            contentsOpen: dialog.contentsOpen && !dialog.raw
+            notesOpen: dialog.notesExpanded
+            notesEnabled: !dialog.document.readOnly && !!dialog.document.digest
+            onCopyRequested: { if (dialog.permitted()) dialog.controller.copyText(dialog.document.source || "") }
+            onOptionsRequested: anchor => documentMenu.popup(anchor, 0, anchor.height)
+            onCloseRequested: dialog.closeRequested()
+            onResizeRequested: dialog.resizeRequested()
+            onVersionRequested: index => dialog.versionRequested(dialog.versions[index].id)
+            onContentsRequested: dialog.contentsOpen = !dialog.contentsOpen
+            onNotesRequested: {
+                dialog.notesExpanded = !dialog.notesExpanded
+                if (dialog.notesExpanded) {
+                    if (prose.selectedText && !dialog.raw) {
+                        const generated = Presentation.generatedLabel(dialog.document.source, prose.selectedText, key => Design.UiText.get(key))
+                        quote.text = !generated && prose.selectedText.length <= 1000 ? prose.selectedText : ""
+                        dialog.failure = generated ? Design.UiText.get("排版标签不属于原文，可直接写批注或重新选择正文。")
+                            : quote.text ? "" : Design.UiText.get("引用内容不能超过 1000 字，请缩小选区后重试。")
+                    }
+                    Qt.callLater(() => dialog.locate(notes))
+                }
             }
-            Design.DialogAction {text:Design.UiText.get("目录");enabled:!dialog.raw;onClicked:dialog.contentsOpen=!dialog.contentsOpen}
-            Design.DialogAction {
-                text:Design.UiText.format("批注 %1",[(dialog.document.annotations || []).length])
-                onClicked:{dialog.notesExpanded=!dialog.notesExpanded;if(dialog.notesExpanded){if(prose.selectedText)quote.text=prose.selectedText.slice(0,1000);Qt.callLater(()=>dialog.locate(notes))}}
-            }
-            Design.DialogAction {visible:dialog.showFiles;text:Design.UiText.format("交付文件 %1",[(dialog.document.outputs?.items || []).length]);onClicked:{dialog.filesExpanded=!dialog.filesExpanded;if(dialog.filesExpanded)Qt.callLater(()=>dialog.locate(files))}}
         }
         Label {visible:!!dialog.failure && !dialog.notesExpanded;Layout.fillWidth:true;text:Design.UiText.error(dialog.failure);color:Design.Theme.warning;wrapMode:Text.Wrap}
-        Design.RequirementDocumentContents {visible:dialog.contentsOpen && !dialog.raw;Layout.fillWidth:true;entries:prose.headings;onHeadingRequested:entry=>dialog.openHeading(entry.name)}
+        Design.RequirementDocumentContents {visible:dialog.contentsOpen && !dialog.raw;Layout.fillWidth:true;entries: prose.headings.length ? prose.headings : [{title: dialog.document.title || dialog.readerTitle, level: 0, name: null}]
+            onHeadingRequested: entry => { if (entry.name === null) dialog.locate(prose); else dialog.openHeading(entry.name) }}
         Rectangle {Layout.fillWidth:true;implicitHeight:1;color:Design.Theme.border}
         ScrollView {
             id:body;Layout.fillWidth:true;Layout.fillHeight:true;contentWidth:availableWidth;clip:true
             WheelHandler {target:null;onWheel:event=>{dialog.cancelNavigation();event.accepted=false}}
             ColumnLayout {
                 id:documentBody;width:Math.min(body.availableWidth,1156);spacing:12
+            Label {
+                Layout.fillWidth: true
+                visible: !!dialog.document.title && !!dialog.document.digest
+                text: dialog.document.title || ""; textFormat: Text.PlainText
+                font.pixelSize: 18; font.weight: Font.DemiBold; wrapMode: Text.Wrap
+                color: Design.Theme.text
+            }
+            Design.DialogAction {
+                visible: dialog.showFiles && !!dialog.document.outputs?.items?.length
+                text: Design.UiText.format("交付文件 %1", [(dialog.document.outputs?.items || []).length])
+                onClicked: {
+                    dialog.filesExpanded = !dialog.filesExpanded
+                    if (dialog.filesExpanded) Qt.callLater(() => dialog.locate(files))
+                }
+            }
             Design.ProjectTaskResult { id:prose;onHeadingRequested:name=>dialog.openHeading(name); visible: !dialog.raw; Layout.fillWidth: true;controller: dialog.controller;identity: dialog.taskId + ":" + dialog.document.digest + ":" + dialog.raw;source: dialog.displaySource }
             TextArea {
                 visible: dialog.raw; Layout.fillWidth: true; readOnly: true; selectByMouse: true
@@ -107,6 +164,7 @@ Item {
                     required property var modelData
                     quiet:true; text: Design.UiText.get(modelData.title) + " · " + modelData.file
                     onClicked: {
+                        if (!dialog.permitted()) return
                         if (dialog.fileHandler) dialog.fileHandler(modelData)
                         else Qt.openUrlExternally(modelData.url)
                     }
@@ -132,9 +190,10 @@ Item {
             Design.DialogInput { id: quote;onTextChanged:dialog.noteRequestId="";Layout.fillWidth: true;maximumLength: 1000;placeholderText: Design.UiText.get("引用原文（可选，粘贴需要批注的片段）");Accessible.name: placeholderText }
             Design.DialogTextArea { id: comment;onTextChanged:dialog.noteRequestId="";Layout.fillWidth: true;Layout.preferredHeight: 100;placeholderText: Design.UiText.get("批注内容"); Accessible.name: Design.UiText.get("批注内容") }
             Design.DialogAction {
-                text: Design.UiText.get("添加批注");enabled: !!comment.text.trim() && comment.text.length<=2000 && dialog.controller.teamRuntime.writable && (!!dialog.releaseId || !!dialog.memberId) && !dialog.document.annotationError
+                text: Design.UiText.get("添加批注");enabled: !!dialog.document.digest && !!comment.text.trim() && comment.text.length<=2000 && dialog.controller.teamRuntime.writable && (!!dialog.releaseId || !!dialog.memberId) && !dialog.document.annotationError
                 onClicked: {
                     // 同一请求重试保留标识；批注只写冻结成果，不触发执行或审批。
+                    if (!dialog.permitted()) return
                     if(!dialog.noteRequestId)dialog.noteRequestId=dialog.controller.teamRuntime.newRequirementNoteRequestId()
                     const record={task:dialog.taskId,digest:dialog.document.digest,quote:quote.text,text:comment.text.trim()}
                     const ok=dialog.memberId
@@ -151,8 +210,9 @@ Item {
     }
         RowLayout {
             Layout.fillWidth:true
+            visible: !dialog.document.readOnly
             Label {Layout.fillWidth:true;text:Design.UiText.get("选中文字后引用到会话，不会自动发送。");color:Design.Theme.secondary;font.pixelSize:12;wrapMode:Text.Wrap}
-            Design.DialogAction {text:Design.UiText.get("引用文字到会话");enabled:dialog.canQuote && (!dialog.memberId || dialog.document.canQuote===true) && !dialog.raw && !!prose.selectedText.trim();onClicked:dialog.quoteRequested(dialog.referenceText(),dialog.taskId,dialog.document.digest)}
+            Design.DialogAction {text:Design.UiText.get("引用文字到会话");enabled:dialog.canQuote && (!dialog.memberId || dialog.document.canQuote===true) && !dialog.raw && !!prose.selectedText.trim();onClicked: { if (dialog.permitted()) dialog.quoteRequested(dialog.referenceText(),dialog.taskId,dialog.document.digest) }}
         }
     }
     Design.ContextMenu {

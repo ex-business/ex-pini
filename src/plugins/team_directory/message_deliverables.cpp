@@ -1,5 +1,7 @@
 #include "runtime_helpers.h"
 #include "orchestration/node_outputs.h"
+#include "orchestration/human_participation.h"
+#include <QMap>
 #include <QFile>
 #include <QFileInfo>
 #include <QUrl>
@@ -171,6 +173,59 @@ QVariantMap TeamRuntime::verifiedTaskFile(const QString &message, const QString 
         if (entry.toMap()["id"].toString() == version) allowed = true;
     if (!allowed) return {};
     return verifiedOutput(m_data, version, digest, file, sha256);
+}
+
+// 历史版本的来源授权不能代替当前会话授权。引用时用收件任务的任职复核写入及跨工作区读取能力。
+bool TeamRuntime::canQuoteDocument(const QString &target, const QString &version) {
+    if (target.isEmpty() || version.isEmpty() || m_host.chat.previewMode() || !writable()) return false;
+    const auto receiver = runtime_detail::find(m_data, "tasks", target);
+    const auto source = runtime_detail::find(m_data, "tasks", version);
+    const auto binding = runtime_detail::find(m_data, "bindings", receiver["binding"].toString());
+    const auto project = m_host.chat.currentProjectId();
+    const auto workspace = m_host.chat.currentWorkspaceId();
+    const auto session = m_host.chat.currentSessionId();
+    if (session.isEmpty() || binding["state"] != 1 || binding["project"] != project ||
+        binding["workspace"] != workspace || receiver["project"] != project ||
+        receiver["workspace"] != workspace || source["project"] != project) return false;
+    if (binding["session"] != session) {
+        const auto request = participationContext(session);
+        if (request["kind"].toInt() != 2 || request["task"].toString() != target) return false;
+    }
+    const auto member = receiver["executionSnapshot"].toObject()["member"].toString();
+    const auto allows = [&](const QString &scope, const QString &capability) {
+        LocalAssignmentContext access;
+        QString error;
+        return context(binding["assignment"].toString(), binding["grant"].toString(), scope,
+                       capability, &access, &error) && access.projectId == project && access.execution.memberId == member;
+    };
+    return !member.isEmpty() && allows(workspace, "conversation.read") && allows(workspace, "conversation.send")
+        && allows(workspace, "artifact.read") && allows(source["workspace"].toString(), "artifact.read");
+}
+
+// 报告版本按验收轮次排序。仅保留同一流程、同一任职员工且原始请求仍可读取的版本。
+// 不为查看历史创建参与会话，也不改变当前审批请求和交付文件清单。
+QVariantList TeamRuntime::acceptanceReportVersions(const QString &request) {
+    if (request.isEmpty() || m_host.chat.previewMode()) return {};
+    const auto current = participationContext(m_host.chat.currentSessionId());
+    const auto member = current["reportMember"].toString();
+    if (current["id"] != request || current["kind"].toInt() != 2 || member.isEmpty()) return {};
+    QMap<int, QVariantMap> rounds;
+    for (const auto &value : m_data["participations"].toArray()) {
+        const auto candidate = value.toObject();
+        if (candidate["kind"] != 2 || candidate["flow"].toString() != current["flow"].toString()
+            || candidate["revision"].toInt() != current["revision"].toInt()) continue;
+        const auto task = runtime_detail::find(m_data, "tasks", candidate["task"].toString());
+        if (task["state"] != int(TeamTaskState::Complete) || task["project"].toString() != m_host.chat.currentProjectId()
+            || candidate["source"] != orchestration::participationSourceDigest(task)) continue;
+        const auto checked = candidate["id"] == request ? current : participationDetails(candidate);
+        const int round = checked["round"].toInt();
+        if (round < 1 || checked["reportMember"] != member || rounds.contains(round)) continue;
+        rounds.insert(round, {{"id", checked["task"]}, {"revision", round}, {"digest", checked["reportDigest"]}});
+    }
+    if (rounds.value(current["round"].toInt())["id"] != current["task"]) return {};
+    QVariantList versions;
+    for (const auto &row : rounds) versions.append(row);
+    return versions;
 }
 
 // 只在打开文件索引时读取本轮清单，不在每次输入和消息重排时扫描磁盘。

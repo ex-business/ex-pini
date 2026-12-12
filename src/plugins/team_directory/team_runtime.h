@@ -69,6 +69,8 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE QVariantMap employeeTasks(const QString &member,const QString &project = {},const QString &before = {});
     Q_INVOKABLE bool annotateEmployeeDocument(const QString &member, const QVariantMap &record);
     Q_INVOKABLE QVariantMap taskMessageIndex();
+    Q_INVOKABLE bool canQuoteDocument(const QString &target, const QString &version);
+    Q_INVOKABLE QVariantList acceptanceReportVersions(const QString &request);
     Q_INVOKABLE QVariantList acceptanceFiles(const QString &request);
     Q_INVOKABLE QVariantMap verifiedAcceptanceFile(const QString &request, const QVariantMap &entry);
     Q_INVOKABLE bool taskMessageAccessCurrent(int directoryRevision);
@@ -148,6 +150,7 @@ class TeamRuntime final : public QObject {
     QString ensureGraphParticipation(const QString &run,const QString &token,const QString &binding);
     void reconcileHumanParticipation();
     QVariantMap openParticipationRequest(const QString &task,const QString &request);
+    QVariantMap participationDetails(const QJsonObject &request);
     bool participationReadable(const QJsonObject &request,QString *error);
     bool applyWorkflowGraphAction(QJsonObject &root,const QString &id,int operation,const QString &token,QString *error);
     bool applyRequirementFlowAction(QJsonObject &root,const QString &id,int operation,QString *error);

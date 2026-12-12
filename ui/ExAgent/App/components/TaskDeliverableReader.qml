@@ -4,72 +4,113 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.App as Design
 
-// 消息定位到当时的执行，不跟随员工最近打开的版本。预览使用独立只读工作区。
-Design.WorkbenchDialog {
-    id: dialog
+// 文档、索引和文件预览共用同一阅读面板。文件返回后保留版本、目录、批注与滚动位置。
+Pane {
+    id: root
     required property var controller
     required property var entry
+    required property bool inputReady
+    required property bool expanded
+    required property bool canResize
+    readonly property var runtime: controller.teamRuntime
+    readonly property bool listing: !!entry.listing
     property var preview: null
     property string fileError: ""
-    modal: true
-    centered: true
-    parent: Overlay.overlay
-    sizeClass: Design.WorkbenchDialog.Tool
-    title: [entry.employee, entry.title || entry.label, Design.UiText.get("任务成果")].filter(Boolean).join(" · ")
-    // 切到历史版本后，原消息的授权仍有效也不能替代所选轮次的授权。
-    function versionAccessible() {
-        if (reader.taskId === entry.task) return true
-        return controller.teamRuntime.employeeDocumentVersions(entry.member, entry.task)
-            .some(version => version.id === reader.taskId)
+    signal closeRequested()
+    signal resizeRequested()
+    signal referenceRequested(string reference)
+    padding: preview ? 12 : 24
+    background: Rectangle {
+        color: Design.Theme.sidebar
+        Rectangle { width: 1; height: parent.height; color: Design.Theme.border }
+    }
+    function accessCurrent() {
+        // 文件预览会隐藏正文，但不能停止检查原版本。索引从当前验收请求复核全部来源。
+        return listing || reader.accessCurrent()
+    }
+    function validate(task, digest, quoting) {
+        if (!visible || controller.previewMode || controller.currentSessionId !== entry.session
+                || !runtime.taskMessageAccessCurrent(entry.directoryRevision)) return false
+        if (reader.legacyReport) return !quoting && !!reader.legacySource()
+        if (!entry.request) {
+            const source = runtime.taskMessageIndex()[entry.message]
+            if (!source || source.task !== entry.task || source.run !== entry.run || source.digest !== entry.digest
+                    || source.member !== entry.member || source.session !== entry.session) return false
+        }
+        // 打开历史后仍须分别核对消息和所选版本。引用只写入当前会话草稿，不切换或提交审批。
+        const version = reader.availableVersions().find(v => v.id === task)
+        if (!version || (version.digest && version.digest !== digest)) return false
+        const fresh = runtime.employeeTaskDetails(entry.member, task, "")
+        return fresh.document?.digest === digest && (!quoting || (fresh.document.canQuote === true
+            && runtime.canQuoteDocument(entry.task, task)))
     }
     function showFile(item) {
-        const verified = controller.teamRuntime.verifiedTaskFile(entry.message, reader.taskId,
-                                                                reader.document.digest, item.file, item.sha256)
-        fileError = verified.file ? "" : Design.UiText.get("文件已变化或不可读取，请重新打开成果。")
-        preview = verified.file ? verified : null
-    }
-    function back() {
-        if (preview) {
-            preview = null
-            reader.refresh()
-        } else close()
+        const target = listing ? runtime.verifiedAcceptanceFile(entry.request, item)
+            : runtime.verifiedTaskFile(entry.message, reader.taskId, reader.document.digest, item.file, item.sha256)
+        fileError = target.file ? "" : Design.UiText.get("文件已变化或不可读取，请重新打开成果。")
+        preview = target.file ? target : null
     }
     contentItem: ColumnLayout {
         spacing: 8
         Label {
             Layout.fillWidth: true
             visible: !!text
-            text: dialog.fileError || (!dialog.preview && reader.document.digest && !reader.document.outputs?.items?.length
-                  ? Design.UiText.get("此节点尚无交付文件") : "")
-            wrapMode: Text.Wrap
+            text: root.fileError
             color: Design.Theme.warning
+            wrapMode: Text.Wrap
         }
         Design.EmployeeDocumentReader {
             id: reader
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            visible: !dialog.preview
-            controller: dialog.controller
-            memberId: dialog.entry.member || ""
-            sourceTaskId: dialog.entry.task || ""
+            Layout.fillWidth: true; Layout.fillHeight: true
+            visible: !root.listing && !root.preview
+            controller: root.controller
+            memberId: root.entry.member || ""
+            sourceTaskId: root.entry.task || ""
+            sourceDigest: root.entry.digest || ""
+            acceptanceId: root.entry.request || ""
+            readerTitle: root.entry.request ? Design.UiText.get("整体验收报告")
+                         : [root.entry.employee, Design.UiText.get("任务成果")].filter(Boolean).join(" · ")
+            closable: true
+            canResize: root.canResize
+            expanded: root.expanded
             showExecution: false
-            fileHandler: item => dialog.showFile(item)
-            onDocumentKeyChanged: dialog.fileError = ""
+            showFiles: !root.entry.request
+            canQuote: root.inputReady && root.controller.projects.writable && root.controller.currentSessionId === root.entry.session
+                && !!document.digest && root.runtime.canQuoteDocument(root.entry.task, taskId)
+            validateAction: (task, digest) => root.validate(task, digest, false)
+            fileHandler: item => root.showFile(item)
+            onDocumentKeyChanged: root.fileError = ""
+            onCloseRequested: root.closeRequested()
+            onResizeRequested: root.resizeRequested()
+            onQuoteRequested: (reference, task, digest) => {
+                if (root.validate(task, digest, true)) root.referenceRequested(reference)
+            }
         }
         Loader {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            active: !!dialog.preview
+            Layout.fillWidth: true; Layout.fillHeight: true
+            active: root.listing
+            visible: active && !root.preview
+            sourceComponent: Design.AcceptanceFileIndex {
+                controller: root.controller
+                entry: root.entry
+                onFileRequested: item => root.showFile(item)
+                onCloseRequested: root.closeRequested()
+            }
+        }
+        Loader {
+            Layout.fillWidth: true; Layout.fillHeight: true
+            active: !!root.preview
             visible: active
             sourceComponent: Design.TaskFilePreview {
-                controller: dialog.controller
-                target: dialog.preview || ({})
+                controller: root.controller
+                target: root.preview || ({})
             }
         }
         Design.DialogAction {
+            visible: !!root.preview
             Layout.alignment: Qt.AlignRight
-            text: Design.UiText.get(dialog.preview ? "返回文档" : "返回会话")
-            onClicked: dialog.back()
+            text: Design.UiText.get(root.listing ? "返回文件索引" : "返回文档")
+            onClicked: root.preview = null
         }
     }
 }

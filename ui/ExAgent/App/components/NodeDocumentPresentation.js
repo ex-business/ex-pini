@@ -48,3 +48,26 @@ function format(source, tr) {
     }
     return "```json\n" + literalJson(source) + "\n```";
 }
+
+// 排版生成的标题、编号和状态不是原文。跨段选区也要提示，原文合法性仍由存储层核对。
+function generatedLabel(source, selection, tr) {
+    let value
+    try { value = JSON.parse(source) } catch (e) { return false }
+    const text = selection.trim()
+    if (!text || value?.version !== 1 || source.includes(text)) return false
+    const labels = []
+    if (Array.isArray(value.tasks) && value.tasks.length <= 12) {
+        if (format(source, tr).startsWith("```json")) return false
+        value.tasks.forEach((task, index) => {
+            labels.push((index + 1) + ". " + task.title.replace(/[\r\n]/g, " "),
+                        tr("任务标识") + "：" + task.key,
+                        tr("前置任务") + "：" + (task.dependencies.length ? task.dependencies.join(", ") : tr("无")))
+        })
+        labels.push(tr("任务标识"), tr("前置任务"))
+    } else if (typeof value.summary === "string" && [1,2].includes(value.decision)) {
+        if (value.summary.includes(text)) return false
+        labels.push(tr("正文"), tr("结论"), tr(value.decision === 1 ? "通过" : "需返工"))
+        if (Number.isInteger(value.score)) labels.push(tr("评分") + "：" + value.score + " / 100")
+    }
+    return labels.some(label => label.includes(text) || text.includes(label))
+}

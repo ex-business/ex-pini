@@ -89,44 +89,32 @@ Pane {
     background: Rectangle { color: Design.Theme.sidebar; Rectangle { width: 1; height: parent.height; color: Design.Theme.border } }
     contentItem: ColumnLayout {
         spacing: 16
-        RowLayout {
+        Design.DocumentReaderToolbar {
             Layout.fillWidth: true
-            Label { Layout.fillWidth: true; text: Design.UiText.get("需求文档"); color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium }
-            Design.IconButton {
-                iconName: "copy"; tooltip: Design.UiText.get("复制文档")
-                enabled: !!root.shown.revision
-                onClicked: root.controller.copyText(root.shown.name + "\n\n" + root.shown.description + "\n\n" + Design.UiText.get("验收标准") + "\n\n" + root.shown.acceptance)
-            }
-            Design.DialogAction { quiet: true; text: Design.UiText.get("关闭"); onClicked: root.closeRequested() }
-        }
-        Flow {
-            Layout.fillWidth: true; spacing: 8
-            Design.DialogSelect {
-                id: versionSelector
-                width: 72
-                model: root.versions.map(v => "v" + v.revision)
-                currentIndex: Math.max(0, root.versions.findIndex(v => v.revision === root.shown.revision))
-                // 运行刷新重建选项时按修订号恢复，不能把历史阅读静默切回最新版本。
-                onModelChanged: Qt.callLater(() => { versionSelector.currentIndex = Qt.binding(() => Math.max(0, root.versions.findIndex(v => v.revision === root.shown.revision))) })
-                Accessible.name: Design.UiText.get("需求版本")
-                onActivated: index => root.selectedRevision = root.versions[index].revision
-            }
-            Design.DialogAction { text: Design.UiText.get("目录"); onClicked: root.contentsOpen = !root.contentsOpen }
-            Design.DialogAction {
-                text: Design.UiText.format("批注 %1", [(annotations.snapshot.notes || []).length])
-                onClicked: {
-                    root.notesOpen = !root.notesOpen
-                    if (root.notesOpen) {
-                        annotations.refresh(); annotations.capture(root.selectedQuote)
-                        Qt.callLater(() => root.locate(annotations))
-                    }
+            title: Design.UiText.get("需求文档")
+            versions: root.versions
+            versionLabel: Design.UiText.get("需求版本")
+            versionIndex: root.versions.findIndex(v => v.revision === root.shown.revision)
+            noteCount: (annotations.snapshot.notes || []).length
+            historical: root.historical
+            expanded: root.expanded
+            canResize: root.canResize
+            copyEnabled: !!root.shown.revision
+            contentsOpen: root.contentsOpen
+            notesOpen: root.notesOpen
+            onCopyRequested: root.controller.copyText(root.shown.name + "\n\n" + root.shown.description + "\n\n" + Design.UiText.get("验收标准") + "\n\n" + root.shown.acceptance)
+            onCloseRequested: root.closeRequested()
+            onResizeRequested: root.resizeRequested()
+            onVersionRequested: index => root.selectedRevision = root.versions[index].revision
+            onLatestRequested: root.selectedRevision = 0
+            onContentsRequested: root.contentsOpen = !root.contentsOpen
+            onNotesRequested: {
+                root.notesOpen = !root.notesOpen
+                if (root.notesOpen) {
+                    annotations.refresh()
+                    annotations.capture(root.selectedQuote)
+                    Qt.callLater(() => root.locate(annotations))
                 }
-            }
-            Design.DialogAction { visible: root.historical; text: Design.UiText.get("返回最新版"); onClicked: root.selectedRevision = 0 }
-            Design.DialogAction {
-                visible: root.canResize
-                text: Design.UiText.get(root.expanded ? "收起阅读" : "展开阅读")
-                onClicked: root.resizeRequested()
             }
         }
         Label { visible: root.historical; Layout.fillWidth: true; text: Design.UiText.get("历史版本只读，返回最新版后新建任务。"); wrapMode: Text.Wrap; color: Design.Theme.secondary; font.pixelSize: 12 }

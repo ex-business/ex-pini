@@ -162,8 +162,20 @@ bool TeamRuntime::annotateEmployeeDocument(const QString &member,const QVariantM
     }
     if(m_versionError.isEmpty()) {
         QTextDocument plain;plain.setMarkdown(source);
-        if(!input["quote"].toString().isEmpty() && !source.contains(input["quote"].toString()) && !plain.toPlainText().contains(input["quote"].toString()))
-            m_versionError=QStringLiteral("文档批注参数无效。");
+        const auto quote = input["quote"].toString();
+        if (!quote.isEmpty() && !source.contains(quote) && !plain.toPlainText().contains(quote)) {
+            // 结构化评审中的换行、引号会由 JSON 转义。只对原始协议解出的摘要再做一次原文核对。
+            QString error;
+            auto verdict = orchestration::requirementVerdict(source, false, &error);
+            if (verdict.isEmpty()) {
+                error.clear();
+                verdict = orchestration::requirementVerdict(source, true, &error);
+            }
+            const auto summary = verdict["summary"].toString();
+            plain.setMarkdown(summary);
+            if (!summary.contains(quote) && !plain.toPlainText().contains(quote))
+                m_versionError=QStringLiteral("文档批注参数无效。");
+        }
     }
     bool ok=false;
     if(m_versionError.isEmpty()) {

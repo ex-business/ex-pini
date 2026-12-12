@@ -1,18 +1,17 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import ExAgent.App as Design
 
 // 在会话层合并刷新，避免每条消息各自加载历史。阅读器不依赖会被回收的消息行。
 Item {
     id: links
     required property var controller
     property var index: ({})
-    property var opened: null
+    signal documentRequested(var entry)
     signal returned(string message)
+    signal userScrolled()
     property string session: ""
     property int revision: -1
     property bool monitorAccess: false
-    readonly property Design.TaskDeliverableReader reader: viewer.item as Design.TaskDeliverableReader
     function messageForTask(task) {
         refresh()
         return Object.keys(index).find(id => index[id].task === task) || ""
@@ -31,11 +30,19 @@ Item {
         revision = first ? next[first].directoryRevision : -1
         // 失权后仍需在当前会话发现权限恢复，普通聊天不启动探测。
         if (first) monitorAccess = true
-        if (opened && (!matches(opened) || (reader && !reader.versionAccessible()))) opened = null
     }
     function show(entry) {
         refresh()
-        if (matches(entry)) opened = entry
+        if (matches(entry)) documentRequested(entry)
+    }
+    function showAcceptance(request, files) {
+        if (!visible || controller.previewMode || !request.id) return
+        const source = controller.teamRuntime.participationContext(controller.currentSessionId)
+        if (source.kind !== 2 || source.id !== request.id || source.session !== controller.currentSessionId) return
+        documentRequested({ session: source.session, request: source.id, task: source.task,
+                            member: source.reportMember || "", employee: source.employee || "",
+                            digest: source.reportDigest, round: source.round, listing: files,
+                            directoryRevision: source.directoryRevision })
     }
     Component.onCompleted: Qt.callLater(refresh)
     onVisibleChanged: Qt.callLater(refresh)
@@ -54,7 +61,6 @@ Item {
         function onTeamRuntimeChanged() { Qt.callLater(links.refresh) }
         function onSessionChanged() {
             if (links.controller.previewMode || links.session !== links.controller.currentSessionId) {
-                links.opened = null
                 links.index = ({})
             }
             Qt.callLater(links.refresh)
@@ -67,20 +73,6 @@ Item {
         // 空闲时只检测权限目录变化，不周期性扫描全部消息或重算成果摘要。
         onTriggered: {
             if (links.revision < 0 || !links.controller.teamRuntime?.taskMessageAccessCurrent(links.revision)) links.refresh()
-            else if (links.reader && !links.reader.versionAccessible()) links.opened = null
         }
-    }
-    Loader {
-        id: viewer
-        active: !!links.opened
-        sourceComponent: Design.TaskDeliverableReader {
-            controller: links.controller
-            entry: links.opened || ({})
-            onClosed: {
-                if (links.opened && links.matches(links.opened)) links.returned(links.opened.message)
-                links.opened = null
-            }
-        }
-        onLoaded: (item as Design.TaskDeliverableReader).open()
     }
 }

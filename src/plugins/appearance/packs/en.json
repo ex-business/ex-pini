@@ -4,6 +4,8 @@
   "id": "en",
   "name": "English",
   "strings": {
+    "排版标签不属于原文，可直接写批注或重新选择正文。": "Display labels are not part of the source. Add a note without a quote or select the original text.",
+    "历史报告缺少员工信息，仅支持只读查看。": "No employee is recorded for this historical report. It is read-only.",
     "验收已完成": "Acceptance complete",
     "当前会话": "Current conversation",
     "测试通过": "Tests passed",

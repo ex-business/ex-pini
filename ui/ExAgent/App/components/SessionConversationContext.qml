@@ -37,6 +37,7 @@ ColumnLayout {
     readonly property bool available: request.kind === 2 || !!task.id
     readonly property string heading: request.kind === 2 ? Design.UiText.get("整体验收") : task.title || controller.sessionTitle
     signal requirementRequested(string project, string requirement)
+    signal reportRequested()
     signal commentPrepared()
     signal conversationRequested(string session, string task, var anchor)
     function selectTask(id) { selectedSessionId = controller.currentSessionId; selectedTaskId = id; refreshTask() }
@@ -145,6 +146,7 @@ ColumnLayout {
         request: root.request
         useConversationNavigation: true
         onConversationRequested: workflow => root.openConversation(workflow, "")
+        onReportRequested: root.reportRequested()
         onCommentPrepared: root.commentPrepared()
     }
 }

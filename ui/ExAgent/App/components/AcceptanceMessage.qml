@@ -10,6 +10,7 @@ ColumnLayout {
     id: root
     required property var controller
     required property var request
+    signal readingRequested(bool files)
     signal deliveryRequested(string workflow)
     readonly property var deliveries: request.deliveries || []
     readonly property string identity: request.id || ""
@@ -81,13 +82,12 @@ ColumnLayout {
         text: Design.UiText.get("整体验收报告")
         enabled: !!root.request.report
         subtitle: [Design.UiText.format("第 %1 轮", [root.request.round]), root.status].join(" · ")
-        onClicked: reader.show(false)
+        onClicked: root.readingRequested(false)
     }
     Design.ConversationDocumentCard {
         Layout.fillWidth: true
         text: Design.UiText.get("交付文件索引")
         subtitle: Design.UiText.get("文件、来源会话与固定版本")
-        onClicked: reader.show(true)
+        onClicked: root.readingRequested(true)
     }
-    Design.AcceptanceReadingDialog { id: reader; controller: root.controller; request: root.request }
 }
