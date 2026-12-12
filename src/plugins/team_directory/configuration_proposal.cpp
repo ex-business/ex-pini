@@ -260,7 +260,9 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
         keys.insert(it.key());
       for (auto it = record.begin(); it != record.end(); ++it)
         keys.insert(it.key());
-      for (const auto &key : keys)
+      auto orderedKeys = keys.values();
+      orderedKeys.sort();
+      for (const auto &key : orderedKeys)
         if (key != "id")
           difference(rows, record["name"].toString() + " · " + key, old[key],
                      record[key]);
@@ -319,7 +321,10 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
       nodeIds.insert(v.toObject()["id"].toString());
     for (const auto &v : graph["nodes"].toArray())
       nodeIds.insert(v.toObject()["id"].toString());
-    for (const auto &id : nodeIds) {
+    // 同一份草稿重启后仍按相同的节点与字段顺序展示，方便逐项复核。
+    auto orderedIds = nodeIds.values();
+    orderedIds.sort();
+    for (const auto &id : orderedIds) {
       const auto before = find(oldGraph, "nodes", id),
                  next = find(graph, "nodes", id);
       QSet<QString> keys;
@@ -327,7 +332,9 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
         keys.insert(it.key());
       for (auto it = next.begin(); it != next.end(); ++it)
         keys.insert(it.key());
-      for (const auto &key : keys)
+      auto orderedKeys = keys.values();
+      orderedKeys.sort();
+      for (const auto &key : orderedKeys)
         if (key != "id")
           difference(
               rows,
@@ -442,6 +449,8 @@ QVariantMap TeamRuntime::previewConfigurationProposal(const QString &session,
                              {"error", error}};
   QVariantMap out{{"state", plan["state"].toInt()},
                   {"scope", plan["scope"].toString()},
+                  // 版本取自消息快照，避免把后续编辑显示成本次应用的结果。
+                  {"revision", plan["revision"].toInt()},
                   {"name", plan["name"].toString()},
                   {"kind", plan["kind"].toInt()},
                   {"rows", plan["rows"].toArray().toVariantList()},
@@ -473,7 +482,10 @@ QVariantMap TeamRuntime::previewConfigurationProposal(const QString &session,
 }
 QVariantMap TeamRuntime::applyConfigurationProposal(const QString &token) {
   auto fail = [](const QString &error) {
-    return QVariantMap{{"error", error}};
+    // 来源消息被撤回时可能没有底层错误文本，仍必须让确认框明确显示失败。
+    return QVariantMap{{"error", error.isEmpty()
+                                    ? QStringLiteral("方案预览已失效，请重新预览后确认。")
+                                    : error}};
   };
   if (!m_configurationPreviews.contains(token))
     return fail(QStringLiteral("方案预览已失效，请重新预览后确认。"));

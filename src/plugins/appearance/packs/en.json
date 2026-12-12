@@ -4,6 +4,12 @@
   "id": "en",
   "name": "English",
   "strings": {
+    "配置版本": "Configuration version",
+    "变更前": "Before",
+    "变更后": "After",
+    "生效值": "Applied value",
+    "配置方案不可用": "Proposal unavailable",
+    "收起原文": "Hide source",
     "选择只填入草稿，也可以直接输入意见。": "Select an option to fill the draft, or type your own reply.",
     "参与事项暂不可读，请核对访问权限。": "Request unavailable. Check your access.",
     "验收资料不可读取，请核对工作区和访问权限。": "Acceptance materials are unavailable. Check the workspace and your access.",

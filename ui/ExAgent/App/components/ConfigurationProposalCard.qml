@@ -12,9 +12,28 @@ Pane {
     property string sessionId:controller.currentSessionId
     readonly property var runtime:controller.teamRuntime
     property var preview:({})
-    property bool expanded:false
+    property var pending: null
+    readonly property bool applied: preview.state === 1
+    readonly property bool triggerReceipt: applied && preview.kind === 6
+    readonly property bool compact: availableWidth < 560
+    readonly property string previousTitle: Design.UiText.get(applied ? "变更前" : "当前值")
+    readonly property string proposedTitle: Design.UiText.get(triggerReceipt ? "生效值" : applied ? "变更后" : "拟修改值")
+    // 回执描述该条消息产生的版本，后续编辑不会改变这段历史。
+    readonly property string version: preview.revision === undefined ? "" :
+        Design.UiText.get("配置版本") + " v" + preview.revision + (applied ? " → v" + (preview.revision + 1) : "")
+    readonly property string summary: [preview.scope, version].filter(v => !!v).join("  ·  ")
+    // 大流程先展示业务字段，纯坐标调整也必须有可读的预览。
+    readonly property var allRows: preview.rows || []
+    readonly property var mainRows: {
+        if (preview.kind !== 2) return allRows
+        const rows = allRows.filter(row => !["x", "y"].includes(row.field.split(" · ").pop()))
+        return rows.length ? rows : allRows
+    }
+    readonly property int collapsedLimit: 8
+    property bool expanded: false
+    property bool showSource: false
     readonly property bool hasProposal:Object.keys(preview).length>0
-    readonly property bool formatted:preview.state===0 || preview.state===1
+    readonly property bool formatted: preview.state === 0 || applied || (preview.state === 2 && !showSource)
     visible:hasProposal
     padding:0
     implicitHeight:visible?contentItem.implicitHeight+topPadding+bottomPadding:0
@@ -25,49 +44,197 @@ Pane {
             if(Object.keys(preview).length===0 && runtime.triggers)preview=runtime.triggers.preview(sessionId,messageId)
         } else preview=({})
     }
+    function displayedValue(row, key) {
+        const value = row[key]
+        if (row.enumLabels === 1) return Design.UiText.get(value)
+        // 摘要只简化标准连线，包含其他属性或展开时完整保留协议原文。
+        if (expanded || preview.kind !== 2 || row.field !== "连线与条件" || value === "—") return value
+        try {
+            const edges = JSON.parse(value)
+            if (!Array.isArray(edges) || !edges.length || !edges.every(edge =>
+                    edge && Object.keys(edge).length === 3 && typeof edge.from === "string" &&
+                    typeof edge.to === "string" && typeof edge.label === "string")) return value
+            return edges.map(edge => edge.from + " → " + edge.to + (edge.label ? "  ·  " + edge.label : "")).join("\n")
+        } catch (error) {
+            return value
+        }
+    }
     function fieldTitle(value){
         const names={name:"名称",description:"需求说明",acceptance:"验收标准",responsibility:"职责",skills:"技能",adapter:"执行方式",model:"模型",state:"状态",connection:"来源连接",routeMode:"会话路由",aggregationMs:"聚合窗口（毫秒）",capacity:"并行容量",schedule:"时间规则",condition:"条件规则",flowVersion:"固定流程版本",teamId:"团队",positionId:"职位",gradeId:"职级",organizationId:"组织",kind:"节点类型",employee:"数字员工",limit:"循环上限",prompt:"任务说明",join:"汇合节点",x:"水平位置",y:"垂直位置"}
         return value.split(" · ").map(v=>Design.UiText.get(names[v] || v)).join(" · ")
     }
     onFormattedChanged:if(messageId)controller.messages.setProposalPresentation(messageId,formatted)
-    onSessionIdChanged:{preview=({});refreshTimer.restart()}
-    onMessageIdChanged:{preview=({});refreshTimer.restart()}
+    function resetMessage() {
+        // 列表复用或切换会话时，旧消息的确认框不能跟到新消息。
+        if (pending) confirmation.close()
+        pending = null
+        expanded = false
+        showSource = false
+        preview = ({})
+        refreshTimer.restart()
+    }
+    function requestConfirmation() {
+        if (preview.state !== 0 || !preview.token) return
+        pending = { session: sessionId, message: messageId, token: preview.token,
+                    kind: preview.kind, summary: summary, reconcile: preview.reconcile }
+        confirmation.detail = ""
+        confirmation.detailIsError = false
+        confirmation.open()
+    }
+    function applyPending() {
+        // 刷新可能更换令牌或撤销授权。只提交用户看过的快照，写入端还会重新核对版本。
+        const snapshot = pending
+        if (!snapshot || snapshot.session !== controller.currentSessionId ||
+                snapshot.session !== sessionId || snapshot.message !== messageId ||
+                preview.state !== 0 || preview.token !== snapshot.token ||
+                preview.kind !== snapshot.kind || preview.reconcile !== snapshot.reconcile ||
+                summary !== snapshot.summary)
+            return Design.UiText.get("方案预览已失效，请重新预览后确认。")
+        const result = snapshot.kind === 6 ? runtime.triggers.apply(snapshot.token)
+                                           : runtime.applyConfigurationProposal(snapshot.token)
+        return result.error ? Design.UiText.error(result.error) : ""
+    }
+    onSessionIdChanged: resetMessage()
+    onMessageIdChanged: resetMessage()
     Component.onCompleted:refresh()
-    Connections {target:root.controller.teamRuntime;function onChanged(){refreshTimer.restart()}}
-    Connections {target:root.controller.agent;function onChanged(){if(!root.controller.agent.busy)refreshTimer.restart()}}
-    Timer {id:refreshTimer;interval:160;onTriggered:root.refresh()}
-    contentItem:ColumnLayout {
-        spacing:12
-        RowLayout {
-            Layout.fillWidth:true;spacing:8
-            Design.Icon {name:root.preview.state===1?"check":"file";implicitWidth:16;implicitHeight:16}
-            Label {Layout.fillWidth:true;text:Design.UiText.get(root.preview.state===1?"方案已应用":"配置变更预览");font.pixelSize:13;font.weight:Font.Medium;color:Design.Theme.text}
-            Label {visible:root.preview.state===0;text:Design.UiText.get(root.preview.reconcile===1?"待核对回执":"尚未生效");font.pixelSize:12;color:Design.Theme.accent}
+    Connections {target:root.controller.teamRuntime;function onChanged(){if (!refreshTimer.running) refreshTimer.start()}}
+    Connections {
+        target: root.controller.agent
+        function onChanged() {
+            if (!root.controller.agent.busy && !refreshTimer.running) refreshTimer.start()
         }
-        Label {visible:!!root.preview.scope;Layout.fillWidth:true;text:root.preview.scope || "";textFormat:Text.PlainText;font.pixelSize:12;color:Design.Theme.secondary;wrapMode:Text.Wrap}
-        RowLayout {
-            visible:root.formatted && root.width>=560;Layout.fillWidth:true;spacing:16
-            Label {Layout.preferredWidth:Math.max(100,(root.availableWidth-32)*0.24);text:Design.UiText.get("字段");font.pixelSize:12;color:Design.Theme.secondary}
-            Label {Layout.fillWidth:true;Layout.preferredWidth:1;text:Design.UiText.get("当前值");font.pixelSize:12;color:Design.Theme.secondary}
-            Label {Layout.fillWidth:true;Layout.preferredWidth:1;text:Design.UiText.get("拟修改值");font.pixelSize:12;color:Design.Theme.secondary}
-        }
-        Repeater {
-            // 默认隐藏画布坐标等排版细节，完整差异仍可展开审阅。
-            model:(root.preview.rows || []).filter(row=>root.expanded || !["x","y"].includes(row.field.split(" · ").pop()))
-            delegate:ColumnLayout {
-                id:entry
-                required property var modelData
-                Layout.fillWidth:true;spacing:8
-                Rectangle {Layout.fillWidth:true;implicitHeight:1;color:Design.Theme.border}
-                GridLayout {
-                    Layout.fillWidth:true;columns:root.width>=560?3:1;columnSpacing:16;rowSpacing:6
-                    Label {Layout.preferredWidth:root.width>=560?(root.availableWidth-32)*0.24:-1;Layout.minimumWidth:0;Layout.maximumWidth:root.width>=560?(root.availableWidth-32)*0.24:2147483647;Layout.fillWidth:true;text:root.fieldTitle(entry.modelData.field);textFormat:Text.PlainText;wrapMode:Text.Wrap;font.pixelSize:12;color:Design.Theme.secondary}
-                    Label {Layout.fillWidth:true;Layout.minimumWidth:0;Layout.preferredWidth:root.width>=560?(root.availableWidth-32)*0.38:-1;Layout.maximumWidth:root.width>=560?(root.availableWidth-32)*0.38:2147483647;text:entry.modelData.enumLabels===1?Design.UiText.get(entry.modelData.before):entry.modelData.before;textFormat:Text.PlainText;wrapMode:Text.Wrap;font.pixelSize:13;color:Design.Theme.secondary;maximumLineCount:root.expanded?2147483647:5;elide:Text.ElideRight}
-                    Label {Layout.fillWidth:true;Layout.minimumWidth:0;Layout.preferredWidth:root.width>=560?(root.availableWidth-32)*0.38:-1;Layout.maximumWidth:root.width>=560?(root.availableWidth-32)*0.38:2147483647;text:entry.modelData.enumLabels===1?Design.UiText.get(entry.modelData.after):entry.modelData.after;textFormat:Text.PlainText;wrapMode:Text.Wrap;font.pixelSize:13;color:Design.Theme.accent;maximumLineCount:root.expanded?2147483647:5;elide:Text.ElideRight}
-                }
+        function onRunEnded(session, run, state, title) {
+            // 完整消息可能早于执行器释放会话到达，结束信号后再按当前消息核对一次。
+            if (session === root.sessionId) {
+                refreshTimer.stop()
+                Qt.callLater(root.refresh)
             }
         }
-        Design.DialogAction {visible:root.formatted && (root.preview.rows || []).length>0;quiet:true;text:Design.UiText.get(root.expanded?"收起差异":"展开完整差异");onClicked:root.expanded=!root.expanded}
+    }
+    Timer {id:refreshTimer;interval:160;onTriggered:root.refresh()}
+    // 表头和正文共用一套列宽。窄窗在每个值上方重复标题，防止把当前值当成修改结果。
+    component ValueCell: ColumnLayout {
+        id: cell
+        required property string caption
+        required property string value
+        required property bool proposed
+        property alias truncated: body.truncated
+        spacing: 3
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        Layout.preferredWidth: 1
+        Layout.alignment: Qt.AlignTop
+        Label {
+            visible: root.compact
+            text: cell.caption
+            color: Design.Theme.secondary
+            font.pixelSize: 12
+        }
+        Label {
+            id: body
+            Layout.minimumWidth: 0
+            Layout.fillWidth: true
+            text: cell.value || "—"
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            color: cell.proposed ? Design.Theme.accent : Design.Theme.text
+            font.pixelSize: 13
+            maximumLineCount: root.expanded ? 2147483647 : 5
+            elide: Text.ElideRight
+        }
+    }
+    component FieldCell: Label {
+        Layout.preferredWidth: root.compact ? -1 : (root.availableWidth - 32) * 0.24
+        Layout.minimumWidth: 0
+        Layout.fillWidth: root.compact
+        Layout.alignment: Qt.AlignTop
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        font.pixelSize: 12
+        color: Design.Theme.secondary
+    }
+    component DifferenceRow: ColumnLayout {
+        id: entry
+        required property var modelData
+        readonly property bool truncated: previous.truncated || proposed.truncated
+        Layout.fillWidth: true
+        spacing: 8
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
+        GridLayout {
+            Layout.fillWidth: true
+            columns: root.compact ? 1 : root.triggerReceipt ? 2 : 3
+            columnSpacing: 16
+            rowSpacing: 6
+            FieldCell {
+                text: root.fieldTitle(entry.modelData.field)
+                font.weight: Font.Medium
+                color: Design.Theme.text
+            }
+            ValueCell {
+                id: previous
+                // 触发器通过当前配置识别已应用状态，没有原值快照。
+                visible: !root.triggerReceipt
+                caption: root.previousTitle
+                proposed: false
+                value: root.displayedValue(entry.modelData, "before")
+            }
+            ValueCell {
+                id: proposed
+                caption: root.proposedTitle
+                proposed: true
+                value: root.displayedValue(entry.modelData, "after")
+            }
+        }
+    }
+    contentItem:ColumnLayout {
+        spacing: 12
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 8
+            Design.Icon { name: root.applied ? "check" : "file"; implicitWidth: 16; implicitHeight: 16 }
+            Label {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: Design.UiText.get(root.applied ? "方案已应用" : root.preview.state === 2 ? "配置方案不可用" : "配置变更预览")
+                font.pixelSize: 13
+                font.weight: Font.Medium
+                color: Design.Theme.text
+                wrapMode: Text.Wrap
+            }
+            Label {
+                visible: root.preview.state === 0
+                text: Design.UiText.get(root.preview.reconcile === 1 ? "待核对回执" : "尚未生效")
+                font.pixelSize: 12
+                color: Design.Theme.accent
+            }
+        }
+        FieldCell { visible: !!text; Layout.fillWidth: true; text: root.summary }
+        RowLayout {
+            visible: !root.compact && differences.count > 0
+            Layout.fillWidth: true
+            spacing: 16
+            FieldCell { text: Design.UiText.get("字段") }
+            FieldCell { visible: !root.triggerReceipt; Layout.fillWidth: true; Layout.preferredWidth: 1; text: root.previousTitle }
+            FieldCell { Layout.fillWidth: true; Layout.preferredWidth: 1; text: root.proposedTitle }
+        }
+        Repeater {
+            id: differences
+            model: root.expanded ? root.allRows : root.mainRows.slice(0, root.collapsedLimit)
+            delegate: DifferenceRow {}
+        }
+        Design.DialogAction {
+            visible: {
+                if (root.expanded && differences.count) return true
+                if (root.allRows.length > differences.count ||
+                        (root.preview.kind === 2 && root.allRows.some(row => row.field === "连线与条件"))) return true
+                for (let i = 0; i < differences.count; ++i)
+                    if ((differences.itemAt(i) as DifferenceRow)?.truncated) return true
+                return false
+            }
+            quiet: true
+            text: Design.UiText.get(root.expanded ? "收起差异" : "展开完整差异")
+            onClicked: root.expanded = !root.expanded
+        }
         Label {visible:root.preview.state===0;Layout.fillWidth:true;text:Design.UiText.get(root.preview.kind===6?"新触发器先保存草稿；启用需另行确认，原运行继续使用固定规则。":root.preview.kind===5?"仅保存明确范围的员工技能与记忆；不扩大权限，不修改已有任务。":root.preview.kind===2?"确认后保存为新流程版本；正在执行的批次继续使用原版本。":root.preview.kind>=3?"确认后保存需求草稿；保留当前会话，不自动启动任务。":"仅调整当前团队，不扩大项目权限；模型变更后需在任职配置中重新绑定，原回合不切换。");wrapMode:Text.Wrap;font.pixelSize:12;color:Design.Theme.secondary}
         Label {visible:!!root.preview.error;Layout.fillWidth:true;text:Design.UiText.error(root.preview.error || "");textFormat:Text.PlainText;wrapMode:Text.Wrap;font.pixelSize:13;color:Design.Theme.warning}
         RowLayout {
@@ -75,9 +242,15 @@ Pane {
             Design.DialogAction {
                 visible:root.preview.state===0;primary:true
                 text:Design.UiText.get(root.preview.reconcile===1?"核对并完成":root.preview.kind===4?"确认并创建需求":root.preview.kind===2?"确认并保存新版本":"确认并应用方案")
-                onClicked:{confirmation.detail="";confirmation.detailIsError=false;confirmation.open()}
+                onClicked: root.requestConfirmation()
             }
             Design.DialogAction {visible:root.preview.state===2;quiet:true;text:Design.UiText.get("重新检查方案");onClicked:root.refresh()}
+            Design.DialogAction {
+                visible: root.preview.state === 2
+                quiet: true
+                text: Design.UiText.get(root.showSource ? "收起原文" : "查看原文")
+                onClicked: root.showSource = !root.showSource
+            }
             Item {Layout.fillWidth:true}
         }
     }
@@ -85,12 +258,21 @@ Pane {
         id:confirmation
         title:Design.UiText.get("确认应用方案")
         message:Design.UiText.get("仅应用上方已预览的变更，不启动执行，也不修改当前运行批次。")
-        contextText:root.preview.scope || ""
-        primaryText:Design.UiText.get("确认应用")
-        onPrimaryRequested:{
-            const result=root.preview.kind===6?root.runtime.triggers.apply(root.preview.token || ""):root.runtime.applyConfigurationProposal(root.preview.token || "")
-            if(result.error){detail=result.error;detailIsError=true}
-            else {close();root.refresh()}
+        contextText: root.pending?.summary || ""
+        primaryText: Design.UiText.get(detailIsError ? "返回会话" : "确认应用")
+        onClosed: root.pending = null
+        onPrimaryRequested: {
+            // 失败后先回到消息核对原因，不能从旧弹框反复提交。
+            if (detailIsError) {
+                close()
+                return
+            }
+            const error = root.applyPending()
+            if (error) {
+                detail = error
+                detailIsError = true
+            } else close()
+            root.refresh()
         }
     }
 }

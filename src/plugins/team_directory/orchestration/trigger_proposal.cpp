@@ -59,7 +59,7 @@ QVariantMap TriggerRouter::preview(const QString &session,const QString &message
     const auto token=digest({{"session",session},{"message",message},{"content",content},{"before",old}});
     if(m_proposals.size()>=64)m_proposals.clear();
     m_proposals.insert(token,{{"session",session},{"message",message},{"record",record},{"revision",expected}});
-    return {{"kind",6},{"state",applied?1:0},{"scope",record["name"].toString()},{"rows",rows},{"token",token}};
+    return {{"kind",6},{"revision",expected},{"state",applied?1:0},{"scope",record["name"].toString()},{"rows",rows},{"token",token}};
 }
 QVariantMap TriggerRouter::apply(const QString &token) {
     const auto prior=m_proposals.value(token);
