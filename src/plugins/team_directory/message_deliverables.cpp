@@ -1,0 +1,170 @@
+#include "runtime_helpers.h"
+#include "orchestration/node_outputs.h"
+#include <QFile>
+#include <QFileInfo>
+#include <QUrl>
+
+namespace exagent::teams {
+namespace {
+using Objects = QHash<QString, QJsonObject>;
+
+QHash<QString, QString> names(const QJsonArray &rows) {
+    QHash<QString, QString> result;
+    for (const auto &entry : rows) {
+        const auto row = entry.toObject();
+        result.insert(row["id"].toString(), row["name"].toString());
+    }
+    return result;
+}
+
+// 轮次沿用逻辑任务、计划与验收的显式顺序，不按同名任务或发布时间推算。
+Objects workflowSources(const QJsonObject &data, const QString &project) {
+    Objects result;
+    const auto add = [&](const QJsonArray &rounds, const QJsonValue &revision, const QString &name) {
+        int round = 0;
+        for (const auto &entry : rounds) {
+            const auto id = entry.isString() ? entry.toString() : entry.toObject()["workflow"].toString();
+            result.insert(id, {{"round", ++round}, {"revision", revision}, {"name", name}});
+        }
+    };
+    QSet<QString> requirements;
+    for (const auto &entry : data["requirements"].toArray()) {
+        const auto requirement = entry.toObject();
+        if (requirement["project"] == project) requirements.insert(requirement["id"].toString());
+    }
+    for (const auto &entry : data["requirementFlows"].toArray()) {
+        const auto flow = entry.toObject();
+        if (!requirements.contains(flow["requirement"].toString())) continue;
+        add(flow["planning"].toArray(), flow["revision"], {});
+        for (const auto &job : flow["jobs"].toArray())
+            add(job.toObject()["attempts"].toArray(), flow["revision"], {});
+        add(flow["acceptance"].toArray(), flow["revision"], {});
+    }
+    for (const auto &entry : data["projectTasks"].toArray()) {
+        const auto record = entry.toObject();
+        if (record["project"] == project)
+            add(record["workflows"].toArray(), record["requirementVersion"], record["name"].toString());
+    }
+    return result;
+}
+
+QString contentDigest(const QJsonObject &task) {
+    return QString::fromLatin1(QCryptographicHash::hash(task["result"].toString().toUtf8(),
+                                                        QCryptographicHash::Sha256).toHex());
+}
+} // namespace
+
+bool TeamRuntime::taskMessageAccessCurrent(int directoryRevision) {
+    // 授权修改会递增目录版本。遇到工作区失效或读取失败，让调用方按原权限链重新解析。
+    const auto *workspace = m_host.chat.projects()->catalog.workspace(m_host.chat.currentProjectId(),
+                                                                      m_host.chat.currentWorkspaceId());
+    if (!workspace || workspace->state != WorkspaceState::Active || !QFileInfo(workspace->path).isDir())
+        return false;
+    m_directory.reload();
+    return m_directory.error().isEmpty() && m_directory.data().value("revision").toInt() == directoryRevision;
+}
+
+QVariantMap TeamRuntime::taskMessageIndex() {
+    const auto session = m_host.chat.currentSessionId();
+    const auto project = m_host.chat.currentProjectId();
+    if (session.isEmpty() || project.isEmpty() || m_host.chat.previewMode()) return {};
+
+    // 同一任职下的消息共用一次权限核对。列表不加载文档、文件或整段对话快照。
+    QHash<QString, QString> readers;
+    for (const auto &entry : m_data["bindings"].toArray()) {
+        const auto binding = entry.toObject();
+        if (binding["session"] != session || binding["project"] != project || binding["state"] != 1 ||
+            binding["workspace"] != m_host.chat.currentWorkspaceId()) continue;
+        const auto authorizedMember = [&](const QString &capability) {
+            LocalAssignmentContext access;
+            QString error;
+            if (!context(binding["assignment"].toString(), binding["grant"].toString(),
+                         binding["workspace"].toString(), capability, &access, &error) ||
+                access.projectId != project) return QString{};
+            return access.execution.memberId;
+        };
+        const auto member = authorizedMember("conversation.read");
+        if (!member.isEmpty() && authorizedMember("artifact.read") == member)
+            readers.insert(binding["id"].toString(), member);
+    }
+    if (readers.isEmpty()) return {};
+
+    Objects tasks;
+    for (const auto &entry : m_data["tasks"].toArray()) {
+        const auto task = entry.toObject();
+        const auto run = task["run"].toString();
+        const auto member = task["executionSnapshot"].toObject()["member"].toString();
+        if (run.isEmpty() || task["project"] != project || member.isEmpty() ||
+            task["workspace"] != m_host.chat.currentWorkspaceId() ||
+            readers.value(task["binding"].toString()) != member) continue;
+        // 异常重复归属不选择其中任何一条，避免把别人的成果贴到当前消息。
+        tasks.insert(run, tasks.contains(run) ? QJsonObject{} : task);
+    }
+    if (tasks.isEmpty()) return {};
+
+    const auto directory = QJsonObject::fromVariantMap(m_directory.data());
+    const auto members = names(directory["members"].toArray());
+    const auto positions = names(directory["positions"].toArray());
+    const auto sources = workflowSources(m_data, project);
+    QVariantMap index;
+    QSet<QString> published;
+    const auto &messages = m_host.chat.messages()->messages();
+    // 反向扫描，每个运行只在最后一条助手回复显示交付卡。没有助手回复才使用运行通知。
+    for (auto it = messages.crbegin(); it != messages.crend(); ++it) {
+        const bool notice = it->role == MessageRole::Notice;
+        if ((!notice && it->role != MessageRole::Assistant) || !it->originSession.isEmpty() ||
+            it->activity.value("serviceId") != "codex-agent") continue;
+        const auto run = notice ? it->id : it->activity.value("runId").toString();
+        const auto task = tasks.value(run);
+        if (task.isEmpty() || (notice && published.contains(run))) continue;
+        const auto snapshot = task["executionSnapshot"].toObject();
+        const auto member = snapshot["member"].toString();
+        if (!members.contains(member)) continue;
+        QVariantMap row{{"employee", members.value(member)}, {"position", positions.value(snapshot["position"].toString())},
+                        {"directoryRevision", directory["revision"].toInt()},
+                        {"stage", task["plan"].toObject()["key"].toString()},
+                        {"member", member}, {"session", session}, {"run", run}};
+        if (!published.contains(run) && task["state"] == int(TeamTaskState::Complete) &&
+            !task["result"].toString().isEmpty() && it->status == MessageStatus::Complete) {
+            const auto source = sources.value(task["workflow"].toString());
+            row.insert("message", it->id);
+            row.insert("task", task["id"].toString());
+            row.insert("title", source["name"].toString());
+            row.insert("label", task["title"].toString());
+            row.insert("round", source["round"].toInt());
+            row.insert("revision", source["revision"].toInt());
+            row.insert("digest", contentDigest(task));
+            published.insert(run);
+        }
+        if (!notice || row.contains("task")) index.insert(it->id, row);
+    }
+    return index;
+}
+
+QVariantMap TeamRuntime::verifiedTaskFile(const QString &message, const QString &version,
+                                         const QString &digest, const QString &file, const QString &sha256) {
+    // 点击时复核原消息与所选历史版本的授权。文件路径仅从该版本的落盘清单取得。
+    const auto source = taskMessageIndex().value(message).toMap();
+    if (!source.contains("task")) return {};
+    const auto versions = employeeDocumentVersions(source["member"].toString(), source["task"].toString());
+    bool allowed = false;
+    for (const auto &entry : versions)
+        if (entry.toMap()["id"].toString() == version) allowed = true;
+    if (!allowed) return {};
+    const auto task = runtime_detail::find(m_data, "tasks", version);
+    if (task.isEmpty() || contentDigest(task) != digest) return {};
+    const auto manifest = orchestration::nodeOutputs(runtime_detail::rootPath(), version, digest);
+    for (const auto &entry : manifest["items"].toArray()) {
+        const auto item = entry.toObject();
+        if (item["file"] != file || item["sha256"] != sha256) continue;
+        const QFileInfo info(QUrl(item["url"].toString()).toLocalFile());
+        QFile input(info.absoluteFilePath());
+        QCryptographicHash hash(QCryptographicHash::Sha256);
+        if (!info.isFile() || info.isSymLink() || info.size() > 16 * 1024 * 1024 ||
+            !input.open(QIODevice::ReadOnly) || !hash.addData(&input) ||
+            QString::fromLatin1(hash.result().toHex()) != sha256) return {};
+        return {{"directory", info.canonicalPath()}, {"file", info.fileName()}};
+    }
+    return {};
+}
+} // namespace exagent::teams

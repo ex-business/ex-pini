@@ -13,6 +13,8 @@ Item {
     property var document: ({})
     property string failure: ""
     property bool showFiles:true
+    property var fileHandler: null
+    property bool showExecution: true
     property string memberId: ""
     property var versions: []
     property bool canQuote: false
@@ -104,7 +106,10 @@ Item {
                 delegate: Design.DialogAction {
                     required property var modelData
                     quiet:true; text: Design.UiText.get(modelData.title) + " · " + modelData.file
-                    onClicked: Qt.openUrlExternally(modelData.url)
+                    onClicked: {
+                        if (dialog.fileHandler) dialog.fileHandler(modelData)
+                        else Qt.openUrlExternally(modelData.url)
+                    }
                 }
             }
             }
@@ -153,6 +158,6 @@ Item {
     Design.ContextMenu {
         id:documentMenu
         Design.ContextMenuItem {text:Design.UiText.get(dialog.raw?"排版阅读":"查看原文");onTriggered:dialog.raw=!dialog.raw}
-        Design.ContextMenuItem {text:Design.UiText.get("查看执行");onTriggered:{dialog.executionRequested(dialog.taskId)}}
+        Design.ContextMenuItem {visible: dialog.showExecution; enabled: dialog.showExecution; text:Design.UiText.get("查看执行");onTriggered:{dialog.executionRequested(dialog.taskId)}}
     }
 }

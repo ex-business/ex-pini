@@ -12,6 +12,25 @@ ListView {
     property string speakerPosition: ""
     required property ChatController controller
     property bool showAcceptanceContext: true
+    Design.TaskMessageLinks {
+        id: links
+        controller: transcript.controller
+        onReturned: message => {
+            // 窄窗重排可能把卡片挤出视口。原位可见就不滚动，否则找回打开的那一行。
+            if (!transcript.visible || transcript.jumpMessageId) return
+            const row = transcript.selectionDocument.orderOf(message)
+            if (row < 0) return
+            transcript.forceLayout()
+            const item = transcript.itemAtIndex(row) as MessageRow
+            const card = item?.deliveryItem
+            if (card) {
+                const top = card.mapToItem(transcript, 0, 0).y
+                if (top >= 0 && top + card.height <= transcript.height) return
+            }
+            transcript.followingEnd = false
+            transcript.positionViewAtIndex(row, ListView.End)
+        }
+    }
     function refreshParticipationPresentation() {
         const context = controller.teamRuntime?.participationContext(controller.currentSessionId) || ({})
         controller.messages.setParticipationRequest(context.id || "")
@@ -200,13 +219,15 @@ ListView {
     property int jumpTarget: -1
     property string jumpMessageId: ""
     property string jumpSessionId: ""
+    property string jumpTaskId: ""
     function cancelJump() {
         jumpPage.stop()
         jumpTarget = -1
         jumpSessionId = ""
+        jumpTaskId = ""
         jumpMessageId = ""
     }
-    function seekMessage(anchor) {
+    function seekMessage(anchor, task = "") {
         if (controller.previewMode || !anchor.message || anchor.session !== controller.currentSessionId || anchor.position < 0) return
         // 保留原有分页读取节奏，显式定位时取消贴底和旧布局补偿。
         transcriptWheel.stop()
@@ -217,6 +238,7 @@ ListView {
         followingEnd = false
         jumpSessionId = anchor.session
         jumpMessageId = anchor.message
+        jumpTaskId = task
         jumpTarget = anchor.position
         jumpPage.restart()
     }
@@ -244,7 +266,12 @@ ListView {
             // 位置只用于加载历史，落点必须再次匹配消息 ID，防止误跳同会话的其他回合。
             const row = transcript.jumpMessageId ? transcript.selectionDocument.orderOf(transcript.jumpMessageId)
                 : Math.max(0, transcript.jumpTarget - (transcript.controller.messages.totalCount - transcript.controller.messages.count))
-            if (row >= 0) transcript.positionViewAtIndex(row, ListView.Beginning)
+            if (row >= 0) {
+                // 完成态优先展示本次回复与成果；任务执行中或没有读取权限时仍定位原始指令。
+                const delivery = transcript.jumpTaskId ? links.messageForTask(transcript.jumpTaskId) : ""
+                const reply = delivery ? transcript.selectionDocument.orderOf(delivery) : -1
+                transcript.positionViewAtIndex(reply >= 0 ? reply : row, ListView.Beginning)
+            }
             transcript.cancelJump()
         }
     }
@@ -386,14 +413,19 @@ ListView {
         Component.onCompleted: Design.PerformanceTrace.contentPhase(messageRow, 5, 0)
         ListView.onPooled: { pooled = true; Design.PerformanceTrace.contentPhase(messageRow, 5, 1) }
         ListView.onReused: { pooled = false; Design.PerformanceTrace.contentPhase(messageRow, 5, 2) }
+        readonly property alias deliveryItem: messageView.deliveryItem
         function messageBody(): Design.MessageContent { return messageView.messageContent() }
         function readingBlock(): Item { return messageView.readingBlock(transcript) }
         readonly property bool disclosureAnimating: messageView.disclosureAnimating
         Design.MessageDelegate {
             id: messageView
             pooled: messageRow.pooled
-            speakerName: transcript.speakerName
-            speakerPosition: transcript.speakerPosition
+            delivery: links.index[messageRow.messageId] || ({})
+            speakerName: delivery.employee || transcript.speakerName
+            speakerPosition: delivery.stage === "development" ? Design.UiText.get("开发")
+                           : delivery.stage === "validation" ? Design.UiText.get("测试")
+                           : delivery.position || transcript.speakerPosition
+            onDeliverableRequested: entry => links.show(entry)
             // 员工消息流由外层统一保留边距，普通聊天继续使用自身的正文边距。
             width: Math.max(0, Math.min(messageRow.width - (speakerName ? 0 : 48), Design.ChatPreferences.textWidth))
             anchors.horizontalCenter: parent.horizontalCenter

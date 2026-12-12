@@ -4,6 +4,12 @@
   "id": "en",
   "name": "English",
   "strings": {
+    "验收报告": "Acceptance report",
+    "需求 v%1": "Requirement v%1",
+    "第 %1 轮": "Round %1",
+    "文件与验证入口": "Files and verification",
+    "文件已变化或不可读取，请重新打开成果。": "File changed or unavailable. Reopen the deliverable.",
+    "返回文档": "Back to document",
     "等待启动": "Waiting to start",
     "等待任务分解": "Awaiting task breakdown",
     "等待需求分析": "Awaiting analysis",

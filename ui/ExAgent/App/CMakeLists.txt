@@ -58,6 +58,7 @@ qt_add_qml_module(ex_agent_workbench
         components/ToolActivityRow.qml components/MessageAttachments.qml
         components/ImagePreview.qml components/ChangesSummary.qml
         components/MessageContent.qml
+        components/TaskMessageLinks.qml components/TaskDeliverablesCard.qml components/TaskDeliverableReader.qml
         components/MessageDelegate.qml components/CodeBlock.qml
         components/EmptyState.qml
         components/ChangedFilesCard.qml components/NavigationRail.qml components/NavigationRailButton.qml components/WorkspaceMenu.qml

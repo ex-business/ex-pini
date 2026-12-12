@@ -7,6 +7,8 @@ import ExAgent.Chat
 
 Item {
     id: root
+    property var delivery: ({})
+    signal deliverableRequested(var entry)
     property string speakerName: ""
     property string speakerPosition: ""
     required property ChatController controller
@@ -47,6 +49,7 @@ Item {
     // 每行只保留一层高度补间，防止父层不断追赶子层高度而残留空白。
     Design.DisclosureHeight on implicitHeight { id: rowDisclosure; allowed: root.groupTransition && !root.groupHead && root.groupCollapsed }
     readonly property var bodyContent: body.item
+    readonly property Item deliveryItem: isNotice ? fallback.item : bodyContent?.deliveryItem || null
     function messageContent(): Design.MessageContent {
         return root.isNotice ? body.item as Design.MessageContent : (root.bodyContent?.blockLayout as Design.MessageContent)
     }
@@ -58,10 +61,10 @@ Item {
         id: rowReservation
         policy: root.outerWheel && root.outerWheel.view ? root.outerWheel.view.renderPolicy : null
         // 工具展开状态由自己的布局动画处理，不用正文缓存覆盖动态块高度。
-        key: root.isTool ? "" : "row:" + root.messageId + ":" + Design.Theme.font + ":" + Design.Theme.dark + (root.speakerName ? ":employee" : "")
+        key: root.isTool ? "" : "row:" + root.messageId + ":" + Design.Theme.font + ":" + Design.Theme.dark + (root.speakerName ? ":employee" : "") + (root.delivery.task ? ":deliverable" : "")
         contentWidth: root.width
         // 连续命令共享分组标题，行间只保留少量留白。
-        naturalHeight: body.implicitHeight + (root.isTool ? (root.messageTitle === "文件修改" ? 40 : root.grouped && !root.expanded && Number(root.activity.kind) === 2 ? 2 : 8) : root.isUser ? (root.speakerName ? 24 : 42) : root.isNotice ? 12 : 26)
+        naturalHeight: body.implicitHeight + (fallback.active ? fallback.implicitHeight + 8 : 0) + (root.isTool ? (root.messageTitle === "文件修改" ? 40 : root.grouped && !root.expanded && Number(root.activity.kind) === 2 ? 2 : 8) : root.isUser ? (root.speakerName ? 24 : 42) : root.isNotice ? 12 : 26)
         ready: Boolean(root.bodyContent) && root.bodyContent.layoutReady !== false
     }
     implicitHeight: auxiliaryMedia || groupHidden ? 0 : rowReservation.height
@@ -74,7 +77,23 @@ Item {
         sourceComponent: root.isUser ? userBody : root.isNotice ? noticeBody
                          : root.isTool ? (root.messageTitle === "文件修改" ? filesBody : toolBody) : assistantBody
     }
-    // 只在团队与员工主会话中加载身份行，消息、工具及配置提案仍由原组件处理。
+    component Deliverable: Loader {
+        Layout.fillWidth: true
+        active: !!root.delivery.task
+        visible: active
+        sourceComponent: Design.TaskDeliverablesCard {
+            entry: root.delivery
+            onClicked: root.deliverableRequested(root.delivery)
+        }
+    }
+    // 旧回合没有助手正文时，成果附在执行通知下，不改通知正文的选择与定位。
+    Deliverable {
+        id: fallback
+        width: root.width
+        y: body.implicitHeight + 8
+        active: root.isNotice && !!root.delivery.task
+    }
+    // 员工会话与任务回复复用同一身份行。
     component Speaker: Loader {
         Layout.fillWidth: true
         active: !!root.speakerName
@@ -171,6 +190,8 @@ Item {
                 sourceComponent:Design.ConfigurationProposalCard {controller:root.controller;messageId:root.messageId}
             }
             Design.MessageAttachments { visible: root.attachments.length > 0; Layout.fillWidth: true; attachments: root.attachments; onImageRequested: (image) => root.imageRequested(image) }
+            readonly property alias deliveryItem: deliveryLoader.item
+            Deliverable { id: deliveryLoader }
             Design.MessageActions {
                 visible: root.messageStatus !== 1
                 pooled: root.pooled

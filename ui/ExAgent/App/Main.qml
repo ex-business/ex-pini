@@ -81,7 +81,7 @@ Design.WorkbenchWindow {
         window.selectSessionSafely(session, () => {
             sessionContext.selectTask(task)
             if (transcriptContainer.compact) transcriptContainer.closeContext()
-            if (anchor) transcript.seekMessage(anchor)
+            if (anchor) transcript.seekMessage(anchor, task)
         })
     }
     function selectSessionSafely(session, after) {
