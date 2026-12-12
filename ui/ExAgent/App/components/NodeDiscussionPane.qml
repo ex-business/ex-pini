@@ -30,7 +30,22 @@ ColumnLayout {
     property string memberId:""
     function readPage(after){return memberId?controller.teamRuntime.employeeTaskDetails(memberId,taskId,after):controller.teamRuntime.projectNodeDetails(releaseId,taskId,after)}
     signal executionRequested()
+    signal reloadRequested()
+    function clearConversation(reason) {
+        // 失去读取权限时一并清除已加载的分页、展开状态与旧游标。
+        loadedRun = ""
+        rows = []
+        opened = ({})
+        cursor = ""
+        tailAfter = ""
+        paged = false
+        failure = reason || ""
+    }
     function reload(){
+        if (releaseId && (details.task?.id !== taskId || !details.session || details.conversationError)) {
+            clearConversation(details.conversationError)
+            return
+        }
         if(details.task?.id!==taskId)return
         const key=taskId+":"+(details.conversation?.run || ""),fresh=details.conversation?.items || []
         if(key!==loadedRun){loadedRun=key;rows=fresh;cursor=details.conversation?.next || "";paged=false;tailAfter=""}
@@ -45,11 +60,11 @@ ColumnLayout {
         if(paged)refreshTail()
     }
     onDetailsChanged:reload()
-    onTaskIdChanged:{loadedRun="";rows=[];opened=({});cursor="";Qt.callLater(reload)}
-    function more(){const after=cursor;const result=readPage(cursor);if(result.error || result.conversationError){failure=result.error || result.conversationError;return}const merged=new Map(rows.map(row=>[row.id,row]));for(const row of result.conversation?.items || [])merged.set(row.id,row);rows=Array.from(merged.values()).sort((a,b)=>a.position-b.position);cursor=result.conversation?.next || "";paged=true;tailAfter=after}
+    onTaskIdChanged: {clearConversation(""); Qt.callLater(reload)}
+    function more(){const after=cursor;const result=readPage(cursor);if(result.error || result.conversationError){if (releaseId) clearConversation(result.error || result.conversationError); else failure=result.error || result.conversationError;return}const merged=new Map(rows.map(row=>[row.id,row]));for(const row of result.conversation?.items || [])merged.set(row.id,row);rows=Array.from(merged.values()).sort((a,b)=>a.position-b.position);cursor=result.conversation?.next || "";paged=true;tailAfter=after}
     function refreshTail(){
         const result=readPage(tailAfter)
-        if(result.error || result.conversationError){failure=result.error || result.conversationError;return}
+        if(result.error || result.conversationError){if (releaseId) clearConversation(result.error || result.conversationError); else failure=result.error || result.conversationError;return}
         const merged=new Map(rows.map(row=>[row.id,row]));for(const row of result.conversation?.items || [])merged.set(row.id,row)
         const next=Array.from(merged.values()).sort((a,b)=>a.position-b.position)
         if(JSON.stringify(rows)!==JSON.stringify(next))rows=next
@@ -75,9 +90,14 @@ ColumnLayout {
                     onExecutionRequested: root.executionRequested()
                 }
             }
-            Label {visible:!root.messageIds.length;text:Design.UiText.get("暂无此类记录");color:Design.Theme.secondary}
+            Label {visible:!root.messageIds.length && !root.failure;text:Design.UiText.get("暂无此类记录");color:Design.Theme.secondary}
             Design.DialogAction {visible:!!root.cursor;text:Design.UiText.get("加载更多记录");onClicked:root.more()}
             Loader { Layout.fillWidth:true; active:root.trailingContent!==null; sourceComponent:root.trailingContent }
+            Design.DialogAction {
+                visible: !!root.releaseId && !!root.failure
+                text: Design.UiText.get("重新加载")
+                onClicked: root.reloadRequested()
+            }
             Label {visible:!!root.failure;Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.error(root.failure);color:Design.Theme.warning}
         }
     }

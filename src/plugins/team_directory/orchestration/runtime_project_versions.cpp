@@ -59,6 +59,10 @@ QVariantList TeamRuntime::projectVersionBoard(const QString &project) const {
     for(const auto &value:m_versionData["releases"].toArray()) {
         auto release=value.toObject();if(release["project"]!=project)continue;
         QJsonArray refs,rows,gates;QList<QJsonObject> orderedRows;QHash<QString,int> flowControls,reviewThresholds;QHash<QString,QString> jobNames;QSet<QString> current,all;int phase=7,accepted=0,blocked=0,paused=0,cancelled=0,missing=0;
+        // 展示层按需求中任务的稳定顺序配对开发与测试，不按重试时间重排或改变派发顺序。
+        QHash<QString, int> jobOrder;
+        int nextJob = 0;
+        QSet<QString> acceptanceRuns;
         QString updated=release["updatedAt"].toString();
         for(const auto &v:release["requirements"].toArray()) {
             auto ref=v.toObject();const auto parent=requirements.value(ref["id"].toString());const auto versions=parent["versions"].toArray();
@@ -74,9 +78,22 @@ QVariantList TeamRuntime::projectVersionBoard(const QString &project) const {
                 for(const auto &w:orchestration::requirementFlowWorkflows(flow))flowControls.insert(w.toString(),flow["state"].toInt());
                 const auto planning=flow["planning"].toArray();for(const auto &w:planning){all.insert(w.toString());reviewThresholds.insert(w.toString(),flow["minScore"].toInt());}if(!planning.isEmpty())current.insert(planning.last().toString());
                 const auto acceptance=flow["acceptance"].toArray();
-                for(const auto &r:acceptance)all.insert(r.toObject()["workflow"].toString());
+                for (const auto &r : acceptance) {
+                    const auto run = r.toObject()["workflow"].toString();
+                    all.insert(run);
+                    acceptanceRuns.insert(run);
+                }
                 if(!acceptance.isEmpty())current.insert(acceptance.last().toObject()["workflow"].toString());
-                for(const auto &j:flow["jobs"].toArray()){const auto attempts=j.toObject()["attempts"].toArray();for(const auto &w:attempts){all.insert(w.toString());jobNames.insert(w.toString(),j.toObject()["title"].toString());}if(!attempts.isEmpty())current.insert(attempts.last().toString());}
+                for (const auto &j : flow["jobs"].toArray()) {
+                    const auto attempts = j.toObject()["attempts"].toArray();
+                    for (const auto &w : attempts) {
+                        all.insert(w.toString());
+                        jobNames.insert(w.toString(), j.toObject()["title"].toString());
+                        jobOrder.insert(w.toString(), nextJob);
+                    }
+                    ++nextJob;
+                    if (!attempts.isEmpty()) current.insert(attempts.last().toString());
+                }
             } else {++missing;ref["phase"]=0;}
             for(const auto &v:logicalTasks.value(refKey(ref))){const auto logical=v.toObject();if(logical["project"]==project && logical["requirement"]==ref["id"] && logical["requirementVersion"]==ref["revision"]) {for(const auto &w:logical["workflows"].toArray()){all.insert(w.toString());jobNames.insert(w.toString(),logical["name"].toString());}current.insert(logical["current"].toString());}}
             // 汇总阶段取尚未完成的最早门槛；并行执行仍在各节点独立显示。
@@ -92,13 +109,16 @@ QVariantList TeamRuntime::projectVersionBoard(const QString &project) const {
             if(latest && flowControls.value(workflow,1)==1 && orchestration::workflowControl(m_data,workflow)==0 && task["kind"]==2 && state==4 && task["reviewDecision"]==0){approval=1;wait=QStringLiteral("等待评审放行");}
             if(latest && wait.isEmpty() && (state==0 || state==1))wait=state==0?QStringLiteral("等待启动或流程放行"):QStringLiteral("排队或等待前置任务");
             auto row=QJsonObject{{"id",task["id"]},{"workflow",workflow},{"title",jobNames.value(workflow).isEmpty()?task["title"]:QJsonValue(jobNames.value(workflow)+" · "+task["title"].toString())},{"state",state},{"phase",p},{"current",latest?1:0},{"approval",approval},{"wait",wait},{"updatedAt",task["updatedAt"]},{"run",task["run"]},{"createdAt",task["createdAt"]},{"document",state==4 && !task["result"].toString().isEmpty()?1:0}};
+            row["stepTitle"] = task["title"];
+            row["jobTitle"] = jobNames.value(workflow);
+            if (jobOrder.contains(workflow)) row["jobOrder"] = jobOrder.value(workflow);
             const auto snapshot=task["executionSnapshot"].toObject();row["role"]=names.value(snapshot["position"].toString());row["member"]=names.value(snapshot["member"].toString());row["adapter"]=snapshot["adapter"];row["model"]=snapshot["model"];
             const auto memberId=snapshot["member"].toString().isEmpty() && (state==0 || state==1)?assignmentMembers.value(bindings.value(task["binding"].toString())["assignment"].toString()):snapshot["member"].toString();
             row["memberId"]=memberId;row["project"]=task["project"];if(row["member"].toString().isEmpty())row["member"]=names.value(memberId);
             if(task["updatedAt"].toString()>updated)updated=task["updatedAt"].toString();
             const bool rejected=task["kind"]==2 && state==4 && task["reviewDecision"]==2;
             bool invalidVerification=false;
-            if(state==4 && task["plan"].toObject()["key"]=="validation") {QString error;invalidVerification=orchestration::requirementVerdict(task["result"].toString(),false,&error)["decision"]!=1;}
+            if(state==4 && (task["plan"].toObject()["key"]=="validation" || acceptanceRuns.contains(workflow))) {QString error;invalidVerification=orchestration::requirementVerdict(task["result"].toString(),false,&error)["decision"]!=1;}
             // 复用汇总判定，避免已结束但未通过的任务被卡片误报为成功。
             bool needsRework=rejected || invalidVerification;
             if(state==4 && task["plan"].toObject()["key"]=="review" && reviewThresholds.contains(workflow)) {
@@ -150,10 +170,10 @@ QVariantMap TeamRuntime::projectVersionDocument(const QString &release,const QSt
         if(note["task"]==taskId && note["project"]==task["project"] && note["digest"]==hash)notes.append(note);
     }
     QString quoteError;LocalAssignmentContext conversationAccess;
-    const bool canQuote=context(binding["assignment"].toString(),binding["grant"].toString(),task["workspace"].toString(),"conversation.read",&conversationAccess,&quoteError)
-        && context(binding["assignment"].toString(),binding["grant"].toString(),task["workspace"].toString(),"conversation.send",&conversationAccess,&quoteError);
+    const bool readable = context(binding["assignment"].toString(), binding["grant"].toString(), task["workspace"].toString(), "conversation.read", &conversationAccess, &quoteError);
+    const bool canQuote = readable && context(binding["assignment"].toString(),binding["grant"].toString(),task["workspace"].toString(),"conversation.send",&conversationAccess,&quoteError);
     const auto versions=employeeDocumentVersions(task["executionSnapshot"].toObject()["member"].toString(),taskId);
-    return QJsonObject{{"versions",QJsonArray::fromVariantList(versions)},{"session",runtime_detail::executionSession(task,binding)},{"canQuote",canQuote},{"annotationError",annotationError},{"id",taskId},{"title",title},{"source",source},{"digest",hash},{"updatedAt",task["updatedAt"]},{"annotations",notes},{"outputs",orchestration::nodeOutputs(rootPath(),taskId,hash)}}.toVariantMap();
+    return QJsonObject{{"versions",QJsonArray::fromVariantList(versions)},{"session",readable ? runtime_detail::executionSession(task,binding) : QString{}},{"canQuote",canQuote},{"annotationError",annotationError},{"id",taskId},{"title",title},{"source",source},{"digest",hash},{"updatedAt",task["updatedAt"]},{"annotations",notes},{"outputs",orchestration::nodeOutputs(rootPath(),taskId,hash)}}.toVariantMap();
 }
 void TeamRuntime::publishProjectDocuments() {
     if(!writable() || m_outputWatcher.isRunning() || m_outputWatcher.property("retryAfter").toLongLong()>QDateTime::currentMSecsSinceEpoch())return;

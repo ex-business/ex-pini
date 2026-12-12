@@ -12,6 +12,7 @@ Item {
     property string taskId: ""
     property var document: ({})
     property string failure: ""
+    property bool inlineHeader: false
     property bool showFiles:true
     property var fileHandler: null
     property bool showExecution: true
@@ -91,6 +92,7 @@ Item {
         anchors.fill:parent;spacing:12
         Design.DocumentReaderToolbar {
             Layout.fillWidth: true
+            inlineHeader: dialog.inlineHeader
             title: dialog.readerTitle
             versions: dialog.versions
             versionLabel: Design.UiText.get("执行轮次")
@@ -135,7 +137,7 @@ Item {
                 id:documentBody;width:Math.min(body.availableWidth,1156);spacing:12
             Label {
                 Layout.fillWidth: true
-                visible: !!dialog.document.title && !!dialog.document.digest
+                visible: !dialog.inlineHeader && !!dialog.document.title && !!dialog.document.digest
                 text: dialog.document.title || ""; textFormat: Text.PlainText
                 font.pixelSize: 18; font.weight: Font.DemiBold; wrapMode: Text.Wrap
                 color: Design.Theme.text
@@ -147,6 +149,12 @@ Item {
                     dialog.filesExpanded = !dialog.filesExpanded
                     if (dialog.filesExpanded) Qt.callLater(() => dialog.locate(files))
                 }
+            }
+            Label {
+                visible: dialog.inlineHeader && !dialog.raw && !!dialog.displaySource && !prose.layoutReady
+                text: Design.UiText.get("正在加载…")
+                color: Design.Theme.secondary
+                font.pixelSize: 12
             }
             Design.ProjectTaskResult { id:prose;onHeadingRequested:name=>dialog.openHeading(name); visible: !dialog.raw; Layout.fillWidth: true;controller: dialog.controller;identity: dialog.taskId + ":" + dialog.document.digest + ":" + dialog.raw;source: dialog.displaySource }
             TextArea {

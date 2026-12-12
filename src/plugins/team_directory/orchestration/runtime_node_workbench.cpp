@@ -15,8 +15,16 @@ QVariantMap TeamRuntime::projectNodeDetails(const QString &release,const QString
     if(binding["project"]!=version["project"])return {{"error",QStringLiteral("节点会话归属不匹配。")}};
     const auto document=projectVersionDocument(release,taskId);
     QVariantList files;for(const auto &v:document.value("outputs").toMap().value("items").toList()){auto file=v.toMap();const QFileInfo path(QUrl(file.value("url").toString()).toLocalFile());file["directory"]=path.canonicalPath();files.append(file);}
-    QString error;QJsonObject conversation;
-    if(!task["run"].toString().isEmpty())conversation=m_host.chat.conversationRunSnapshot(binding["session"].toString(),task["run"].toString(),after,&error);
-    return {{"task",row},{"document",document},{"files",files},{"conversation",conversation.toVariantMap()},{"conversationError",error},{"session",binding["session"].toString()}};
+    // 独立验收有专属会话，消息快照和跳转必须指向执行本轮任务的同一会话。
+    // 版本归属不能替代实时会话授权，撤权后既不读历史，也不暴露跳转标识。
+    LocalAssignmentContext access;
+    QString error;
+    const bool readable = context(binding["assignment"].toString(), binding["grant"].toString(),
+                                  task["workspace"].toString(), "conversation.read", &access, &error);
+    const auto session = readable ? runtime_detail::executionSession(task, binding) : QString{};
+    QJsonObject conversation;
+    if (!session.isEmpty() && !task["run"].toString().isEmpty())
+        conversation = m_host.chat.conversationRunSnapshot(session, task["run"].toString(), after, &error);
+    return {{"task",row},{"document",document},{"files",files},{"conversation",conversation.toVariantMap()},{"conversationError",error},{"session",session}};
 }
 }

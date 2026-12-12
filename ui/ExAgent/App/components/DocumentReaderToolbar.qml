@@ -5,8 +5,10 @@ import QtQuick.Layouts
 import ExAgent.App as Design
 
 // 版本的身份由各领域提供，列表刷新和跳过无权轮次时都不能把下标当成版本号。
-ColumnLayout {
+GridLayout {
     id: root
+    property bool inlineHeader: false
+    columns: inlineHeader && width >= 380 ? 2 : 1
     required property string title
     required property var versions
     required property int versionIndex
@@ -30,9 +32,11 @@ ColumnLayout {
     signal versionRequested(int index)
     signal latestRequested()
     signal optionsRequested(var anchor)
-    spacing: 12
+    rowSpacing: 12
+    columnSpacing: 8
     RowLayout {
         Layout.fillWidth: true
+        Layout.minimumWidth: 0
         spacing: 4
         Label {
             Layout.fillWidth: true; Layout.minimumWidth: 0
@@ -56,24 +60,30 @@ ColumnLayout {
         }
     }
     Flow {
-        Layout.fillWidth: true
+        Layout.fillWidth: root.columns === 1
+        Layout.preferredWidth: root.columns === 2 ? Math.min(280, contentsButton.implicitWidth + notesButton.implicitWidth + spacing + (selector.visible ? selector.width + spacing : 0)) : -1
         spacing: 8
         Design.DialogSelect {
             id: selector
-            visible: root.versions.length > 0
+            visible: root.versions.length > (root.inlineHeader ? 1 : 0)
             width: 72
             model: root.versions.map(v => "v" + v.revision)
             currentIndex: root.versionIndex
             onModelChanged: Qt.callLater(() => { selector.currentIndex = Qt.binding(() => root.versionIndex) })
             Accessible.name: root.versionLabel
-            onActivated: index => { if (index >= 0 && index < root.versions.length) root.versionRequested(index) }
+            onActivated: index => {
+                if (index >= 0 && index < root.versions.length) root.versionRequested(index)
+                if (root.inlineHeader) currentIndex = Qt.binding(() => root.versionIndex)
+            }
         }
         Design.DialogAction {
+            id: contentsButton
             text: Design.UiText.get("目录"); enabled: root.contentsEnabled
             primary: root.contentsOpen
             onClicked: root.contentsRequested()
         }
         Design.DialogAction {
+            id: notesButton
             text: Design.UiText.format("批注 %1", [root.noteCount])
             primary: root.notesOpen
             enabled: root.notesEnabled

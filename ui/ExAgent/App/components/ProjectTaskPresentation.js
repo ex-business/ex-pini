@@ -85,3 +85,19 @@ function requirements(data, project) {
         return Object.assign({}, current, {id:r.id, project:r.project, versions:r.versions, flowState:flow ? flow.state : -1});
     });
 }
+
+// 仅调整版本看板的展示顺序。保留未归入交付任务的节点及原有阶段顺序。
+function progressRows(records) {
+    const ordered = records.filter(r => r.jobOrder !== undefined)
+        .sort((a, b) => a.jobOrder - b.jobOrder || a.phase - b.phase);
+    let cursor = 0;
+    let previous = "";
+    return records.map(record => {
+        const row = record.jobOrder === undefined ? record : ordered[cursor++];
+        if (row.jobOrder !== undefined && row.jobTitle) {
+            row.groupTitle = previous === row.workflow ? "" : row.jobTitle;
+        }
+        previous = row.workflow;
+        return row;
+    });
+}
