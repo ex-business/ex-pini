@@ -1,0 +1,152 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import ExAgent.App as Design
+
+Flickable {
+    id: view
+    required property var graph
+    required property var employees
+    required property string selected
+    signal inspect(string nodeId)
+    readonly property int nodeWidth: 164
+    readonly property int nodeHeight: 82
+    readonly property var nodes: graph.nodes || []
+    readonly property var geometry: {
+        // 只平移视图原点，不把缩放、选中或布局写回流程草稿。
+        let minX = Infinity, minY = Infinity, maxX = 0, maxY = 0
+        const byId = new Map()
+        for (const n of nodes) {
+            minX = Math.min(minX, n.x); minY = Math.min(minY, n.y)
+            maxX = Math.max(maxX, n.x); maxY = Math.max(maxY, n.y)
+            byId.set(n.id, n)
+        }
+        return {x: minX - 48, y: minY - 42, w: nodes.length ? maxX - minX + nodeWidth + 96 : 1,
+                h: nodes.length ? maxY - minY + nodeHeight + 106 : 1, byId: byId}
+    }
+    property real manualZoom: 0
+    readonly property real zoom: manualZoom || Math.min(1, Math.max(0.05, Math.min(width / geometry.w, height / geometry.h)))
+    function setZoom(amount) {
+        const x = (contentX + width / 2 - plane.x) / zoom
+        const y = (contentY + height / 2 - plane.y) / zoom
+        manualZoom = amount ? Math.max(0.05, Math.min(2, amount)) : 0
+        contentX = amount ? Math.min(Math.max(0, contentWidth - width), Math.max(0, plane.x + x * zoom - width / 2)) : 0
+        contentY = amount ? Math.min(Math.max(0, contentHeight - height), Math.max(0, plane.y + y * zoom - height / 2)) : 0
+    }
+    function reveal(id) {
+        const node = geometry.byId.get(id)
+        if (!node) return
+        contentX = Math.max(0, Math.min(contentWidth - width, (node.x - geometry.x + nodeWidth / 2) * zoom - width / 2))
+        contentY = Math.max(0, Math.min(contentHeight - height, (node.y - geometry.y + nodeHeight / 2) * zoom - height / 2))
+    }
+    clip: true
+    boundsBehavior: Flickable.StopAtBounds
+    contentWidth: Math.max(width, geometry.w * zoom)
+    contentHeight: Math.max(height, geometry.h * zoom)
+    ScrollBar.horizontal: ScrollBar {}
+    ScrollBar.vertical: ScrollBar {}
+    // 仅绘制当前视口的连线，避免按大画布逻辑尺寸分配整张纹理。
+    Canvas {
+        id: lines
+        x: view.contentX; y: view.contentY
+        width: view.width; height: view.height
+        readonly property color stroke: Design.Theme.secondary
+        readonly property color warning: Design.Theme.warning
+        onStrokeChanged: requestPaint()
+        onWarningChanged: requestPaint()
+        onXChanged: requestPaint()
+        onYChanged: requestPaint()
+        Connections {
+            target: view
+            function onZoomChanged() { lines.requestPaint() }
+            function onGeometryChanged() { lines.requestPaint() }
+        }
+        onPaint: {
+            const ctx = getContext("2d")
+            ctx.reset()
+            ctx.translate(plane.x - x, plane.y - y)
+            ctx.scale(view.zoom, view.zoom)
+            const bounds = view.geometry
+            const w = view.nodeWidth, h = view.nodeHeight
+            for (const edge of view.graph.edges || []) {
+                const from = bounds.byId.get(edge.from), to = bounds.byId.get(edge.to)
+                if (!from || !to) continue
+                const ax = from.x - bounds.x, ay = from.y - bounds.y
+                const bx = to.x - bounds.x, by = to.y - bounds.y
+                const horizontal = Math.abs(bx-ax) >= w + 16
+                const reverse = horizontal ? bx < ax : by < ay
+                const dx = horizontal ? (reverse ? -1 : 1) : 0
+                const dy = horizontal ? 0 : (reverse ? -1 : 1)
+                const sx = ax + w * (1+dx)/2, sy = ay + h * (1+dy)/2
+                const tx = bx + w * (1-dx)/2, ty = by + h * (1-dy)/2
+                const mx = (sx+tx)/2, my = (sy+ty)/2
+                ctx.strokeStyle = reverse ? warning : stroke
+                ctx.fillStyle = ctx.strokeStyle
+                ctx.lineWidth = 1.3 / Math.max(0.6, view.zoom)
+                ctx.setLineDash(reverse ? [5,4] : [])
+                ctx.beginPath()
+                ctx.moveTo(sx,sy)
+                if (horizontal) { ctx.lineTo(mx,sy); ctx.lineTo(mx,ty) }
+                else { ctx.lineTo(sx,my); ctx.lineTo(tx,my) }
+                ctx.lineTo(tx,ty); ctx.stroke()
+                ctx.setLineDash([])
+                ctx.beginPath()
+                ctx.moveTo(tx-7*dx+4*dy,ty-7*dy-4*dx)
+                ctx.lineTo(tx,ty)
+                ctx.lineTo(tx-7*dx-4*dy,ty-7*dy+4*dx)
+                ctx.stroke()
+                if (edge.label) {
+                    ctx.font = "12px sans-serif"
+                    ctx.fillText(edge.label.length > 14 ? edge.label.slice(0,13) + "…" : edge.label, mx+5, my-5)
+                }
+            }
+        }
+    }
+    Item {
+        id: plane
+        width: view.geometry.w; height: view.geometry.h
+        x: (view.contentWidth - width * view.zoom) / 2
+        y: (view.contentHeight - height * view.zoom) / 2
+        scale: view.zoom; transformOrigin: Item.TopLeft
+        Repeater {
+            model: view.nodes
+            delegate: ItemDelegate {
+                id: tile
+                required property var modelData
+                x: modelData.x - view.geometry.x
+                y: modelData.y - view.geometry.y
+                width: view.nodeWidth; height: view.nodeHeight
+                padding: 12
+                activeFocusOnTab: true
+                Accessible.name: modelData.name
+                Accessible.role: Accessible.Button
+                Accessible.onPressAction: clicked()
+                onClicked: view.inspect(modelData.id)
+                onVisualFocusChanged: if (visualFocus) view.reveal(modelData.id)
+                background: Rectangle {
+                    radius: 8
+                    color: tile.modelData.id === view.selected ? Design.Theme.selected : Design.Theme.background
+                    border.color: tile.hovered || tile.visualFocus || tile.modelData.id === view.selected ? Design.Theme.accent : Design.Theme.border
+                }
+                contentItem: ColumnLayout {
+                    spacing: 4
+                    Label {
+                        Layout.fillWidth: true; text: tile.modelData.name; textFormat: Text.PlainText
+                        font.pixelSize: 13; font.weight: Font.Medium; elide: Text.ElideRight; color: Design.Theme.text
+                    }
+                    Label {
+                        Layout.fillWidth: true; textFormat: Text.PlainText; font.pixelSize: 12
+                        text: tile.modelData.kind === 1 ? view.employees.find(e => e.id === tile.modelData.employee)?.name || Design.UiText.get("未配置员工")
+                            : Design.UiText.get(["","","条件分支","并行","循环","人工审批","结束"][tile.modelData.kind] || "节点")
+                        color: Design.Theme.secondary; elide: Text.ElideRight
+                    }
+                    Label {
+                        Layout.fillWidth: true; visible: !!text; textFormat: Text.PlainText
+                        text: tile.modelData.prompt || ""; color: Design.Theme.secondary; elide: Text.ElideRight; font.pixelSize: 12
+                    }
+                }
+            }
+        }
+    }
+}

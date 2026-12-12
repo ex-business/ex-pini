@@ -79,7 +79,7 @@ FocusScope {
         selectionColor: Design.Theme.tokens.panelHighlight
         selectedTextColor: Design.Theme.tokens.panelHighlightedText
         font.family: Design.Theme.font
-        font.pixelSize: 14
+        font.pixelSize: 13
         Accessible.name: root.Accessible.name
         onLinkActivated: (link) => root.linkActivated(link)
         Keys.onShortcutOverride: (event) => {

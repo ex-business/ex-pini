@@ -3,11 +3,13 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.Chat
+import "NotificationProjection.js" as Projection
 import ExAgent.App as Design
 
 ColumnLayout {
     id: root
     required property NotificationCenter center
+    property var terminalRows: []
     required property ChatController controller
     property string memberId: ""
     property string projectId: ""
@@ -16,26 +18,53 @@ ColumnLayout {
     signal visit(var entry)
     readonly property var runtimeData: controller.teamRuntime.data
     readonly property var sessionRows: controller.projects.rows
+    property bool grouped: false
+    property bool drillDown: false
+    property string selectedName: ""
+    property int scopeRevision: 0
     readonly property var contexts: {
         const revision = runtimeData.revision
         const rows = sessionRows
-        return controller.teamRuntime.employeeNotificationContexts()
+        const tick = scopeRevision
+        return (visible || memberId) && center.entries.length ? controller.teamRuntime.employeeInboxContexts(root.center.entries) : ({})
     }
-    readonly property var scopedEntries: center.entries.filter(row => {
-        const context = root.contexts[(row.session || "") + "/" + (row.run || "")] || root.contexts[row.session] || ({})
-        if (memberId && context.member !== memberId) return false
-        const session = sessionRows.find(s => s.session === row.session)
-        if (projectId && (context.project || session?.project) !== projectId) return false
-        return true
+    readonly property var projected: Projection.project(center.entries, contexts, sessionRows, runtimeData.participations, controller.agent, center, terminalRows)
+    readonly property var scopedEntries: projected.filter(row => {
+        if ((memberId || drillDown) && row.employeeId !== memberId) return false
+        return !projectId || row.projectId === projectId
     })
-    // 入口未读数只跟随员工和项目范围，不能被列表里的“已读”等筛选清零。
-    readonly property int unreadCount:scopedEntries.filter(row=>!row.read).length
-    readonly property var entries:scopedEntries.filter(row=>filter===0 || filter===1&&row.category===1 || filter===2&&!row.read || filter===3&&row.read)
+    readonly property int unreadCount: scopedEntries.filter(row => !row.read).length
+    readonly property var entries: scopedEntries.filter(row => Projection.matches(row, filter))
+    readonly property bool summary: grouped && !drillDown
+    function showGroups() {
+        drillDown = false
+        memberId = ""
+        selectedName = ""
+    }
+    onVisibleChanged: if (visible) scopeRevision++
+    // 其他窗口可变更任职权限，定时复核可见列表；数据未变化时避免重建滚动项。
+    Timer {
+        interval: 2000
+        running: root.visible && root.center.entries.length > 0
+        repeat: true
+        onTriggered: {
+            const latest = root.controller.teamRuntime.employeeInboxContexts(root.center.entries)
+            if (JSON.stringify(latest) !== JSON.stringify(root.contexts)) root.scopeRevision++
+        }
+    }
+    onFilterChanged: { list.positionViewAtBeginning(); groups.positionViewAtBeginning() }
+    onProjectIdChanged: { list.positionViewAtBeginning(); groups.positionViewAtBeginning() }
+    // 不从此前缓存的分组直接跳转。点击前再次核对当前项目、会话与员工权限。
+    function openEntry(row) {
+        scopeRevision++
+        const current = scopedEntries.find(candidate => candidate.id === row.id)
+        if (current) visit(current)
+    }
     spacing: 12
     RowLayout {
         Layout.fillWidth: true
         Repeater {
-            model: ["全部", "需关注", "未读", "已读"]
+            model: ["全部", "待参与", "未读", "已读", "已处理"]
             delegate: Design.WorkbenchTab {
                 required property int index
                 required property string modelData
@@ -47,10 +76,23 @@ ColumnLayout {
         }
         Item { Layout.fillWidth:true }
     }
+    Design.NotificationGroups {
+        id: groups
+        visible: root.summary
+        Layout.fillWidth: true; Layout.fillHeight: true
+        model: visible ? Projection.group(root.entries) : []
+        onSelected: (member, name) => {
+            root.memberId = member
+            root.selectedName = name
+            root.drillDown = true
+            list.positionViewAtBeginning()
+        }
+    }
     ListView {
         id: list
+        visible: !root.summary
         Layout.fillWidth:true; Layout.fillHeight:true
-        model:root.entries; clip:true; reuseItems:true; spacing:12
+        model:visible ? root.entries : []; clip:true; reuseItems:true; spacing:12
         ScrollBar.vertical:ScrollBar {}
         Label {anchors.centerIn:parent;visible:!list.count;text:Design.UiText.get("暂无符合条件的通知");color:Design.Theme.secondary}
         delegate: RowLayout {
@@ -63,7 +105,7 @@ ColumnLayout {
                 Layout.fillWidth:true; Layout.minimumWidth:0
                 Accessible.name:row.modelData.title
                 Accessible.role:Accessible.Button
-                Accessible.onPressAction:root.visit(row.modelData)
+                Accessible.onPressAction:root.openEntry(row.modelData)
                 activeFocusOnTab:true
                 background:Rectangle {radius:6;color:notice.hovered||notice.visualFocus?Design.Theme.hover:"transparent"}
                 contentItem:ColumnLayout {
@@ -73,11 +115,11 @@ ColumnLayout {
                         Layout.fillWidth:true;textFormat:Text.PlainText;elide:Text.ElideRight;font.pixelSize:12;color:Design.Theme.secondary
                         // 会话名与通知标题相同时省去重复摘要，保留原数据与跳转身份。
                         visible: text.trim() !== String(row.modelData.title || "").trim()
-                        text:root.sessionRows.find(s=>s.session===row.modelData.session)?.title || Design.UiText.get(row.modelData.terminal?"工作区终端":"原会话当前不可用")
+                        text:[row.modelData.projectTitle, row.modelData.sessionTitle || Design.UiText.get(row.modelData.terminal?"工作区终端":"原会话当前不可用")].filter(Boolean).join(" · ")
                     }
-                    Label {font.pixelSize:12;color:Design.Theme.secondary;text:Qt.formatDateTime(new Date(row.modelData.time),"MM-dd hh:mm")+" · "+Design.UiText.get(["","需要关注","已完成","执行失败","已停止","结果待核对"][row.modelData.category]||"活动")}
+                    Label {font.pixelSize:12;color:Design.Theme.secondary;text:Qt.formatDateTime(new Date(row.modelData.time),"MM-dd hh:mm")+" · "+Design.UiText.get(row.modelData.handled ? "已处理" : row.modelData.pending ? "待参与" : ["","活动","已完成","执行失败","已停止","结果待核对"][row.modelData.category]||"活动")}
                 }
-                onClicked:root.visit(row.modelData)
+                onClicked:root.openEntry(row.modelData)
             }
             Design.IconButton {
                 iconName:row.modelData.read?"bell":"check";enabled:root.writable

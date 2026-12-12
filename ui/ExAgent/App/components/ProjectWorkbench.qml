@@ -80,11 +80,6 @@ ScrollView {
         taskPane.selectedRequirement = "";
         showRequirements = section === 0;
         showDeliverables = section === 2;
-        if(section===1 && !gallery && !group){
-            const releases=controller.teamRuntime.projectVersionBoard(controller.currentProjectId);
-            const runs=controller.teamRuntime.workflowGraphRuns(controller.currentProjectId);
-            if(!releases.length && runs.length)openDesigner(1,0,runs[0].id);
-        }
     }
     function showOverview() {
         if (!canNavigate(function() { root.showOverview(); })) return;
@@ -143,6 +138,7 @@ ScrollView {
         if(version)workflowDesigner.loadPublished(version);
         if(run)workflowDesigner.inspectRun(run);
     }
+    signal overviewRequested()
     signal filesRequested()
     signal teamRequested(bool projectOnly)
     signal newProjectRequested()
@@ -253,6 +249,12 @@ ScrollView {
             Design.WorkbenchTab { text: Design.UiText.get("流程"); checked: !root.workspaceActive && !root.showRequirements && !root.showDeliverables; onClicked: root.openSection(1) }
             Design.WorkbenchTab { text: Design.UiText.get("成果"); checked: root.showDeliverables || root.workspaceActive; onClicked: root.openSection(2) }
             Item { Layout.fillWidth: true }
+            Design.DialogAction {
+                visible: !root.workspaceActive && !root.showRequirements && !root.showDeliverables
+                text: Design.UiText.get("展开流程图")
+                quiet: true
+                onClicked: root.overviewRequested()
+            }
         }
         Rectangle { visible: !root.gallery && !root.group && !root.nodeActive; Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
         Design.ProjectDeliverables {

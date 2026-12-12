@@ -35,6 +35,89 @@ bool currentRequest(const QJsonObject &root,const QJsonObject &request) {
     return orchestration::acceptanceCurrent(root,flow) && orchestration::acceptanceTask(root,flow)["id"]==task["id"];
 }
 }
+QVariantMap TeamRuntime::employeeInboxContexts(const QVariantList &notices) {
+    if (notices.isEmpty()) return {};
+    // 仅对实际进入通知中心的会话和运行做授权解析，不随历史任务总量重复读取目录。
+    QSet<QString> wanted, runs;
+    for (const auto &item : notices) {
+        const auto row = item.toMap();
+        const auto session = row["session"].toString();
+        const auto run = row["run"].toString();
+        if (session.isEmpty()) continue;
+        wanted.insert(session);
+        wanted.insert(session + "/" + run);
+        if (!run.isEmpty()) runs.insert(run);
+    }
+    // 通知和员工会话使用同一读取授权。保留不可见占位，避免撤权记录回落到系统分组。
+    m_directory.reload();
+    auto owners = employeeNotificationContexts();
+    const auto directory = QJsonObject::fromVariantMap(m_directory.data());
+    QHash<QString, QString> names;
+    for (const auto &value : directory["members"].toArray()) {
+        const auto member = value.toObject();
+        names.insert(member["id"].toString(), member["name"].toString());
+    }
+    QHash<QString, QJsonObject> bindings;
+    for (const auto &value : m_data["bindings"].toArray())
+        bindings.insert(value.toObject()["id"].toString(), value.toObject());
+    // 首次提醒指向绑定会话，打开后可能有专属会话。两类历史入口必须共享同一授权与请求版本。
+    for (const auto &value : m_data["participations"].toArray()) {
+        const auto request = value.toObject();
+        if (!runs.contains(request["id"].toString()) &&
+            !wanted.contains(request["session"].toString())) continue;
+        const auto task = orchestration::participationRecord(m_data, request);
+        const auto binding = bindings.value(task["binding"].toString());
+        const auto session = request["session"].toString();
+        const auto original = binding["session"].toString();
+        const auto id = request["id"].toString();
+        auto owner = owners.value((session.isEmpty() ? original : session) + "/" + id).toMap();
+        QString why;
+        if (owner.isEmpty() || !participationReadable(request, &why)) {
+            owner = {{"hidden", true}};
+        } else {
+            using State = orchestration::ParticipationState;
+            const auto state = request["state"].toInt();
+            owner.insert("pending", (state == int(State::Waiting) || state == int(State::Failed)) &&
+                                     currentRequest(m_data, request));
+            owner.insert("handled", state == int(State::Handled));
+        }
+        if (!original.isEmpty()) owners.insert(original + "/" + id, owner);
+        if (!session.isEmpty()) {
+            owners.insert(session + "/" + id, owner);
+            if (session != original) owners.insert(session, owner);
+        }
+    }
+    for (auto it = owners.begin(); it != owners.end();) {
+        if (!wanted.contains(it.key())) it = owners.erase(it);
+        else ++it;
+    }
+    QHash<QString, QString> allowed;
+    for (auto it = owners.begin(); it != owners.end(); ++it) {
+        auto owner = it.value().toMap();
+        const auto id = owner["binding"].toString();
+        const auto binding = bindings.value(id);
+        // 同一任职的多条消息仅校验一次，不能按员工合并不同项目的权限。
+        if (!allowed.contains(id)) {
+            LocalAssignmentContext valid, readable;
+            QString error;
+            const bool ok = m_directory.error().isEmpty() && binding["state"] == 1 &&
+                validateBinding(binding, &valid, &error) &&
+                context(binding["assignment"].toString(), binding["grant"].toString(),
+                        valid.workspaceId, "conversation.read", &readable, &error);
+            allowed.insert(id, ok ? valid.execution.memberId : QString{});
+        }
+        const auto member = owner["member"].toString();
+        if (member.isEmpty() || allowed.value(id) != member ||
+            binding["project"].toString() != owner["project"].toString()) {
+            it.value() = QVariantMap{{"hidden", true}};
+            continue;
+        }
+        owner.insert("name", names.value(member));
+        it.value() = owner;
+    }
+    return owners;
+}
+
 QVariantMap TeamRuntime::humanParticipation(const QString &taskId) {
     const auto requests=m_data["participations"].toArray();
     for(auto it=requests.constEnd();it!=requests.constBegin();) {

@@ -8,6 +8,8 @@ import ExAgent.App as Design
 
 ListView {
     id: transcript
+    // 边距由容器决定，切换通知或员工身份不应改变正文宽度。
+    property int horizontalInset: 24
     property string speakerName: ""
     property string speakerPosition: ""
     required property ChatController controller
@@ -480,13 +482,13 @@ ListView {
             id: messageView
             pooled: messageRow.pooled
             delivery: links.index[messageRow.messageId] || ({})
-            speakerName: delivery.employee || transcript.speakerName
+            speakerName: delivery.employee || transcript.speakerName || "Pini Agent"
             speakerPosition: delivery.stage === "development" ? Design.UiText.get("开发")
                            : delivery.stage === "validation" ? Design.UiText.get("测试")
                            : delivery.position || transcript.speakerPosition
             onDeliverableRequested: entry => links.show(entry)
-            // 员工消息流由外层统一保留边距，普通聊天继续使用自身的正文边距。
-            width: Math.max(0, Math.min(messageRow.width - (speakerName ? 0 : 48), Design.ChatPreferences.textWidth))
+            // 未指定员工的项目会话仍使用统一身份行，并保留原有聊天边距。
+            width: Math.max(0, Math.min(messageRow.width - 2 * transcript.horizontalInset, Design.ChatPreferences.textWidth))
             anchors.horizontalCenter: parent.horizontalCenter
             controller: transcript.controller
             outerWheel: transcriptWheel

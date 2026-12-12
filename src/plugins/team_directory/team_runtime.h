@@ -82,6 +82,7 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE QVariantList employeeConversationContexts(const QString &member, const QString &project = {});
     Q_INVOKABLE QVariantMap openEmployeeConversation(const QString &member, const QString &binding);
     Q_INVOKABLE QVariantMap employeeNotificationContexts() const;
+    Q_INVOKABLE QVariantMap employeeInboxContexts(const QVariantList &notices);
     Q_INVOKABLE QVariantList configurationConversationContexts(int kind, const QString &owner, const QString &project = {});
     Q_INVOKABLE QVariantMap openConfigurationConversation(int kind, const QString &owner, const QString &binding);
     Q_INVOKABLE QVariantMap previewConfigurationProposal(const QString &session, const QString &message);

@@ -22,7 +22,27 @@ Control {
     property var runs: []
     property string failure: ""
     padding: 0
+    // 全景只读取配置快照；保留下方会话与输入草稿，退出时无需重建。
+    function openOverview() {
+        section = 2
+        refresh()
+        overview.active = !!projectId
+    }
+    Loader {
+        id: overview
+        active: false
+        anchors.fill: parent
+        z: 2
+        sourceComponent: Design.WorkflowOverview {
+            record: root.graphRecord
+            employees: root.controller.teamRuntime.employeeOverview(root.projectId, "")
+            runs: root.runs
+            onBackRequested: overview.active = false
+            onRunRequested: run => root.runRequested(root.projectId, run)
+        }
+    }
     function begin() {
+        overview.active = false
         projectId = projects.some(p => p.project === controller.currentProjectId) ? controller.currentProjectId : projects[0]?.project || "";
         refresh();
     }
@@ -59,6 +79,7 @@ Control {
         }
     }
     contentItem: ColumnLayout {
+        visible: !overview.active
         spacing: 0
         RowLayout {
             Layout.fillWidth: true
@@ -67,7 +88,7 @@ Control {
             ColumnLayout {
                 Layout.fillWidth:true;Layout.minimumWidth:0;spacing:4
                 Label {Layout.fillWidth:true;text:Design.UiText.get("流程");color:Design.Theme.secondary;font.pixelSize:12}
-                Label {Layout.fillWidth:true;text:Design.UiText.get(root.section===2?"流程主会话":root.section===0?"已发布模板":"运行历史");color:Design.Theme.text;font.pixelSize:18;font.weight:Font.DemiBold;elide:Text.ElideRight}
+                Label {Layout.fillWidth:true;text:Design.UiText.get(root.section===2?"流程主会话":root.section===0?"已发布模板":"运行历史");color:Design.Theme.text;font.pixelSize:18;font.weight:Font.Medium;elide:Text.ElideRight}
             }
             Design.DialogSelect {
                 Layout.preferredWidth: Math.min(220,root.width*0.38)
@@ -82,6 +103,13 @@ Control {
                 iconSize: 16
                 tooltip: Design.UiText.get("刷新流程")
                 onClicked: root.refresh()
+            }
+            Design.DialogAction {
+                visible: root.section === 2 && !conversationLayout.contextVisible
+                enabled: !!root.projectId
+                quiet: true
+                text: Design.UiText.get("展开流程图")
+                onClicked: root.openOverview()
             }
             Design.IconButton {id:actions;iconName:"dots";tooltip:Design.UiText.get("流程操作");onClicked:workflowMenu.popup(actions,0,actions.height)}
             Design.IconButton {visible:root.section===2;iconName:"sidebar";iconSize:20;tooltip:Design.UiText.get("流程上下文");checkable:true;checked:conversationLayout.contextVisible;onClicked:conversationLayout.toggle()}
@@ -148,7 +176,7 @@ Control {
             contextContent: Design.WorkflowConversationContext {
                 anchors.fill:parent
                 controller:root.controller;record:root.graphRecord;designEnabled:!!root.projectId
-                onDesignRequested:root.designRequested(root.projectId,0)
+                onDesignRequested:root.openOverview()
                 onCloseRequested:conversationLayout.closeContext()
             }
         }

@@ -8,6 +8,7 @@ import ExAgent.App as Design
 Design.WorkbenchDialog {
     id: panel
     required property NotificationCenter center
+    property var terminalRows: []
     required property ChatController controller
     required property bool writable
     signal visit(var entry)
@@ -27,6 +28,7 @@ Design.WorkbenchDialog {
         Label { visible: panel.unavailable; text: Design.UiText.get("通知目标当前不可用"); color: Design.Theme.warning }
         Design.NotificationFeed {
             visible:!panel.settingsPage;Layout.fillWidth:true;Layout.fillHeight:true
+            terminalRows:panel.terminalRows
             center:panel.center;controller:panel.controller;writable:panel.writable
             onVisit:entry=>panel.visit(entry)
         }

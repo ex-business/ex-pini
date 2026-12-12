@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import ExAgent.Chat
+import "NotificationProjection.js" as Projection
 import ExAgent.App as Design
 
 Item {
@@ -9,7 +10,12 @@ Item {
     required property WorkspaceController workspace
     required property Design.SessionConsoleWindow terminals
     property var beforeNavigate: null
-    readonly property int unread: notices.unread
+    function visibleNotices() {
+        if (!notices.entries.length || !chat.teamRuntime) return []
+        return Projection.project(notices.entries, chat.teamRuntime.employeeInboxContexts(notices.entries),
+                                  chat.projects.rows, chat.teamRuntime.data.participations, chat.agent, notices, hub.terminals.activityRows)
+    }
+    readonly property int unread: visibleNotices().filter(row => !row.read).length
     readonly property NotificationCenter notificationCenter: notices
     property string notificationError:""
     signal revealChat()
@@ -58,6 +64,11 @@ Item {
     }
     function choose(row, source, notification) {
         if (beforeNavigate && !beforeNavigate(function() { hub.choose(row, source, notification); })) return;
+        // 桌面通知、员工收件箱和全局入口都在跳转前复核，防止缓存通知绕过撤权。
+        if (notification && !visibleNotices().some(entry => entry.id === row.id)) {
+            notificationError = Design.UiText.get("通知目标当前不可用")
+            return
+        }
         if (jump(row, source)) {
             notificationError=""
             if (notification && hub.chat.projects.writable) notices.mark(row.id, true);
@@ -100,7 +111,7 @@ Item {
         onTargetChosen: row => hub.choose(row, jumpDialog, false)
     }
     Design.NotificationInbox {
-        id: inbox; center: notices; controller:hub.chat; writable: hub.chat.projects.writable
+        id: inbox; terminalRows: hub.terminals.activityRows; center: notices; controller:hub.chat; writable: hub.chat.projects.writable
         onVisit: entry => hub.choose(entry, inbox, true)
     }
     Shortcut { sequence: "Ctrl+P"; context: Qt.ApplicationShortcut; onActivated: hub.begin(true) }

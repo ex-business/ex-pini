@@ -197,6 +197,7 @@ ColumnLayout {
         }
         Design.ChatScrollView {
         id: transcript
+        horizontalInset: 0
         speakerName: root.speakerName
         speakerPosition: root.speakerPosition
         clip:true

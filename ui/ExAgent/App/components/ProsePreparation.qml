@@ -13,7 +13,7 @@ RichTextPreparation {
     layoutWidth: slot.width
     linePercent: Design.ChatPreferences.linePercent
     font.family: Design.Theme.font
-    font.pixelSize: 14
+    font.pixelSize: 13
     dark: Design.Theme.dark
     holdLayout: pooled
     preparationPriority: policy ? policy.priorityForLane(lane) : (pooled ? -1 : 100)

@@ -63,6 +63,8 @@ QtObject {
     readonly property color accentForeground: tokens["onAccent"]
     readonly property color danger: tokens.danger
     readonly property color warning: tokens.warning
-    readonly property string font: typography.font || (Qt.platform.os === "osx" ? ".AppleSystemUIFont" : "Sans Serif")
+    // 优先保留用户字体，没有安装设计字体的机器由平台提供完整中文回退。
+    readonly property string font: typography.font || (Qt.fontFamilies().includes("Noto Sans SC")
+        ? "Noto Sans SC" : (Qt.platform.os === "osx" ? ".AppleSystemUIFont" : "Sans Serif"))
     readonly property string monoFont: typography.monoFont || (Qt.platform.os === "osx" ? "Menlo" : "monospace")
 }

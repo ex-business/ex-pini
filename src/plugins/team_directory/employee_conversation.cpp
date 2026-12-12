@@ -22,14 +22,15 @@ QVariantMap TeamRuntime::employeeNotificationContexts() const {
         const auto session = binding["session"].toString();
         if (member.isEmpty() || session.isEmpty()) continue;
         // 通知必须以运行标识匹配冻结身份，不能用同会话后来接手的员工追溯归属。
-        result.insert(session + "/" + task["run"].toString(), QVariantMap{{"member", member}, {"project", task["project"].toString()}});
+        result.insert(session + "/" + task["run"].toString(), QVariantMap{{"member", member}, {"binding", binding["id"].toString()}, {"project", task["project"].toString()}});
     }
     for(const auto &v:m_data["participations"].toArray()) {
         const auto request=v.toObject(),task=orchestration::participationRecord(m_data,request);
         const auto binding=bindings.value(task["binding"].toString());
-        const auto member=assignments.value(binding["assignment"].toString())["memberId"].toString();
+        auto member=task["executionSnapshot"].toObject()["member"].toString();
+        if(member.isEmpty()) member=assignments.value(binding["assignment"].toString())["memberId"].toString();
         const auto session=request["session"].toString().isEmpty()?binding["session"].toString():request["session"].toString();
-        if(!member.isEmpty() && !session.isEmpty())result.insert(session+"/"+request["id"].toString(),QVariantMap{{"member",member},{"project",binding["project"].toString()}});
+        if(!member.isEmpty() && !session.isEmpty())result.insert(session+"/"+request["id"].toString(),QVariantMap{{"member",member},{"binding",binding["id"].toString()},{"project",binding["project"].toString()}});
     }
     return result;
 }
