@@ -1,0 +1,84 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import ExAgent.App as Design
+
+// 每行对应一次真实事件。循环和并行可能重复经过同一节点，按写入顺序展示，不按节点去重。
+ListView {
+    id: root
+    required property var record
+    signal taskRequested(string runId, string task)
+    readonly property var nodes: {
+        const index = Object.create(null)
+        for (const node of record.graph?.nodes || [])
+            index[node.id] = node.name
+        return index
+    }
+    model: record.history || []
+    clip: true
+    reuseItems: true
+    spacing: 8
+    ScrollBar.vertical: ScrollBar {}
+    Label {
+        anchors.centerIn: parent
+        visible: !root.count
+        text: Design.UiText.get("暂无执行记录")
+        color: Design.Theme.secondary
+        font.pixelSize: 13
+    }
+    delegate: ColumnLayout {
+        id: entry
+        required property var modelData
+        readonly property int stateCode: modelData.state
+        readonly property bool hasTask: !!modelData.task
+        width: ListView.view.width - 16
+        spacing: 8
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: 12
+            Design.Icon {
+                name: entry.stateCode === 5 ? "close" : entry.stateCode === 4 ? "check"
+                      : entry.stateCode === 2 ? "clock" : "activity"
+                implicitWidth: 16
+                implicitHeight: 16
+                color: entry.stateCode === 5 ? Design.Theme.danger : Design.Theme.accent
+            }
+            Label {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: root.nodes[entry.modelData.node] || Design.UiText.get("流程控制")
+                textFormat: Text.PlainText
+                font.pixelSize: 13
+                font.weight: Font.Medium
+                color: Design.Theme.text
+                elide: Text.ElideRight
+            }
+            Label {
+                text: Qt.formatDateTime(new Date(entry.modelData.at), "yyyy-MM-dd hh:mm:ss")
+                font.pixelSize: 12
+                color: Design.Theme.secondary
+            }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: 28
+            spacing: 8
+            Label {
+                Layout.fillWidth: true
+                // 历史事件描述发生过的动作，不能把早先的派发误报成仍在运行。
+                text: Design.UiText.get(({1:"已创建任务", 2:"等待人工审批", 4:"已完成", 5:"失败"})[entry.stateCode] || "执行记录")
+                font.pixelSize: 13
+                color: entry.stateCode === 5 ? Design.Theme.danger : Design.Theme.secondary
+                wrapMode: Text.Wrap
+            }
+            Design.DialogAction {
+                visible: entry.hasTask
+                quiet: true
+                text: Design.UiText.get("查看原任务与成果")
+                onClicked: root.taskRequested(root.record.id, entry.modelData.task)
+            }
+        }
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
+    }
+}

@@ -8,6 +8,7 @@ import ExAgent.App as Design
 ColumnLayout {
     id: root
     property var records: []
+    property string approvalHint: Design.UiText.get("审批通过后，后续步骤才会执行。")
     property string selectedId: ""
     signal recordRequested(var record)
     spacing: 16
@@ -27,7 +28,7 @@ ColumnLayout {
         }
     }
     Label {
-        text: Design.UiText.get("按流程自动执行，待审批时暂停。")
+        text: root.approvalHint
         font.pixelSize: 12
         color: Design.Theme.secondary
         Layout.fillWidth: true

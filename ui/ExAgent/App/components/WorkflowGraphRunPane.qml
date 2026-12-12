@@ -17,6 +17,18 @@ ColumnLayout {
     property string selectedTask: ""
     property string selectedNode: ""
     property bool selectionPinned: false
+    property bool showRunMessages: true
+    // 在切换批次和项目时重置选择，避免滚动位置和上次选中的任务串到新批次。
+    onSelectedRunChanged: {
+        failure = ""
+        selectionPinned = false
+        selectedNode = ""
+        selectedTask = ""
+        details = ({})
+        section = 0
+        showRunMessages = true
+        runMessages.positionViewAtBeginning()
+    }
     property var details: ({})
     property string failure: ""
     property int section: 0
@@ -63,6 +75,11 @@ ColumnLayout {
                 record = value;
         } else
             record = ({});
+        // 消息列表只读批次事件，切到节点详情才读取对应任务的文档和会话。
+        if (showRunMessages) {
+            details = ({})
+            return
+        }
         if (!selectionPinned) {
             const current = (record.tokens || []).find(t => t.state === 1) || (record.tokens || []).find(t => t.state === 2);
             const last = [...(record.history || [])].reverse().find(e => !!e.task);
@@ -94,17 +111,19 @@ ColumnLayout {
     }
     function inspect(id) {
         selectedRun = id;
+        showRunMessages = true;
         selectionPinned = false;
         selectedTask = "";
         selectedNode = "";
-        details = ({});
+        section = 0;
         refresh();
     }
     function inspectTask(id) {
         const source = (record.history || []).find(e => e.task === id) || (record.tokens || []).find(t => t.task === id);
-        if (source)
-            selectedNode = source.node;
+        showRunMessages = false;
+        selectedNode = source?.node || "";
         selectionPinned = true;
+        section = 0;
         chooseTask(id);
     }
     function chooseTask(id) {
@@ -239,6 +258,40 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
+        spacing: 12
+        Design.WorkbenchTab {
+            text: Design.UiText.get("运行消息")
+            checked: root.showRunMessages
+            onClicked: {
+                root.showRunMessages = true
+                root.details = ({})
+            }
+        }
+        Design.WorkbenchTab {
+            text: Design.UiText.get("节点详情")
+            checked: !root.showRunMessages
+            onClicked: {
+                root.showRunMessages = false
+                root.refresh()
+            }
+        }
+        Item { Layout.fillWidth: true }
+    }
+    Design.WorkflowRunMessageFeed {
+        id: runMessages
+        visible: root.showRunMessages
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        record: root.record
+        onTaskRequested: (runId, task) => {
+            // 防止批次切换时迟到的点击选中其他批次的任务。实际读取仍经过宿主授权。
+            if (runId && runId === root.selectedRun && task)
+                root.inspectTask(task)
+        }
+    }
+    RowLayout {
+        visible: !root.showRunMessages
+        Layout.fillWidth: true
         Layout.fillHeight: true
         spacing: 24
         Design.WorkflowProgressPane {
@@ -246,6 +299,7 @@ ColumnLayout {
             Layout.maximumWidth: 280
             Layout.minimumWidth: 180
             Layout.fillHeight: true
+            approvalHint: Design.UiText.get("等待审批时，不依赖该审批的分支可继续执行。")
             records: root.progressRecords()
             selectedId: root.selectedNode
             onRecordRequested: record => {
@@ -310,10 +364,11 @@ ColumnLayout {
                 }
             }
             Label {
-                visible: !root.selectedTask
+                visible: !root.selectedTask || !!root.details.error
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
-                text: Design.UiText.get("选择节点查看本次真实执行的成果、文件与记录。")
+                textFormat: Text.PlainText
+                text: root.details.error ? Design.UiText.error(root.details.error) : Design.UiText.get("选择节点查看本次真实执行的成果、文件与记录。")
                 color: Design.Theme.secondary
             }
             ScrollView {
@@ -388,10 +443,7 @@ ColumnLayout {
             const id = root.runtime.startWorkflowGraph(root.projectId, root.versions[version.currentIndex]?.revision || 0, goal.text);
             root.failure = id ? "" : root.runtime.error;
             if (id) {
-                root.selectedRun = id;
-                root.selectedTask = "";
-                root.details = ({});
-                root.refresh();
+                root.inspect(id);
                 startReview.close();
             }
         }
