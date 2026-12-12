@@ -315,12 +315,14 @@ ColumnLayout {
     }
     Design.Composer {
         id: composer
-        employeeName: root.inlineChooser && root.contexts.length > 1 ? root.selectedContext?.employeeName || "" : ""
+        employeeName: root.inlineChooser && root.contexts.length > 1 ? (root.showPeople ? root.selectedContext?.employeeName : root.selectedContext?.label) || Design.UiText.get("切换员工") : ""
         employeeLabel: root.selectedContext?.label || ""
         onEmployeeRequested: root.chooseAgain()
         conversationHint: root.composerHint
         textSendButton:true
         Layout.fillWidth: true
+        Layout.maximumWidth: Design.ChatPreferences.textWidth
+        Layout.alignment: Qt.AlignHCenter
         visible: !!root.sessionId && root.controller.currentSessionId===root.sessionId
         controller: root.controller
         // 本地回显不经过 Agent 输入策略，员工会话不能降级为本地模拟回复。

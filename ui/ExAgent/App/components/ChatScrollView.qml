@@ -482,6 +482,8 @@ ListView {
             id: messageView
             pooled: messageRow.pooled
             delivery: links.index[messageRow.messageId] || ({})
+            dispatchDetails: dispatched ? links.index[messageRow.activity.dispatchRun] || ({}) : ({})
+            onInstructionRequested: links.toggleInstruction(rowIndex, messageId, activity.dispatchRun)
             speakerName: delivery.employee || transcript.speakerName || "Pini Agent"
             speakerPosition: delivery.stage === "development" ? Design.UiText.get("开发")
                            : delivery.stage === "validation" ? Design.UiText.get("测试")

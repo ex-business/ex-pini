@@ -9,6 +9,7 @@
 #include <QTextDocument>
 #include <QFutureWatcher>
 #include <QTimer>
+#include <QUuid>
 #include <QThreadPool>
 #include <QtConcurrentRun>
 #include <QLoggingCategory>
@@ -16,6 +17,16 @@ Q_LOGGING_CATEGORY(resourceBlockLog, "exagent.content.resource")
 
 namespace exagent {
 namespace {
+// 团队派发将指令和运行标记连续写入。仅依据同会话的相邻标记识别，不猜测正文或长度。
+bool isInstruction(const QList<ChatMessage> &messages, qsizetype row)
+{
+    if (messages.at(row).role != MessageRole::User || row + 1 >= messages.size()) return false;
+    const auto &marker = messages.at(row + 1);
+    return marker.role == MessageRole::Notice && !marker.id.isEmpty()
+        && marker.activity.value("serviceId") == "codex-agent"
+        && !QUuid(marker.activity.value("teamDispatch").toString()).isNull();
+}
+
 // 仅标记回合的流式内容是判定协议。处理时沿用运行提示，完成后再展示摘要，普通聊天照常流式显示。
 bool taggedParticipationReply(const QList<ChatMessage> &messages, qsizetype row, const QString &request)
 {
@@ -153,7 +164,19 @@ QVariant MessageListModel::data(const QModelIndex &index, int role) const
     case TitleRole: return message.title;
     case StatusRole: return static_cast<int>(message.status);
     case ExpandedRole: return message.expanded;
-    case ActivityRole: return message.activity;
+    case ActivityRole: {
+        if (message.role != MessageRole::User) return message.activity;
+        // 仅投影到当前视图，不信任历史数据中的同名字段，也不改写审计记录。
+        auto projected = message.activity;
+        projected.remove("dispatchRun");
+        projected.remove("instructionOpen");
+        const int row = m_firstLoaded + index.row();
+        if (isInstruction(m_messages, row)) {
+            projected.insert("dispatchRun", m_messages.at(row + 1).id);
+            projected.insert("instructionOpen", m_openInstructions.contains(message.id));
+        }
+        return projected;
+    }
     case AttachmentsRole: return message.attachments;
     case FilesRole: {
         if (!message.files.isEmpty()) return message.files;
@@ -172,7 +195,8 @@ QVariant MessageListModel::data(const QModelIndex &index, int role) const
         if (const auto *cached = m_blocksCache.object(message.id)) return *cached;
         const bool tagged = taggedParticipationReply(m_messages, m_firstLoaded + index.row(), m_participationRequest);
         if (tagged && message.status == MessageStatus::Running) return QVariantList{};
-        const auto presented = tagged ? presentationContent(message) : message.content;
+        const auto presented = tagged ? presentationContent(message)
+            : message.expanded ? message.content : m_taskSummaries.value(message.id, message.content);
         auto parsed = MarkdownFormatter().split(presented);
         if (presented != message.content) {
             // 显示与跨消息选区使用同一份块，摘要变化时旧选区按版本失效。
@@ -217,6 +241,8 @@ QStringList MessageListModel::selectionBlockKeys(int row) const
 {
     if (row < 0 || row >= count()) return {};
     const auto &message = m_messages.at(m_firstLoaded + row);
+    // 跨行选择必须与可见正文一致，折叠的内部指令不能进入剪贴板。
+    if (isInstruction(m_messages, m_firstLoaded + row) && !m_openInstructions.contains(message.id)) return {};
     if (auxiliaryMediaPreview(message) || m_groups.hidden(row)
         || (message.status == MessageStatus::Running
             && taggedParticipationReply(m_messages, m_firstLoaded + row, m_participationRequest))) return {};
@@ -251,6 +277,8 @@ QStringList MessageListModel::selectionBlocks(int row) const
 {
     if (row < 0 || row >= count()) return {};
     const auto &message = m_messages.at(m_firstLoaded + row);
+    // 跨行选择必须与可见正文一致，折叠的内部指令不能进入剪贴板。
+    if (isInstruction(m_messages, m_firstLoaded + row) && !m_openInstructions.contains(message.id)) return {};
     if (auxiliaryMediaPreview(message) || m_groups.hidden(row)
         || (message.status == MessageStatus::Running
             && taggedParticipationReply(m_messages, m_firstLoaded + row, m_participationRequest))) return {};
@@ -279,7 +307,8 @@ QStringList MessageListModel::selectionBlocks(int row) const
     }
     QStringList result;
     const auto presented = taggedParticipationReply(m_messages, m_firstLoaded + row, m_participationRequest)
-        ? presentationContent(message) : message.content;
+        ? presentationContent(message)
+        : message.expanded ? message.content : m_taskSummaries.value(message.id, message.content);
     for (const auto &entry : MarkdownFormatter().format(presented, m_dark)) {
         const auto block = entry.toMap();
         if(m_formattedProposals.contains(message.id) && block.value("kind").toInt() == 1 && (block.value("language")=="pini-config" || block.value("language")=="pini-trigger"))result.append(QString{});
@@ -296,6 +325,9 @@ QStringList MessageListModel::selectionBlocks(int row) const
 void MessageListModel::replace(QList<ChatMessage> messages)
 {
     m_formattedProposals.clear();
+    m_openInstructions.clear();
+    m_readableRuns.clear();
+    m_taskSummaries.clear();
     m_participationRequest.clear();
     ++m_pageGeneration; if (m_pageCancel) m_pageCancel->store(true);
     m_loadingPage = false; m_pageFailed = false; m_pageBuffer.clear();
@@ -315,6 +347,9 @@ void MessageListModel::replacePaged(QList<ChatMessage> latest, int total, int ne
 {
     // 资源模式只保留已读取页和最多一个预取页，不在主线程读取历史文件。
     m_formattedProposals.clear();
+    m_openInstructions.clear();
+    m_readableRuns.clear();
+    m_taskSummaries.clear();
     m_participationRequest.clear();
     ++m_pageGeneration; if (m_pageCancel) m_pageCancel->store(true);
     m_loadingPage = false; m_pageFailed = false; m_pageBuffer.clear(); m_nextPage = nextPage;
@@ -337,6 +372,8 @@ void MessageListModel::append(ChatMessage message)
     m_messages.append(std::move(message));
     m_groups.rebuild(m_messages, m_firstLoaded);
     endInsertRows();
+    if (row > 0 && isInstruction(m_messages, m_firstLoaded + row - 1))
+        emit dataChanged(index(row - 1), index(row - 1), {ActivityRole});
     if (count()) emit dataChanged(index(0), index(count() - 1), {GroupRole});
     emit countChanged();
     emit contentUpdated();
@@ -348,11 +385,17 @@ void MessageListModel::upsertServiceMessage(ChatMessage message)
         if (m_messages[row].id != message.id) continue;
         // 后台更新不重置展开状态和整份列表，避免打断阅读、滚动和文字选择。
         const bool groupChanged = message.status != m_messages[row].status || message.title != m_messages[row].title || message.activity.value("kind") != m_messages[row].activity.value("kind") || message.activity.value("taskId") != m_messages[row].activity.value("taskId");
+        const bool wasInstruction = row > m_firstLoaded && isInstruction(m_messages, row - 1);
         message.expanded = m_messages[row].expanded;
         m_messages[row] = std::move(message);
         m_blocksCache.remove(m_messages[row].id);
         if (row >= m_firstLoaded) emit dataChanged(index(row - m_firstLoaded), index(row - m_firstLoaded),
             {ContentRole, TitleRole, StatusRole, ActivityRole, BlocksRole});
+        if (row > m_firstLoaded && wasInstruction != isInstruction(m_messages, row - 1)) {
+            m_openInstructions.remove(m_messages.at(row - 1).id);
+            const auto previous = index(row - m_firstLoaded - 1);
+            emit dataChanged(previous, previous, {ActivityRole});
+        }
         if (groupChanged) refreshGroups();
         emit contentUpdated(); return;
     }
@@ -373,12 +416,51 @@ void MessageListModel::appendText(const QString &messageId, const QString &delta
     }
 }
 
+void MessageListModel::setTeamPresentation(const QString &session, const QSet<QString> &runs,
+                                           const QHash<QString, QString> &summaries)
+{
+    if (session != m_conversationId || (runs == m_readableRuns && summaries == m_taskSummaries)) return;
+    m_readableRuns = runs;
+    const auto previous = m_taskSummaries;
+    m_taskSummaries = summaries;
+    if (m_openInstructions.isEmpty() && previous == summaries) return;
+    // 授权或摘要变化时只更新对应消息，选区按块身份失效，保留其他消息的阅读位置。
+    for (int row = m_firstLoaded; row < m_messages.size(); ++row) {
+        const auto &message = m_messages.at(row);
+        const auto item = index(row - m_firstLoaded);
+        if (previous.value(message.id) != summaries.value(message.id)) {
+            m_blocksCache.remove(message.id);
+            emit dataChanged(item, item, {BlocksRole});
+        }
+        if (!m_openInstructions.contains(message.id)) continue;
+        if (isInstruction(m_messages, row) && runs.contains(m_messages.at(row + 1).id)) continue;
+        m_openInstructions.remove(message.id);
+        emit dataChanged(item, item, {ActivityRole});
+    }
+}
+
+void MessageListModel::toggleInstruction(int row, const QString &messageId)
+{
+    // 分页和快速切换会复用行，展开前同时校验行号与消息身份。
+    if (row < 0 || row >= rowCount() || m_messages.at(m_firstLoaded + row).id != messageId
+        || !isInstruction(m_messages, m_firstLoaded + row)
+        || !m_readableRuns.contains(m_messages.at(m_firstLoaded + row + 1).id)) return;
+    if (!m_openInstructions.remove(messageId)) m_openInstructions.insert(messageId);
+    emit dataChanged(index(row), index(row), {ActivityRole});
+    emit presentationChanged();
+}
+
 void MessageListModel::toggleExpanded(int row)
 {
     if (row < 0 || row >= rowCount()) return;
     auto &message = m_messages[m_firstLoaded + row];
     message.expanded = !message.expanded;
-    emit dataChanged(index(row), index(row), {ExpandedRole});
+    if (m_taskSummaries.contains(message.id)) {
+        m_blocksCache.remove(message.id);
+        emit dataChanged(index(row), index(row), {ExpandedRole, BlocksRole});
+    } else {
+        emit dataChanged(index(row), index(row), {ExpandedRole});
+    }
     emit presentationChanged();
 }
 

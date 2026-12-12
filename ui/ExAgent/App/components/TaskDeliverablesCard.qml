@@ -14,7 +14,7 @@ Design.ConversationDocumentCard {
     text: [entry.title, kind].filter(Boolean).join(" · ")
     subtitle: [
         entry.revision ? Design.UiText.format("需求 v%1", [entry.revision]) : "",
-        entry.round ? Design.UiText.format("第 %1 轮", [entry.round]) : String(entry.run || "").slice(0, 8),
+        entry.round ? Design.UiText.format("第 %1 轮", [entry.round]) : entry.employee || "",
         Design.UiText.get("文件与验证入口")
     ].filter(Boolean).join(" · ")
 }

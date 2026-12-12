@@ -61,8 +61,10 @@ ColumnLayout {
         if (current) visit(current)
     }
     spacing: 12
-    RowLayout {
+    // 英文和窄侧栏按文字宽度自然换行，筛选项仍保留完整的键盘焦点和点击区。
+    Flow {
         Layout.fillWidth: true
+        spacing: 4
         Repeater {
             model: ["全部", "待参与", "未读", "已读", "已处理"]
             delegate: Design.WorkbenchTab {
@@ -74,7 +76,6 @@ ColumnLayout {
                 Accessible.name: text
             }
         }
-        Item { Layout.fillWidth:true }
     }
     Design.NotificationGroups {
         id: groups

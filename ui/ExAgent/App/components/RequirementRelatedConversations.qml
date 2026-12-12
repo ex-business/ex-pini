@@ -56,6 +56,7 @@ ColumnLayout {
         return Presentation.rows(runtimeData, projectId, requirementId, revision, details, plannedTitles,
                                  employeeNames, selectedTaskId, showPlan, key => Design.UiText.get(key))
     }
+    required property var openParticipation
     signal mainRequested()
     signal conversationRequested(string session, string task, var anchor)
 
@@ -65,10 +66,10 @@ ColumnLayout {
         const request = row.acceptance ? runtime.humanParticipation(row.task) : {}
         // 失去人工请求读取权限时显示原错误，不能换成员工执行会话。
         if (request.error) { failure = request.error; return }
-        const target = request.id ? runtime.openHumanParticipation(row.task)
+        const target = request.id ? openParticipation(row.task)
                              : TaskNavigation.resolve(runtime, projectId, row.workflow, row.task)
         failure = target.error || (target.session ? "" : "原会话当前不可用")
-        if (!failure) conversationRequested(target.session, request.id ? "" : target.task, target.anchor || null)
+        if (!failure && !request.id) conversationRequested(target.session, target.task, target.anchor || null)
     }
     spacing: 8
     Label {

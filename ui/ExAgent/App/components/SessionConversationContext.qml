@@ -9,6 +9,7 @@ import "RequirementConversationPresentation.js" as Presentation
 // 只组织原会话的关联入口，不创建会话、改写执行状态或猜测历史验收来源。
 ColumnLayout {
     id: root
+    required property var openParticipation
     required property var controller
     required property var request
     property bool active: true
@@ -122,6 +123,7 @@ ColumnLayout {
         }
     }
     Design.RequirementRelatedConversations {
+        openParticipation: root.openParticipation
         Layout.fillWidth: true
         visible: root.request.kind !== 2 && !!root.requirement.id
         runtime: root.runtime

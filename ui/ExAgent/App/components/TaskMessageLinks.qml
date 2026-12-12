@@ -6,6 +6,13 @@ Item {
     id: links
     required property var controller
     property var index: ({})
+    // 每次展开前重新核对会话、运行归属与目录授权。拒绝时模型会同时撤回当前选区。
+    function toggleInstruction(row, message, run) {
+        if (!visible || !run || session !== controller.currentSessionId) return
+        refresh()
+        if (index[run]?.session === session && index[run]?.run === run)
+            controller.messages.toggleInstruction(row, message)
+    }
     signal documentRequested(var entry)
     signal returned(string message)
     signal userScrolled()

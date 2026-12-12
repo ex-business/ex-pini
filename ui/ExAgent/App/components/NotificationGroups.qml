@@ -21,7 +21,7 @@ ListView {
         id: group
         required property var modelData
         width: root.width - 10
-        padding: 10
+        padding: 8
         readonly property string title: modelData.name || Design.UiText.get("系统与工作区")
         readonly property string actionName: Design.UiText.get("打开通知流") + " · " + title
         Accessible.role: Accessible.Button
@@ -34,18 +34,25 @@ ListView {
             color: group.hovered || group.visualFocus ? Design.Theme.hover : "transparent"
         }
         contentItem: RowLayout {
-            spacing: 10
+            spacing: 8
             Rectangle {
                 Layout.alignment: Qt.AlignTop
-                Layout.topMargin: 6
-                implicitWidth: 6; implicitHeight: 6; radius: 3
-                color: Design.Theme.accent
-                opacity: group.modelData.unread ? 1 : 0
+                implicitWidth: 24; implicitHeight: 24; radius: 12
+                color: Design.Theme.selected
+                Label {
+                    anchors.centerIn: parent; text: Array.from(group.title)[0] || ""
+                    font.pixelSize: 12; color: Design.Theme.accent; textFormat: Text.PlainText
+                }
+                Rectangle {
+                    anchors.right: parent.right
+                    visible: group.modelData.unread > 0
+                    width: 6; height: 6; radius: 3; color: Design.Theme.accent
+                }
             }
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                spacing: 6
+                spacing: 4
                 RowLayout {
                     Layout.fillWidth: true
                     Label {
@@ -71,8 +78,9 @@ ListView {
                     font.pixelSize: 12; color: Design.Theme.secondary
                 }
                 Label {
+                    Layout.fillWidth: true; elide: Text.ElideRight
                     text: Qt.formatDateTime(new Date(group.modelData.latest.time), "MM-dd hh:mm") + "  ·  " +
-                          Design.UiText.get("未读") + " " + group.modelData.unread + "  ·  " + Design.UiText.get("打开通知流")
+                          Design.UiText.get("未读") + " " + group.modelData.unread
                     font.pixelSize: 12; color: Design.Theme.secondary
                 }
             }

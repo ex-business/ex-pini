@@ -24,7 +24,34 @@ Design.WorkbenchWindow {
     color: Design.Theme.background
     font.family: Design.Theme.font
     // 跨模块返回正文时统一退出团队页，避免已打开的会话被隐藏面板遮住。
-    function revealConversation() { requirementMode=false; notificationMode=false; libraryMode=false; teamMode=false; dock.showPanel("chat") }
+    Design.ConversationOrigin {
+        id: origin
+        session: window.controller.currentSessionId
+    }
+    function returnFromSession() {
+        if (!projectWorkbench.canNavigate(() => window.returnFromSession())) return
+        const from = origin.available ? origin.source : null
+        origin.clear()
+        if (from?.member) {
+            // 先核对原团队成员仍可见，再经员工会话原入口恢复授权上下文。
+            const members = controller.teamRuntime.employeeOverview(from.filter, from.team)
+            if (members.some(person => person.id === from.member)) {
+                teamWorkbench.projectId = from.filter
+                teamWorkbench.teamId = from.team
+                teamWorkbench.showMember(from.member)
+                teamContext = currentContext()
+                teamMode = true
+                teamWorkbench.refresh()
+                teamWorkbench.showMember(from.member)
+                return
+            }
+        } else if (from && canEnterConversation(from.project)) {
+            showRequirementConversation(from.project, from.requirement, from.browsing)
+            return
+        }
+        controller.openProject(controller.currentProjectId, controller.currentWorkspaceId)
+    }
+    function revealConversation() { origin.clear(); requirementMode=false; notificationMode=false; libraryMode=false; teamMode=false; dock.showPanel("chat") }
     property bool requirementMode:false
     property string requirementContext:""
     // 项目入口只恢复本项目已明确的需求。没有唯一归属时留给用户选择，工作区、项目组仍走资源页。
@@ -37,7 +64,7 @@ Design.WorkbenchWindow {
             showProject(project, workspace)
             return
         }
-        if (requirementMode && requirementWorkspace.projectId === project) return
+        if (requirementMode && requirementWorkspace.projectId === project) { notificationMode = false; return }
         showRequirementConversation(project, requirementWorkspace.resumeTarget(project), true)
     }
     function restoreProjectConversation() {
@@ -70,7 +97,11 @@ Design.WorkbenchWindow {
     property bool notificationMode:false
     function showNotifications() {
         if(!projectWorkbench.canNavigate(function(){window.showNotifications()}))return
-        requirementMode=false;libraryMode=false;teamMode=false;notificationMode=true;notificationWorkspace.begin();dock.showPanel("chat")
+        // 通知临时覆盖当前会话，关闭后沿用原消息位置、草稿与辅助区。
+        if (notificationMode) { notificationMode = false; return }
+        notificationMode = true
+        notificationWorkspace.begin()
+        dock.showPanel("chat")
     }
     property bool teamMode: false
     // 窄屏共享临时图标栏，不把收起状态写入项目布局。
@@ -102,6 +133,7 @@ Design.WorkbenchWindow {
     function currentContext() { return JSON.stringify([controller.currentProjectId,controller.currentWorkspaceId,controller.currentSessionId]) }
     // 同一上下文的标题、语言或数据刷新不能把用户带离团队页。
     function leaveTeamsOnContextChange() {
+        if (filesContext !== currentContext()) filesContext = ""
         if(requirementMode && requirementWorkspace.selecting)requirementContext=currentContext();
         else if(requirementMode && requirementContext!==currentContext())requirementMode=false;
         // 员工工作台显式选择任职会话时留在员工页；其他导航仍沿用原有离开规则。
@@ -135,8 +167,23 @@ Design.WorkbenchWindow {
         window.revealConversation();
         projectWorkbench.openExecution(workflow, task || "");
     }
+    function conversationSource() {
+        if (requirementMode) return { project: requirementWorkspace.projectId,
+            requirement: requirementWorkspace.requirementId, browsing: requirementWorkspace.browsing }
+        return origin.available ? origin.source : null
+    }
+    function openRelatedParticipation(task) {
+        // 打开人工验收会同步切换会话并触发 participationOpened，必须在切换前取来路。
+        const from = conversationSource()
+        const result = controller.teamRuntime.openHumanParticipation(task)
+        if (!result.error && result.session && result.session === controller.currentSessionId)
+            origin.remember(from)
+        return result
+    }
     function openRelatedConversation(session, task, anchor) {
+        const from = conversationSource()
         window.selectSessionSafely(session, () => {
+            origin.remember(from)
             sessionContext.selectTask(task)
             if (transcriptContainer.compact) transcriptContainer.closeContext()
             if (anchor) transcript.seekMessage(anchor, task)
@@ -175,7 +222,12 @@ Design.WorkbenchWindow {
         beforeNavigate: action => projectWorkbench.canNavigate(action)
         onActivateHost: { window.raise(); window.requestActivate() }
         onInboxRequested:window.showNotifications()
-        onRevealChat: { window.teamMode = false; window.revealConversation() }
+        onRevealChat: window.revealConversation()
+        onCurrentNoticeVisited: {
+            window.notificationMode = false
+            if (window.scopedConversation && !window.canShowConversationFiles) window.revealConversation()
+            else dock.showPanel("chat")
+        }
         onRevealFiles: window.revealFiles()
         onApprovalRequested: token => agentApproval.present(token)
         onTeamTargetRequested: row => {
@@ -361,20 +413,31 @@ Design.WorkbenchWindow {
         return {axis:1,fraction:nav/width,a:{tabs:["navigation"],active:"navigation"},
             b:{axis:1,fraction:1-files/(width-nav),a:{tabs:["chat"],active:"chat"},b:{tabs:["files","browser"],active:"files"}}}
     }
+    // 文件面板随当前授权会话打开。切换上下文后收回临时展示，不复用上一个工作区。
+    property string filesContext: ""
+    readonly property bool scopedConversation: requirementMode || teamMode || libraryMode
+    readonly property bool canShowConversationFiles: requirementMode ? requirementWorkspace.hasConversation
+        : teamMode ? teamWorkbench.hasConversation : libraryMode ? flowLibrary.hasConversation : true
+    onCanShowConversationFilesChanged: if (!canShowConversationFiles) filesContext = ""
     function revealFiles() {
-        // 会话与标题栏共用文件入口；选人时不能把后台残留的上一个员工会话重新显示出来。
-        if (requirementMode && !requirementWorkspace.hasConversation)
-            showProject(requirementWorkspace.projectId, "")
-        else if (requirementMode || libraryMode || notificationMode)
-            revealConversation()
-        window.teamMode=false
-        if(projectWorkbench.visible){projectWorkbench.openWorkspace();dock.showPanel("chat")}
-        else dock.showPanel("files")
+        if (notificationMode) notificationMode = false
+        if (scopedConversation) {
+            if (!canShowConversationFiles) return false
+            filesContext = currentContext()
+        }
+        if (projectWorkbench.visible) {
+            projectWorkbench.openWorkspace()
+            dock.showPanel("chat")
+        } else dock.showPanel("files")
+        return true
     }
     function toggleFiles() {
-        if(projectWorkbench.visible && projectWorkbench.workspaceActive){projectWorkbench.openSection(2);return}
-        if (!window.teamMode && fileSlot.visible) dock.togglePanel("files")
-        else revealFiles()
+        if (projectWorkbench.visible && projectWorkbench.workspaceActive) { projectWorkbench.openSection(2); return }
+        if (fileSlot.visible) {
+            filesContext = ""
+            dock.hidePanel("files")
+            dock.showPanel("chat")
+        } else revealFiles()
     }
     function saveWindowLayout() {
         dock.store()
@@ -459,8 +522,9 @@ Design.WorkbenchWindow {
             // 空目录的上下文策略与窄窗口策略合并，不覆盖已保存的面板树和显式预设。
             suppressed: {
                 // 主会话优先占用自动布局。用户主动打开文件、浏览器或自定义停靠后沿用原布局。
-                const hideTools = window.requirementMode || window.notificationMode || window.libraryMode ||
-                    window.teamMode || projectWorkbench.visible || emptyWorkspacePanel.suppressed ||
+                const hideTools = window.notificationMode || (window.scopedConversation &&
+                    (!window.canShowConversationFiles || window.filesContext !== window.currentContext())) ||
+                    projectWorkbench.visible || emptyWorkspacePanel.suppressed ||
                     (!customized && emptyWorkspacePanel.intent !== 1 &&
                      (window.width < 1100 || (!!window.controller.currentSessionId && dock.hidden.includes("browser"))))
                 return (window.compactRail ? ["navigation"] : []).concat(hideTools ? ["files", "browser"] : [])
@@ -498,46 +562,53 @@ Design.WorkbenchWindow {
                 host: dock; panelId: "chat"
         Design.WorkflowLibrary {
             id:flowLibrary
-            visible:window.libraryMode && !window.notificationMode
+            onWorkspaceRequested:window.toggleFiles()
+            visible:window.libraryMode && !(window.notificationMode && notificationWorkspace.fullPage)
             anchors.fill:parent
+            anchors.rightMargin: notificationWorkspace.inset
             controller:window.controller
             onDesignRequested:(project,version)=>window.openLibraryFlow(project,0,version,"")
             onRunRequested:(project,run)=>window.openLibraryFlow(project,1,0,run)
-            onFileRequested:path=>{window.revealConversation();window.revealFiles();workspaceController.open(path)}
+            onFileRequested:path=>{if (window.revealFiles()) workspaceController.open(path)}
             onImageRequested:image=>imagePreview.openImage(image)
             onApprovalRequested:agentApproval.present(window.controller.agent.approval.token)
         }
         Design.RequirementConversationWorkspace {
             id:requirementWorkspace
-            visible:window.requirementMode
+            openParticipation: task => window.openRelatedParticipation(task)
+            visible:window.requirementMode && !(window.notificationMode && notificationWorkspace.fullPage)
             anchors.fill:parent
+            anchors.rightMargin: notificationWorkspace.inset
             controller:window.controller
             onBackRequested:window.showProject(requirementWorkspace.projectId, "")
             onRequirementRequested: id => window.showRequirementConversation(requirementWorkspace.projectId, id)
             onTeamRequested: window.showTeams(true)
             onDetailsRequested:(project,requirement)=>{window.showProject(project, "");projectWorkbench.openRequirement(requirement)}
             onConversationRequested: (session, task, anchor) => window.openRelatedConversation(session, task, anchor)
-            onWorkspaceRequested:window.revealFiles()
-            onFileRequested:path=>{window.revealConversation();window.revealFiles();workspaceController.open(path)}
+            onWorkspaceRequested:window.toggleFiles()
+            onFileRequested:path=>{if (window.revealFiles()) workspaceController.open(path)}
             onImageRequested:image=>imagePreview.openImage(image)
             onApprovalRequested:agentApproval.present(window.controller.agent.approval.token)
         }
         Design.NotificationWorkspace {
             id: notificationWorkspace
-            anchors.fill:parent;anchors.margins:24
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            anchors.right: parent.right
             visible:window.notificationMode
             terminalRows: consoleWindow.activityRows
             controller:window.controller;center:navigation.notificationCenter
             failure:navigation.notificationError
-            onBackRequested:window.revealConversation()
+            onBackRequested:window.notificationMode=false
             onVisit:entry=>navigation.choose(entry,null,true)
         }
         Design.EmployeeWorkbench {
             id: teamWorkbench
             narrowWindow: window.width < 1132
             onLinkedProjectRequested: project => window.showProject(project, "")
-            visible: window.teamMode && !window.libraryMode && !window.notificationMode
+            visible: window.teamMode && !window.libraryMode && !(window.notificationMode && notificationWorkspace.fullPage)
             anchors.fill: parent
+            anchors.rightMargin: notificationWorkspace.inset
             controller: window.controller
             notificationCenter:navigation.notificationCenter
             onNotificationRequested:entry=>navigation.choose(entry,null,true)
@@ -546,28 +617,38 @@ Design.WorkbenchWindow {
             onAgentsRequested: anchor => agentCenterMenu.popup(anchor, 0, anchor.height)
             onBotsRequested: botDialog.begin()
             onSupervisionRequested: supervisionDialog.begin()
-            onProjectRequested: project => window.revealConversation()
+            onProjectRequested: project => {
+                const from = {member: teamWorkbench.memberId, name: teamWorkbench.employee.name || "",
+                              filter: teamWorkbench.projectId, team: teamWorkbench.teamId}
+                window.revealConversation()
+                if (from.member) origin.remember(from)
+                if (teamWorkbench.workMode === 1 && teamWorkbench.taskId)
+                    sessionContext.selectTask(teamWorkbench.taskId)
+            }
             onProjectTaskRequested:(project,workflow,task)=>{window.showProject(project,"");projectWorkbench.inspectEmployeeTask(workflow,task)}
-            onFileRequested:path=>{window.revealConversation();window.revealFiles();workspaceController.open(path)}
+            onFileRequested:path=>{if (window.revealFiles()) workspaceController.open(path)}
             onImageRequested:image=>imagePreview.openImage(image)
             onApprovalRequested:agentApproval.present(window.controller.agent.approval.token)
-            onWorkspaceRequested:window.revealFiles()
+            onWorkspaceRequested:window.toggleFiles()
         }
                 ColumnLayout {
                     id: sessionColumn
-                    visible: !window.requirementMode && !window.teamMode && !window.libraryMode && !window.notificationMode
+                    visible: !window.requirementMode && !window.teamMode && !window.libraryMode && !(window.notificationMode && notificationWorkspace.fullPage)
                     anchors.fill: parent
+                    anchors.rightMargin: notificationWorkspace.inset
                     spacing: 0
                     Design.ConversationPageHeader {
                         visible: !!window.controller.currentSessionId && !window.controller.previewMode
                         Layout.fillWidth: true
                         title: sessionContext.heading
-                        subtitle: window.controller.projectName
+                        linked: origin.available
+                        subtitle: origin.available ? origin.label : window.controller.projectName
+                        backLabel: origin.label
                         contextLabel: Design.UiText.get(transcriptContainer.showImpact ? "执行影响" : "关联会话")
                         contextEnabled: transcriptContainer.contextEnabled
                         contextVisible: transcriptContainer.contextVisible
-                        onBackRequested: window.controller.openProject(window.controller.currentProjectId, window.controller.currentWorkspaceId)
-                        onWorkspaceRequested: window.revealFiles()
+                        onBackRequested: window.returnFromSession()
+                        onWorkspaceRequested: window.toggleFiles()
                         onContextRequested: transcriptContainer.toggle()
                     }
                     Design.MessageReadingArea {
@@ -614,6 +695,7 @@ Design.WorkbenchWindow {
                                     }
                                     Design.SessionConversationContext {
                                         id: sessionContext
+                                        openParticipation: task => window.openRelatedParticipation(task)
                                         visible: available
                                         Layout.fillWidth: true
                                         active: sessionColumn.visible
@@ -694,8 +776,9 @@ Design.WorkbenchWindow {
                                     onEmployeeRequested:(member,project,task)=>{window.showTeams(false);teamWorkbench.openEmployee(member,project,task)}
                                 }
                                 Design.ChatOverview {
-                                    // 只有验收汇总、尚无聊天消息时没有可定位的历史记录。
+                                    // 一屏能看完且没有更早消息时，无需在左侧显示零散的定位刻度。
                                     visible: (!!window.controller.currentSessionId || window.controller.previewMode)
+                                        && (transcript.contentHeight > transcript.height || window.controller.messages.hasOlder)
                                         && (transcriptContainer.acceptance.kind !== 2 || messageCount > 1)
                                     anchors.left: parent.left
                                     anchors.top: parent.top

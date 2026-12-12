@@ -15,7 +15,7 @@ Design.ScopedConversationPane {
     emptyConversationDescription: kind===4?Design.UiText.get("描述你的目标。团队会通过交流整理需求、形成文档，并提出可审核的实施计划。"):""
     openOnContextSelection: kind === 1 || kind === 3 || kind === 4
     showPeople: true
-    inlinePeople: kind !== 1
+    inlinePeople: true
     rememberContextSelection: true
     compactContextSelection: true
     speakerName: selectedContext?.employeeName || ""

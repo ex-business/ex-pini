@@ -50,6 +50,9 @@ public:
     void upsertServiceMessage(ChatMessage message);
     void appendText(const QString &messageId, const QString &delta);
     Q_INVOKABLE void toggleExpanded(int row);
+    void setTeamPresentation(const QString &session, const QSet<QString> &runs,
+                             const QHash<QString, QString> &summaries);
+    Q_INVOKABLE void toggleInstruction(int row, const QString &messageId);
     Q_INVOKABLE void toggleActivityGroup(int row);
     void setDark(bool dark);
     QStringList selectionBlocks(int row) const;
@@ -68,6 +71,9 @@ private:
     QString presentationContent(const ChatMessage &message) const;
     QString m_participationRequest;
     QSet<QString> m_formattedProposals;
+    QSet<QString> m_openInstructions;
+    QSet<QString> m_readableRuns;
+    QHash<QString, QString> m_taskSummaries;
     void refreshGroups();
     ActivityGroupProjection m_groups;
     ContentBlockStore m_fallbackBlocks;

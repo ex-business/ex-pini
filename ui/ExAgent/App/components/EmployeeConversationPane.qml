@@ -7,6 +7,9 @@ Design.ScopedConversationPane {
     id: root
     required property string memberId
     property string projectId: ""
+    inlinePeople: true
+    rememberContextSelection: true
+    compactContextSelection: true
     identityKey: memberId ? memberId + ":" + projectId : ""
     loadContexts: () => memberId ? runtime.employeeConversationContexts(memberId, projectId) : []
     openContext: binding => runtime.openEmployeeConversation(memberId, binding)

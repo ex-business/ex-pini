@@ -8,6 +8,9 @@ import ExAgent.Chat
 Item {
     id: root
     property var delivery: ({})
+    readonly property bool dispatched: isUser && !!activity.dispatchRun
+    property var dispatchDetails: ({})
+    signal instructionRequested()
     signal deliverableRequested(var entry)
     property string speakerName: ""
     property string speakerPosition: ""
@@ -33,6 +36,10 @@ Item {
     property var outerWheel: null
     property bool pooled: false
     readonly property bool isUser: messageKind === MessageListModel.User
+    // 只弱化成功的短服务事件，失败、审批和包含文档的通知仍由原渲染器完整展示。
+    readonly property bool completion: isNotice && messageStatus === 0 && activity.serviceId === "codex-agent"
+        && activity.taskState === 2 && contentBlocks.length === 1 && !messageTitle
+        && content.length <= 96 && !/[\r\n`*_#<>\[\]]/.test(content)
     readonly property bool isTool: messageKind === MessageListModel.Tool
     readonly property bool isNotice: messageKind === MessageListModel.Notice
     // 旧版媒体任务的辅助首帧仍保留在会话里，界面合并进序列预览，不重复占用聊天区域。
@@ -51,7 +58,7 @@ Item {
     readonly property var bodyContent: body.item
     readonly property Item deliveryItem: isNotice ? fallback.item : bodyContent?.deliveryItem || null
     function messageContent(): Design.MessageContent {
-        return root.isNotice ? body.item as Design.MessageContent : (root.bodyContent?.blockLayout as Design.MessageContent)
+        return root.completion ? null : root.isNotice ? body.item as Design.MessageContent : (root.bodyContent?.blockLayout as Design.MessageContent)
     }
     function readingBlock(view: Item): Item {
         const content = messageContent()
@@ -61,7 +68,7 @@ Item {
         id: rowReservation
         policy: root.outerWheel && root.outerWheel.view ? root.outerWheel.view.renderPolicy : null
         // 工具展开状态由自己的布局动画处理，不用正文缓存覆盖动态块高度。
-        key: root.isTool ? "" : "row:" + root.messageId + ":" + Design.Theme.font + ":" + Design.Theme.dark + (root.speakerName ? ":employee" : "") + (root.delivery.task ? ":deliverable" : "")
+        key: root.isTool || root.dispatched || !!root.delivery.summary ? "" : "row:" + root.messageId + ":" + Design.Theme.font + ":" + Design.Theme.dark + (root.speakerName ? ":employee" : "") + (root.delivery.task ? ":deliverable" : "")
         contentWidth: root.width
         // 连续命令共享分组标题，行间只保留少量留白。
         naturalHeight: body.implicitHeight + (fallback.active ? fallback.implicitHeight + 8 : 0) + (root.isTool ? (root.messageTitle === "文件修改" ? 40 : root.grouped && !root.expanded && Number(root.activity.kind) === 2 ? 2 : 8) : root.isUser ? (root.speakerName ? 24 : 42) : root.isNotice ? 12 : 26)
@@ -74,7 +81,7 @@ Item {
         id: body
         active: !root.auxiliaryMedia && (!root.groupHidden || root.groupTransition)
         width: root.width
-        sourceComponent: root.isUser ? userBody : root.isNotice ? noticeBody
+        sourceComponent: root.isUser ? userBody : root.completion ? completionBody : root.isNotice ? noticeBody
                          : root.isTool ? (root.messageTitle === "文件修改" ? filesBody : toolBody) : assistantBody
     }
     component Deliverable: Loader {
@@ -108,15 +115,58 @@ Item {
     Component {
         id: userBody
         ColumnLayout {
-            readonly property bool layoutReady: userBubble.layoutReady
+            readonly property bool layoutReady: !userText.active || !!userText.item?.layoutReady
             spacing: 8
-            Speaker {}
+            Speaker { active: !root.dispatched && !!root.speakerName }
             Label { visible: !!root.activity["human-participation"]; text: Design.UiText.get("人工参与"); color: Design.Theme.accent; font.pixelSize: 12 }
-            Design.UserMessageBubble { id: userBubble; flat: !!root.speakerName; pooled: root.pooled; renderPolicy: root.outerWheel && root.outerWheel.view ? root.outerWheel.view.renderPolicy : null; Layout.fillWidth: true; text: root.content; messageId: root.messageId; selectionManager: root.outerWheel ? root.outerWheel.selectionManager : null; selectionView: root.outerWheel ? root.outerWheel.view : null; onLinkActivated: (link) => root.openLink(link) }
+            Design.DispatchDisclosure {
+                Layout.fillWidth: true
+                visible: root.dispatched
+                expanded: !!root.activity.instructionOpen
+                employee: root.dispatchDetails.employee || ""
+                taskTitle: root.dispatchDetails.dispatchTitle || root.dispatchDetails.label || root.dispatchDetails.title || ""
+                enabled: root.dispatchDetails.session === root.controller.currentSessionId && root.dispatchDetails.run === root.activity.dispatchRun
+                onClicked: {
+                    const view = root.outerWheel?.view
+                    if (view) view.pinMessageAnchor(root.messageId, root.mapToItem(view, 0, 0).y)
+                    root.instructionRequested()
+                    if (view) view.settlePinnedMessage()
+                }
+            }
+            Loader {
+                id: userText
+                Layout.fillWidth: true
+                active: !root.dispatched || (!!root.activity.instructionOpen && root.dispatchDetails.session === root.controller.currentSessionId)
+                visible: active
+                sourceComponent: Design.UserMessageBubble {
+                    flat: root.dispatched || !!root.speakerName
+                    instruction: root.dispatched
+                    pooled: root.pooled
+                    renderPolicy: root.outerWheel?.view?.renderPolicy ?? null
+                    text: root.content
+                    messageId: root.messageId
+                    selectionManager: root.outerWheel?.selectionManager ?? null
+                    selectionView: root.outerWheel?.view ?? null
+                    onLinkActivated: link => root.openLink(link)
+                }
+            }
             Design.MessageAttachments { visible: root.attachments.length > 0; Layout.fillWidth: true; attachments: root.attachments; onImageRequested: (image) => root.imageRequested(image) }
         }
     }
 
+    Component {
+        id: completionBody
+        Design.SelectableText {
+            text: root.content
+            textFormat: TextEdit.PlainText
+            wrapMode: TextEdit.Wrap
+            color: Design.Theme.secondary
+            font.pixelSize: 12
+            messageId: root.messageId
+            selectionManager: root.outerWheel?.selectionManager ?? null
+            selectionView: root.outerWheel?.view ?? null
+        }
+    }
     Component {
         id: noticeBody
         Design.MessageContent { runningNotice: root.messageStatus === 1 && root.activity.serviceId === "codex-agent" && !root.controller.agent.stopping && !root.controller.agent.approval.token; pooled: root.pooled; blocks: root.contentBlocks; messageId: root.messageId; controller: root.controller; outerWheel: root.outerWheel; onLinkActivated: (link) => root.openLink(link) }
@@ -181,6 +231,31 @@ Item {
             readonly property bool layoutReady: assistantContent.layoutReady
             spacing: root.speakerName ? 8 : 14
             Speaker {}
+            RowLayout {
+                Layout.fillWidth: true
+                visible: !!root.delivery.summary
+                spacing: 8
+                Label {
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    elide: Text.ElideRight
+                    // 只展示员工建议，不能把验收建议当作用户已经确认。
+                    text: Design.UiText.get(root.delivery.decision === 1 ? "建议通过" : "建议返工")
+                          + (root.delivery.score !== undefined ? " · " + root.delivery.score + "/100" : "")
+                    color: root.delivery.decision === 1 ? Design.Theme.secondary : Design.Theme.warning
+                    font.pixelSize: 12
+                }
+                Design.DialogAction {
+                    quiet: true
+                    text: Design.UiText.get(root.expanded ? "收起原文" : "查看原文")
+                    onClicked: {
+                        const view = root.outerWheel?.view
+                        if (view) view.pinMessageAnchor(root.messageId, root.mapToItem(view, 0, 0).y)
+                        root.controller.messages.toggleExpanded(root.rowIndex)
+                        if (view) view.settlePinnedMessage()
+                    }
+                }
+            }
             Design.MessageContent { pooled: root.pooled; id: assistantContent; Layout.fillWidth: true; blocks: root.contentBlocks; suppressedLanguages: proposalCard.item?.formatted?["pini-config","pini-trigger"]:[]; messageId: root.messageId; controller: root.controller; outerWheel: root.outerWheel; onLinkActivated: (link) => root.openLink(link) }
             Loader {
                 id:proposalCard
@@ -195,7 +270,7 @@ Item {
             Design.MessageActions {
                 visible: root.messageStatus !== 1
                 pooled: root.pooled
-                text: root.content
+                text: root.delivery.summary && !root.expanded ? root.delivery.summary : root.content
                 onCopyRequested: (text) => root.controller.copyText(text)
             }
         }

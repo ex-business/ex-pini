@@ -5,6 +5,7 @@ import ExAgent.App as Design
 
 Item {
     id: root
+    property bool instruction: false
     property bool flat: false
     required property string text
     property string messageId: ""
@@ -73,7 +74,7 @@ Item {
             selectedTextColor: Design.Theme.tokens.panelHighlightedText
             font.family: Design.Theme.font
             font.pixelSize: root.flat ? 13 : 14
-            Accessible.name: "用户消息"
+            Accessible.name: Design.UiText.get(root.instruction ? "执行指令" : "用户消息")
             onLinkActivated: (link) => root.linkActivated(link)
         }
     }

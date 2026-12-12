@@ -38,7 +38,7 @@ qt_add_qml_module(ex_agent_workbench
         components/blocks/ImageSequenceRenderer.qml components/blocks/UnknownBlockRenderer.qml
         components/BrandMark.qml components/Icon.qml components/IconButton.qml
         components/ContextMenu.qml components/ContextMenuItem.qml
-        components/ConversationSplitView.qml components/ConversationContextHeading.qml components/ConversationPageHeader.qml components/ConversationRelatedItem.qml components/SessionConversationContext.qml components/ConversationTaskNavigation.js components/RequirementConversationPresentation.js
+        components/ConversationSplitView.qml components/ConversationContextHeading.qml components/ConversationPageHeader.qml components/ConversationHeaderTitle.qml components/ConversationOrigin.qml components/ConversationRelatedItem.qml components/SessionConversationContext.qml components/ConversationTaskNavigation.js components/RequirementConversationPresentation.js
         components/ContentTransitionLoader.qml
         components/EmployeeIdentity.qml
         components/ProjectGroupManageDialog.qml components/ProjectGroupDialog.qml components/FolderWorkspaceDialog.qml components/Sidebar.qml components/SidebarModeButton.qml components/ProjectTreeRow.qml components/EmployeeWorkbench.qml components/EmployeeDetailsPane.qml components/EmployeeConversationPane.qml components/ScopedConversationPane.qml components/ConversationEntryList.qml components/ConfigurationConversationPane.qml components/ConfigurationProposalCard.qml components/TeamConversationDetails.qml components/RequirementConversationWorkspace.qml components/RequirementDocumentContents.qml components/RequirementDocumentReader.qml components/RequirementRelatedConversations.qml components/RequirementDocumentAnnotations.qml components/WorkflowConversationContext.qml
@@ -62,7 +62,7 @@ qt_add_qml_module(ex_agent_workbench
         components/ConversationDocumentCard.qml components/TaskFilePreview.qml
         components/AcceptanceMessage.qml components/AcceptanceFileIndex.qml components/AcceptancePresentation.js
         components/TaskMessageLinks.qml components/TaskDeliverablesCard.qml components/TaskDeliverableReader.qml
-        components/MessageDelegate.qml components/CodeBlock.qml
+        components/MessageDelegate.qml components/DispatchDisclosure.qml components/CodeBlock.qml
         components/EmptyState.qml
         components/ChangedFilesCard.qml components/NavigationRail.qml components/NavigationRailButton.qml components/WorkspaceMenu.qml
         components/FilePanel.qml components/FileBreadcrumbs.qml components/FileBrowserNavigation.qml components/WorkspaceGitChanges.qml components/WorkspaceTasksDialog.qml components/TaskCenterDialog.qml components/TaskIssueEditor.qml components/TaskPullReviewPane.qml components/DiffScopeBar.qml components/GitActionBar.qml components/DiffReviewDialog.qml

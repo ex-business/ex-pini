@@ -6,7 +6,8 @@ import ExAgent.Chat
 import ExAgent.App as Design
 
 Control {
-    id:root
+    id: root
+    required property var openParticipation
     required property ChatController controller
     property string requirementId:""
     property string projectId:""
@@ -56,7 +57,7 @@ Control {
             Layout.fillWidth: true
             title: Design.UiText.get("需求与计划")
             subtitle: [root.controller.projectName, root.version.name].filter(Boolean).join(" / ")
-            workspaceEnabled: !!conversation.sessionId
+            workspaceEnabled: root.hasConversation
             contextEnabled: !root.readingDocument
             contextVisible: conversationLayout.contextVisible
             actionsVisible: true
@@ -152,6 +153,7 @@ Control {
                                 }
                             }
                             Design.RequirementRelatedConversations {
+                                openParticipation: root.openParticipation
                                 Layout.fillWidth: true
                                 runtime: root.runtime
                                 projectId: root.projectId
@@ -165,22 +167,7 @@ Control {
                                 }
                                 onConversationRequested: (session, task, anchor) => root.conversationRequested(session, task, anchor)
                             }
-                            Rectangle { visible: !!root.record.id; Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
-                            Label {
-                                Layout.fillWidth: true
-                                visible: !!root.record.id
-                                text: Design.UiText.get("文档与成果在消息中查看")
-                                font.pixelSize: 12
-                                color: Design.Theme.secondary
-                                wrapMode: Text.Wrap
-                            }
-                            RowLayout {
-                                Layout.fillWidth: true
-                                visible: !!root.record.id
-                                spacing: 4
-                                Design.DialogAction {Layout.fillWidth:true;quiet:true;text:Design.UiText.get("需求文档");onClicked:root.readingDocument=true}
-                                Design.DialogAction {Layout.fillWidth:true;quiet:true;text:Design.UiText.get("需求文档与任务");onClicked:root.detailsRequested(root.projectId,root.requirementId)}
-                            }
+
                         }
                     }
                 }
@@ -209,11 +196,9 @@ Control {
             onTriggered: conversation.chooseAgain()
         }
         Design.ContextMenuItem {text:Design.UiText.get("新建需求"); enabled:root.controller.projects.writable; onTriggered:root.requirementRequested("")}
-        Design.ContextMenuItem {text:Design.UiText.get("项目工作台");onTriggered:root.backRequested()}
-        // 关联侧栏收起后仍能进入文档和工作区，窄窗口不能丢失专业入口。
+        // 文档管理只保留在菜单中，阅读仍由消息内的成果入口承接。
         Design.ContextMenuItem {text:Design.UiText.get("需求文档");enabled:!!root.record.id;onTriggered:root.readingDocument=true}
         Design.ContextMenuItem {text:Design.UiText.get("需求文档与任务");enabled:!!root.record.id;onTriggered:root.detailsRequested(root.projectId,root.requirementId)}
-        Design.ContextMenuItem {text:Design.UiText.get("查看工作区");enabled:!!conversation.sessionId;onTriggered:root.workspaceRequested()}
     }
 
 }

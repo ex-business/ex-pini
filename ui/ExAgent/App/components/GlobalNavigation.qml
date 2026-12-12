@@ -19,6 +19,7 @@ Item {
     readonly property NotificationCenter notificationCenter: notices
     property string notificationError:""
     signal revealChat()
+    signal currentNoticeVisited()
     signal revealFiles()
     signal activateHost()
     signal teamTargetRequested(var row)
@@ -27,7 +28,7 @@ Item {
     NavigationGuard { id: guard }
     function begin(files: bool) { if (!guard.blocked(jumpDialog)) { teams.reload(); hub.activateHost(); jumpDialog.begin(files) } }
     function showInbox() { if (!guard.blocked(inbox)) { notificationError=""; hub.activateHost(); hub.inboxRequested() } }
-    function jump(row, source): bool {
+    function jump(row, source, notification): bool {
         if (guard.blocked(source)) return false
         const participation=hub.chat.teamRuntime?.openParticipationNotice(row.run || "") || ({});
         if(participation.error){notificationError=Design.UiText.error(participation.error);return false}
@@ -45,15 +46,19 @@ Item {
             if (!terminals.navigationTabs.some(tab=>tab.id === row.terminal)) return false
             terminals.openActivityTab(row.terminal)
         } else {
+            // 同会话普通通知只收起通知栏，仍须经过当前授权、审批令牌和已读处理。
+            const keepSession = notification && !!row.session && row.session === chat.currentSessionId && !chat.previewMode
             if (row.session) {
                 if (!chat.projects.rows.some(r=>r.kind === 3 && r.session === row.session)) return false
-                chat.selectSession(row.session)
+                if (!keepSession) chat.selectSession(row.session)
+                if (chat.currentSessionId !== row.session) return false
             } else {
                 if (!chat.projects.rows.some(r=>r.kind === (row.workspace ? 2 : 1) &&
                         r.project === row.project && r.workspace === row.workspace)) return false
                 chat.openProject(row.project,row.workspace)
             }
-            hub.revealChat()
+            if (keepSession) hub.currentNoticeVisited()
+            else hub.revealChat()
             const request=chat.agent.approval
             // 旧通知可返回聊天；只有仍然相同的请求才展示审批面板。
             if (request.token && request.runId === row.run &&
@@ -69,7 +74,7 @@ Item {
             notificationError = Design.UiText.get("通知目标当前不可用")
             return
         }
-        if (jump(row, source)) {
+        if (jump(row, source, notification)) {
             notificationError=""
             if (notification && hub.chat.projects.writable) notices.mark(row.id, true);
             if (source) source.close();

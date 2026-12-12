@@ -1,10 +1,12 @@
 #include "runtime_helpers.h"
 #include "orchestration/node_outputs.h"
+#include "orchestration/requirement_flow.h"
 #include "orchestration/human_participation.h"
 #include <QMap>
 #include <QFile>
 #include <QFileInfo>
 #include <QUrl>
+#include <QScopeGuard>
 
 namespace exagent::teams {
 namespace {
@@ -87,11 +89,18 @@ bool TeamRuntime::taskMessageAccessCurrent(int directoryRevision) {
 
 QVariantMap TeamRuntime::taskMessageIndex() {
     const auto session = m_host.chat.currentSessionId();
+    // 沿用任务归属和会话授权；即使目录读取失败或提前返回，也收回已失效的指令。
+    QSet<QString> readableRuns;
+    QHash<QString, QString> summaries;
+    const auto updateAccess = qScopeGuard([&] {
+        m_host.chat.messages()->setTeamPresentation(session, readableRuns, summaries);
+    });
     const auto project = m_host.chat.currentProjectId();
     if (session.isEmpty() || project.isEmpty() || m_host.chat.previewMode()) return {};
 
     // 同一任职下的消息共用一次权限核对。列表不加载文档、文件或整段对话快照。
     QHash<QString, QString> readers;
+    QSet<QString> artifactBindings;
     for (const auto &entry : m_data["bindings"].toArray()) {
         const auto binding = entry.toObject();
         if (binding["session"] != session || binding["project"] != project || binding["state"] != 1 ||
@@ -105,8 +114,10 @@ QVariantMap TeamRuntime::taskMessageIndex() {
             return access.execution.memberId;
         };
         const auto member = authorizedMember("conversation.read");
-        if (!member.isEmpty() && authorizedMember("artifact.read") == member)
-            readers.insert(binding["id"].toString(), member);
+        if (member.isEmpty()) continue;
+        const auto id = binding["id"].toString();
+        readers.insert(id, member);
+        if (authorizedMember("artifact.read") == member) artifactBindings.insert(id);
     }
     if (readers.isEmpty()) return {};
 
@@ -121,7 +132,7 @@ QVariantMap TeamRuntime::taskMessageIndex() {
         // 异常重复归属不选择其中任何一条，避免把别人的成果贴到当前消息。
         tasks.insert(run, tasks.contains(run) ? QJsonObject{} : task);
     }
-    if (tasks.isEmpty()) return {};
+    if (tasks.isEmpty() || !m_directory.error().isEmpty()) return {};
 
     const auto directory = QJsonObject::fromVariantMap(m_directory.data());
     const auto members = names(directory["members"].toArray());
@@ -137,7 +148,7 @@ QVariantMap TeamRuntime::taskMessageIndex() {
             it->activity.value("serviceId") != "codex-agent") continue;
         const auto run = notice ? it->id : it->activity.value("runId").toString();
         const auto task = tasks.value(run);
-        if (task.isEmpty() || (notice && published.contains(run))) continue;
+        if (task.isEmpty()) continue;
         const auto snapshot = task["executionSnapshot"].toObject();
         const auto member = snapshot["member"].toString();
         if (!members.contains(member)) continue;
@@ -145,9 +156,31 @@ QVariantMap TeamRuntime::taskMessageIndex() {
                         {"directoryRevision", directory["revision"].toInt()},
                         {"stage", task["plan"].toObject()["key"].toString()},
                         {"member", member}, {"session", session}, {"run", run}};
+        // 运行通知独立保留授权摘要。执行中与失败回合也能查看指令，但不能借此读取成果。
+        if (notice && !task["dispatch"].toString().isEmpty() &&
+            it->activity.value("teamDispatch").toString() == task["dispatch"].toString()) {
+            row.insert("dispatchTitle", task["title"].toString());
+            index.insert(it->id, row);
+            readableRuns.insert(run);
+        }
+        if (!artifactBindings.contains(task["binding"].toString()) || (notice && published.contains(run))) continue;
         if (!published.contains(run) && task["state"] == int(TeamTaskState::Complete) &&
             !task["result"].toString().isEmpty() && it->status == MessageStatus::Complete) {
             const auto source = sources.value(task["workflow"].toString());
+            // 仅已授权任务的最终回复可以使用阶段协议。示例 JSON、普通聊天及解析失败均保留原文。
+            const auto stage = row.value("stage").toString();
+            if (!notice && (stage == "review" || stage == "validation" || stage == "acceptance")
+                && it->content.trimmed() == task["result"].toString().trimmed()) {
+                QString error;
+                const auto verdict = orchestration::requirementVerdict(it->content, stage == "review", &error);
+                if (!verdict.isEmpty()) {
+                    const auto summary = verdict["summary"].toString();
+                    summaries.insert(it->id, summary);
+                    row.insert("summary", summary);
+                    row.insert("decision", verdict["decision"].toInt());
+                    if (stage == "review") row.insert("score", verdict["score"].toInt());
+                }
+            }
             row.insert("message", it->id);
             row.insert("task", task["id"].toString());
             row.insert("title", source["name"].toString());

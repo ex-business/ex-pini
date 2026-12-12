@@ -92,17 +92,13 @@ Control {
         participationOpen=!participationOpen || !employeeLayout.contextVisible
         if (!employeeLayout.contextVisible) employeeLayout.toggle()
     }
-    function chooseTeam() {
-        if (compact) membersOpen=true
-        Qt.callLater(() => {
-            teamSelector.forceActiveFocus()
-            teamSelector.popup.open()
-        })
-    }
     onWorkModeChanged: participationOpen=false
     onCompactChanged: if (!compact) membersOpen=false
     // 员工主会话与任务记录分开，进入参与记录不会改变员工归属。
     property int workMode:0
+    readonly property bool hasConversation: !!controller.currentSessionId && !membersOpen &&
+        (workMode === 0 ? employeeConversation.sessionId === controller.currentSessionId
+                        : workMode === 3 && teamConversation.sessionId === controller.currentSessionId)
     readonly property bool conversationSelecting:employeeConversation.selecting || teamConversation.selecting
     readonly property var team:teamOptions.find(t=>t.id===teamId) || ({})
     // 用户已有的团队后缀保留原样，避免“研发团队 团队”这类重复标题。
@@ -242,19 +238,13 @@ Control {
                 visible:!root.compact || !root.membersOpen;Layout.fillWidth:true;Layout.fillHeight:true;spacing:0
                 Design.DialogAction {visible:root.compact && !root.employee.id && root.workMode!==3;quiet:true;text:Design.UiText.get("选择数字员工");onClicked:root.membersOpen=!root.membersOpen}
                 Design.WorkbenchEmptyState {visible:!root.employee.id && root.workMode!==3;Layout.fillWidth:true;heading:Design.UiText.get("还没有数字员工");description:Design.UiText.get("创建团队成员后，在这里查看他的工作。");actionText:Design.UiText.get("管理团队");onActionRequested:root.configurationRequested(root.teamId)}
-                Pane {
-                    visible:!!root.employee.id || root.workMode===3;Layout.fillWidth:true;implicitHeight:72;padding:16;topPadding:12;bottomPadding:12
-                    background:Rectangle {color:Design.Theme.background;Rectangle {anchors.bottom:parent.bottom;width:parent.width;height:1;color:Design.Theme.border}}
-                    contentItem:RowLayout {spacing:8
-                    ColumnLayout {Layout.fillWidth:true;Layout.minimumWidth:0;spacing:4
-                    Label {Layout.fillWidth:true;text:[Design.UiText.get("团队"),root.workMode===3?root.team.name:root.employee.teamName,root.workMode===3?"":root.employee.name].filter(Boolean).join(" / ");textFormat:Text.PlainText;font.pixelSize:12;color:Design.Theme.secondary;elide:Text.ElideRight}
-                    Label {Layout.fillWidth:true;text:root.workMode===3?root.teamTitle:(root.employee.name||"")+" · "+Design.UiText.get(root.workMode===0?"员工主会话":root.workMode===1?"参与会话":"员工通知");textFormat:Text.PlainText;elide:Text.ElideRight;font.pixelSize:18;font.weight:Font.Medium;color:Design.Theme.text}
-                    }
-                    Design.DialogAction {
-                        visible:root.workMode===3 && !root.compact
-                        text:Design.UiText.get("切换团队");quiet:true
-                        onClicked:root.chooseTeam()
-                    }
+                Design.ConversationHeaderTitle {
+                    visible: !!root.employee.id || root.workMode === 3
+                    Layout.fillWidth: true
+                    subtitle: [Design.UiText.get("团队"), root.workMode === 3 ? "" : root.employee.teamName].filter(Boolean).join(" / ")
+                    title: root.workMode === 3 ? root.teamTitle : (root.employee.name || "") + " · "
+                        + Design.UiText.get(root.workMode === 0 ? "员工主会话" : root.workMode === 1 ? "参与会话" : "员工通知")
+                    actions: [
                     Design.DialogAction {
                         visible:root.workMode!==3
                         text:Design.UiText.get(root.workMode!==0?"员工主会话":root.participationOpen && employeeLayout.contextVisible?"员工概况":"参与会话")
@@ -263,34 +253,33 @@ Control {
                             if(root.workMode===0) root.showParticipation()
                             else root.workMode=0
                         }
-                    }
+                    },
                     Design.DialogAction {
                         visible:root.compact && root.width>=580
                         text:Design.UiText.get("选择数字员工")
                         onClicked:root.membersOpen=true
-                    }
+                    },
                     Design.IconButton {
                         visible:root.compact && root.width<580
                         iconName:"team";tooltip:Design.UiText.get("选择数字员工")
                         onClicked:root.membersOpen=true
-                    }
-                    Design.IconButton {visible:root.workMode!==3;iconName:"bell";tooltip:Design.UiText.get("员工通知");onClicked:root.workMode=2}
-                    Label {visible:root.workMode!==3 && employeeFeed.unreadCount>0;text:employeeFeed.unreadCount;color:Design.Theme.accent;font.pixelSize:12}
+                    },
+                    Design.IconButton {visible:root.workMode!==3;iconName:"bell";tooltip:Design.UiText.get("员工通知");onClicked:root.workMode=2},
+                    Label {visible:root.workMode!==3 && employeeFeed.unreadCount>0;text:employeeFeed.unreadCount;color:Design.Theme.accent;font.pixelSize:12},
                     Design.IconButton {
-                        visible:root.workMode===0
-                        enabled:!!employeeConversation.sessionId && root.controller.currentSessionId===employeeConversation.sessionId
-                        iconName:"folder";tooltip:Design.UiText.get("查看工作区")
-                        onClicked:root.workspaceRequested()
-                    }
+                        visible: root.hasConversation
+                        iconName: "folder"; tooltip: Design.UiText.get("查看工作区")
+                        onClicked: root.workspaceRequested()
+                    },
                     Design.IconButton {
-                        visible:root.workMode===0 || root.workMode===3
-                        iconName:"sidebar";iconSize:20
-                        tooltip:Design.UiText.get(root.workMode===3?"团队成员":root.participationOpen?"参与会话":"员工属性")
-                        checkable:true
-                        checked:root.workMode===3?teamLayout.contextVisible:employeeLayout.contextVisible
-                        onClicked:root.workMode===3?teamLayout.toggle():employeeLayout.toggle()
+                        visible: root.workMode === 0 || root.workMode === 3
+                        iconName: "sidebar"; iconSize: 20
+                        tooltip: Design.UiText.get(root.workMode === 3 ? "团队成员" : root.participationOpen ? "参与会话" : "员工属性")
+                        checkable: true
+                        checked: root.workMode === 3 ? teamLayout.contextVisible : employeeLayout.contextVisible
+                        onClicked: root.workMode === 3 ? teamLayout.toggle() : employeeLayout.toggle()
                     }
-                    }
+                    ]
                 }
                 Design.ConversationSplitView {
                     id:employeeLayout

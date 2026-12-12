@@ -1,0 +1,39 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import ExAgent.App as Design
+
+// 区分流程派发与实际发言。摘要只取已授权的任务名，绝不截取指令正文。
+AbstractButton {
+    id: root
+    required property bool expanded
+    property string taskTitle: ""
+    property string employee: ""
+    readonly property string actionLabel: Design.UiText.get(!enabled ? "执行指令" : expanded ? "收起执行指令" : "查看执行指令")
+    readonly property string summary: [Design.UiText.get("团队派发"), employee, taskTitle].filter(Boolean).join(" · ")
+    Accessible.name: actionLabel
+    Accessible.description: summary
+    implicitHeight: 32
+    horizontalPadding: 8
+    background: Rectangle {
+        color: root.hovered || root.down ? Design.Theme.selected : Design.Theme.sidebar
+        radius: Design.Theme.controlRadius
+        border.color: root.visualFocus ? Design.Theme.accent : "transparent"
+    }
+    contentItem: RowLayout {
+        spacing: 8
+        Design.Icon {
+            name: "right"
+            implicitWidth: 16; implicitHeight: 16
+            rotation: root.expanded ? 90 : 0
+            color: Design.Theme.secondary
+        }
+        Label {
+            Layout.fillWidth: true; Layout.minimumWidth: 0
+            text: root.summary; textFormat: Text.PlainText; elide: Text.ElideRight
+            font.pixelSize: 12; color: Design.Theme.secondary
+        }
+        Label { text: root.actionLabel; font.pixelSize: 12; color: root.enabled ? Design.Theme.accent : Design.Theme.secondary }
+    }
+}
