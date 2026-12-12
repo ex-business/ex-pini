@@ -70,6 +70,8 @@ public:
     QString triggerConversation(const QString &identity) const;
     bool triggerSessionMatches(const QString &session, const QString &identity, const QString &trigger, const QString &binding, const QString &project, const QString &workspace) const;
     bool publishTriggerMessage(const QString &session,const QString &event,const QString &text,int role,QString *error);
+    QString participationDraftRequest(const QString &session) const;
+    bool setParticipationDraft(const QString &session, const QString &request, bool tagged, bool initialize, QString *error);
     QString participationConversation(const QString &request) const;
     bool participationSessionMatches(const QString &session,const QString &request,const QString &binding,const QString &project,const QString &workspace) const;
     QJsonArray participationReplies(const QString &session,const QString &request) const;

@@ -58,7 +58,8 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE QVariantMap openHumanParticipation(const QString &task);
     Q_INVOKABLE QVariantMap participationContext(const QString &session);
     Q_INVOKABLE QVariantMap participationTag(const QString &session) const;
-    Q_INVOKABLE void clearParticipationTag(const QString &session);
+    Q_INVOKABLE bool clearParticipationTag(const QString &session);
+    Q_INVOKABLE bool resumeParticipationTag(const QString &session, const QString &id);
     Q_INVOKABLE QString saveProjectVersion(const QVariantMap &record);
     Q_INVOKABLE bool annotateProjectDocument(const QVariantMap &record);
     Q_INVOKABLE QString newRequirementNoteRequestId() const;
@@ -155,7 +156,6 @@ class TeamRuntime final : public QObject {
     bool applyWorkflowGraphAction(QJsonObject &root,const QString &id,int operation,const QString &token,QString *error);
     bool applyRequirementFlowAction(QJsonObject &root,const QString &id,int operation,QString *error);
     bool participationInput(const ChatSession &session,int channel,QString &prompt,QString *error);
-    QHash<QString,QString> m_participationTags;
     QHash<QString,QString> m_participationSeen;
     bool addRequirementAcceptance(QJsonObject &root,QJsonObject &flow,QString *error);
     bool addRequirementPlanning(QJsonObject &root,QJsonObject &flow,const QString &feedback,QString *error);

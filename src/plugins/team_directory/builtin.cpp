@@ -50,8 +50,10 @@ void install_team_directory(control::Host &host) {
             runtime->configureParticipationTiming(p["id"].toString(),p["remindSeconds"].toInt(),p["escalateSeconds"].toInt());
         if(!ok)*error=runtime->error().isEmpty()?QStringLiteral("提醒与升级时间无效。"):runtime->error();return QJsonObject{{"ok",ok}};
     });
-    host.add("teams.participation-clear", {"session"}, [runtime](const QJsonObject &p,QString *){
-        runtime->clearParticipationTag(p["session"].toString());return QJsonObject{{"ok",true}};
+    host.add("teams.participation-clear", {"session"}, [runtime](const QJsonObject &p,QString *error){
+        const bool ok = runtime->clearParticipationTag(p["session"].toString());
+        if (!ok) *error = runtime->error().isEmpty() ? QStringLiteral("会话扩展保存失败。") : runtime->error();
+        return QJsonObject{{"ok",ok}};
     });
     host.add("teams.runtime", {}, [runtime](const QJsonObject &, QString *error) {
         runtime->reload();

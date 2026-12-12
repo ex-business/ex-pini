@@ -12,8 +12,9 @@ ListView {
     property string speakerPosition: ""
     required property ChatController controller
     property bool showAcceptanceContext: true
+    signal participationPrepared(string session)
     // 主窗口的消息和侧栏共用同一份已授权快照。嵌入式会话仍可独立工作。
-    property string monitoredAcceptance: ""
+    property string monitoredParticipation: ""
     property int accessVersion: 0
     readonly property var participation: {
         // 资源预览保留原会话 ID，不能将原会话的验收信息带入预览。
@@ -25,12 +26,12 @@ ListView {
     Timer {
         interval: 2000
         repeat: true
-        running: transcript.visible && !transcript.controller.previewMode && !!transcript.monitoredAcceptance
-            && transcript.monitoredAcceptance === transcript.controller.currentSessionId
+        running: transcript.visible && !transcript.controller.previewMode && !!transcript.monitoredParticipation
+            && transcript.monitoredParticipation === transcript.controller.currentSessionId
         onTriggered: {
             // 授权目录和执行账本独立变更。失权后清空摘要，授权恢复后仍能重新进入。
             const context = transcript.participation
-            if (!context.id || !transcript.controller.teamRuntime.taskMessageAccessCurrent(context.directoryRevision))
+            if (!context.id || context.multipleWorkspaces || !transcript.controller.teamRuntime.taskMessageAccessCurrent(context.directoryRevision))
                 ++transcript.accessVersion
         }
     }
@@ -56,8 +57,10 @@ ListView {
         }
     }
     function refreshParticipationPresentation() {
-        if (participation.kind === 2) monitoredAcceptance = participation.session
-        else if (controller.currentSessionId !== monitoredAcceptance) monitoredAcceptance = ""
+        // 首次打开时若权限已失效，仍按会话 ID 复核恢复，不把未授权内容放入控件。
+        const session = controller.currentSessionId
+        const linked = session && (controller.teamRuntime?.data.participations || []).some(r => r.session === session)
+        monitoredParticipation = linked ? session : ""
         controller.messages.setParticipationRequest(participation.id || "")
     }
     Component.onCompleted: refreshParticipationPresentation()
@@ -341,7 +344,7 @@ ListView {
             readonly property var context: transcript.participation
             readonly property bool acceptanceMessage: !transcript.showAcceptanceContext && context.kind === 2
             visible: !transcript.controller.messages.hasOlder && !!context.id
-            width: Math.max(0,Math.min(parent.width-48,acceptanceMessage ? 904 : Design.ChatPreferences.textWidth))
+            width: Math.max(0,Math.min(parent.width-48,!transcript.showAcceptanceContext && context.id ? 904 : Design.ChatPreferences.textWidth))
             anchors.horizontalCenter: parent.horizontalCenter
             spacing:12
             Loader {
@@ -368,8 +371,14 @@ ListView {
                 runtime:transcript.controller.teamRuntime
                 request:participationBody.context
                 sessionId:transcript.controller.currentSessionId
-                actionable:[0,5].includes(participationBody.context.state) && !transcript.controller.teamRuntime.participationTag(sessionId).request
-                onParticipateRequested:transcript.controller.teamRuntime.openParticipationNotice(participationBody.context.id)
+                actionable: {
+                    const revision = transcript.controller.teamRuntime?.data.revision
+                    return [0,5].includes(request.state) && !transcript.controller.teamRuntime.participationTag(sessionId).request
+                }
+                onParticipateRequested: {
+                    if (runtime.resumeParticipationTag(sessionId, request.id)) transcript.participationPrepared(sessionId)
+                }
+                onReplyPrepared: transcript.participationPrepared(sessionId)
             }
         }
         Button {

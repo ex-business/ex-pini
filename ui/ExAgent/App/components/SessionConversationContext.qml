@@ -19,7 +19,7 @@ ColumnLayout {
     readonly property var runtime: controller.teamRuntime
     readonly property var runtimeData: runtime.data
     readonly property var flow: {
-        if (request.kind === 2) return (runtimeData.requirementFlows || []).find(f => f.id === request.flow) || ({})
+        if (request.kind === 1 || request.kind === 2) return (runtimeData.requirementFlows || []).find(f => f.id === request.flow) || ({})
         if (!task.id) return ({})
         const flow = (runtimeData.requirementFlows || []).find(f => (f.planning || []).includes(task.workflow)
             || (f.jobs || []).some(j => (j.attempts || []).includes(task.workflow))
@@ -34,8 +34,9 @@ ColumnLayout {
             || { requirement: record.requirement, revision: record.requirementVersion }
     }
     readonly property var requirement: (runtimeData.requirements || []).find(r => r.id === flow.requirement && r.project === controller.currentProjectId) || ({})
-    readonly property bool available: request.kind === 2 || !!task.id
-    readonly property string heading: request.kind === 2 ? Design.UiText.get("整体验收") : task.title || controller.sessionTitle
+    readonly property bool available: request.kind === 2 || (request.kind === 1 && !!requirement.id) || !!task.id
+    readonly property string heading: request.kind === 2 ? Design.UiText.get("整体验收")
+        : request.id ? Design.UiText.get(request.title || "") : task.title || controller.sessionTitle
     signal requirementRequested(string project, string requirement)
     signal reportRequested()
     signal commentPrepared()

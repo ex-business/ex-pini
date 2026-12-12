@@ -102,7 +102,11 @@ Design.WorkbenchWindow {
     }
     Connections {
         target: window.controller.teamRuntime
-        function onParticipationOpened() { window.revealConversation() }
+        function onParticipationOpened() {
+            window.revealConversation()
+            // 仅用户进入本事项后再定位输入，异步切换到其他会话时不抢焦点。
+            transcriptContainer.prepareReply(window.controller.currentSessionId)
+        }
     }
     property bool layoutReady: false
     property bool editorCloseApproved: false
@@ -493,6 +497,7 @@ Design.WorkbenchWindow {
                         Layout.fillWidth: true
                         title: sessionContext.heading
                         subtitle: window.controller.projectName
+                        contextLabel: Design.UiText.get(transcriptContainer.showImpact ? "执行影响" : "关联会话")
                         contextEnabled: transcriptContainer.contextEnabled
                         contextVisible: transcriptContainer.contextVisible
                         onBackRequested: window.controller.openProject(window.controller.currentProjectId, window.controller.currentWorkspaceId)
@@ -511,6 +516,11 @@ Design.WorkbenchWindow {
                     Design.ConversationSplitView {
                         id: transcriptContainer
                         property string replyFocusSession: ""
+                        function prepareReply(session) {
+                            replyFocusSession = session
+                            if (compact && narrowOpen) closeContext()
+                            else Qt.callLater(focusPreparedComment)
+                        }
                         function focusPreparedComment() {
                             const session = replyFocusSession
                             replyFocusSession = ""
@@ -520,7 +530,8 @@ Design.WorkbenchWindow {
                         }
                         onContextClosed: focusPreparedComment()
                         readonly property var acceptance: transcript.participation
-                        contextEnabled: sessionContext.available && !sessionReading.reading
+                        readonly property bool showImpact: !!acceptance.id && (acceptance.kind !== 2 || acceptance.state === 4)
+                        contextEnabled: (showImpact || sessionContext.available) && !sessionReading.reading
                         anchors.fill: parent
                         contextContent: Pane {
                             anchors.fill: parent; padding: 16
@@ -529,9 +540,15 @@ Design.WorkbenchWindow {
                                 id: relatedScroll; clip: true; contentWidth: availableWidth
                                 ColumnLayout {
                                     width: relatedScroll.availableWidth; spacing: 16
-                                    Design.ConversationContextHeading {Layout.fillWidth:true;title:Design.UiText.get("关联会话");onCloseRequested:transcriptContainer.closeContext()}
+                                    Design.ConversationContextHeading {Layout.fillWidth:true;title:Design.UiText.get(transcriptContainer.showImpact ? "执行影响" : "关联会话");onCloseRequested:transcriptContainer.closeContext()}
+                                    Design.ParticipationImpact {
+                                        Layout.fillWidth: true
+                                        visible: transcriptContainer.showImpact
+                                        request: transcriptContainer.acceptance
+                                    }
                                     Design.SessionConversationContext {
                                         id: sessionContext
+                                        visible: available
                                         Layout.fillWidth: true
                                         active: sessionColumn.visible
                                         controller: window.controller
@@ -578,6 +595,7 @@ Design.WorkbenchWindow {
                                 Design.ChatScrollView {
                                     id: transcript
                                     showAcceptanceContext:false
+                                    onParticipationPrepared: session => transcriptContainer.prepareReply(session)
                                     onDeliveryRequested: workflow => sessionContext.openConversation(workflow, "")
                                     visible: !!window.controller.currentSessionId || window.controller.previewMode
                                     anchors.fill: parent
@@ -651,10 +669,13 @@ Design.WorkbenchWindow {
                                 onApprovalRequested: agentApproval.present(window.controller.agent.approval.token || "")
                                 id: composer
                                 readonly property bool inAcceptance: transcriptContainer.acceptance.kind === 2
-                                textSendButton: inAcceptance
-                                conversationHint: inAcceptance && participation.request ? Design.UiText.get("输入验收意见") : ""
+                                participationContext: transcriptContainer.acceptance
+                                textSendButton: !!transcriptContainer.acceptance.id
+                                conversationHint: participation.unavailable ? Design.UiText.get("参与事项暂不可读，请核对访问权限。")
+                                    : participation.expired ? Design.UiText.get("请取消标记后继续普通讨论")
+                                    : !participation.request ? "" : Design.UiText.get(inAcceptance ? "输入验收意见" : "直接聊天表达意见，或补充信息…")
                                 Layout.fillWidth: true
-                                Layout.maximumWidth: Math.min(parent.width - 48, inAcceptance ? 904 : 780)
+                                Layout.maximumWidth: Math.min(parent.width - 48, textSendButton ? 904 : 780)
                                 Layout.alignment: Qt.AlignHCenter
                                 Layout.bottomMargin: 15
                                 Layout.topMargin: 8

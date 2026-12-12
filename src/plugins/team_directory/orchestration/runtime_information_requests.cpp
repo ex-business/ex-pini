@@ -61,8 +61,7 @@ bool TeamRuntime::prepareParticipationChoice(const QString &session,const QStrin
     const auto options=request.value("options").toList();
     if(!writable() || request.value("id").toString()!=id || request.value("kind").toInt()!=5 ||
        (request.value("state").toInt()!=0 && request.value("state").toInt()!=5) || option<0 || option>=options.size())return false;
-    m_participationTags.insert(session,id);
-    m_host.chat.selectSession(session);
+    if (!resumeParticipationTag(session,id)) return false;
     m_host.chat.setDraft(m_host.chat.draft()+(m_host.chat.draft().isEmpty()?QString{}:QStringLiteral("\n"))+options[option].toString());
     emit changed();return true;
 }

@@ -11,6 +11,7 @@ Pane {
     property string subtitle: ""
     property bool workspaceEnabled: true
     property bool contextEnabled: true
+    property string contextLabel: Design.UiText.get("关联会话")
     property bool contextVisible: false
     property bool actionsVisible: false
     signal backRequested()
@@ -34,6 +35,6 @@ Pane {
         Design.IconButton { id: actions; visible: root.actionsVisible; iconName: "dots"; tooltip: Design.UiText.get("需求操作"); onClicked: root.actionsRequested(actions) }
         Design.DialogAction { visible: root.width >= 700; text: Design.UiText.get("查看工作区"); enabled: root.workspaceEnabled; onClicked: root.workspaceRequested() }
         Design.IconButton { visible: root.width < 700; iconName: "folder"; tooltip: Design.UiText.get("查看工作区"); enabled: root.workspaceEnabled; onClicked: root.workspaceRequested() }
-        Design.IconButton { visible: root.contextEnabled; iconName: "sidebar"; iconSize: 20; tooltip: Design.UiText.get("关联会话"); checkable: true; checked: root.contextVisible; onClicked: root.contextRequested() }
+        Design.IconButton { visible: root.contextEnabled; iconName: "sidebar"; iconSize: 20; tooltip: root.contextLabel; checkable: true; checked: root.contextVisible; onClicked: root.contextRequested() }
     }
 }

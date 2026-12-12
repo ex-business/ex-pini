@@ -16,6 +16,18 @@ Q_LOGGING_CATEGORY(resourceBlockLog, "exagent.content.resource")
 
 namespace exagent {
 namespace {
+// 仅标记回合的流式内容是判定协议。处理时沿用运行提示，完成后再展示摘要，普通聊天照常流式显示。
+bool taggedParticipationReply(const QList<ChatMessage> &messages, qsizetype row, const QString &request)
+{
+    if (request.isEmpty() || messages.at(row).role != MessageRole::Assistant) return false;
+    for (auto i = row; i > 0; --i) {
+        const auto &previous = messages.at(i - 1);
+        if (previous.role == MessageRole::User)
+            return previous.activity.value("human-participation").toMap().value("request") == request;
+    }
+    return false;
+}
+
 bool auxiliaryMediaPreview(const ChatMessage &message)
 {
     // 与消息呈现的合并规则一致，隐藏的旧辅助首帧不进入跨消息复制结果。
@@ -46,7 +58,11 @@ QString MessageListModel::presentationContent(const ChatMessage &message) const
 {
     if (m_participationRequest.isEmpty() || message.role != MessageRole::Assistant
             || message.status != MessageStatus::Complete || message.content.size() > 8192) return message.content;
-    const auto doc = QJsonDocument::fromJson(message.content.toUtf8());
+    // 与参与判定协议接受的 JSON 围栏一致，历史原文不做改写。
+    auto content = message.content.trimmed();
+    if (content.startsWith("```json\n") && content.endsWith("\n```"))
+        content = content.mid(8, content.size() - 12);
+    const auto doc = QJsonDocument::fromJson(content.toUtf8());
     if (!doc.isObject()) return message.content;
     const auto value = doc.object();
     const QStringList allowed{QStringLiteral("version"), QStringLiteral("request"), QStringLiteral("decision"), QStringLiteral("summary"), QStringLiteral("tasks")};
@@ -154,7 +170,9 @@ QVariant MessageListModel::data(const QModelIndex &index, int role) const
     case BlocksRole: {
         if (message.role != MessageRole::Assistant && message.role != MessageRole::Notice) return QVariantList{};
         if (const auto *cached = m_blocksCache.object(message.id)) return *cached;
-        const auto presented = presentationContent(message);
+        const bool tagged = taggedParticipationReply(m_messages, m_firstLoaded + index.row(), m_participationRequest);
+        if (tagged && message.status == MessageStatus::Running) return QVariantList{};
+        const auto presented = tagged ? presentationContent(message) : message.content;
         auto parsed = MarkdownFormatter().split(presented);
         if (presented != message.content) {
             // 显示与跨消息选区使用同一份块，摘要变化时旧选区按版本失效。
@@ -199,7 +217,9 @@ QStringList MessageListModel::selectionBlockKeys(int row) const
 {
     if (row < 0 || row >= count()) return {};
     const auto &message = m_messages.at(m_firstLoaded + row);
-    if (auxiliaryMediaPreview(message) || m_groups.hidden(row)) return {};
+    if (auxiliaryMediaPreview(message) || m_groups.hidden(row)
+        || (message.status == MessageStatus::Running
+            && taggedParticipationReply(m_messages, m_firstLoaded + row, m_participationRequest))) return {};
     if (message.role == MessageRole::User) return {message.id + ".user"};
     if (message.role == MessageRole::Tool) {
         if (message.title == QStringLiteral("文件修改")) {
@@ -231,7 +251,9 @@ QStringList MessageListModel::selectionBlocks(int row) const
 {
     if (row < 0 || row >= count()) return {};
     const auto &message = m_messages.at(m_firstLoaded + row);
-    if (auxiliaryMediaPreview(message) || m_groups.hidden(row)) return {};
+    if (auxiliaryMediaPreview(message) || m_groups.hidden(row)
+        || (message.status == MessageStatus::Running
+            && taggedParticipationReply(m_messages, m_firstLoaded + row, m_participationRequest))) return {};
     if (message.role == MessageRole::User) {
         auto text = message.content;
         text.remove(QRegularExpression("[\\r\\n]+$"));
@@ -256,7 +278,9 @@ QStringList MessageListModel::selectionBlocks(int row) const
         return blocks;
     }
     QStringList result;
-    for (const auto &entry : MarkdownFormatter().format(presentationContent(message), m_dark)) {
+    const auto presented = taggedParticipationReply(m_messages, m_firstLoaded + row, m_participationRequest)
+        ? presentationContent(message) : message.content;
+    for (const auto &entry : MarkdownFormatter().format(presented, m_dark)) {
         const auto block = entry.toMap();
         if(m_formattedProposals.contains(message.id) && block.value("kind").toInt() == 1 && (block.value("language")=="pini-config" || block.value("language")=="pini-trigger"))result.append(QString{});
         else if (block.value("kind").toInt() == 1) result.append(block.value("text").toString());

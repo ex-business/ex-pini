@@ -33,6 +33,45 @@ bool ChatController::publishTriggerMessage(const QString &id,const QString &even
     }
     *error=QStringLiteral("触发会话不存在。");return false;
 }
+namespace {
+// 草稿选择仅用于确定下一条消息的意图，不能代替请求版本和权限校验。
+enum class ParticipationDraftMode { Discussion = 0, Reply = 1 };
+constexpr auto draftModeKey = "participationDraftMode";
+}
+
+QString ChatController::participationDraftRequest(const QString &id) const {
+    for (const auto &session : m_sessions) {
+        if (session.id != id) continue;
+        if (session.history.value(draftModeKey).toInt() != int(ParticipationDraftMode::Reply)) return {};
+        return session.history.value("inputExtensions").toMap().value("human-participation")
+            .toMap().value("request").toString();
+    }
+    return {};
+}
+
+bool ChatController::setParticipationDraft(const QString &id, const QString &request, bool tagged,
+                                           bool initialize, QString *error) {
+    for (auto &session : m_sessions) {
+        if (session.id != id || request.isEmpty()) continue;
+        const auto extension = session.history.value("inputExtensions").toMap().value("human-participation").toMap();
+        if (extension.value("request").toString() != request) break;
+        // 重新打开通知不能覆盖显式取消。旧版未记录标签，已有草稿只按普通讨论恢复。
+        if (initialize && session.history.contains(draftModeKey)) return true;
+        if (initialize && !session.draft.isEmpty()) tagged = false;
+        const int mode = int(tagged ? ParticipationDraftMode::Reply : ParticipationDraftMode::Discussion);
+        if (session.history.value(draftModeKey).toInt() == mode && session.history.contains(draftModeKey)) return true;
+        const auto before = session.history;
+        session.history.insert(draftModeKey, mode);
+        if (saveNow(error)) return true;
+        session.history = before;
+        m_saveTimer.start();
+        setError(*error);
+        return false;
+    }
+    *error = QStringLiteral("人工参与会话归属已变化。");
+    return false;
+}
+
 QString ChatController::participationConversation(const QString &request) const {
     for(const auto &session:m_sessions)
         if(session.history.value("inputExtensions").toMap().value("human-participation").toMap().value("request")==request)

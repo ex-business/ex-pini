@@ -5,15 +5,23 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.App as Design
 import ExAgent.Chat
+import "ParticipationPresentation.js" as Presentation
 
 ColumnLayout {
     id: root
     property string conversationHint: ""
+    property var participationContext: ({})
     readonly property var participation: {
+        // 和消息卡共用可读快照。标签恢复不能泄露已撤权的事项标题。
         if (controller.previewMode) return {}
         const revision = controller.teamRuntime?.data.revision
-        return controller.teamRuntime?.participationTag(controller.currentSessionId) || ({})
+        const tag = controller.teamRuntime?.participationTag(controller.currentSessionId) || ({})
+        if (!tag.request && !tag.expired) return {}
+        if (participationContext.id !== (tag.request || tag.id) || participationContext.session !== controller.currentSessionId)
+            return { unavailable: true }
+        return tag
     }
+    readonly property bool participationBlocked: !!participation.unavailable || !!participation.expired
     property bool textSendButton: false
     required property ChatController controller
     property alias input: editor
@@ -21,7 +29,7 @@ ColumnLayout {
     signal approvalRequested()
     spacing: 0
     function send() {
-        if (!controller.agent.busy && controller.sendMessage()) submitted()
+        if (!participationBlocked && !controller.agent.busy && controller.sendMessage()) submitted()
     }
     function setPrompt(prompt: string) {
         controller.draft = prompt
@@ -70,16 +78,16 @@ ColumnLayout {
                 Design.IconButton { iconName: "close"; iconSize: 16; implicitHeight: 32; implicitWidth: 32; tooltip: Design.UiText.get("移除页面附件"); onClicked: root.controller.clearDesignSelection() }
             }
             Pane {
-                visible: !!root.participation.request
+                visible: !!root.participation.request || root.participationBlocked
                 Layout.fillWidth:true
-                Layout.maximumWidth: root.participation.kind === 2 ? 340 : Number.POSITIVE_INFINITY
+                Layout.minimumWidth: 0
                 padding:4
                 background:Rectangle {radius:6;color:Design.Theme.selected}
                 contentItem:RowLayout {
                     spacing:8
                     Image {source:Design.Theme.dark?"../assets/figma/human-participation-dark.svg":"../assets/figma/human-participation.svg";Layout.preferredWidth:20;Layout.preferredHeight:20;fillMode:Image.PreserveAspectFit}
-                    Label { text: Design.UiText.get(root.participation.kind===4?"补充信息":root.participation.kind===5?"选择请求":"人工参与") + " · " + Design.UiText.get(root.participation.title || ""); color: Design.Theme.accent; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText }
-                    Design.DialogAction { quiet: true; text: Design.UiText.get("取消标记"); onClicked: root.controller.teamRuntime.clearParticipationTag(root.controller.currentSessionId) }
+                    Label { text: Presentation.tag(root.participation, key => Design.UiText.get(key)); color: root.participationBlocked ? Design.Theme.warning : Design.Theme.accent; Layout.minimumWidth: 0; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText }
+                    Design.DialogAction { quiet: true; text: Design.UiText.get("取消标记"); onClicked: { if (root.controller.teamRuntime.clearParticipationTag(root.controller.currentSessionId)) editor.forceActiveFocus() } }
                 }
             }
             ScrollView {
@@ -154,7 +162,7 @@ ColumnLayout {
                 onSettingsRequested: { if(root.controller.agent.terminalAgent)nativeSettings.open();else agentSettings.open() }
                 onProfilesRequested: profileSettings.open()
                 Layout.fillWidth: true
-                hasText: editor.text.trim().length > 0 && !root.controller.designCaptureBusy
+                hasText: !root.participationBlocked && editor.text.trim().length > 0 && !root.controller.designCaptureBusy
                 canPaste: editor.canPaste
                 onSendRequested: root.send()
                 onPasteRequested: editor.paste()
