@@ -571,6 +571,61 @@ void TeamRuntime::pumpRequirementFlows() {
         return;
     }
 }
+// 关联区按执行 ID 区分每轮审核和验证。只投影结论与评分，不把模型原文拼进副标题。
+QVariantMap TeamRuntime::requirementConversationDetails(const QString &flowId) const {
+    const auto flow = find(m_data, "requirementFlows", flowId);
+    if (flow.isEmpty())
+        return {};
+    auto details = requirementFlowDetails(flowId);
+    QHash<QString, QString> keys;
+    for (const auto &round : flow["planning"].toArray())
+        keys.insert(round.toString(), "review");
+    for (const auto &job : flow["jobs"].toArray())
+        keys.insert(job.toObject()["attempts"].toArray().last().toString(), "validation");
+    for (const auto &round : flow["acceptance"].toArray())
+        keys.insert(round.toObject()["workflow"].toString(), "acceptance");
+
+    QVariantMap verdicts;
+    for (const auto &value : m_data["tasks"].toArray()) {
+        const auto task = value.toObject();
+        const auto key = keys.value(task["workflow"].toString());
+        if (key.isEmpty() || task["plan"].toObject()["key"] != key ||
+            task["state"] != int(TeamTaskState::Complete))
+            continue;
+        QString error;
+        auto verdict = orchestration::requirementVerdict(task["result"].toString(), key == "review", &error);
+        verdict.remove("summary");
+        verdicts.insert(task["id"].toString(), verdict.toVariantMap());
+    }
+    details["stepVerdicts"] = verdicts;
+    return details;
+}
+
+// 计划放行前只展示当前轮已授权的拆解标题，不提前生成任务、会话或派发记录。
+QStringList TeamRuntime::requirementPlanTitles(const QString &flowId) {
+    const auto flow = find(m_data, "requirementFlows", flowId);
+    if (flow.isEmpty() || !flow["jobs"].toArray().isEmpty())
+        return {};
+    const auto task = lastStage(m_data, flow, "decomposition");
+    const auto binding = find(m_data, "bindings", task["binding"].toString());
+    const auto requirement = find(m_data, "requirements", flow["requirement"].toString());
+    if (task["state"] != int(TeamTaskState::Complete) || binding.isEmpty() || requirement.isEmpty() ||
+        binding["project"] != task["project"] || requirement["project"] != task["project"])
+        return {};
+    LocalAssignmentContext access;
+    QString error;
+    if (!context(binding["assignment"].toString(), binding["grant"].toString(),
+                 task["workspace"].toString(), "artifact.read", &access, &error) ||
+        access.projectId != task["project"].toString())
+        return {};
+
+    // 与正式放行复用相同的结构校验，拒绝从未通过校验的文本提取伪任务。
+    QStringList titles;
+    for (const auto &entry : orchestration::requirementBreakdown(task["result"].toString(), &error))
+        titles.append(entry.toObject()["title"].toString().simplified());
+    return titles;
+}
+
 QVariantMap TeamRuntime::requirementFlowDetails(const QString &id) const {
     const auto flow = find(m_data, "requirementFlows", id);
     if (flow.isEmpty())

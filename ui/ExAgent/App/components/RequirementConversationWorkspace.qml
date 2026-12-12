@@ -14,7 +14,12 @@ Control {
     property bool expandedDocument: false
     readonly property bool documentOnly: readingDocument && (expandedDocument || width < 1000)
     onReadingDocumentChanged: if (!readingDocument) expandedDocument = false
-    onRequirementIdChanged: readingDocument = false
+    onRequirementIdChanged: {
+        readingDocument = false
+        explanation.checked = false
+        const viewport = relatedList.contentItem as Flickable
+        if (viewport) viewport.contentY = viewport.originY
+    }
     onProjectIdChanged: readingDocument = false
     readonly property var runtime:controller.teamRuntime
     readonly property bool selecting:conversation.selecting
@@ -25,8 +30,7 @@ Control {
         if(!requirementId && conversation.sessionId){const id=runtime.configurationRequirement(conversation.sessionId);if(id)conversation.preserveIdentity(()=>{root.requirementId=id})}
     }
     Connections {target:root.runtime;function onChanged(){Qt.callLater(root.restoreRequirement)}}
-    signal executionRequested(string project,string workflow,string task)
-    signal conversationRequested(string session, string task)
+    signal conversationRequested(string session, string task, var anchor)
     signal detailsRequested(string project,string requirement)
     signal backRequested()
     signal workspaceRequested()
@@ -71,23 +75,81 @@ Control {
                 anchors.fill:parent;padding:16
                 background:Rectangle {color:Design.Theme.sidebar}
                 contentItem:ColumnLayout {
-                    spacing:16
-                    Design.ConversationContextHeading {Layout.fillWidth:true;title:Design.UiText.get("关联会话");onCloseRequested:conversationLayout.closeContext()}
-                    Label {Layout.fillWidth:true;text:root.version.name || "";textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.text}
-                    Label {visible:!!root.record.id;text:"v"+(root.version.revision || 1);color:Design.Theme.secondary;font.pixelSize:12}
-                    Label {Layout.fillWidth:true;text:Design.UiText.get(root.record.id?"需求文档、审核与任务仍保留原版本归属；在会话中讨论，确认后进入实施。":"需求明确后，审核、任务与验收会话会在这里关联。");wrapMode:Text.Wrap;color:Design.Theme.secondary;font.pixelSize:12}
-                    ScrollView {
-                        id:relatedList;Layout.fillWidth:true;Layout.fillHeight:true;contentWidth:availableWidth;clip:true
-                        Design.RequirementRelatedConversations {
-                            width:relatedList.availableWidth
-                            runtime:root.runtime;projectId:root.projectId
-                            requirementId:root.requirementId;revision:root.version.revision || 0
-                            onExecutionRequested:(workflow,task)=>root.executionRequested(root.projectId,workflow,task)
-                            onConversationRequested:(session,task)=>root.conversationRequested(session,task)
+                    spacing: 8
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 4
+                        Label {
+                            Layout.fillWidth: true
+                            text: Design.UiText.get("关联会话")
+                            color: Design.Theme.text
+                            font.pixelSize: 12
+                            elide: Text.ElideRight
+                        }
+                        Design.DialogAction {
+                            id: explanation
+                            visible: !!root.record.id
+                            quiet: true
+                            checkable: true
+                            text: Design.UiText.get(checked ? "收起说明" : "说明")
+                            font.pixelSize: 12
+                            ToolTip.text: Design.UiText.get("查看说明与计划阶段")
+                            ToolTip.visible: hovered
+                        }
+                        Design.IconButton {
+                            iconName: "right"
+                            tooltip: Design.UiText.get("收起") + " · " + Design.UiText.get("关联会话")
+                            onClicked: conversationLayout.closeContext()
                         }
                     }
-                    Design.DialogAction {Layout.fillWidth:true;text:Design.UiText.get("需求文档");enabled:!!root.record.id;onClicked:root.readingDocument=true}
-                    Design.DialogAction {Layout.fillWidth:true;quiet:true;text:Design.UiText.get("需求文档与任务");enabled:!!root.record.id;onClicked:root.detailsRequested(root.projectId,root.requirementId)}
+                    ScrollView {
+                        id: relatedList
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        contentWidth: availableWidth
+                        clip: true
+                        ColumnLayout {
+                            width: relatedList.availableWidth
+                            spacing: 12
+                            Label {
+                                visible: explanation.visible && explanation.checked
+                                Layout.fillWidth: true
+                                text: Design.UiText.get("需求文档、审核与任务仍保留原版本归属；在会话中讨论，确认后进入实施。")
+                                wrapMode: Text.Wrap
+                                color: Design.Theme.secondary
+                                font.pixelSize: 12
+                            }
+                            Design.RequirementRelatedConversations {
+                                Layout.fillWidth: true
+                                runtime: root.runtime
+                                projectId: root.projectId
+                                requirementId: root.requirementId
+                                revision: root.version.revision || 0
+                                mainConversation: true
+                                showPlan: explanation.checked
+                                onMainRequested: {
+                                    if (conversationLayout.compact) conversationLayout.closeContext()
+                                    conversation.focusDraft(conversation.sessionId)
+                                }
+                                onConversationRequested: (session, task, anchor) => root.conversationRequested(session, task, anchor)
+                            }
+                            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
+                            Label {
+                                Layout.fillWidth: true
+                                text: Design.UiText.get("文档与成果在消息中查看")
+                                font.pixelSize: 12
+                                color: Design.Theme.secondary
+                                wrapMode: Text.Wrap
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                visible: !!root.record.id
+                                spacing: 4
+                                Design.DialogAction {Layout.fillWidth:true;quiet:true;text:Design.UiText.get("需求文档");onClicked:root.readingDocument=true}
+                                Design.DialogAction {Layout.fillWidth:true;quiet:true;text:Design.UiText.get("需求文档与任务");onClicked:root.detailsRequested(root.projectId,root.requirementId)}
+                            }
+                        }
+                    }
                 }
             }
         }

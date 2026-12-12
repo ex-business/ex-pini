@@ -38,7 +38,7 @@ qt_add_qml_module(ex_agent_workbench
         components/blocks/ImageSequenceRenderer.qml components/blocks/UnknownBlockRenderer.qml
         components/BrandMark.qml components/Icon.qml components/IconButton.qml
         components/ContextMenu.qml components/ContextMenuItem.qml
-        components/ConversationSplitView.qml components/ConversationContextHeading.qml components/ConversationPageHeader.qml components/ConversationRelatedItem.qml components/SessionConversationContext.qml components/ConversationTaskNavigation.js
+        components/ConversationSplitView.qml components/ConversationContextHeading.qml components/ConversationPageHeader.qml components/ConversationRelatedItem.qml components/SessionConversationContext.qml components/ConversationTaskNavigation.js components/RequirementConversationPresentation.js
         components/ContentTransitionLoader.qml
         components/EmployeeIdentity.qml
         components/ProjectGroupManageDialog.qml components/ProjectGroupDialog.qml components/FolderWorkspaceDialog.qml components/Sidebar.qml components/SidebarModeButton.qml components/ProjectTreeRow.qml components/EmployeeWorkbench.qml components/EmployeeDetailsPane.qml components/EmployeeConversationPane.qml components/ScopedConversationPane.qml components/ConfigurationConversationPane.qml components/ConfigurationProposalCard.qml components/TeamConversationDetails.qml components/RequirementConversationWorkspace.qml components/RequirementDocumentContents.qml components/RequirementDocumentReader.qml components/RequirementRelatedConversations.qml components/RequirementDocumentAnnotations.qml components/WorkflowConversationContext.qml

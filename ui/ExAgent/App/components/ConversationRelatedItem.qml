@@ -8,19 +8,21 @@ import ExAgent.App as Design
 ItemDelegate {
     id: root
     property string caption: ""
+    property bool emphasized: false
     implicitHeight: caption ? 64 : 40
     implicitWidth: 232
     leftPadding: 12; rightPadding: 12; topPadding: 10; bottomPadding: 10
     activeFocusOnTab: true
     Accessible.role: Accessible.Button
     Accessible.name: text + (caption ? " · " + caption : "")
-    ToolTip.visible: hovered && heading.truncated
-    ToolTip.text: text
+    ToolTip.visible: hovered && (heading.truncated || subtitle.truncated)
+    ToolTip.text: "<span>" + (text + (caption ? "\n" + caption : "")).replace(/&/g, "&amp;")
+                  .replace(/</g, "&lt;").replace(/\n/g, "<br>") + "</span>"
     ToolTip.delay: 500
     contentItem: ColumnLayout {
         spacing: 4
         Label { id: heading; Layout.fillWidth: true; text: root.text; textFormat: Text.PlainText; font.pixelSize: 13; font.weight: root.highlighted ? Font.Medium : Font.Normal; elide: Text.ElideRight; color: root.enabled ? Design.Theme.text : Design.Theme.secondary }
-        Label { Layout.fillWidth: true; visible: !!root.caption; text: root.caption; textFormat: Text.PlainText; font.pixelSize: 12; elide: Text.ElideRight; color: Design.Theme.secondary }
+        Label { id: subtitle; Layout.fillWidth: true; visible: !!root.caption; text: root.caption; textFormat: Text.PlainText; font.pixelSize: 12; elide: Text.ElideRight; color: root.emphasized ? Design.Theme.accent : Design.Theme.secondary }
     }
-    background: Rectangle { radius: 6; color: root.highlighted ? Design.Theme.selected : root.hovered ? Design.Theme.hover : "transparent"; border.color: root.visualFocus ? Design.Theme.accent : "transparent" }
+    background: Rectangle { radius: 6; color: root.highlighted ? Design.Theme.selected : root.enabled && root.hovered ? Design.Theme.hover : "transparent"; border.color: root.visualFocus ? Design.Theme.accent : "transparent" }
 }

@@ -36,11 +36,12 @@ ListView {
     function stop() { transcriptWheel.stop() }
     property var layoutAnchor: null
     function resetForSession() {
+        // 后台派发也可能通知会话更新。同一会话尚在加载目标页时，不打断已授权的定位。
+        if (jumpMessageId && !controller.previewMode && jumpSessionId === controller.currentSessionId) return
         renderPolicy.reset()
         layoutAnchor = null; pinnedMessage = ""; pinLayout.stop(); groupDisclosure.stop(); disclosureGroupId = ""
         waitingOlder = false
-        jumpPage.stop()
-        jumpTarget = -1
+        cancelJump()
         stop()
         selectionLayer.finish()
         revealLatest()
@@ -187,7 +188,7 @@ ListView {
     }
     Connections {
         target: transcript.controller.messages
-        function onPageFailure(error: string) { transcript.waitingOlder = false; transcript.jumpTarget = -1 }
+        function onPageFailure(error: string) { transcript.waitingOlder = false; transcript.cancelJump() }
         function onOlderPageReady() {
             if (transcript.jumpTarget >= 0) jumpPage.restart()
             else if (transcript.waitingOlder) {
@@ -197,7 +198,30 @@ ListView {
         }
     }
     property int jumpTarget: -1
+    property string jumpMessageId: ""
+    property string jumpSessionId: ""
+    function cancelJump() {
+        jumpPage.stop()
+        jumpTarget = -1
+        jumpSessionId = ""
+        jumpMessageId = ""
+    }
+    function seekMessage(anchor) {
+        if (controller.previewMode || !anchor.message || anchor.session !== controller.currentSessionId || anchor.position < 0) return
+        // 保留原有分页读取节奏，显式定位时取消贴底和旧布局补偿。
+        transcriptWheel.stop()
+        layoutAnchor = null
+        pinnedMessage = ""
+        pinLayout.stop()
+        waitingOlder = false
+        followingEnd = false
+        jumpSessionId = anchor.session
+        jumpMessageId = anchor.message
+        jumpTarget = anchor.position
+        jumpPage.restart()
+    }
     function seekFraction(fraction: real) {
+        cancelJump()
         transcriptWheel.stop()
         followingEnd = false
         jumpTarget = Math.round(fraction * Math.max(0, transcript.controller.messages.totalCount - 1))
@@ -207,14 +231,21 @@ ListView {
         id: jumpPage
         interval: 16
         onTriggered: {
+            if (transcript.jumpMessageId && (transcript.controller.previewMode || transcript.jumpSessionId !== transcript.controller.currentSessionId)) {
+                transcript.cancelJump()
+                return
+            }
             const first = transcript.controller.messages.totalCount - transcript.controller.messages.count
             if (transcript.jumpTarget < first && transcript.controller.messages.hasOlder) {
                 if (transcript.controller.messages.loadOlder() > 0) { restart(); return }
                 if (transcript.controller.messages.olderLoading) return
             }
             transcript.forceLayout()
-            transcript.positionViewAtIndex(Math.max(0, transcript.jumpTarget - (transcript.controller.messages.totalCount - transcript.controller.messages.count)), ListView.Beginning)
-            transcript.jumpTarget = -1
+            // 位置只用于加载历史，落点必须再次匹配消息 ID，防止误跳同会话的其他回合。
+            const row = transcript.jumpMessageId ? transcript.selectionDocument.orderOf(transcript.jumpMessageId)
+                : Math.max(0, transcript.jumpTarget - (transcript.controller.messages.totalCount - transcript.controller.messages.count))
+            if (row >= 0) transcript.positionViewAtIndex(row, ListView.Beginning)
+            transcript.cancelJump()
         }
     }
     Design.SmoothWheel {
@@ -227,7 +258,7 @@ ListView {
         maxSpeed: Math.max(1, transcript.height) * 8
         view: transcript
         selectionManager: selectionLayer
-        onScrollingStarted: { renderPolicy.beginScroll(); transcript.layoutAnchor = null; transcript.pinnedMessage = ""; pinLayout.stop(); groupDisclosure.stop(); transcript.disclosureGroupId = ""; transcript.followingEnd = false }
+        onScrollingStarted: { if (transcript.jumpMessageId) transcript.cancelJump(); renderPolicy.beginScroll(); transcript.layoutAnchor = null; transcript.pinnedMessage = ""; pinLayout.stop(); groupDisclosure.stop(); transcript.disclosureGroupId = ""; transcript.followingEnd = false }
         onScrollingSettled: {
             if (transcriptScrollBar.pressed || selectionLayer.origin) return
             if (transcript.atYEnd) transcript.followingEnd = Design.ChatPreferences.followMode === 1
@@ -291,7 +322,10 @@ ListView {
             background: Rectangle { radius: 8; color: olderMessagesButton.hovered ? Design.Theme.hover : "transparent" }
         }
     }
-    onDraggingChanged: if (dragging) followingEnd = false
+    onDraggingChanged: if (dragging) {
+        if (jumpMessageId) cancelJump()
+        followingEnd = false
+    }
     onMovementEnded: {
         if (!selectionLayer.origin && !transcriptScrollBar.pressed && atYEnd) followingEnd = Design.ChatPreferences.followMode === 1
         if (!transcriptScrollBar.pressed && !transcriptWheel.animating && contentY - originY < 120 && transcript.controller.messages.hasOlder) loadPreviousPage()
@@ -302,11 +336,12 @@ ListView {
         policy: ScrollBar.AsNeeded
         // cancelFlick 会同步触发 movementEnded，必须最后再关闭自动贴底。
         onPressedChanged: {
-            if (pressed) { transcriptWheel.stop(); transcript.followingEnd = false }
+            if (pressed) { if (transcript.jumpMessageId) transcript.cancelJump(); transcriptWheel.stop(); transcript.followingEnd = false }
             else if (transcript.atYEnd) transcript.revealLatest()
         }
     }
     function revealLatest() {
+        if (jumpMessageId) cancelJump()
         forceLayout(); positionViewAtEnd()
         followingEnd = Design.ChatPreferences.followMode === 1
         latestLayout.start()

@@ -96,6 +96,8 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE QString createPlan(const QString &goal, const QString &json, const QString &projectTask = {}, const QString &requirement = {});
     Q_INVOKABLE QString createRequirementFlow(const QVariantMap &request);
     Q_INVOKABLE bool requirementFlowAction(const QString &id, int operation);
+    Q_INVOKABLE QVariantMap requirementConversationDetails(const QString &flowId) const;
+    Q_INVOKABLE QStringList requirementPlanTitles(const QString &flowId);
     Q_INVOKABLE QVariantMap requirementFlowDetails(const QString &id) const;
     Q_INVOKABLE QString saveRequirement(const QVariantMap &record);
     Q_INVOKABLE bool attachTaskRequirement(const QString &task, const QString &requirement);

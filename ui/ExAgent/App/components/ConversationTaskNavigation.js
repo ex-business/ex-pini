@@ -13,5 +13,9 @@ function resolve(runtime, project, workflow, taskId) {
     const result = runtime.employeeTaskDetails(owner.member, task.id, "")
     if (result.error || result.conversationError || !result.session)
         return { error: result.error || result.conversationError || "原会话当前不可用" }
-    return { session: result.session, task: task.id }
+    // 同一员工会话可能包含多个任务。用已授权的原始回合首条消息定位，不按标题和时间猜。
+    const first = result.conversation?.items?.[0]
+    const anchor = first?.id && Number.isInteger(first.position)
+        ? { session: result.session, message: first.id, position: first.position } : null
+    return { session: result.session, task: task.id, anchor }
 }

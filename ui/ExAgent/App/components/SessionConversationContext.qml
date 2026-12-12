@@ -4,6 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.App as Design
 import "ConversationTaskNavigation.js" as TaskNavigation
+import "RequirementConversationPresentation.js" as Presentation
 
 // 只组织原会话的关联入口，不创建会话、改写执行状态或猜测历史验收来源。
 ColumnLayout {
@@ -20,24 +21,41 @@ ColumnLayout {
     readonly property var flow: {
         if (request.kind === 2) return (runtimeData.requirementFlows || []).find(f => f.id === request.flow) || ({})
         if (!task.id) return ({})
-        return (runtimeData.requirementFlows || []).find(f => (f.planning || []).includes(task.workflow)
+        const flow = (runtimeData.requirementFlows || []).find(f => (f.planning || []).includes(task.workflow)
             || (f.jobs || []).some(j => (j.attempts || []).includes(task.workflow))
-            || (f.acceptance || []).some(a => a.workflow === task.workflow)) || ({})
+            || (f.acceptance || []).some(a => a.workflow === task.workflow))
+        if (flow) return flow
+        // 手动关联的任务也能返回主会话，只从显式归属确定需求和修订。
+        const record = (runtimeData.projectTasks || []).find(t => t.project === controller.currentProjectId
+            && t.requirement && t.requirementVersion && t.workflows?.includes(task.workflow))
+        if (!record) return {}
+        return (runtimeData.requirementFlows || []).find(f => f.requirement === record.requirement
+            && f.revision === record.requirementVersion)
+            || { requirement: record.requirement, revision: record.requirementVersion }
     }
     readonly property var requirement: (runtimeData.requirements || []).find(r => r.id === flow.requirement && r.project === controller.currentProjectId) || ({})
     readonly property bool available: request.kind === 2 || !!task.id
     readonly property string heading: request.kind === 2 ? Design.UiText.get("整体验收") : task.title || controller.sessionTitle
     signal requirementRequested(string project, string requirement)
-    signal executionRequested(string project, string workflow, string task)
     signal commentPrepared()
-    signal conversationRequested(string session, string task)
+    signal conversationRequested(string session, string task, var anchor)
     function selectTask(id) { selectedSessionId = controller.currentSessionId; selectedTaskId = id; refreshTask() }
     function openConversation(workflow, taskId) {
         const target = TaskNavigation.resolve(runtime, controller.currentProjectId, workflow, taskId)
         failure = target.error || ""
-        if (!failure) conversationRequested(target.session, target.task)
+        if (!failure) conversationRequested(target.session, target.task, target.anchor)
     }
-    spacing: 12
+    spacing: 8
+    readonly property int latestRevision: requirement.versions?.slice(-1)[0]?.revision || 0
+    readonly property var flowDetails: {
+        const revision = runtimeData.revision
+        return visible && flow.id ? runtime.requirementConversationDetails(flow.id) : {}
+    }
+    readonly property var reviews: {
+        if (!visible || request.kind !== 2 || !requirement.id) return []
+        const lookup = Presentation.index(runtimeData, controller.currentProjectId)
+        return (flow.planning || []).map(workflow => Presentation.stage(lookup, workflow, "review") || {})
+    }
 
     function refreshTask() {
         if (!active || !controller.currentSessionId || request.kind === 2) { task = ({}); return }
@@ -80,19 +98,25 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: !!root.requirement.id
         text: Design.UiText.get("需求与计划")
-        caption: "v" + (root.flow.revision || 1) + " · " + Design.UiText.get("查看主会话")
+        // 主会话始终打开最新修订，历史任务的进度不能标在新修订上。
+        caption: root.latestRevision === root.flow.revision
+                 ? Presentation.mainCaption(root.flowDetails, root.latestRevision, key => Design.UiText.get(key))
+                 : Design.UiText.get("查看主会话") + " · v" + root.latestRevision
         onClicked: root.requirementRequested(root.requirement.project, root.requirement.id)
     }
     Repeater {
         // 审核显式列出计划轮次，不以最新审核冒充本次验收的冻结资料。
-        model: root.request.kind === 2 && root.requirement.id ? root.flow.planning || [] : []
+        model: root.reviews
         delegate: Design.ConversationRelatedItem {
-            required property string modelData
+            required property var modelData
             required property int index
             Layout.fillWidth: true
             text: Design.UiText.get("计划审核")
-            caption: Design.UiText.get("执行批次") + " · " + (index + 1)
-            onClicked: root.openConversation(modelData, "")
+            caption: Presentation.join([Design.UiText.get("执行批次") + " " + (index + 1),
+                modelData.id ? Presentation.caption(modelData, root.flowDetails, key => Design.UiText.get(key))
+                             : Design.UiText.get("原会话当前不可用")])
+            enabled: !!modelData.run
+            onClicked: root.openConversation(modelData.workflow, modelData.id)
         }
     }
     Design.RequirementRelatedConversations {
@@ -102,9 +126,9 @@ ColumnLayout {
         projectId: root.controller.currentProjectId
         requirementId: root.requirement.id || ""
         revision: root.flow.revision || 0
+        parentDetails: root.flowDetails
         selectedTaskId: root.task.id || ""
-        onExecutionRequested: (workflow, task) => root.executionRequested(root.controller.currentProjectId, workflow, task)
-        onConversationRequested: (session, task) => root.conversationRequested(session, task)
+        onConversationRequested: (session, task, anchor) => root.conversationRequested(session, task, anchor)
     }
     Design.ConversationRelatedItem {
         Layout.fillWidth: true
@@ -112,7 +136,7 @@ ColumnLayout {
         text: root.heading
         caption: Design.UiText.get("当前会话")
         highlighted: true
-        onClicked: root.executionRequested(root.controller.currentProjectId, root.task.workflow, root.task.id)
+        onClicked: root.openConversation(root.task.workflow, root.task.id)
     }
     Design.AcceptanceConversationContext {
         Layout.fillWidth: true

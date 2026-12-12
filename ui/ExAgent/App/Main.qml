@@ -77,6 +77,13 @@ Design.WorkbenchWindow {
         // 关联会话可定位具体阶段；原三参数入口仍打开整个执行批次。
         projectWorkbench.openExecution(workflow, task || "");
     }
+    function openRelatedConversation(session, task, anchor) {
+        window.selectSessionSafely(session, () => {
+            sessionContext.selectTask(task)
+            if (transcriptContainer.compact) transcriptContainer.closeContext()
+            if (anchor) transcript.seekMessage(anchor)
+        })
+    }
     function selectSessionSafely(session, after) {
         if(!projectWorkbench.canNavigate(function(){window.selectSessionSafely(session,after)}))return false;
         controller.selectSession(session);
@@ -419,8 +426,7 @@ Design.WorkbenchWindow {
             controller:window.controller
             onBackRequested:window.showProject(requirementWorkspace.projectId, "")
             onDetailsRequested:(project,requirement)=>{window.showProject(project, "");projectWorkbench.openRequirement(requirement)}
-            onExecutionRequested:(project,workflow,task)=>window.openProjectExecution(project,workflow,"",task)
-            onConversationRequested:(session,task)=>window.selectSessionSafely(session,()=>sessionContext.selectTask(task))
+            onConversationRequested: (session, task, anchor) => window.openRelatedConversation(session, task, anchor)
             onWorkspaceRequested:{window.revealConversation();dock.showPanel("files")}
             onFileRequested:path=>{window.revealConversation();window.revealFiles();workspaceController.open(path)}
             onImageRequested:image=>imagePreview.openImage(image)
@@ -523,11 +529,7 @@ Design.WorkbenchWindow {
                                         controller: window.controller
                                         request: transcriptContainer.acceptance
                                         onRequirementRequested: (project,requirement) => window.showRequirementConversation(project,requirement)
-                                        onExecutionRequested: (project,workflow,task) => window.openProjectExecution(project,workflow,"",task)
-                                        onConversationRequested: (session,task) => window.selectSessionSafely(session,()=>{
-                                            sessionContext.selectTask(task)
-                                            if (transcriptContainer.compact) transcriptContainer.closeContext()
-                                        })
+                                        onConversationRequested: (session, task, anchor) => window.openRelatedConversation(session, task, anchor)
                                         onCommentPrepared: {
                                             transcriptContainer.replyFocusSession = window.controller.currentSessionId
                                             // 等窄窗抽屉关闭后再定位草稿，避免弹层还原焦点盖过输入框；宽屏保留停靠偏好。

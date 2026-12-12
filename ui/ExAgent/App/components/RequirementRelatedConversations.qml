@@ -3,10 +3,9 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.App as Design
-import "TeamWorkflowPresentation.js" as Presentation
+import "RequirementConversationPresentation.js" as Presentation
 import "ConversationTaskNavigation.js" as TaskNavigation
 
-// 关联入口来自真实执行记录；只显示当前需求修订，不将旧轮次冒充当前审核。
 ColumnLayout {
     id: root
     required property var runtime
@@ -14,71 +13,97 @@ ColumnLayout {
     property string requirementId: ""
     property int revision: 0
     property string selectedTaskId: ""
+    property bool mainConversation: false
+    property var parentDetails: null
+    property bool showPlan: !mainConversation
     property string failure: ""
-    onRequirementIdChanged:failure=""
-    onRevisionChanged:failure=""
+    onRequirementIdChanged: failure = ""
+    onRevisionChanged: failure = ""
+    onSelectedTaskIdChanged: failure = ""
     readonly property var runtimeData: runtime.data
-    readonly property bool validParent: (runtimeData.requirements || []).some(r => r.id === requirementId && r.project === projectId)
-    readonly property var flow: validParent ? (runtimeData.requirementFlows || []).find(f =>
-        f.requirement === requirementId && f.revision === revision) || ({}) : ({})
+    readonly property bool validParent: !!projectId && !!requirementId && revision > 0 &&
+        (runtimeData.requirements || []).some(r => r.id === requirementId && r.project === projectId)
     readonly property var details: {
-        const changedRevision = runtimeData.revision
-        return flow.id ? runtime.requirementFlowDetails(flow.id) : ({})
+        if (!visible || !validParent) return {}
+        // 子会话已经为主会话标题读取本修订摘要，复用同一份结果。
+        if (parentDetails?.requirement === requirementId && parentDetails.revision === revision) return parentDetails
+        const flow = (runtimeData.requirementFlows || []).find(f =>
+            f.requirement === requirementId && f.revision === revision)
+        return flow ? runtime.requirementConversationDetails(flow.id) : {}
     }
-    readonly property var stages: details.stages || []
-    readonly property var tasks: (runtimeData.projectTasks || []).filter(t => t.project === projectId
-        && t.requirement === requirementId && t.requirementVersion === revision)
-    readonly property var stageNames: ["需求分析", "任务分解", "需求与计划评审", "整体验收"]
-    signal executionRequested(string workflow, string task)
-    signal conversationRequested(string session, string task)
-    function openConversation(workflow, task) {
-        const target = TaskNavigation.resolve(runtime, projectId, workflow, task)
-        failure = target.error || ""
-        if (!failure) conversationRequested(target.session, target.task)
+    // 仅在拆解完成、正式任务尚未生成的短暂阶段读取标题。撤权后不沿用旧预览。
+    property var plannedTitles: []
+    function refreshPlan() {
+        const next = visible && Presentation.previewAvailable(details) ? runtime.requirementPlanTitles(details.id) : []
+        if (JSON.stringify(next) !== JSON.stringify(plannedTitles)) plannedTitles = next
     }
-    spacing: 12
-    Label {visible:!!root.failure;Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.error(root.failure);color:Design.Theme.warning}
+    onDetailsChanged: refreshPlan()
+    Timer {
+        interval: 2000
+        running: root.visible && Presentation.previewAvailable(root.details)
+        repeat: true
+        onTriggered: root.refreshPlan()
+    }
+    readonly property var employeeNames: {
+        if (!visible || !validParent || (!details.id && !runtimeData.projectTasks?.length)) return new Map()
+        // 按修订集中获取一次员工目录，不在每个按钮里重复加载历史记录。
+        const names = new Map()
+        for (const member of runtime.employeeOverview(projectId, "")) names.set(member.id, member.name)
+        return names
+    }
+    readonly property var items: {
+        if (!visible || !validParent) return []
+        return Presentation.rows(runtimeData, projectId, requirementId, revision, details, plannedTitles,
+                                 employeeNames, selectedTaskId, showPlan, key => Design.UiText.get(key))
+    }
+    signal mainRequested()
+    signal conversationRequested(string session, string task, var anchor)
+
+    function openConversation(row) {
+        if (!row.linked) return
+        // 已有人工验收沿用原请求授权，其他入口固定指向副标题对应的具体步骤。
+        const request = row.acceptance ? runtime.humanParticipation(row.task) : {}
+        // 失去人工请求读取权限时显示原错误，不能换成员工执行会话。
+        if (request.error) { failure = request.error; return }
+        const target = request.id ? runtime.openHumanParticipation(row.task)
+                             : TaskNavigation.resolve(runtime, projectId, row.workflow, row.task)
+        failure = target.error || (target.session ? "" : "原会话当前不可用")
+        if (!failure) conversationRequested(target.session, request.id ? "" : target.task, target.anchor || null)
+    }
+    spacing: 8
+    Label {
+        visible: !!root.failure
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        text: Design.UiText.error(root.failure)
+        color: Design.Theme.warning
+    }
+    Design.ConversationRelatedItem {
+        Layout.fillWidth: true
+        visible: root.mainConversation
+        highlighted: true
+        text: Design.UiText.get("需求与计划")
+        caption: Presentation.mainCaption(root.details, root.revision, key => Design.UiText.get(key))
+        onClicked: root.mainRequested()
+    }
     Repeater {
-        model: root.stages
+        model: root.items
         delegate: Design.ConversationRelatedItem {
             required property var modelData
-            required property int index
-            visible: !!modelData.id
             Layout.fillWidth: true
-            text: Design.UiText.get(root.stageNames[index] || "查看阶段执行")
-            caption: Design.UiText.get(Presentation.taskState(modelData.state))
-            highlighted: modelData.id === root.selectedTaskId
-            enabled: !!modelData.workflow
-            onClicked: {
-                // 已有验收请求直接进入人工意见会话；尚在执行时仍打开真实阶段。
-                if(index===3 && root.runtime.humanParticipation(modelData.id).id){
-                    const result=root.runtime.openHumanParticipation(modelData.id)
-                    root.failure=result.error || ""
-                    // 人工验收同样通知宿主收起窄窗抽屉；后端仍负责原请求授权和会话选择。
-                    if(!root.failure && result.session)root.conversationRequested(result.session, "")
-                }
-                else root.openConversation(modelData.workflow, modelData.id)
-            }
-        }
-    }
-    Rectangle { visible: root.tasks.length > 0 && root.stages.some(s => !!s.id); Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
-    Repeater {
-        model: root.tasks
-        delegate: Design.ConversationRelatedItem {
-            required property var modelData
-            Layout.fillWidth: true
-            text: modelData.name
-            caption: Design.UiText.get("任务会话")
-            highlighted: (root.runtimeData.tasks || []).some(t => t.id === root.selectedTaskId && t.workflow === modelData.current)
-            enabled: !!modelData.current
-            onClicked: root.openConversation(modelData.current, "")
+            text: modelData.title
+            caption: modelData.subtitle
+            highlighted: modelData.current
+            emphasized: modelData.emphasized
+            enabled: modelData.linked
+            onClicked: root.openConversation(modelData)
         }
     }
     Label {
-        visible: !root.tasks.length && !root.stages.some(s => !!s.id)
+        visible: !root.items.length
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        text: Design.UiText.get("尚无关联任务")
+        text: Design.UiText.get(root.validParent ? "尚无关联任务" : "需求明确后，审核、任务与验收会话会在这里关联。")
         color: Design.Theme.secondary
         font.pixelSize: 12
     }
