@@ -1,0 +1,205 @@
+#include "../runtime_helpers.h"
+#include "flow_recovery.h"
+#include "requirement_flow.h"
+#include <QMap>
+namespace exagent {
+// 仅返回运行维度的计数，不向面板传递命令、密钥或消息正文。
+QHash<QString, QVariantMap>
+AgentController::teamRunMetrics(const QString &session,
+                                const QSet<QString> &runs) const {
+  QHash<QString, QVariantMap> result;
+  const auto *s = find(session);
+  if (!s)
+    return {};
+  QHash<QString, QStringList> recent;
+  for (const auto &m : s->messages) {
+    const bool marker = m.role == MessageRole::Notice &&
+                        m.activity.value("serviceId") == "codex-agent";
+    const auto run = marker ? m.id : m.activity.value("runId").toString();
+    if (!runs.contains(run))
+      continue;
+    auto &stats = result[run];
+    if (marker) {
+      stats["dispatch"] = m.activity.value("teamDispatch");
+      stats["usage"] = m.activity.value("usage");
+    }
+    stats["last"] =
+        qMax(stats.value("last").toLongLong(), m.createdAt.toMSecsSinceEpoch());
+    if (m.role == MessageRole::Tool && !m.title.trimmed().isEmpty()) {
+      auto &commands = recent[run];
+      commands.append(m.title.simplified());
+      if (commands.size() > 6)
+        commands.removeFirst();
+    }
+  }
+  const auto active = m_active.constFind(session);
+  if (active != m_active.cend() && result.contains(active->id)) {
+    auto &stats = result[active->id];
+    stats["stopping"] = active->stopping;
+    if (!active->usage.isEmpty())
+      stats["usage"] = active->usage.toVariantMap();
+    const auto commands = recent.value(active->id);
+    // 连续三次相同命令或三个 AB 周期只告警，不自动终止用户的轮询。
+    const int n = commands.size();
+    const bool repeat = n >= 3 && commands[n - 1] == commands[n - 2] &&
+                        commands[n - 2] == commands[n - 3];
+    const bool cycle = n == 6 && commands.mid(0, 2) == commands.mid(2, 2) &&
+                       commands.mid(0, 2) == commands.mid(4);
+    stats["signal"] = !active->approvals.isEmpty() ? 1
+                      : repeat                     ? 2
+                      : cycle                      ? 3
+                                                   : 0;
+  }
+  return result;
+}
+namespace teams {
+using namespace runtime_detail;
+namespace {
+enum class Signal : int {
+  Normal = 0,
+  Approval = 1,
+  Repeated = 2,
+  Cycle = 3,
+  Quiet = 4,
+  Reconcile = 5
+};
+struct Meter {
+  qint64 tokens = 0;
+  int missing = 0, runs = 0;
+  void record(const QVariantMap &u) {
+    ++runs;
+    const auto count = [](const QVariant &v) -> qint64 {
+      bool ok = false;
+      const auto n = v.toLongLong(&ok);
+      return ok && n >= 0 && n <= 1000000000000LL ? n : -1;
+    };
+    const auto total = count(u.value("total_tokens")),
+               in = count(u.value("input_tokens")),
+               out = count(u.value("output_tokens"));
+    if (total >= 0)
+      tokens += total;
+    else if (in >= 0 && out >= 0)
+      tokens += in + out;
+    else
+      ++missing;
+  }
+  QJsonObject json() const {
+    return {{"tokens", tokens}, {"runs", runs}, {"missing", missing}};
+  }
+};
+} // namespace
+QVariantMap TeamRuntime::requirementMetrics(const QString &id) const {
+  const auto flow = find(m_data, "requirementFlows", id);
+  if (flow.isEmpty())
+    return {};
+  return flowTelemetry(flow).toVariantMap();
+}
+QJsonObject TeamRuntime::flowTelemetry(const QJsonObject &flow) const {
+  const auto ids = orchestration::requirementFlowWorkflows(flow);
+  QSet<QString> workflows;
+  for (auto id : ids)
+    workflows.insert(id.toString());
+  QHash<QString, QString> sessions, titles;
+  for (auto b : m_data["bindings"].toArray())
+    sessions[b.toObject()["id"].toString()] =
+        b.toObject()["session"].toString();
+  for (auto j : flow["jobs"].toArray())
+    for (auto w : j.toObject()["attempts"].toArray())
+      titles[w.toString()] = j.toObject()["title"].toString();
+  QHash<QString, QSet<QString>> bySession;
+  QJsonArray rows;
+  for (auto v : m_data["tasks"].toArray()) {
+    const auto t = v.toObject();
+    if (!workflows.contains(t["workflow"].toString()))
+      continue;
+    rows.append(t);
+    auto &selected = bySession[sessions.value(t["binding"].toString())];
+    if (!t["run"].toString().isEmpty())
+      selected.insert(t["run"].toString());
+    for (auto c : t["checkpoints"].toArray())
+      if (!c.toObject()["run"].toString().isEmpty())
+        selected.insert(c.toObject()["run"].toString());
+  }
+  // 同一会话只扫一次，按原派发和运行双键去重，避免用账户累计量替代单次消耗。
+  QHash<QString, QHash<QString, QVariantMap>> reports;
+  for (auto it = bySession.cbegin(); it != bySession.cend(); ++it)
+    if (!it.value().isEmpty())
+      reports[it.key()] =
+          m_host.chat.agent()->teamRunMetrics(it.key(), it.value());
+  const auto directory = QJsonObject::fromVariantMap(m_directory.data());
+  Meter total;
+  QMap<QString, Meter> members;
+  QSet<QString> seen;
+  QJsonArray tasks, employees;
+  int alerts = 0, recovered = 0, active = 0;
+  for (auto row : rows) {
+    const auto t = row.toObject();
+    const auto session = sessions.value(t["binding"].toString());
+    const auto employee =
+        t["executionSnapshot"].toObject()["member"].toString();
+    auto records = t["checkpoints"].toArray();
+    recovered += records.size();
+    records.append(t);
+    Meter task;
+    QVariantMap last;
+    for (auto record : records) {
+      const auto run = record.toObject()["run"].toString();
+      if (run.isEmpty() || seen.contains(run))
+        continue;
+      seen.insert(run);
+      auto report = reports.value(session).value(run);
+      if (report.value("dispatch").toString() !=
+          record.toObject()["dispatch"].toString())
+        report.clear();
+      if (run == t["run"])
+        last = report;
+      const auto usage = report.value("usage").toMap();
+      task.record(usage);
+      members[employee].record(usage);
+      total.record(usage);
+    }
+    auto signal = Signal::Normal;
+    if (t["state"] == 7)
+      signal = Signal::Reconcile;
+    if (t["state"] == 2 || t["state"] == 3) {
+      ++active;
+      signal = Signal(last.value("signal").toInt());
+      const auto start =
+          QDateTime::fromString(t["startedAt"].toString(), Qt::ISODateWithMs)
+              .toMSecsSinceEpoch();
+      const auto elapsed = QDateTime::currentMSecsSinceEpoch() -
+                           qMax(start, last.value("last").toLongLong());
+      if (signal == Signal::Normal &&
+          elapsed >= qMin(120000, t["timeoutSeconds"].toInt() * 500))
+        signal = Signal::Quiet;
+    }
+    if (signal != Signal::Normal)
+      ++alerts;
+    auto item = task.json();
+    item["id"] = t["id"];
+    item["member"] = employee;
+    item["title"] = t["title"];
+    item["job"] = titles.value(t["workflow"].toString());
+    item["model"] = t["executionSnapshot"].toObject()["model"];
+    item["fault"] = int(orchestration::classifyStep(t));
+    item["signal"] = int(signal);
+    item["state"] = t["state"];
+    item["recoveries"] = records.size() - 1;
+    tasks.append(item);
+  }
+  for (auto it = members.cbegin(); it != members.cend(); ++it) {
+    auto item = it.value().json();
+    item["member"] = it.key();
+    item["name"] = find(directory, "members", it.key())["name"].toString();
+    employees.append(item);
+  }
+  auto result = total.json();
+  result["tasks"] = tasks;
+  result["employees"] = employees;
+  result["alerts"] = alerts;
+  result["active"] = active;
+  result["recoveries"] = recovered;
+  return result;
+}
+} // namespace teams
+} // namespace exagent

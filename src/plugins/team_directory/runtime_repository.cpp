@@ -1,4 +1,5 @@
 #include "runtime_repository.h"
+#include "orchestration/flow_recovery.h"
 #include "employee_configuration_store.h"
 #include "orchestration/graph_execution.h"
 #include "orchestration/plan_contract.h"
@@ -110,6 +111,10 @@ bool valid(const QJsonObject &root) {
     for (const auto &v : root["tasks"].toArray()) {
         const auto r = v.toObject();
         auto legacy=r;legacy.remove("executionSnapshot");
+        if(r.contains("checkpoints")) {
+            if(!r.contains("plan") || !orchestration::validCheckpoints(r,dispatches))return false;
+            legacy.remove("checkpoints");
+        }
         if(r.contains("employeeConfiguration")) {
             const auto configuration=r["employeeConfiguration"].toObject();
             if(!EmployeeConfigurationStore::valid(configuration)

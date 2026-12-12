@@ -108,6 +108,7 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE bool requirementFlowAction(const QString &id, int operation);
     Q_INVOKABLE QVariantMap requirementConversationDetails(const QString &flowId) const;
     Q_INVOKABLE QStringList requirementPlanTitles(const QString &flowId);
+    Q_INVOKABLE QVariantMap requirementMetrics(const QString &id) const;
     Q_INVOKABLE QVariantMap requirementFlowDetails(const QString &id) const;
     Q_INVOKABLE QString saveRequirement(const QVariantMap &record);
     Q_INVOKABLE bool attachTaskRequirement(const QString &task, const QString &requirement);
@@ -145,6 +146,7 @@ class TeamRuntime final : public QObject {
     QList<QPair<QJsonObject,QString>> m_outputQueue;
     QSet<QString> m_outputSeen;
     void pumpGraphRuns();
+    QJsonObject flowTelemetry(const QJsonObject &flow) const;
     void pumpRequirementFlows();
     bool queuePlan(QJsonObject &root,const QString &workflow,QString *error);
     void syncHumanParticipation();

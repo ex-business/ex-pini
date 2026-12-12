@@ -251,7 +251,7 @@ bool TeamRuntime::action(const QString &id, int operation) {
             return false;
         }
         task["state"] = 5;
-        task["result"] = QStringLiteral("用户已核对并关闭不确定派发；如需重做请创建新任务。");
+        task["result"] = (QStringLiteral("用户已核对并关闭不确定派发；未自动重放。\n")+task["result"].toString()).left(65536);
         if (!saveTask(task, before))
             return false;
         auto lease = m_leases.find(task["dispatch"].toString());

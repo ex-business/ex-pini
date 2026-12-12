@@ -1,4 +1,5 @@
 #pragma once
+#include <QSet>
 #include "application/services/local_service_process.h"
 #include "infrastructure/storage/project_repository.h"
 #include "agent/codex/model_catalog.h"
@@ -89,6 +90,7 @@ public:
     bool configureTeamConversation(const QString &session, const QString &adapter, const QString &model,
                                    const QString &profile, bool write, bool tools, QString *error);
     QString submitTeamDispatch(const QString &session, const QString &text, const QString &dispatch);
+    QHash<QString, QVariantMap> teamRunMetrics(const QString &session, const QSet<QString> &runs) const;
     QString teamDispatchRun(const QString &session, const QString &dispatch) const;
     QVariantMap networkWorkerDescriptor(const QString &session) const;
     QVariantMap networkWorkerReport(const QString &session,const QString &run) const;

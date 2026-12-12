@@ -1,5 +1,6 @@
 #include "plugins/network_workers/protocol.h"
 #include "runtime_helpers.h"
+#include "orchestration/flow_recovery.h"
 #include "team_runtime.h"
 #include "orchestration/node_document_format.h"
 #include "orchestration/workflow_control.h"
@@ -207,6 +208,7 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
             }
         }
     }
+    prompt+=orchestration::recoveryInstructions(task);
     if (prompt.size() > 65536) {
         *error = QStringLiteral("任务、技能、消息及依赖结果合计超过64K字符，请缩小任务范围。");
         return {};
@@ -238,20 +240,35 @@ void TeamRuntime::reconcile() {
             return;
         }
         const auto report = m_host.chat.agent()->networkWorkerReport(session, run);
-        if (report.isEmpty())
+        if (report.isEmpty()) {
+            // 找到运行标识却没有回执时，不把失联当作完成，也不无限等待。
+            const auto started=QDateTime::fromString(task["startedAt"].toString(),Qt::ISODateWithMs);
+            if(state!=7 && started.isValid() &&
+               started.secsTo(QDateTime::currentDateTimeUtc())>=task["timeoutSeconds"].toInt()){
+                task["state"]=7;
+                task["result"]=QStringLiteral("运行回执超时，需核对执行会话；未重新派发。");
+                if(!saveTask(task,state))return;
+            }
             continue;
+        }
         const int result = report.value("state").toInt();
         task["run"] = run;
         if (result == mesh::Working) {
             const auto started = QDateTime::fromString(task["startedAt"].toString(), Qt::ISODateWithMs);
             if (started.isValid() &&
                 started.secsTo(QDateTime::currentDateTimeUtc()) >= task["timeoutSeconds"].toInt()) {
+                // 以运行实例的实际停止状态去重。投递失败保留占用并提示人工停止，不误报已送达。
+                const auto metrics=m_host.chat.agent()->teamRunMetrics(session,{run}).value(run);
+                if(state==7 && metrics.value("stopping").toBool())continue;
+                if(state==7 && QDateTime::fromString(task["updatedAt"].toString(),Qt::ISODateWithMs)
+                        .secsTo(QDateTime::currentDateTimeUtc())<30)continue;
                 QString error;
-                m_host.chat.agent()->remoteAgentAccess(session, 1, {{"run", run}}, &error);
-                task["state"] = 7;
-                task["result"] = QStringLiteral("任务已达执行时限，已请求停止；确认实际结束前保留占用。");
-                if (state != 7)
-                    saveTask(task, state);
+                const bool delivered=metrics.value("stopping").toBool() ||
+                    !m_host.chat.agent()->remoteAgentAccess(session,1,{{"run",run}},&error).isEmpty();
+                task["state"]=7;
+                task["result"]=delivered?QStringLiteral("任务已达执行时限，已请求停止；确认实际结束前保留占用。")
+                    :QStringLiteral("停止请求未送达，请核对原执行并手动停止。");
+                if(!saveTask(task,state))return;
                 continue;
             }
             task["state"] = 3;
@@ -308,14 +325,26 @@ void TeamRuntime::pump() {
     if(!m_error.isEmpty())return;
     pumpReplanning();
     if(!m_error.isEmpty())return;
-    // 重启后的未知任务保留占用边界，完成对账前不派发新的工作。
+    // 重启后恢复任职和实例容量占用。其他独立实例仍可工作，身份无法确认时保持保守阻断。
     for (const auto &v : m_data["tasks"].toArray()) {
         const auto t = v.toObject();
         const int s = t["state"].toInt();
-        if ((s == 2 || s == 3 || s == 7) && !m_leases.contains(t["dispatch"].toString()))
-            return;
+        const auto dispatch=t["dispatch"].toString();
+        if ((s == 2 || s == 3 || s == 7) && !m_leases.contains(dispatch)) {
+            LocalAssignmentContext owner;
+            EndpointLease lease;
+            QString error;
+            const auto binding=find(m_data,"bindings",t["binding"].toString());
+            if (!validateBinding(binding,&owner,&error) || freezeExecution(owner.execution)!=t["executionSnapshot"] ||
+                !m_arbiter.acquire(owner.endpoint,owner.assignment,dispatch,&lease,&error))
+                return;
+            m_leases.insert(dispatch,lease);
+        }
     }
     const orchestration::WorkflowControlIndex controls(m_data);
+    QSet<QString> planning;
+    for(auto f:m_data["requirementFlows"].toArray())
+        planning.insert(f.toObject()["planning"].toArray().last().toString());
     const auto tasks = m_data["tasks"].toArray();
     for (const auto &value : tasks) {
         auto task = value.toObject();
@@ -327,6 +356,9 @@ void TeamRuntime::pump() {
             const int state = prior["state"].toInt(-1);
             if (state != 4)
                 waiting = true;
+            // 其他流程刚发生状态切换时也不允许把无效拆解发给审核员工。
+            if(planning.contains(task["workflow"].toString()) && prior["plan"].toObject()["key"]=="decomposition" &&
+                orchestration::classifyStep(prior)==orchestration::FlowFault::Protocol)waiting=true;
             if (state == 5 || state == 6 || state == 8)
                 failed = true;
             if (prior["kind"] == 2) {
@@ -390,6 +422,9 @@ void TeamRuntime::pump() {
             };
             const bool sameDirectory =
                 containsDirectory(targetPath, otherPath) || containsDirectory(otherPath, targetPath);
+            // 未能恢复另一个任务的实际目录时，不能猜测写入互不影响。
+            if (targetPath.isEmpty() || otherPath.isEmpty())
+                conflicting=true;
             const bool sameWorkspace =
                 other["workspace"] == task["workspace"] && other["project"] == task["project"];
             if ((sameDirectory || sameWorkspace) &&

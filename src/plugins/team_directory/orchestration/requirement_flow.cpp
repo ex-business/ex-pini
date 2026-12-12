@@ -42,7 +42,11 @@ QJsonObject object(QString source, QString *error) {
 } // namespace
 QJsonObject requirementVerdict(const QString &source, bool scored, QString *error) {
     const auto r = object(source, error);
-    if (r.size() != (scored ? 4 : 3) || r["version"] != 1 || !ipc::integer(r["decision"], 1, 2) ||
+    // 仅退回时允许模型提出局部新方案，不允许改变执行人、依赖、权限或验收门槛。
+    const bool adjusted=!scored && r["decision"]==2 && r.contains("replan");
+    const auto plan=r["replan"].toObject();
+    if ((adjusted && (plan.size()!=3 || !text(plan["cause"],512) || !text(plan["action"],1024) || !text(plan["verify"],512)))
+        || r.size() != (scored ? 4 : adjusted ? 4 : 3) || r["version"] != 1 || !ipc::integer(r["decision"], 1, 2) ||
         !text(r["summary"], 4096) || (scored && !ipc::integer(r["score"], 0, 100))) {
         if (error->isEmpty())
             *error = QStringLiteral("评审或验证结果格式无效，未自动放行。");
@@ -126,7 +130,26 @@ bool validRequirementFlows(const QJsonObject &root) {
         const auto f = v.toObject();
         const auto parent = find(root, "requirements", f["requirement"].toString());
         const auto identity = f["requirement"].toString() + ":" + QString::number(f["revision"].toInt());
-        if (f.size() != (f.contains("acceptance") ? 13 : 12) || !validAcceptanceRounds(root, f) || !uuid(f["id"]) || ids.contains(f["id"].toString()) ||
+        if(f.contains("pendingDispatch")) {
+            const auto dispatch=f["pendingDispatch"];
+            if(f["state"]!=int(RequirementFlowState::Blocked) || !uuid(dispatch) || !f["planning"].isArray() || f["planning"].toArray().isEmpty())return false;
+            bool matched=false;
+            for(auto v:root["tasks"].toArray()){
+                const auto task=v.toObject();
+                if(task["dispatch"]!=dispatch)continue;
+                const auto w=task["workflow"];
+                matched=w==f["planning"].toArray().last();
+                for(auto j:f["jobs"].toArray()){
+                    const auto a=j.toObject()["attempts"].toArray();
+                    if(!a.isEmpty() && w==a.last())matched=true;
+                }
+                const auto rounds=f["acceptance"].toArray();
+                if(!rounds.isEmpty() && rounds.last().toObject()["workflow"]==w)matched=true;
+                break;
+            }
+            if(!matched)return false;
+        }
+        if (f.size() != (f.contains("acceptance") ? 13 : 12)+(f.contains("pendingDispatch")?1:0) || !validAcceptanceRounds(root, f) || !uuid(f["id"]) || ids.contains(f["id"].toString()) ||
             versions.contains(identity) || parent.isEmpty() ||
             !ipc::integer(f["revision"], 1, parent["versions"].toArray().size()) ||
             !f["bindings"].isArray() || f["bindings"].toArray().size() != 4 ||

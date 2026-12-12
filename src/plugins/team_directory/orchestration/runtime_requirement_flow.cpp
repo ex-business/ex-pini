@@ -3,6 +3,7 @@
 #include "domain/ipc/protocol.h"
 #include "project_task.h"
 #include "requirement_flow.h"
+#include "flow_recovery.h"
 #include "requirement_acceptance.h"
 #include "workflow_control.h"
 #include <QJsonArray>
@@ -139,6 +140,15 @@ bool TeamRuntime::addRequirementDelivery(QJsonObject &targetRoot, QJsonObject &t
             feedback = (stage(root, attempts.last().toString(), "development")["result"].toString() + "\n" +
                         stage(root, attempts.last().toString(), "validation")["result"].toString())
                            .right(4096);
+        if (!attempts.isEmpty()) {
+            QString parseError;
+            const auto verdict=orchestration::requirementVerdict(
+                stage(root,attempts.last().toString(),"validation")["result"].toString(),false,&parseError);
+            const auto adjustment=orchestration::correctionPlan(verdict);
+            if (!adjustment.isEmpty())
+                feedback=QStringLiteral("仅在原授权范围内按以下方案修正，复用已有成果。\n")+adjustment+
+                    QStringLiteral("\n上轮依据：\n")+feedback.right(1660);
+        }
         const auto workflow = derived(flow["id"].toString(), "delivery:" + job["key"].toString() + ":" +
                                                                  QString::number(attempts.size()));
         const auto tasks = planRecords(
@@ -164,7 +174,9 @@ bool TeamRuntime::addRequirementDelivery(QJsonObject &targetRoot, QJsonObject &t
                                      "按任务交付要求和需求验收标准，验证前置开发成果。不得新增、修改或运行单"
                                      "元测试。只输出JSON：{\"version\":1,\"decision\":1,\"summary\":"
                                      "\"实际验证证据及未验证项\"}。decision为1验证通过/"
-                                     "2需返工；未验证不能宣称通过。summary最多4096字符。\n任务交付要求：\n") +
+                                     "2需返工；未验证不能宣称通过。summary最多4096字符。仅当需返工时增加字段"
+                                     " \"replan\":{\"cause\":\"失败原因，最多512字\",\"action\":\"调整后的实施步骤，最多1024字\","
+                                     "\"verify\":\"可复用证据及复验步骤，最多512字\"}，不得变更范围或权限。\n任务交付要求：\n") +
                                      job["prompt"].toString()},
                       {"kind", 1},
                       {"dependencies", QJsonArray{"development"}}}}}},
@@ -296,6 +308,7 @@ bool TeamRuntime::applyRequirementFlowAction(QJsonObject &root,const QString &id
             *error = QStringLiteral("已取消或完成的需求流程不能重新执行。");
             return false;
         }
+        flow.remove("pendingDispatch");
         if (operation == 1 && (before == int(FlowState::Draft) || before == int(FlowState::Paused))) {
             flow["state"] = int(FlowState::Active);
             replace(root, "requirementFlows", flow);
@@ -373,54 +386,32 @@ bool TeamRuntime::applyRequirementFlowAction(QJsonObject &root,const QString &id
                 }
             }
             root["tasks"] = tasks;
-        } else if (operation == 8 && before == int(FlowState::Blocked) && !flow["jobs"].toArray().isEmpty()) {
-            QJsonArray retry;
-            auto tasks = root["tasks"].toArray();
-            for (const auto &w : orchestration::requirementFlowWorkflows(flow))
-                for (const auto &v : tasks) {
-                    const auto t = v.toObject();
-                    if (t["workflow"] == w && (t["state"] == 2 || t["state"] == 3 || t["state"] == 7)) {
-                        *error = QStringLiteral("仍有运行或结果待核对的任务，不能重新派发。");
-                        return false;
+        } else if (operation == 8 && before == int(FlowState::Blocked)) {
+            // 恢复不创建业务轮次，不绕过任职、人工放行、依赖或批次控制。
+            const auto recovery=orchestration::recoveryStatus(root,flow);
+            if (recovery["mode"]!=int(orchestration::Recovery::None)) {
+                if (!orchestration::resumeSteps(root,flow,error))return false;
+                for (auto v:recovery["steps"].toArray()) {
+                    const auto task=find(root,"tasks",v.toString());
+                    const auto binding=find(root,"bindings",task["binding"].toString());
+                    LocalAssignmentContext ctx;
+                    if (!validateBinding(binding,&ctx,error))return false;
+                    if (task["executionSnapshot"]!=freezeExecution(ctx.execution) ||
+                        m_host.chat.agent()->activeSession(binding["session"].toString()) ||
+                        orchestration::workflowControl(root,task["workflow"].toString())!=0) {
+                        *error=QStringLiteral("任职已变化、会话仍在执行或批次不可调度，请核对后再恢复。");return false;
                     }
                 }
-            for (const auto &j : flow["jobs"].toArray()) {
-                const auto job = j.toObject();
-                if (passed(root, job))
-                    continue;
-                const auto wf = job["attempts"].toArray().last().toString();
-                bool failed = false;
-                for (const auto &v : tasks) {
-                    const auto t = v.toObject();
-                    if (t["workflow"] == wf &&
-                        (t["state"] == 5 || t["state"] == 6 || t["state"] == 8 ||
-                         (t["state"] == 4 && t["plan"].toObject()["key"] == "validation")))
-                        failed = true;
-                }
-                if (!failed)
-                    continue;
-                for (qsizetype i = 0; i < tasks.size(); ++i) {
-                    auto t = tasks[i].toObject();
-                    if (t["workflow"] == wf && (t["state"] == 0 || t["state"] == 1 || t["state"] == 8)) {
-                        t["state"] = 6;
-                        t["updatedAt"] = now();
-                        tasks[i] = t;
-                    }
-                }
-                retry.append(job);
+                return true;
             }
-            if (retry.isEmpty()) {
-                // 独立验收失败不能重跑已通过的开发任务；用户明确重试只新建验收轮次。
-                if (!flow.contains("acceptance") || !accepted(root, flow) || !addRequirementAcceptance(root, flow, error)) {
-                    if (error->isEmpty()) *error = QStringLiteral("没有可重新派发的失败任务或待复验的交付。");
-                    return false;
-                }
-            } else {
-                root["tasks"] = tasks;
-                if (!addRequirementDelivery(root, flow, retry, error)) return false;
+            // 业务验收明确退回才创建新的验收轮次；已通过的开发任务保持不动。
+            if (!flow.contains("acceptance") || !accepted(root,flow) ||
+                orchestration::acceptancePassed(root,flow) || !addRequirementAcceptance(root,flow,error)) {
+                if(error->isEmpty())*error=QStringLiteral("没有可恢复的执行，请核对原计划和返工上限。");
+                return false;
             }
-            flow["state"] = int(FlowState::Active);
-            flow["detail"] = "";
+            flow["state"]=int(FlowState::Active);
+            flow["detail"]="";
         } else {
             *error = QStringLiteral("当前需求流程状态不允许此操作。");
             return false;
@@ -430,6 +421,23 @@ bool TeamRuntime::applyRequirementFlowAction(QJsonObject &root,const QString &id
 void TeamRuntime::pumpRequirementFlows() {
     for (const auto &v : m_data["requirementFlows"].toArray()) {
         const auto observed = v.toObject();
+        // 只对本轮挂起的精确派发自动收取迟到回执。取消、暂停、手工关闭和其他阻塞不自动唤醒。
+        if(observed["state"]==int(FlowState::Blocked) && observed.contains("pendingDispatch")) {
+            const auto dispatch=observed["pendingDispatch"];
+            for(const auto &v:m_data["tasks"].toArray()){
+                const auto t=v.toObject();
+                if(t["dispatch"]!=dispatch || t["state"]!=4)continue;
+                commit([&](QJsonObject &root,QString *){
+                    auto flow=find(root,"requirementFlows",observed["id"].toString());
+                    if(flow!=observed || find(root,"tasks",t["id"].toString())!=t)return true;
+                    flow.remove("pendingDispatch");
+                    flow["state"]=int(FlowState::Active);
+                    flow["detail"]="";
+                    return replace(root,"requirementFlows",flow);
+                });
+                return;
+            }
+        }
         if (observed["state"] != int(FlowState::Active))
             continue;
         const auto review = lastStage(m_data, observed, "review");
@@ -443,6 +451,9 @@ void TeamRuntime::pumpRequirementFlows() {
                          verdict["score"].toInt() < observed["minScore"].toInt() ||
                          review["reviewDecision"] != 0;
         }
+        const auto breakdownStep=lastStage(m_data,observed,"decomposition");
+        if (jobs.isEmpty() && orchestration::classifyStep(breakdownStep)==orchestration::FlowFault::Protocol)
+            transition=true;
         if (jobs.isEmpty() && !transition) {
             for (const auto &w : QJsonArray{observed["planning"].toArray().last()})
                 for (const auto &t : m_data["tasks"].toArray())
@@ -498,11 +509,18 @@ void TeamRuntime::pumpRequirementFlows() {
                     const auto step = t.toObject();
                     if (step["workflow"] == w && (step["state"] == 5 || step["state"] == 6 ||
                                                   step["state"] == 7 || step["state"] == 8)) {
-                        why = QStringLiteral("需求阶段执行失败或结果待核对，请查看原执行记录。");
+                        if(step["state"]==7)flow["pendingDispatch"]=step["dispatch"];
+                        why = step["title"].toString() + (step["state"]==7
+                            ? QStringLiteral(" · 结果待核对，收到同一派发的成功回执后自动继续。")
+                            : QStringLiteral(" · 执行未完成，已保留前置成果。"));
                         return block();
                     }
                 }
             if (flow["jobs"].toArray().isEmpty()) {
+                if (orchestration::classifyStep(lastStage(root,flow,"decomposition"))==orchestration::FlowFault::Protocol) {
+                    why=QStringLiteral("任务分解格式无效，请恢复后重新评审。");
+                    return block();
+                }
                 const auto verdict =
                     orchestration::requirementVerdict(currentReview["result"].toString(), true, &why);
                 if (verdict.isEmpty())
@@ -671,6 +689,10 @@ QVariantMap TeamRuntime::requirementFlowDetails(const QString &id) const {
                     : verifying            ? Phase::Verification
                                            : Phase::Development;
     }
+    out["recovery"] = orchestration::recoveryStatus(m_data,flow);
+    out["repeatAcceptance"] = flow["state"]==int(FlowState::Blocked) && flow.contains("acceptance") &&
+        flow["acceptance"].toArray().size()<flow["maxRounds"].toInt() && accepted(m_data,flow)
+        && !orchestration::acceptancePassed(m_data,flow);
     out["phase"] = int(phase);
     out["complete"] = complete;
     return out.toVariantMap();

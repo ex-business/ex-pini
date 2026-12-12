@@ -32,7 +32,7 @@ ColumnLayout {
     }
     Design.TeamWorkflowDetails { id: executionDetails; runtime: pane.runtime }
     Design.WorkbenchDialog {
-        id: history; title: Design.UiText.get("分析与评审历史"); sizeClass: Design.WorkbenchDialog.Wide; anchors.centerIn: Overlay.overlay
+        id: history; title: Design.UiText.get("分析与评审历史"); sizeClass: Design.WorkbenchDialog.Wide; parent: Overlay.overlay; centered: true
         contentItem: ScrollView {
             id: historyBody; contentWidth: availableWidth; clip: true
             ColumnLayout {
@@ -90,6 +90,7 @@ ColumnLayout {
         }
         Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("评审门槛") + " " + (pane.record.minScore || 0) + " · " + Design.UiText.get("分析轮次") + " " + (pane.record.planning || []).length + "/" + (pane.record.maxRounds || 1) + " · " + Design.UiText.get("任务通过") + " " + (pane.details.complete || 0) + "/" + (pane.record.jobs || []).length; color: Design.Theme.secondary }
         Label { visible: !!pane.record.detail; Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: Design.UiText.error(pane.record.detail || ""); color: Design.Theme.warning }
+        Design.FlowHealth { Layout.fillWidth: true; runtime: pane.runtime; flow: pane.details }
         Flow {
             Layout.fillWidth: true; spacing: 6
             Repeater {
@@ -121,7 +122,7 @@ ColumnLayout {
     Design.ContextMenu {
         id: menu
         Design.ContextMenuItem { text: Design.UiText.get("分析与评审历史") + " · " + (pane.record.planning || []).length; onTriggered: history.open() }
-        Design.ContextMenuItem { text: Design.UiText.get("重新派发失败任务"); visible: pane.record.state === pane.flowStates.blocked && (pane.record.jobs || []).length > 0; onTriggered: retry.open() }
+        Design.ContextMenuItem { text: Design.UiText.get("重新派发失败任务"); visible: !!pane.details.repeatAcceptance && !pane.details.recovery?.mode; onTriggered: retry.open() }
         Design.ContextMenuItem { text: Design.UiText.get("暂停流程"); visible: pane.record.state === pane.flowStates.active; onTriggered: pane.act(6) }
         Design.ContextMenuItem { text: Design.UiText.get("取消需求流程"); visible: pane.record.state !== pane.flowStates.cancelled && pane.record.state !== pane.flowStates.complete; onTriggered: cancel.open() }
     }

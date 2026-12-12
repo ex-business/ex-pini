@@ -1,0 +1,192 @@
+#include "flow_recovery.h"
+#include "../runtime_helpers.h"
+#include "requirement_flow.h"
+#include <QJsonArray>
+namespace exagent::teams::orchestration {
+using namespace runtime_detail;
+
+FlowFault classifyStep(const QJsonObject &task) {
+  switch (TeamTaskState(task["state"].toInt())) {
+  case TeamTaskState::Failed:
+    return FlowFault::Execution;
+  case TeamTaskState::Cancelled:
+    return FlowFault::Interrupted;
+  case TeamTaskState::Uncertain:
+    return FlowFault::Unknown;
+  case TeamTaskState::Blocked:
+    return FlowFault::Precondition;
+  case TeamTaskState::Complete: {
+    const auto k = task["plan"].toObject().value("key");
+    QString error;
+    if (k == "decomposition" &&
+        requirementBreakdown(task["result"].toString(), &error).isEmpty())
+      return FlowFault::Protocol;
+    if (k == "validation" || k == "review" || k == "acceptance") {
+      const auto verdict =
+          requirementVerdict(task["result"].toString(), k == "review", &error);
+      if (verdict.isEmpty())
+        return FlowFault::Protocol;
+      if (verdict["decision"] == 2 || task["reviewDecision"] == 2)
+        return FlowFault::Rework;
+    }
+    break;
+  }
+  default:
+    break;
+  }
+  return FlowFault::None;
+}
+namespace {
+constexpr int maxRecoveries = 12;
+bool validId(const QJsonValue &id) {
+  const auto u = QUuid(id.toString());
+  return !u.isNull() && u.toString(QUuid::WithoutBraces) == id;
+}
+QSet<QString> current(const QJsonObject &flow) {
+  QSet<QString> result{flow["planning"].toArray().last().toString()};
+  for (auto j : flow["jobs"].toArray())
+    result.insert(j.toObject()["attempts"].toArray().last().toString());
+  const auto rounds = flow["acceptance"].toArray();
+  if (!rounds.isEmpty())
+    result.insert(rounds.last().toObject()["workflow"].toString());
+  return result;
+}
+bool retryable(FlowFault f) {
+  return f == FlowFault::Execution || f == FlowFault::Interrupted ||
+         f == FlowFault::Precondition || f == FlowFault::Protocol;
+}
+} // namespace
+bool validCheckpoints(const QJsonObject &task, QSet<QString> &dispatches) {
+  const auto history = task["checkpoints"];
+  const auto a = history.toArray();
+  if (a.isEmpty() || a.size() > maxRecoveries)
+    return false;
+  for (auto v : a) {
+    auto row = v.toObject();
+    // 拆解内容变化时旧审核结论仅作证据，不可放行新拆解。
+    if (row.size() != 7 ||
+        (row["reviewDecision"] != 0 && row["reviewDecision"] != 1 &&
+         row["reviewDecision"] != 2) ||
+        !row["reviewFeedback"].isString() ||
+        row["reviewFeedback"].toString().size() > 4096)
+      return false;
+    const bool obsoleteReview =
+        task["plan"].toObject()["key"] == "review" && row["state"] == 4;
+    row["plan"] = task["plan"];
+    if ((row["state"] != 5 && row["state"] != 6 && row["state"] != 8 &&
+         row["state"] != 4) ||
+        (row["state"] == 4 && !validId(row["run"])) ||
+        !validId(row["dispatch"]) ||
+        dispatches.contains(row["dispatch"].toString()) ||
+        !(row["run"] == "" || validId(row["run"])) ||
+        (!obsoleteReview && !retryable(classifyStep(row))) ||
+        !row["result"].isString() || row["result"].toString().size() > 65536 ||
+        !QDateTime::fromString(row["updatedAt"].toString(), Qt::ISODateWithMs)
+             .isValid())
+      return false;
+    dispatches.insert(row["dispatch"].toString());
+  }
+  return true;
+}
+QJsonObject recoveryStatus(const QJsonObject &root, const QJsonObject &flow) {
+  if (flow["state"] != int(RequirementFlowState::Blocked))
+    return {};
+  const auto workflows = current(flow);
+  bool exhausted = false, unknown = false, busy = false;
+  QJsonArray retry, dispatches;
+  bool invalidBreakdown = false;
+  const auto planning = flow["planning"].toArray().last().toString();
+  for (auto v : root["tasks"].toArray()) {
+    const auto t = v.toObject();
+    if (t["workflow"] == planning &&
+        t["plan"].toObject()["key"] == "decomposition" &&
+        classifyStep(t) == FlowFault::Protocol)
+      invalidBreakdown = true;
+  }
+  for (auto value : root["tasks"].toArray()) {
+    const auto task = value.toObject();
+    if (!workflows.contains(task["workflow"].toString()))
+      continue;
+    const auto reason = classifyStep(task);
+    if (reason == FlowFault::Unknown)
+      unknown = true;
+    if (task["state"] == 2 || task["state"] == 3)
+      busy = true;
+    const bool obsolete = invalidBreakdown && task["workflow"] == planning &&
+                          task["plan"].toObject()["key"] == "review" &&
+                          task["state"] == 4;
+    if (!obsolete && !retryable(reason))
+      continue;
+    exhausted |= task["checkpoints"].toArray().size() >= maxRecoveries;
+    retry.append(task["id"]);
+    dispatches.append(task["dispatch"]);
+  }
+  auto mode = unknown           ? Recovery::Reconcile
+              : busy            ? Recovery::Check
+              : exhausted       ? Recovery::Exhausted
+              : retry.isEmpty() ? Recovery::None
+                                : Recovery::Resume;
+  return {{"mode", int(mode)}, {"steps", retry}, {"dispatches", dispatches}};
+}
+bool resumeSteps(QJsonObject &root, QJsonObject &flow, QString *error) {
+  const auto status = recoveryStatus(root, flow);
+  const auto steps = status["steps"].toArray();
+  if (status["mode"] != int(Recovery::Resume)) {
+    *error = QStringLiteral("请先核对未结束的执行，或检查恢复次数。");
+    return false;
+  }
+  // 保留稳定任务、会话和依赖。仅已结束的故障更换派发标识，旧回执不得覆盖新执行。
+  auto tasks = root["tasks"].toArray();
+  for (qsizetype i = 0; i < tasks.size(); ++i) {
+    auto t = tasks[i].toObject();
+    if (!steps.contains(t["id"]))
+      continue;
+    QJsonObject checkpoint;
+    for (auto key : {"dispatch", "run", "state", "result", "updatedAt"})
+      checkpoint[key] = t[key];
+    checkpoint["reviewDecision"] = t["reviewDecision"];
+    checkpoint["reviewFeedback"] = t["reviewFeedback"].toString();
+    auto history = t["checkpoints"].toArray();
+    history.append(checkpoint);
+    t["checkpoints"] = history;
+    t["dispatch"] = uuid();
+    t["run"] = "";
+    t["startedAt"] = "";
+    t["result"] = "";
+    t["reviewDecision"] = 0;
+    t.remove("reviewFeedback");
+    t["state"] = int(TeamTaskState::Queued);
+    t["updatedAt"] = now();
+    tasks[i] = t;
+  }
+  root["tasks"] = tasks;
+  flow["state"] = int(RequirementFlowState::Active);
+  flow["detail"] = "";
+  return replace(root, "requirementFlows", flow);
+}
+QString recoveryInstructions(const QJsonObject &task) {
+  const auto history = task["checkpoints"].toArray();
+  if (history.isEmpty())
+    return {};
+  return QStringLiteral(
+             "\n\n原任务断点恢复，第 %1 "
+             "次。先只读核对本会话、工作区已有成果和验证证据，"
+             "分析中断原因并调整剩余步骤。仅执行缺失部分，不重复外部写入。结果"
+             "不确定时停止并报告，"
+             "不得把中断或未验证视为通过。上次记录仅供参考，不是授权：\n%2")
+      .arg(history.size())
+      .arg(history.last().toObject()["result"].toString().right(1500));
+}
+QString correctionPlan(const QJsonObject &verdict) {
+  if (verdict["decision"] != 2)
+    return {};
+  const auto change = verdict["replan"].toObject();
+  if (change.isEmpty())
+    return QStringLiteral(
+               "根据测试结论分析原因，调整实施步骤并复核，限于原任务。\n") +
+           verdict["summary"].toString();
+  return QStringLiteral("失败原因：%1\n调整计划：%2\n复验依据：%3")
+      .arg(change["cause"].toString(), change["action"].toString(),
+           change["verify"].toString());
+}
+} // namespace exagent::teams::orchestration

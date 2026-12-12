@@ -100,6 +100,12 @@ ColumnLayout {
             onClicked: root.openConversation(modelData)
         }
     }
+    Design.FlowHealth {
+        visible: root.mainConversation && !!root.details.id
+        Layout.fillWidth: true
+        runtime: root.runtime
+        flow: root.details
+    }
     Label {
         visible: !root.items.length
         Layout.fillWidth: true
