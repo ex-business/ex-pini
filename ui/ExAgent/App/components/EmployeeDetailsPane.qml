@@ -14,7 +14,11 @@ Pane {
     signal closeRequested()
     padding:16
     background:Rectangle {color:Design.Theme.sidebar}
-    contentItem:ColumnLayout {
+    contentItem:ScrollView {
+        id:scroller
+        clip:true;contentWidth:availableWidth
+        ColumnLayout {
+        width:scroller.availableWidth
         spacing:20
         Design.ConversationContextHeading {Layout.fillWidth:true;title:Design.UiText.get("员工属性");onCloseRequested:root.closeRequested()}
         ColumnLayout {
@@ -37,6 +41,18 @@ Pane {
             Label {Layout.fillWidth:true;text:[root.employee.teamName,root.employee.position].filter(Boolean).join(" · ");textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:13}
             Label {Layout.fillWidth:true;text:Design.UiText.get("参与任务")+" · "+(root.employee.count||0);color:Design.Theme.secondary;font.pixelSize:12}
         }
-        Item {Layout.fillHeight:true}
+        Design.DialogAction {
+            id:explanation
+            text:Design.UiText.get(checked?"收起说明":"查看说明")
+            checkable:true
+            checked:false
+        }
+        Label {
+            visible:explanation.checked
+            Layout.fillWidth:true;wrapMode:Text.Wrap
+            text:Design.UiText.get("仅保存明确范围的员工技能与记忆；不扩大权限，不修改已有任务。")
+            color:Design.Theme.secondary;font.pixelSize:12
+        }
+        }
     }
 }

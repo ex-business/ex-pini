@@ -30,7 +30,7 @@ ListView {
         const response = loadConversations(member, more ? previous.next : "")
         if (response.error) {
             const copy = Object.assign({}, branches)
-            copy[member] = Object.assign({}, previous, {error:response.error})
+            copy[member] = {items:[], next:"", error:response.error}
             branches = copy
             rebuild()
             return
@@ -59,7 +59,7 @@ ListView {
             }
             for (const task of grouped.values()) next.push({kind:conversationRow, member:member, task:task.id, conversation:task.project+":"+(task.session || task.id),
                 title:task.title, subtitle:projects.find(p => p.project===task.project)?.title || task.project})
-            if (branch.error) next.push({kind:noticeRow, member:member, title:Design.UiText.error(branch.error), subtitle:""})
+            if (branch.error) next.push({kind:noticeRow, member:member, title:Design.UiText.get("重新加载会话"), subtitle:Design.UiText.error(branch.error)})
             else if (!grouped.size) next.push({kind:noticeRow, member:member, title:Design.UiText.get("暂无参与会话"), subtitle:""})
             if (branch.next) next.push({kind:moreRow, member:member, title:Design.UiText.get("加载更多会话"), subtitle:""})
         }
@@ -68,6 +68,13 @@ ListView {
         const current = rows[currentIndex]
         rows = next
         if (current) currentIndex=rows.findIndex(r=>r.kind===current.kind&&r.member===current.member&&r.task===current.task)
+    }
+    function reveal(member) {
+        // 从成员面板返回时定位对应员工，不改变其展开状态。
+        const index=rows.findIndex(r=>r.kind===employeeRow && r.member===member)
+        if(index<0)return
+        currentIndex=index
+        positionViewAtIndex(index,ListView.Contain)
     }
     function expand(member) {
         if (!member) return
@@ -90,7 +97,11 @@ ListView {
         refreshTimer.restart()
     }
     onSelectedIdChanged:if(selectedId && !Object.keys(expanded).length)expand(selectedId)
-    onEmployeesChanged:rebuild()
+    onEmployeesChanged:{
+        rebuild()
+        // 筛选切换后重新核对展开的会话，防止长期显示旧的分页快照。
+        if(employees.some(e=>expanded[e.id])) refreshExpanded()
+    }
     onProjectsChanged:rebuild()
     onScopeKeyChanged:{branches=({});rebuild();refreshExpanded()}
     Component.onCompleted:expand(selectedId)
@@ -114,15 +125,21 @@ ListView {
         required property var modelData
         required property int index
         readonly property bool employee:modelData.kind===root.employeeRow
-        width:root.width;implicitHeight:employee?52:modelData.kind===root.conversationRow?56:36
+        width:root.width;implicitHeight:employee?52:modelData.kind===root.conversationRow||!!modelData.subtitle?56:36
         leftPadding:employee?0:38;rightPadding:8;topPadding:6;bottomPadding:6
         activeFocusOnTab:true
         onActiveFocusChanged:if(activeFocus)root.currentIndex=index
         Accessible.role:Accessible.Button
         Accessible.name:modelData.title+(modelData.subtitle?" · "+modelData.subtitle:"")
         Accessible.onPressAction:root.activate(modelData)
-        onClicked:{root.currentIndex=index;root.activate(modelData);root.forceActiveFocus(Qt.MouseFocusReason)}
+        onClicked:{root.currentIndex=index;root.forceActiveFocus(Qt.MouseFocusReason);root.activate(modelData)}
+        ToolTip.visible:hovered && (titleText.truncated || detailText.truncated)
+        ToolTip.text:Accessible.name
+        ToolTip.delay:500
         background:Rectangle {
+            x:entry.employee?28:0
+            // 独立选择页保留整行点击区域，选中底色只覆盖员工身份，长名称按实际宽度延伸。
+            width:entry.employee ? Math.min(entry.width-x, Math.max(208, 54 + Math.max(titleText.implicitWidth,detailText.implicitWidth))) : entry.width
             radius:Design.Theme.controlRadius
             color:(entry.employee?root.selectedId===entry.modelData.member&&(!root.selectedTask||!root.expanded[entry.modelData.member]):(root.selectedTask===entry.modelData.task || root.selectedConversation===entry.modelData.conversation)&&root.selectedId===entry.modelData.member)?Design.Theme.selected:entry.hovered||entry.visualFocus?Design.Theme.hover:"transparent"
             border.color:entry.visualFocus?Design.Theme.accent:"transparent"
@@ -138,12 +155,12 @@ ListView {
             }
             Rectangle {
                 visible:entry.employee;implicitWidth:24;implicitHeight:24;radius:12;color:Design.Theme.selected
-                Label {anchors.centerIn:parent;text:entry.modelData.title.slice(0,1);color:Design.Theme.accent;font.pixelSize:12}
+                Label {anchors.centerIn:parent;text:Array.from(entry.modelData.title)[0] || "";color:Design.Theme.accent;font.pixelSize:12}
             }
             ColumnLayout {
                 Layout.fillWidth:true;spacing:3
-                Label {Layout.fillWidth:true;text:entry.modelData.title;textFormat:Text.PlainText;elide:Text.ElideRight;font.pixelSize:13;font.weight:entry.employee?Font.Medium:Font.Normal;color:Design.Theme.text}
-                Label {visible:!!entry.modelData.subtitle;Layout.fillWidth:true;text:entry.modelData.subtitle;textFormat:Text.PlainText;elide:Text.ElideRight;color:Design.Theme.secondary;font.pixelSize:12}
+                Label {id:titleText;Layout.fillWidth:true;Layout.minimumWidth:0;text:entry.modelData.title;textFormat:Text.PlainText;elide:Text.ElideRight;font.pixelSize:13;font.weight:entry.employee?Font.Medium:Font.Normal;color:Design.Theme.text}
+                Label {id:detailText;visible:!!entry.modelData.subtitle;Layout.fillWidth:true;Layout.minimumWidth:0;text:entry.modelData.subtitle;textFormat:Text.PlainText;elide:Text.ElideRight;color:Design.Theme.secondary;font.pixelSize:12}
             }
             Rectangle {visible:entry.employee&&entry.modelData.employee.active>0;implicitWidth:6;implicitHeight:6;radius:3;color:Design.Theme.accent}
         }

@@ -8,6 +8,7 @@ import ExAgent.Chat
 
 ColumnLayout {
     id: root
+    property string conversationHint: ""
     readonly property var participation: { const revision=controller.teamRuntime?.data.revision; return controller.teamRuntime?.participationTag(controller.currentSessionId) || ({}) }
     property bool textSendButton: false
     required property ChatController controller
@@ -88,7 +89,7 @@ ColumnLayout {
                     function clearSelection() { deselect() }
                     onActiveFocusChanged: if (activeFocus) SelectionCoordinator.activate(null)
                     objectName: "chatComposer"
-                    placeholderText: root.controller.agent.terminalAgent ? (root.controller.agent.nativeAvailable ? Design.UiText.get("发送给") + " " + root.controller.agent.terminalAgent : Design.UiText.get("在终端中继续此会话，输入内容保留为草稿")) : root.controller.previewMode ? Design.UiText.get("输入消息，开始本地聊天") : root.controller.agent.account === 0 ? Design.UiText.get("输入本地聊天消息") : root.controller.agent.account === 7 ? Design.UiText.get("向 ACP Agent 发送消息") : root.controller.agent.account === 6 ? Design.UiText.get("向模型 API Agent 发送消息") : root.controller.agent.account === 3 ? Design.UiText.get("向 OpenAI API Agent 发送消息") : Design.UiText.get("向 Codex 发送消息")
+                    placeholderText: root.controller.agent.terminalAgent ? (root.controller.agent.nativeAvailable ? Design.UiText.get("发送给") + " " + root.controller.agent.terminalAgent : Design.UiText.get("在终端中继续此会话，输入内容保留为草稿")) : root.conversationHint ? root.conversationHint : root.controller.previewMode ? Design.UiText.get("输入消息，开始本地聊天") : root.controller.agent.account === 0 ? Design.UiText.get("输入本地聊天消息") : root.controller.agent.account === 7 ? Design.UiText.get("向 ACP Agent 发送消息") : root.controller.agent.account === 6 ? Design.UiText.get("向模型 API Agent 发送消息") : root.controller.agent.account === 3 ? Design.UiText.get("向 OpenAI API Agent 发送消息") : Design.UiText.get("向 Codex 发送消息")
                     placeholderTextColor: Design.Theme.muted
                     text: root.controller.draft
                     color: Design.Theme.text

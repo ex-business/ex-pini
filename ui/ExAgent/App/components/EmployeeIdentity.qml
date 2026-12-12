@@ -8,6 +8,8 @@ import ExAgent.App as Design
 RowLayout {
     id: root
     required property string name
+    property bool user: false
+    property bool inlineRole: false
     property string position: ""
     spacing: 8
     Rectangle {
@@ -17,9 +19,9 @@ RowLayout {
         color: Design.Theme.selected
         Label { anchors.centerIn: parent; text: Array.from(root.name)[0] || ""; color: Design.Theme.accent; font.pixelSize: 12 }
     }
-    Label { text: "AI"; color: Design.Theme.accent; font.pixelSize: 12 }
+    Label { visible: !root.user; text: "AI"; color: Design.Theme.accent; font.pixelSize: 12 }
     Label {
-        Layout.fillWidth: true
+        Layout.fillWidth: !root.inlineRole
         Layout.minimumWidth: 24
         text: root.name
         textFormat: Text.PlainText
@@ -37,4 +39,5 @@ RowLayout {
         color: Design.Theme.secondary
         font.pixelSize: 12
     }
+    Item { visible: root.inlineRole; Layout.fillWidth: true }
 }

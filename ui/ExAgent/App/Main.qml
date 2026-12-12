@@ -42,6 +42,18 @@ Design.WorkbenchWindow {
         requirementMode=false;libraryMode=false;teamMode=false;notificationMode=true;dock.showPanel("chat")
     }
     property bool teamMode: false
+    // 窄屏团队页临时换成图标栏，不把收起状态写入项目布局。
+    property bool teamNavigationExpanded: false
+    readonly property bool compactTeam: teamMode && width < 1132 && !dock.arranging && !dock.customized
+    readonly property bool teamRail: compactTeam && !teamNavigationExpanded
+    onCompactTeamChanged: teamNavigationExpanded = false
+    function toggleNavigation() {
+        if (compactTeam) {
+            teamNavigationExpanded = !teamNavigationExpanded
+            if (teamNavigationExpanded) dock.showPanel("navigation")
+        }
+        else dock.togglePanel("navigation")
+    }
     property bool libraryMode: false
     function showWorkflowLibrary(){requirementMode=false;notificationMode=false;if(!projectWorkbench.canNavigate(function(){window.showWorkflowLibrary()}))return;teamMode=false;libraryMode=true;dock.showPanel("chat");flowLibrary.begin()}
     function openLibraryFlow(project,mode,version,run){requirementMode=false;if(!projectWorkbench.canNavigate(function(){window.openLibraryFlow(project,mode,version,run)}))return;libraryMode=false;teamMode=false;controller.openProject(project, "");dock.showPanel("chat");projectWorkbench.openDesigner(mode,version,run)}
@@ -249,14 +261,14 @@ Design.WorkbenchWindow {
         windowHandle: window
         workspace: workspaceController
         sessionTitle: window.diagnosticLabel ? window.diagnosticLabel + " · " + window.controller.sessionTitle : [window.controller.projectName, window.controller.workspacePath.split("/").pop(), window.controller.currentSessionId || window.controller.previewMode ? window.controller.sessionTitle : Design.UiText.get("项目工作台")].filter(Boolean).join("  ›  ")
-        navigationWidth: navSlot.visible ? navSlot.width : 0
+        navigationWidth: window.teamRail ? 64 : navSlot.visible ? navSlot.width : 0
         filesWidth: !dock.customized && fileSlot.visible ? fileSlot.width + 7 : 0
         conversationVisible: !!window.controller.currentSessionId || window.controller.previewMode
         arranging: dock.arranging
         onArrangeRequested: { if (dock.arranging) dock.arranging = false; else window.showSettings(1) }
         onMoveRequested: dock.chooseMove()
         onResetRequested: dock.resetLayout()
-        onSidebarRequested: dock.togglePanel("navigation")
+        onSidebarRequested: window.toggleNavigation()
         onFilesRequested: window.toggleFiles()
         canOpenWorkspace: window.controller.projects.writable && !window.controller.previewMode && !!window.controller.currentProjectId
         onOpenWorkspaceRequested: filePanel.chooseWorkspace()
@@ -342,10 +354,10 @@ Design.WorkbenchWindow {
 
     Shortcut { sequences: [StandardKey.New]; enabled: window.controller.projects.writable; onActivated: sidebar.createProject() }
     Shortcut { sequences: [StandardKey.Copy]; enabled: SelectionCoordinator.hasSelection; onActivated: SelectionCoordinator.copy() }
-    Shortcut { sequence: "Ctrl+B"; onActivated: dock.togglePanel("navigation") }
+    Shortcut { sequence: "Ctrl+B"; onActivated: window.toggleNavigation() }
     Shortcut {
         sequence: "Ctrl+K"
-        onActivated: { dock.showPanel("navigation"); sidebar.showSearch() }
+        onActivated: { if (window.compactTeam) window.teamNavigationExpanded = true; dock.showPanel("navigation"); sidebar.showSearch() }
     }
     RowLayout {
         visible: !settingsPage.visible
@@ -360,7 +372,7 @@ Design.WorkbenchWindow {
             optionalTabs: ({"browser":"files"})
             initialHidden: ["browser"].concat(layoutSettings.sidebarShown ? [] : ["navigation"]).concat(layoutSettings.filesShown ? [] : ["files"])
             // 空目录的上下文策略与窄窗口策略合并，不覆盖已保存的面板树和显式预设。
-            suppressed: window.requirementMode || window.notificationMode || window.libraryMode || window.teamMode || projectWorkbench.visible || emptyWorkspacePanel.suppressed || (!customized && window.width < 1100 && emptyWorkspacePanel.intent !== 1) ? ["files", "browser"] : []
+            suppressed: window.teamRail ? ["files", "browser", "navigation"] : window.requirementMode || window.notificationMode || window.libraryMode || window.teamMode || projectWorkbench.visible || emptyWorkspacePanel.suppressed || (!customized && window.width < 1100 && emptyWorkspacePanel.intent !== 1) ? ["files", "browser"] : []
             makeDefault: window.defaultPanels
             Design.DockPanel {
                 id: navSlot; host: dock; panelId: "navigation"
@@ -384,7 +396,7 @@ Design.WorkbenchWindow {
                     onWorkflowRequested: (project, workflow, workspace) => window.openProjectExecution(project, workflow, workspace)
                     sleepingWorkspaces: consoleWindow.sleepingWorkspaces
                     controller: window.controller
-                    onCollapseRequested: dock.togglePanel("navigation")
+                    onCollapseRequested: window.toggleNavigation()
                 }
             }
             Design.DockPanel {
@@ -422,8 +434,32 @@ Design.WorkbenchWindow {
             onBackRequested:window.revealConversation()
             onVisit:entry=>navigation.choose(entry,null,true)
         }
+        Rectangle {
+            visible: window.teamRail
+            width: 64
+            anchors.top: parent.top
+            anchors.bottom: parent.bottom
+            color: Design.Theme.sidebar
+            Rectangle { anchors.right: parent.right; height: parent.height; width: 1; color: Design.Theme.border }
+            ColumnLayout {
+                anchors.horizontalCenter: parent.horizontalCenter
+                y: 24
+                spacing: 12
+                Design.BrandMark { navigationMark: true; Layout.preferredWidth: 28; Layout.preferredHeight: 28; Layout.alignment: Qt.AlignHCenter }
+                Design.IconButton { iconName: "search"; tooltip: Design.UiText.get("搜索"); onClicked: navigation.begin(false) }
+                Design.IconButton {
+                    iconName: "bell"; tooltip: Design.UiText.get("通知") + (navigation.unread ? " · " + navigation.unread : "")
+                    onClicked: navigation.showInbox()
+                    Rectangle { visible: navigation.unread > 0; x: parent.width-9; y: 3; width: 6; height: 6; radius: 3; color: Design.Theme.accent }
+                }
+                Design.IconButton { iconName: "settings"; tooltip: Design.UiText.get("设置"); onClicked: window.showSettings(0) }
+            }
+        }
         Design.EmployeeWorkbench {
             id: teamWorkbench
+            anchors.leftMargin: window.teamRail ? 64 : 0
+            narrowWindow: window.width < 1132
+            onLinkedProjectRequested: project => window.showProject(project, "")
             visible: window.teamMode && !window.libraryMode && !window.notificationMode
             anchors.fill: parent
             controller: window.controller

@@ -8,6 +8,8 @@ import ExAgent.App as Design
 
 ListView {
     id: transcript
+    property string speakerName: ""
+    property string speakerPosition: ""
     required property ChatController controller
     property bool showAcceptanceContext: true
     function refreshParticipationPresentation() {
@@ -355,7 +357,10 @@ ListView {
         Design.MessageDelegate {
             id: messageView
             pooled: messageRow.pooled
-            width: Math.min(messageRow.width - 48, Design.ChatPreferences.textWidth)
+            speakerName: transcript.speakerName
+            speakerPosition: transcript.speakerPosition
+            // 员工消息流由外层统一保留边距，普通聊天继续使用自身的正文边距。
+            width: Math.max(0, Math.min(messageRow.width - (speakerName ? 0 : 48), Design.ChatPreferences.textWidth))
             anchors.horizontalCenter: parent.horizontalCenter
             controller: transcript.controller
             outerWheel: transcriptWheel

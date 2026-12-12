@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.Chat
+import "TeamOverview.js" as Overview
 import ExAgent.App as Design
 Control {
     id:root
@@ -33,6 +34,22 @@ Control {
     property bool historyPaged:false
     property string historyScope:""
     property string failure:""
+    property string historyError:""
+    // 可见项目变少时，清掉早先分页合并的记录，不能让已移出的项目留在树或右栏。
+    readonly property string projectScope: JSON.stringify([projectId, projects.map(p=>p.project).sort()])
+    onProjectScopeChanged: {
+        cursor=""
+        historyScope=""
+        historyError=""
+        tasks=[]
+        if (visible) Qt.callLater(refresh)
+    }
+    function retryHistory() {
+        cursor=""
+        historyScope=""
+        historyError=""
+        loadTasks()
+    }
     component DeliverableLink: AbstractButton {
         id:link
         implicitHeight:44
@@ -55,10 +72,45 @@ Control {
     property int visitedMask:0
     onSectionChanged:if(visible)visitedMask|=1<<section
     property bool membersOpen:false
+    property bool narrowWindow: false
+    readonly property bool compact: narrowWindow || width < 900
+    property bool participationOpen: false
+    signal linkedProjectRequested(string project)
+    readonly property var linkedProjects: teamId && !directory.error
+        ? (Overview.build(directory.data,projects).find(t=>t.id===teamId)?.projects || [])
+            .filter(p=>p.available && (!projectId || p.id===projectId)) : []
+    function showMember(member) {
+        if (!employees.some(e=>e.id===member)) return
+        if (!filteredEmployees.some(e=>e.id===member)) search.clear()
+        memberId=member
+        workMode=0
+        membersOpen=false
+        participationOpen=false
+        employeeTree.reveal(member)
+    }
+    function showParticipation() {
+        participationOpen=!participationOpen || !employeeLayout.contextVisible
+        if (!employeeLayout.contextVisible) employeeLayout.toggle()
+    }
+    function chooseTeam() {
+        if (compact) membersOpen=true
+        Qt.callLater(() => {
+            teamSelector.forceActiveFocus()
+            teamSelector.popup.open()
+        })
+    }
+    onWorkModeChanged: participationOpen=false
+    onCompactChanged: if (!compact) membersOpen=false
     // 员工主会话与任务记录分开，进入参与记录不会改变员工归属。
     property int workMode:0
     readonly property bool conversationSelecting:employeeConversation.selecting || teamConversation.selecting
     readonly property var team:teamOptions.find(t=>t.id===teamId) || ({})
+    // 用户已有的团队后缀保留原样，避免“研发团队 团队”这类重复标题。
+    readonly property string teamTitle: {
+        const name = (team.name || "").trim()
+        if (!name) return Design.UiText.get("团队")
+        return /团队$|\bteam$/i.test(name) ? name : Design.UiText.format("%1 团队",[name])
+    }
     readonly property var employee:employees.find(e=>e.id===memberId) || ({})
     readonly property var record:details.task || ({})
     readonly property var conversationTasks:tasks.filter(t=>record.session?t.session===record.session&&t.project===record.project:t.id===taskId)
@@ -76,8 +128,15 @@ Control {
         if(teamId){workMode=3;membersOpen=false}
         else membersOpen=true
     }
-    function filterTeam(team){teamId=team;if(teamId){workMode=3;membersOpen=false}refresh()}
-    function openEmployee(member,project,task){projectId=project || "";teamId="";pinnedTask=task || "";memberId=member;workMode=task?1:0;refresh();loadTasks();if(visible && task && taskId===task)openTaskConversation()}
+    function filterTeam(team) {
+        search.clear()
+        participationOpen=false
+        teamId=team
+        if (teamId) workMode=3
+        refresh()
+        membersOpen=!teamId
+    }
+    function openEmployee(member,project,task){membersOpen=false;participationOpen=false;search.clear();projectId=project || "";teamId="";pinnedTask=task || "";memberId=member;workMode=task?1:0;refresh();loadTasks();if(visible && task && taskId===task)openTaskConversation()}
     function refresh(){
         if(!visible)return
         directory.reload()
@@ -89,7 +148,8 @@ Control {
     function loadTasks(){
         if(!visible || !memberId)return
         const response=runtime.employeeTasks(memberId,projectId,"")
-        if(response.error){failure=response.error;return}
+        historyError=response.error || ""
+        if(response.error){failure=response.error;tasks=[];cursor="";taskId="";details=({});historyScope="";pinnedTask="";return}
         const key=memberId+":"+projectId,fresh=response.items || []
         if(key!==historyScope){tasks=fresh;cursor=response.next || "";historyPaged=false;historyScope=key}
         else {const merged=new Map(tasks.map(t=>[t.id,t]));for(const t of fresh)merged.set(t.id,t);const next=Array.from(merged.values()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));if(JSON.stringify(tasks)!==JSON.stringify(next))tasks=next;if(!historyPaged)cursor=response.next || ""}
@@ -124,9 +184,9 @@ Control {
         return true
     }
     function readDetails(){if(!visible || !memberId || !taskId){details=({});return}const next=runtime.employeeTaskDetails(memberId,taskId,"");if(JSON.stringify(next)!==JSON.stringify(details))details=next}
-    function more(){const response=runtime.employeeTasks(memberId,projectId,cursor);if(response.error){failure=response.error;return}const merged=new Map(tasks.map(t=>[t.id,t]));for(const t of response.items || [])merged.set(t.id,t);tasks=Array.from(merged.values()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));cursor=response.next || "";historyPaged=true}
-    onMemberIdChanged:{taskId="";tasks=[];historyScope="";details=({});section=0;membersOpen=false;if(workMode!==3)workMode=0;Qt.callLater(loadTasks)}
-    onProjectIdChanged:{taskId="";tasks=[];historyScope="";Qt.callLater(refresh)}
+    function more(){const response=runtime.employeeTasks(memberId,projectId,cursor);if(response.error){historyError=response.error;failure=response.error;cursor="";historyScope="";return}const merged=new Map(tasks.map(t=>[t.id,t]));for(const t of response.items || [])merged.set(t.id,t);tasks=Array.from(merged.values()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));cursor=response.next || "";historyPaged=true}
+    onMemberIdChanged:{participationOpen=false;cursor="";taskId="";tasks=[];historyScope="";details=({});section=0;if(workMode!==3)workMode=0;Qt.callLater(loadTasks)}
+    onProjectIdChanged:{participationOpen=false;cursor="";details=({});taskId="";tasks=[];historyScope="";Qt.callLater(refresh)}
     onTeamIdChanged:{if(!teamId && workMode===3)workMode=0;Qt.callLater(refresh)}
     onTaskIdChanged:{selectedFile=0;section=0;visitedMask=visible?1:0;details=({});Qt.callLater(readDetails)}
     onVisibleChanged:if(visible){visitedMask|=1<<section;Qt.callLater(refresh)}
@@ -134,23 +194,29 @@ Control {
     Timer {interval:2000;repeat:true;running:root.visible && [1,2,3].includes(root.record.state);onTriggered:root.readDetails()}
     ColumnLayout {
         anchors.fill:parent;spacing:0
-        Label {visible:!!root.failure || !!directory.error;Layout.fillWidth:true;text:Design.UiText.error(root.failure || directory.error);color:Design.Theme.warning;wrapMode:Text.Wrap}
+        Label {visible:(!!root.failure && !(root.participationOpen && employeeLayout.contextVisible && root.historyError)) || !!directory.error;Layout.fillWidth:true;text:Design.UiText.error(root.failure || directory.error);color:Design.Theme.warning;wrapMode:Text.Wrap}
         RowLayout {
             Layout.fillWidth:true;Layout.fillHeight:true;spacing:0
             Pane {
-                visible:root.width>=900 || root.membersOpen;Layout.preferredWidth:232;Layout.fillWidth:root.width<900;Layout.fillHeight:true;padding:12
+                visible:!root.compact || root.membersOpen;Layout.preferredWidth:232;Layout.fillWidth:root.compact;Layout.fillHeight:true;padding:12
                 background:Rectangle {color:Design.Theme.sidebar}
                 contentItem:ColumnLayout {spacing:8
-                Design.DialogAction {visible:root.width<900;quiet:true;text:Design.UiText.get("返回员工工作台");onClicked:root.membersOpen=false}
-                Label {text:Design.UiText.get("数字员工");color:Design.Theme.text;font.pixelSize:14;font.weight:Font.Medium;Layout.bottomMargin:8}
-                Design.DialogSelect {Layout.fillWidth:true;model:root.teamOptions;textRole:"name";valueRole:"id";currentIndex:root.teamOptions.findIndex(t=>t.id===root.teamId);Accessible.name:Design.UiText.get("选择团队");onActivated:index=>root.filterTeam(root.teamOptions[index].id)}
-                Design.DialogAction {
-                    visible:root.workMode!==3
-                    Layout.fillWidth:true;quiet:true;enabled:!!root.teamId
-                    text:Design.UiText.get("团队主会话")
-                    Accessible.name:text
-                    onClicked:{root.workMode=3;root.membersOpen=false}
-                    Rectangle {anchors.left:parent.left;anchors.verticalCenter:parent.verticalCenter;width:2;height:16;color:Design.Theme.accent;visible:root.workMode===3}
+                RowLayout {
+                    Layout.fillWidth:true
+                    Label {Layout.fillWidth:true;text:Design.UiText.get("数字员工");color:Design.Theme.text;font.pixelSize:14;font.weight:Font.Medium}
+                    Design.DialogAction {
+                        visible:root.compact
+                        text:Design.UiText.get(root.workMode===3?"返回团队会话":"返回员工会话")
+                        onClicked:root.membersOpen=false
+                    }
+                }
+                Design.DialogSelect {
+                    id:teamSelector
+                    Layout.fillWidth:true
+                    model:root.teamOptions;textRole:"name";valueRole:"id"
+                    currentIndex:root.teamOptions.findIndex(t=>t.id===root.teamId)
+                    Accessible.name:Design.UiText.get("选择团队")
+                    onActivated:index=>root.filterTeam(root.teamOptions[index].id)
                 }
                 Design.DialogInput {id:search;Layout.fillWidth:true;leftPadding:32;placeholderText:Design.UiText.get("搜索数字员工");Design.Icon {x:10;anchors.verticalCenter:parent.verticalCenter;width:16;height:16;name:"search";color:Design.Theme.secondary}}
                 Design.EmployeeList {
@@ -159,18 +225,23 @@ Control {
                     employees:root.filteredEmployees;projects:root.projects
                     selectedId:root.memberId;selectedTask:root.workMode===1?root.taskId:""
                     selectedConversation:root.workMode===1&&root.record.id?root.record.project+":"+(root.record.session||root.record.id):""
-                    scopeKey:root.projectId
+                    scopeKey:root.projectScope
                     loadConversations:(member,before)=>root.runtime.employeeTasks(member,root.projectId,before)
-                    onSelected:member=>{root.memberId=member;root.workMode=0;root.membersOpen=false}
-                    onConversationSelected:(member,task)=>{root.memberId=member;root.pinnedTask=task;root.loadTasks();root.workMode=1;root.membersOpen=false;root.openTaskConversation()}
+                    onSelected:member=>root.showMember(member)
+                    onConversationSelected:(member,task)=>{root.memberId=member;root.pinnedTask=task;root.loadTasks();if(root.taskId!==task || root.failure)return;root.workMode=1;root.membersOpen=false;root.openTaskConversation()}
+                }
+                Design.DialogAction {
+                    visible:root.workMode!==3 && !!root.employee.team
+                    text:Design.UiText.get("团队主会话");quiet:true
+                    onClicked:root.filterTeam(root.employee.team)
                 }
                 Design.DialogAction {text:Design.UiText.get("管理团队");quiet:true;onClicked:root.configurationRequested(root.teamId)}
                 }
             }
-            Rectangle {visible:root.width>=900;Layout.fillHeight:true;implicitWidth:1;color:Design.Theme.border}
+            Rectangle {visible:!root.compact;Layout.fillHeight:true;implicitWidth:1;color:Design.Theme.border}
             ColumnLayout {
-                visible:root.width>=900 || !root.membersOpen;Layout.fillWidth:true;Layout.fillHeight:true;spacing:0
-                Design.DialogAction {visible:root.width<900;quiet:true;text:Design.UiText.get(root.membersOpen?"收起员工列表":"选择数字员工");onClicked:root.membersOpen=!root.membersOpen}
+                visible:!root.compact || !root.membersOpen;Layout.fillWidth:true;Layout.fillHeight:true;spacing:0
+                Design.DialogAction {visible:root.compact && !root.employee.id && root.workMode!==3;quiet:true;text:Design.UiText.get("选择数字员工");onClicked:root.membersOpen=!root.membersOpen}
                 Design.WorkbenchEmptyState {visible:!root.employee.id && root.workMode!==3;Layout.fillWidth:true;heading:Design.UiText.get("还没有数字员工");description:Design.UiText.get("创建团队成员后，在这里查看他的工作。");actionText:Design.UiText.get("管理团队");onActionRequested:root.configurationRequested(root.teamId)}
                 Pane {
                     visible:!!root.employee.id || root.workMode===3;Layout.fillWidth:true;implicitHeight:72;padding:16;topPadding:12;bottomPadding:12
@@ -178,9 +249,32 @@ Control {
                     contentItem:RowLayout {spacing:8
                     ColumnLayout {Layout.fillWidth:true;Layout.minimumWidth:0;spacing:4
                     Label {Layout.fillWidth:true;text:[Design.UiText.get("团队"),root.workMode===3?root.team.name:root.employee.teamName,root.workMode===3?"":root.employee.name].filter(Boolean).join(" / ");textFormat:Text.PlainText;font.pixelSize:12;color:Design.Theme.secondary;elide:Text.ElideRight}
-                    Label {Layout.fillWidth:true;text:root.workMode===3?(root.team.name||""):(root.employee.name||"")+" · "+Design.UiText.get(root.workMode===0?"员工主会话":root.workMode===1?"参与会话":"员工通知");textFormat:Text.PlainText;elide:Text.ElideRight;font.pixelSize:18;font.weight:Font.Medium;color:Design.Theme.text}
+                    Label {Layout.fillWidth:true;text:root.workMode===3?root.teamTitle:(root.employee.name||"")+" · "+Design.UiText.get(root.workMode===0?"员工主会话":root.workMode===1?"参与会话":"员工通知");textFormat:Text.PlainText;elide:Text.ElideRight;font.pixelSize:18;font.weight:Font.Medium;color:Design.Theme.text}
                     }
-                    Design.DialogAction {visible:root.workMode!==3;text:Design.UiText.get(root.workMode===0?"参与会话":"员工主会话");quiet:true;onClicked:{if(root.workMode===0){employeeTree.expand(root.memberId);if(root.width<900)root.membersOpen=true}else root.workMode=0}}
+                    Design.DialogAction {
+                        visible:root.workMode===3 && !root.compact
+                        text:Design.UiText.get("切换团队");quiet:true
+                        onClicked:root.chooseTeam()
+                    }
+                    Design.DialogAction {
+                        visible:root.workMode!==3
+                        text:Design.UiText.get(root.workMode!==0?"员工主会话":root.participationOpen && employeeLayout.contextVisible?"员工概况":"参与会话")
+                        quiet:true
+                        onClicked: {
+                            if(root.workMode===0) root.showParticipation()
+                            else root.workMode=0
+                        }
+                    }
+                    Design.DialogAction {
+                        visible:root.compact && root.width>=580
+                        text:Design.UiText.get("选择数字员工")
+                        onClicked:root.membersOpen=true
+                    }
+                    Design.IconButton {
+                        visible:root.compact && root.width<580
+                        iconName:"team";tooltip:Design.UiText.get("选择数字员工")
+                        onClicked:root.membersOpen=true
+                    }
                     Design.IconButton {visible:root.workMode!==3;iconName:"bell";tooltip:Design.UiText.get("员工通知");onClicked:root.workMode=2}
                     Label {visible:root.workMode!==3 && employeeFeed.unreadCount>0;text:employeeFeed.unreadCount;color:Design.Theme.accent;font.pixelSize:12}
                     Design.IconButton {
@@ -192,7 +286,7 @@ Control {
                     Design.IconButton {
                         visible:root.workMode===0 || root.workMode===3
                         iconName:"sidebar";iconSize:20
-                        tooltip:Design.UiText.get(root.workMode===3?"团队成员":"员工属性")
+                        tooltip:Design.UiText.get(root.workMode===3?"团队成员":root.participationOpen?"参与会话":"员工属性")
                         checkable:true
                         checked:root.workMode===3?teamLayout.contextVisible:employeeLayout.contextVisible
                         onClicked:root.workMode===3?teamLayout.toggle():employeeLayout.toggle()
@@ -206,13 +300,17 @@ Control {
                         const targetSession = pendingDraftFocus
                         pendingDraftFocus = ""
                         // 等抽屉完成焦点恢复，再将本次配置意见交回原会话输入框。
+                        root.participationOpen=false
                         if (targetSession) Qt.callLater(() => employeeConversation.focusDraft(targetSession))
                     }
                     visible:!!root.employee.id && root.workMode===0
                     Layout.fillWidth:true;Layout.fillHeight:true
-                    compactThreshold:868
+                    compactThreshold:root.compact ? 1132 : 868
                     Design.EmployeeConversationPane {
                         id:employeeConversation
+                        speakerName:root.employee.name || ""
+                        speakerPosition:root.employee.position || ""
+                        composerHint:Design.UiText.get("调整 Skill、记忆或工作偏好…")
                         visible:true
                         anchors.fill:parent;anchors.margins:24
                         controller:root.controller;memberId:root.memberId;projectId:root.projectId
@@ -220,7 +318,26 @@ Control {
                         onImageRequested:image=>root.imageRequested(image)
                         onApprovalRequested:root.approvalRequested()
                     }
-                    contextContent: Design.EmployeeDetailsPane {
+                    // 属性和参与会话共用一个上下文区，切换时保留中间消息与输入焦点。
+                    contextContent: [
+                    Design.EmployeeParticipationPane {
+                        visible:root.participationOpen
+                        anchors.fill:parent;anchors.margins:16
+                        records:root.tasks;projects:root.projects;hasMore:!!root.cursor
+                        memberId:root.memberId
+                        scope:root.projectId
+                        position:root.employee.position || ""
+                        loadError:root.historyError
+                        onRetryRequested:root.retryHistory()
+                        onMoreRequested:root.more()
+                        onCloseRequested:employeeLayout.closeContext()
+                        onSelected:task=>{
+                            root.taskId=task
+                            root.openTaskConversation()
+                        }
+                    },
+                    Design.EmployeeDetailsPane {
+                        visible:!root.participationOpen
                         anchors.fill:parent
                         employee:root.employee;context:employeeConversation.contexts.find(c=>c.binding===employeeConversation.bindingId)||({})
                         configurationReady:!!employeeConversation.sessionId && root.controller.currentSessionId===employeeConversation.sessionId && employeeConversation.inputReady && root.controller.projects.writable
@@ -232,7 +349,7 @@ Control {
                             }
                         }
                         onCloseRequested:employeeLayout.closeContext()
-                    }
+                    }]
                 }
                 Design.ConversationSplitView {
                     id:teamLayout
@@ -244,9 +361,11 @@ Control {
                     }
                     visible:root.workMode===3
                     Layout.fillWidth:true;Layout.fillHeight:true
-                    compactThreshold:868
+                    compactThreshold:root.compact ? 1132 : 868
                     Design.ConfigurationConversationPane {
                         id:teamConversation
+                        speakerName:Design.UiText.get("团队协调员")
+                        composerHint:Design.UiText.get("描述如何组织团队，或分派工作…")
                         anchors.fill:parent;anchors.margins:24
                         controller:root.controller;kind:1;ownerId:root.teamId;projectId:root.projectId
                         onFileRequested:path=>root.fileRequested(path)
@@ -256,8 +375,10 @@ Control {
                     contextContent: Design.TeamConversationDetails {
                         anchors.fill:parent
                         employees:root.employees
+                        projects:root.linkedProjects
+                        onProjectRequested:project=>root.linkedProjectRequested(project)
                         configurationReady:!!teamConversation.sessionId && root.controller.currentSessionId===teamConversation.sessionId && teamConversation.inputReady && root.controller.projects.writable
-                        onSelected:member=>{root.memberId=member;root.workMode=0}
+                        onSelected:member=>root.showMember(member)
                         onConfigurationRequested:{
                             // 配置入口只准备意见，发送、方案预览与应用仍由当前会话处理。
                             const appended=teamConversation.appendDraftReference(Design.UiText.get("请整理当前团队的成员、模型与项目授权，先讨论配置方案，确认后再应用。"))

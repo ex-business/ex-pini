@@ -5,6 +5,7 @@ import ExAgent.App as Design
 
 Item {
     id: root
+    property bool flat: false
     required property string text
     property string messageId: ""
     property int blockIndex: 0
@@ -27,7 +28,7 @@ Item {
         onStateChanged: if (state === RichTextPreparation.Running) Design.PerformanceTrace.contentPhase(root, 7, root.preparationLane)
         presentationId: root.messageId
         source: root.displayText
-        layoutWidth: root.width * 0.85
+        layoutWidth: root.flat ? root.width + 32 : root.width * 0.85
         // 正文首帧直接发布完整富文本，避免持续滚动使可见消息长期空白。
         holdLayout: root.pooled
         preparationPriority: root.renderPolicy ? root.renderPolicy.priorityForLane(root.preparationLane) : (root.pooled ? -1 : 100)
@@ -42,13 +43,13 @@ Item {
         anchors.right: parent.right
         visible: root.hasPresentation || root.layoutReady
         // 字形前进宽度保留取整余量，避免末字被挤成单独一行。
-        width: Math.min(Math.max(42, (root.hasPresentation ? Math.ceil(root.naturalTextWidth) + 36 : Number(preparation.layoutHint.bubbleWidth || root.width * 0.85))), root.width * 0.85)
+        width: root.flat ? root.width : Math.min(Math.max(42, (root.hasPresentation ? Math.ceil(root.naturalTextWidth) + 36 : Number(preparation.layoutHint.bubbleWidth || root.width * 0.85))), root.width * 0.85)
         // 未就绪时只预留空间，避免把截断的用户输入绘制成另一种气泡。
         readonly property real estimatedLines: Math.ceil(root.displayText.length / Math.max(1, (width - 32) / 8))
         readonly property real reservedHeight: Number(preparation.layoutHint.height || Math.max(20, Math.min(480, estimatedLines * 20)))
-        height: (root.hasPresentation ? messageText.implicitHeight : reservedHeight) + 24
+        height: (root.hasPresentation ? messageText.implicitHeight : reservedHeight) + (root.flat ? 0 : 24)
         radius: 18
-        color: Design.Theme.accent
+        color: root.flat ? "transparent" : Design.Theme.accent
         Text {
             anchors.centerIn: parent
             visible: preparation.state === RichTextPreparation.Failed
@@ -59,8 +60,8 @@ Item {
         Design.SelectableText {
             id: messageText
             visible: root.hasPresentation
-            x: 16; y: 12
-            width: parent.width - 32
+            x: root.flat ? 0 : 16; y: root.flat ? 0 : 12
+            width: parent.width - 2 * x
             messageId: root.messageId
             blockIndex: root.blockIndex
             selectionManager: root.selectionManager
@@ -68,10 +69,10 @@ Item {
             text: root.presentation.html || ""
             textFormat: TextEdit.RichText
             wrapMode: TextEdit.Wrap
-            color: Design.Theme.accentForeground
+            color: root.flat ? Design.Theme.text : Design.Theme.accentForeground
             selectedTextColor: Design.Theme.tokens.panelHighlightedText
             font.family: Design.Theme.font
-            font.pixelSize: 14
+            font.pixelSize: root.flat ? 13 : 14
             Accessible.name: "用户消息"
             onLinkActivated: (link) => root.linkActivated(link)
         }

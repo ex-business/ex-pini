@@ -7,6 +7,8 @@ import ExAgent.App as Design
 
 ColumnLayout {
     id: root
+    property string speakerName: ""
+    property string speakerPosition: ""
     required property ChatController controller
     // 插件通过 QObject 接口注入，运行时实例提供会话方法。
     readonly property var runtime:controller.teamRuntime
@@ -27,6 +29,7 @@ ColumnLayout {
     property string emptyDescription: Design.UiText.get("选择任职上下文后打开会话。消息与草稿独立保存，任务执行记录在参与会话中查看。")
     property string unavailableDescription: Design.UiText.get("请先在团队配置中绑定项目、工作区和账号。已有任务记录仍可在参与会话中查看。")
     property string readonlyDescription: Design.UiText.get("员工沟通使用只读权限；配置意见为提案，任务执行与配置变更需另行确认。")
+    property string composerHint: ""
     property Component introduction: null
     property string emptyConversationTitle: ""
     property string emptyConversationDescription: ""
@@ -191,6 +194,8 @@ ColumnLayout {
         }
         Design.ChatScrollView {
         id: transcript
+        speakerName: root.speakerName
+        speakerPosition: root.speakerPosition
         clip:true
         anchors.fill:parent
         visible: !!root.sessionId && root.controller.currentSessionId === root.sessionId && (root.controller.messages.totalCount>0 || root.introduction===null)
@@ -210,6 +215,7 @@ ColumnLayout {
     }
     Design.Composer {
         id: composer
+        conversationHint: root.composerHint
         textSendButton:true
         Layout.fillWidth: true
         visible: !!root.sessionId && root.controller.currentSessionId===root.sessionId

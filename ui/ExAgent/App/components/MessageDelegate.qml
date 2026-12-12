@@ -7,6 +7,8 @@ import ExAgent.Chat
 
 Item {
     id: root
+    property string speakerName: ""
+    property string speakerPosition: ""
     required property ChatController controller
     required property string messageId
     required property int rowIndex
@@ -56,10 +58,10 @@ Item {
         id: rowReservation
         policy: root.outerWheel && root.outerWheel.view ? root.outerWheel.view.renderPolicy : null
         // 工具展开状态由自己的布局动画处理，不用正文缓存覆盖动态块高度。
-        key: root.isTool ? "" : "row:" + root.messageId + ":" + Design.Theme.font + ":" + Design.Theme.dark
+        key: root.isTool ? "" : "row:" + root.messageId + ":" + Design.Theme.font + ":" + Design.Theme.dark + (root.speakerName ? ":employee" : "")
         contentWidth: root.width
         // 连续命令共享分组标题，行间只保留少量留白。
-        naturalHeight: body.implicitHeight + (root.isTool ? (root.messageTitle === "文件修改" ? 40 : root.grouped && !root.expanded && Number(root.activity.kind) === 2 ? 2 : 8) : root.isUser ? 42 : root.isNotice ? 12 : 26)
+        naturalHeight: body.implicitHeight + (root.isTool ? (root.messageTitle === "文件修改" ? 40 : root.grouped && !root.expanded && Number(root.activity.kind) === 2 ? 2 : 8) : root.isUser ? (root.speakerName ? 24 : 42) : root.isNotice ? 12 : 26)
         ready: Boolean(root.bodyContent) && root.bodyContent.layoutReady !== false
     }
     implicitHeight: auxiliaryMedia || groupHidden ? 0 : rowReservation.height
@@ -72,13 +74,26 @@ Item {
         sourceComponent: root.isUser ? userBody : root.isNotice ? noticeBody
                          : root.isTool ? (root.messageTitle === "文件修改" ? filesBody : toolBody) : assistantBody
     }
+    // 只在团队与员工主会话中加载身份行，消息、工具及配置提案仍由原组件处理。
+    component Speaker: Loader {
+        Layout.fillWidth: true
+        active: !!root.speakerName
+        visible: active
+        sourceComponent: Design.EmployeeIdentity {
+            inlineRole: true
+            user: root.isUser
+            name: user ? Design.UiText.get("你") : root.speakerName
+            position: user ? Design.UiText.get("用户") : root.speakerPosition
+        }
+    }
     Component {
         id: userBody
         ColumnLayout {
             readonly property bool layoutReady: userBubble.layoutReady
             spacing: 8
+            Speaker {}
             Label { visible: !!root.activity["human-participation"]; text: Design.UiText.get("人工参与"); color: Design.Theme.accent; font.pixelSize: 12 }
-            Design.UserMessageBubble { id: userBubble; pooled: root.pooled; renderPolicy: root.outerWheel && root.outerWheel.view ? root.outerWheel.view.renderPolicy : null; Layout.fillWidth: true; text: root.content; messageId: root.messageId; selectionManager: root.outerWheel ? root.outerWheel.selectionManager : null; selectionView: root.outerWheel ? root.outerWheel.view : null; onLinkActivated: (link) => root.openLink(link) }
+            Design.UserMessageBubble { id: userBubble; flat: !!root.speakerName; pooled: root.pooled; renderPolicy: root.outerWheel && root.outerWheel.view ? root.outerWheel.view.renderPolicy : null; Layout.fillWidth: true; text: root.content; messageId: root.messageId; selectionManager: root.outerWheel ? root.outerWheel.selectionManager : null; selectionView: root.outerWheel ? root.outerWheel.view : null; onLinkActivated: (link) => root.openLink(link) }
             Design.MessageAttachments { visible: root.attachments.length > 0; Layout.fillWidth: true; attachments: root.attachments; onImageRequested: (image) => root.imageRequested(image) }
         }
     }
@@ -145,7 +160,8 @@ Item {
         ColumnLayout {
             readonly property alias blockLayout: assistantContent
             readonly property bool layoutReady: assistantContent.layoutReady
-            spacing: 14
+            spacing: root.speakerName ? 8 : 14
+            Speaker {}
             Design.MessageContent { pooled: root.pooled; id: assistantContent; Layout.fillWidth: true; blocks: root.contentBlocks; suppressedLanguages: proposalCard.item?.formatted?["pini-config","pini-trigger"]:[]; messageId: root.messageId; controller: root.controller; outerWheel: root.outerWheel; onLinkActivated: (link) => root.openLink(link) }
             Loader {
                 id:proposalCard
