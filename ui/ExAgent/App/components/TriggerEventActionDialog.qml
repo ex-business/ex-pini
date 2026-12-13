@@ -10,7 +10,7 @@ Design.WorkbenchDialog {
     property var event:({})
     property int operation:0
     property string failure:""
-    signal applied()
+    signal actionCompleted()
     title:Design.UiText.get(operation===1?"定位来源消息":operation===2?"核对派发结果":operation===3?"人工接管":"恢复自动处理")
     sizeClass:Design.WorkbenchDialog.Compact
     modal:true
@@ -31,7 +31,7 @@ Design.WorkbenchDialog {
         onPrimaryRequested: {
             const ok=root.operation===1?root.router.resolve(root.event.id,value.text):root.operation===2?root.router.acknowledge(root.event.id,value.text):root.router.takeOver(root.event.route,root.operation===3?1:0);
             root.failure=ok?"":root.router.error;
-            if(ok){root.close();root.applied()}
+            if(ok){root.close();root.actionCompleted()}
         }
         onCancelled:root.close()
     }

@@ -238,8 +238,8 @@ Rectangle {
         sizeClass: WorkbenchDialog.Compact
         standardButtons: Dialog.Ok | Dialog.Cancel
         onOpened: {
-            standardButton(Dialog.Ok).text = "创建";
-            standardButton(Dialog.Cancel).text = "取消";
+            standardButton(Dialog.Ok).text = Design.UiText.get("创建");
+            standardButton(Dialog.Cancel).text = Design.UiText.get("取消");
             standardButton(Dialog.Ok).enabled = false;
             projectName.clear();
             projectName.forceActiveFocus();
@@ -247,14 +247,22 @@ Rectangle {
         onAccepted: {
             const name = projectName.text;
             root.navigate(function () {
-                root.controller.projects.createProject(name);
+                const previous = root.controller.currentProjectId
+                root.controller.projects.createProject(name)
+                const created = root.controller.currentProjectId
+                // 等待项目列表更新，沿用普通项目的会话入口，失败或已切换时不抢走焦点。
+                if (created && created !== previous)
+                    Qt.callLater(() => {
+                        if (root.controller.currentProjectId === created)
+                            root.contextRequested(created, "")
+                    })
             });
         }
         contentItem: ColumnLayout {
             DialogInput {
                 id: projectName
                 Layout.fillWidth: true
-                Accessible.name: "项目名称"
+                Accessible.name: placeholderText
                 placeholderText: Design.UiText.get("项目名称")
                 maximumLength: 120
                 onTextChanged: if (createDialog.visible)
@@ -314,6 +322,7 @@ Rectangle {
             text: Design.UiText.get("流程")
             iconName: "branch"
             assetSource: "../assets/figma/branch.svg"
+            checked: root.activeSection === 2
             onClicked: root.templatesRequested()
         }
         Design.SidebarNavigationItem {
@@ -423,7 +432,7 @@ Rectangle {
                 writable: !library && !entry.taskWorkflow && !entry.requirementId && root.controller.projects.writable
                 collapsed: entry.taskWorkflow || entry.kind === ProjectNavigator.ProjectRow ? root.folded[key] !== false : !!root.folded[key]
                 canMove: !root.controller.previewMode && entry.project === root.controller.currentProjectId && entry.workspace !== root.controller.currentWorkspaceId
-                selected: root.inRequirement
+                selected: root.activeSection !== 0 ? false : root.inRequirement
                           ? (entry.project === root.controller.currentProjectId &&
                              (root.requirementSelection && root.folded[entry.project] === false
                               ? entry.requirementId === root.requirementSelection : entry.kind === ProjectNavigator.ProjectRow))

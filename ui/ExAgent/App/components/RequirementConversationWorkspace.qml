@@ -15,6 +15,10 @@ Control {
     property bool browsing: false
     property var restoreWorkspace: null
     readonly property bool hasConversation: !!conversation.sessionId && conversation.sessionId === controller.currentSessionId
+    // 没有可关联的需求时，让对话使用全部宽度，不显示空抽屉。
+    readonly property var projectRequirements: visible && !requirementId
+        ? (runtime.data.requirements || []).filter(r => r.project === projectId && r.versions?.length) : []
+    readonly property bool showRelated: !readingDocument && (!!requirementId || projectRequirements.length > 0)
     property var lastRequirement: ({})
     signal requirementRequested(string id)
     signal teamRequested()
@@ -58,7 +62,7 @@ Control {
             title: Design.UiText.get("需求与计划")
             subtitle: [root.controller.projectName, root.version.name].filter(Boolean).join(" / ")
             workspaceEnabled: root.hasConversation
-            contextEnabled: !root.readingDocument
+            contextEnabled: root.showRelated
             contextVisible: conversationLayout.contextVisible
             actionsVisible: true
             onBackRequested: root.backRequested()
@@ -73,10 +77,11 @@ Control {
         // 阅读面板与会话各保留一个实例；展开和缩窄只调整可见区域，避免销毁草稿及批注。
         Design.ConversationSplitView {
             id:conversationLayout
-            contextEnabled: !root.readingDocument
+            contextEnabled: root.showRelated
             anchors.fill: parent
             Design.ConfigurationConversationPane {
                 id:conversation
+                teamSetupAvailable: true
                 requireExplicitStart: root.browsing
                 restoreWorkspace: root.restoreWorkspace
                 onTeamRequested: root.teamRequested()
@@ -143,7 +148,7 @@ Control {
                                 onClicked: root.requirementRequested("")
                             }
                             Repeater {
-                                model: !root.requirementId && root.visible ? (root.runtime.data.requirements || []).filter(r => r.project === root.projectId && r.versions?.length) : []
+                                model: root.projectRequirements
                                 delegate: Design.ConversationRelatedItem {
                                     required property var modelData
                                     Layout.fillWidth: true
@@ -197,8 +202,8 @@ Control {
         }
         Design.ContextMenuItem {text:Design.UiText.get("新建需求"); enabled:root.controller.projects.writable; onTriggered:root.requirementRequested("")}
         // 文档管理只保留在菜单中，阅读仍由消息内的成果入口承接。
-        Design.ContextMenuItem {text:Design.UiText.get("需求文档");enabled:!!root.record.id;onTriggered:root.readingDocument=true}
-        Design.ContextMenuItem {text:Design.UiText.get("需求文档与任务");enabled:!!root.record.id;onTriggered:root.detailsRequested(root.projectId,root.requirementId)}
+        Design.ContextMenuItem {text:Design.UiText.get("需求文档");visible:!!root.record.id;enabled:!!root.record.id;onTriggered:root.readingDocument=true}
+        Design.ContextMenuItem {text:Design.UiText.get("需求文档与任务");visible:!!root.record.id;enabled:!!root.record.id;onTriggered:root.detailsRequested(root.projectId,root.requirementId)}
     }
 
 }

@@ -20,6 +20,7 @@ ColumnLayout {
     property bool rememberContextSelection: false
     property bool compactContextSelection: false
     property bool showPeople: false
+    property bool teamSetupAvailable: false
     property bool inlinePeople: false
     readonly property bool inlineChooser: inlinePeople && inputReady && !!sessionId &&
                                           (controller.agent.account !== 0 || controller.agent.nativeAvailable)
@@ -267,10 +268,14 @@ ColumnLayout {
     Design.WorkbenchEmptyState {
         visible: !root.sessionId && !root.choosing
         Layout.fillWidth: true
-        actionText: root.showPeople && root.requireExplicitStart && !root.contexts.length ? Design.UiText.get("当前项目团队") : ""
+        prominent: root.teamSetupAvailable && !root.contexts.length
+        iconName: prominent ? "team" : "folder"
+        Layout.fillHeight: prominent
+        actionText: root.showPeople && (root.teamSetupAvailable || root.requireExplicitStart) && !root.contexts.length ? Design.UiText.get("配置项目团队") : ""
         onActionRequested: root.teamRequested()
-        heading: root.contexts.length ? root.heading : Design.UiText.get("尚未绑定执行上下文")
-        description: root.contexts.length ? root.emptyDescription : root.unavailableDescription
+        heading: root.contexts.length ? root.heading : Design.UiText.get(root.teamSetupAvailable ? "还没有可用的数字员工" : "尚未绑定执行上下文")
+        description: root.contexts.length ? root.emptyDescription : root.teamSetupAvailable
+            ? Design.UiText.get("在团队中绑定此项目，并检查员工的项目权限、工作区和账号。") : root.unavailableDescription
     }
     ColumnLayout {
         visible:!!root.sessionId && root.controller.currentSessionId===root.sessionId && root.controller.messages.totalCount===0 && !!root.emptyConversationTitle
@@ -280,7 +285,7 @@ ColumnLayout {
         Label {Layout.fillWidth:true;text:Design.UiText.get("先聊目标，不用先画流程");color:Design.Theme.secondary;font.pixelSize:13}
     }
     Design.MessageReadingArea {
-        visible: !root.choosing
+        visible: !!root.sessionId && !root.choosing
         Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:0
         links: transcript.documentLinks
         inputReady: root.inputReady
@@ -304,7 +309,7 @@ ColumnLayout {
         onImageRequested: image => root.imageRequested(image)
     }
     }
-    Item { visible: !root.sessionId && !root.choosing; Layout.fillHeight: true }
+    Item { visible: !root.sessionId && !root.choosing && !root.teamSetupAvailable; Layout.fillHeight: true }
     Label {
         visible: transcript.visible && !!root.readonlyDescription
         Layout.fillWidth: true

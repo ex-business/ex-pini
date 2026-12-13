@@ -15,14 +15,14 @@ AbstractButton {
     Accessible.name: title + (detail ? " · " + detail : "")
     background: Rectangle { radius: Design.Theme.controlRadius; color: root.checked ? Design.Theme.selected : root.hovered ? Design.Theme.hover : Design.Theme.surface; border.color: root.visualFocus ? Design.Theme.accent : Design.Theme.border }
     contentItem: RowLayout {
-        anchors.fill: parent; anchors.margins: 12; spacing: 10
+        anchors.fill: parent; anchors.margins: 12; spacing: 12
         Design.Icon { name: root.iconName; implicitWidth: 18; implicitHeight: 18 }
         ColumnLayout {
             Layout.fillWidth: true; spacing: 4
-            Text { text: root.title; Layout.fillWidth: true; elide: Text.ElideRight; color: Design.Theme.text; font.pixelSize: 13; font.weight: Font.DemiBold }
-            Text { visible: !!root.detail; text: root.detail; Layout.fillWidth: true; elide: Text.ElideMiddle; color: Design.Theme.secondary; font.pixelSize: 12 }
+            Text { textFormat: Text.PlainText; text: root.title; Layout.fillWidth: true; elide: Text.ElideRight; color: Design.Theme.text; font.pixelSize: 13; font.weight: Font.Medium }
+            Text { textFormat: Text.PlainText; visible: !!root.detail; text: root.detail; Layout.fillWidth: true; elide: Text.ElideMiddle; color: Design.Theme.secondary; font.pixelSize: 12 }
         }
-        Text { visible: !!root.badge; text: root.badge; color: Design.Theme.secondary; font.pixelSize: 12 }
-        Design.Icon { name: "right"; implicitWidth: 14; implicitHeight: 14 }
+        Text { textFormat: Text.PlainText; visible: !!root.badge; text: root.badge; color: Design.Theme.secondary; font.pixelSize: 12 }
+        Design.Icon { name: "right"; color: Design.Theme.secondary; implicitWidth: 14; implicitHeight: 14 }
     }
 }

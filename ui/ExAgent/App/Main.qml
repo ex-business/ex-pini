@@ -524,7 +524,9 @@ Design.WorkbenchWindow {
                 // 主会话优先占用自动布局。用户主动打开文件、浏览器或自定义停靠后沿用原布局。
                 const hideTools = window.notificationMode || (window.scopedConversation &&
                     (!window.canShowConversationFiles || window.filesContext !== window.currentContext())) ||
-                    projectWorkbench.visible || emptyWorkspacePanel.suppressed ||
+                    // 停靠区域的显隐由会话状态决定，不能反向依赖面板布局后的可见性。
+                    (!window.scopedConversation && !window.controller.currentSessionId && !window.controller.previewMode) ||
+                    emptyWorkspacePanel.suppressed ||
                     (!customized && emptyWorkspacePanel.intent !== 1 &&
                      (window.width < 1100 || (!!window.controller.currentSessionId && dock.hidden.includes("browser"))))
                 return (window.compactRail ? ["navigation"] : []).concat(hideTools ? ["files", "browser"] : [])
@@ -562,6 +564,8 @@ Design.WorkbenchWindow {
                 host: dock; panelId: "chat"
         Design.WorkflowLibrary {
             id:flowLibrary
+            onTeamSetupRequested: teamWorkspace.begin("")
+            onNewProjectRequested: sidebar.createProject()
             onWorkspaceRequested:window.toggleFiles()
             visible:window.libraryMode && !(window.notificationMode && notificationWorkspace.fullPage)
             anchors.fill:parent
@@ -582,7 +586,8 @@ Design.WorkbenchWindow {
             controller:window.controller
             onBackRequested:window.showProject(requirementWorkspace.projectId, "")
             onRequirementRequested: id => window.showRequirementConversation(requirementWorkspace.projectId, id)
-            onTeamRequested: window.showTeams(true)
+            // 缺少员工时原地配置，关闭后仍由需求会话按原项目刷新授权。
+            onTeamRequested: teamWorkspace.begin("")
             onDetailsRequested:(project,requirement)=>{window.showProject(project, "");projectWorkbench.openRequirement(requirement)}
             onConversationRequested: (session, task, anchor) => window.openRelatedConversation(session, task, anchor)
             onWorkspaceRequested:window.toggleFiles()

@@ -17,8 +17,8 @@ Design.ConversationHeaderTitle {
     signal actionsRequested(var anchor)
     actions: [
         Design.IconButton { id: moreButton; visible: root.actionsVisible; iconName: "dots"; tooltip: Design.UiText.get("需求操作"); onClicked: root.actionsRequested(moreButton) },
-        Design.DialogAction { visible: root.width >= 700; text: Design.UiText.get("查看工作区"); enabled: root.workspaceEnabled; onClicked: root.workspaceRequested() },
-        Design.IconButton { visible: root.width < 700; iconName: "folder"; tooltip: Design.UiText.get("查看工作区"); enabled: root.workspaceEnabled; onClicked: root.workspaceRequested() },
+        Design.DialogAction { visible: root.workspaceEnabled && root.width >= 700; text: Design.UiText.get("查看工作区"); enabled: root.workspaceEnabled; onClicked: root.workspaceRequested() },
+        Design.IconButton { visible: root.workspaceEnabled && root.width < 700; iconName: "folder"; tooltip: Design.UiText.get("查看工作区"); enabled: root.workspaceEnabled; onClicked: root.workspaceRequested() },
         Design.IconButton { visible: root.contextEnabled; iconName: "sidebar"; iconSize: 20; tooltip: root.contextLabel; checkable: true; checked: root.contextVisible; onClicked: root.contextRequested() }
     ]
 }

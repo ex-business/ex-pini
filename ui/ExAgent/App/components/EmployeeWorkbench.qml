@@ -112,6 +112,8 @@ Control {
     readonly property var conversationTasks:tasks.filter(t=>record.session?t.session===record.session&&t.project===record.project:t.id===taskId)
     readonly property var projects:controller.projects.rows.filter(p=>p.kind===ProjectNavigator.ProjectRow && p.project!=="inbox")
     readonly property var projectOptions:[{project:"",title:Design.UiText.get("全部项目")}].concat(projects)
+    // 首次使用没有可筛选的对象，直接显示团队配置入口。出错时仍保留原有操作。
+    readonly property bool emptyDirectory: !directory.error && teamOptions.length === 1 && !employees.length && workMode !== 3
     readonly property var teamOptions:[{id:"",name:Design.UiText.get("全部团队")}].concat(directory.data.teams || [])
     readonly property var filteredEmployees:employees.filter(e=>(e.name+" "+e.position+" "+e.teamName).toLowerCase().includes(search.text.trim().toLowerCase()))
     TeamDirectory {id:directory;projects:root.controller.projects}
@@ -193,14 +195,14 @@ Control {
         RowLayout {
             Layout.fillWidth:true;Layout.fillHeight:true;spacing:0
             Pane {
-                visible:!root.compact || root.membersOpen;Layout.preferredWidth:232;Layout.fillWidth:root.compact;Layout.fillHeight:true;padding:12
+                visible:!root.emptyDirectory && (!root.compact || root.membersOpen);Layout.preferredWidth:232;Layout.fillWidth:root.compact;Layout.fillHeight:true;padding:12
                 background:Rectangle {color:Design.Theme.sidebar}
                 contentItem:ColumnLayout {spacing:8
                 RowLayout {
                     Layout.fillWidth:true
                     Label {Layout.fillWidth:true;text:Design.UiText.get("数字员工");color:Design.Theme.text;font.pixelSize:14;font.weight:Font.Medium}
                     Design.DialogAction {
-                        visible:root.compact
+                        visible:root.compact && (!!root.employee.id || root.workMode === 3)
                         text:Design.UiText.get(root.workMode===3?"返回团队会话":"返回员工会话")
                         onClicked:root.membersOpen=false
                     }
@@ -213,7 +215,7 @@ Control {
                     Accessible.name:Design.UiText.get("选择团队")
                     onActivated:index=>root.filterTeam(root.teamOptions[index].id)
                 }
-                Design.DialogInput {id:search;Layout.fillWidth:true;leftPadding:32;placeholderText:Design.UiText.get("搜索数字员工");Design.Icon {x:10;anchors.verticalCenter:parent.verticalCenter;width:16;height:16;name:"search";color:Design.Theme.secondary}}
+                Design.DialogInput {id:search;visible: root.employees.length > 0 || !!text;Layout.fillWidth:true;leftPadding:32;placeholderText:Design.UiText.get("搜索数字员工");Design.Icon {x:10;anchors.verticalCenter:parent.verticalCenter;width:16;height:16;name:"search";color:Design.Theme.secondary}}
                 Design.EmployeeList {
                     id:employeeTree
                     Layout.fillWidth:true;Layout.fillHeight:true
@@ -233,11 +235,21 @@ Control {
                 Design.DialogAction {text:Design.UiText.get("管理团队");quiet:true;onClicked:root.configurationRequested(root.teamId)}
                 }
             }
-            Rectangle {visible:!root.compact;Layout.fillHeight:true;implicitWidth:1;color:Design.Theme.border}
+            Rectangle {visible:!root.compact && !root.emptyDirectory;Layout.fillHeight:true;implicitWidth:1;color:Design.Theme.border}
             ColumnLayout {
-                visible:!root.compact || !root.membersOpen;Layout.fillWidth:true;Layout.fillHeight:true;spacing:0
-                Design.DialogAction {visible:root.compact && !root.employee.id && root.workMode!==3;quiet:true;text:Design.UiText.get("选择数字员工");onClicked:root.membersOpen=!root.membersOpen}
-                Design.WorkbenchEmptyState {visible:!root.employee.id && root.workMode!==3;Layout.fillWidth:true;heading:Design.UiText.get("还没有数字员工");description:Design.UiText.get("创建团队成员后，在这里查看他的工作。");actionText:Design.UiText.get("管理团队");onActionRequested:root.configurationRequested(root.teamId)}
+                visible:root.emptyDirectory || !root.compact || !root.membersOpen;Layout.fillWidth:true;Layout.fillHeight:true;spacing:0
+                Design.DialogAction {visible:!root.emptyDirectory && root.compact && !root.employee.id && root.workMode!==3;quiet:true;text:Design.UiText.get("选择数字员工");onClicked:root.membersOpen=!root.membersOpen}
+                Design.WorkbenchEmptyState {
+                    visible: !root.employee.id && root.workMode !== 3
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    iconName: "team"
+                    prominent: root.emptyDirectory
+                    heading: Design.UiText.get(root.emptyDirectory ? "创建第一个团队" : "还没有数字员工")
+                    description: Design.UiText.get("创建团队成员后，在这里查看他的工作。")
+                    actionText: root.compact || root.emptyDirectory ? Design.UiText.get("管理团队") : ""
+                    onActionRequested: root.configurationRequested(root.teamId)
+                }
                 Design.ConversationHeaderTitle {
                     visible: !!root.employee.id || root.workMode === 3
                     Layout.fillWidth: true
@@ -352,6 +364,8 @@ Control {
                     compactThreshold:root.compact ? 1132 : 868
                     Design.ConfigurationConversationPane {
                         id:teamConversation
+                        teamSetupAvailable: true
+                        onTeamRequested: root.configurationRequested(root.teamId)
                         speakerName:Design.UiText.get("团队协调员")
                         composerHint:Design.UiText.get("描述如何组织团队，或分派工作…")
                         anchors.fill:parent;anchors.margins:24

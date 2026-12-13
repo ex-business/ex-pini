@@ -48,7 +48,7 @@ RowLayout {
         id: employeeButton
         visible: !!root.employeeName
         Layout.minimumWidth: 0
-        Layout.maximumWidth: Math.min(180, Math.max(56,root.width * 0.3))
+        Layout.maximumWidth: Math.min(180, Math.max(56,root.parent.width * 0.3))
         implicitHeight: 30
         leftPadding: 6; rightPadding: 6
         Accessible.name: Design.UiText.get("切换员工") + " · " + root.employeeName
@@ -74,7 +74,7 @@ RowLayout {
     Button {
         id: engineButton
         Layout.minimumWidth: 0
-        Layout.maximumWidth: Math.max(48,root.width*0.36)
+        Layout.maximumWidth: Math.max(48,root.parent.width*0.36)
         visible:root.showEngine
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         Accessible.name: "会话执行设置"

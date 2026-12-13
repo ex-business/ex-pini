@@ -7,7 +7,7 @@ import ExAgent.App as Design
 AbstractButton {
     id: root
     implicitWidth: Math.max(42, caption.implicitWidth + 12)
-    implicitHeight: 40
+    implicitHeight: 32
     hoverEnabled: true
     Accessible.name: text
     contentItem: Text {
@@ -15,7 +15,7 @@ AbstractButton {
         text: root.text
         font.family: Design.Theme.font
         font.pixelSize: 13
-        color: root.checked ? Design.Theme.accent : Design.Theme.secondary
+        color: root.checked || root.hovered ? Design.Theme.accent : Design.Theme.secondary
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter
     }

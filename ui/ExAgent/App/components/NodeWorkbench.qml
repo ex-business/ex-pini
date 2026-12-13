@@ -15,7 +15,7 @@ ColumnLayout {
     // 首次进入有成果的节点先读文档。在途任务直接展示本轮消息，手动选页后不随刷新跳回。
     property int chosenSection: -1
     readonly property int section: chosenSection >= 0 ? chosenSection
-        : details.document?.id ? 0 : details.conversation?.items?.length || record.run ? 3 : 0
+        : details.document?.id ? 0 : details.conversation?.items?.length || record.run || [2,3].includes(record.state) ? 3 : 0
     property real viewportHeight:800
     property bool embedded: false
     readonly property var record:details.task || ({})
@@ -54,7 +54,7 @@ ColumnLayout {
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 color: Design.Theme.text
-                font.pixelSize: 17
+                font.pixelSize: 18
                 font.weight: Font.Medium
             }
             RowLayout {
@@ -87,16 +87,17 @@ ColumnLayout {
     Item {
         Layout.fillWidth:true;Layout.preferredHeight:Math.max(360,root.viewportHeight-(root.embedded ? 140 : 190))
         Design.NodeDocumentReader {anchors.fill:parent;inlineHeader:root.embedded;showFiles:false;visible:root.section===0 && !!root.details.document?.id;controller:root.controller;releaseId:root.releaseId;taskId:root.taskId;document:root.details.document || ({});versions:root.details.document?.versions || [];onVersionRequested:task=>root.attemptRequested(task);canQuote:!!root.details.session && !!root.details.document?.canQuote && root.controller.projects.writable;onQuoteRequested:(reference,task,digest)=>{const current=root.controller.teamRuntime.employeeTaskDetails(root.record.memberId,task,"");if(current.error || !current.document?.canQuote || current.document?.digest!==digest || !current.session)return;root.controller.selectSession(current.session);if(root.controller.currentSessionId===current.session)root.controller.draft=root.controller.draft+(root.controller.draft.length?"\n\n":"")+reference};onRefreshRequested:root.refresh();onExecutionRequested:root.executionRequested(root.record.workflow,root.taskId)}
-        Label {
+        Design.WorkbenchEmptyState {
             visible: root.section === 0 && !root.details.document?.id && !!root.record.id
             anchors.top: parent.top
             anchors.topMargin: 16
             anchors.horizontalCenter: parent.horizontalCenter
             width: Math.min(420, parent.width)
-            horizontalAlignment: Text.AlignHCenter
-            text: Design.UiText.get(root.record.wait || "成果尚未生成，可查看讨论与执行记录。")
-            color: Design.Theme.secondary
-            wrapMode: Text.Wrap
+            iconName: "file"
+            heading: Design.UiText.get("尚无文档")
+            description: Design.UiText.get(root.record.wait || "成果尚未生成，可查看讨论与执行记录。")
+            actionText: root.record.run || root.details.conversation?.items?.length ? Design.UiText.get("查看执行记录") : ""
+            onActionRequested: root.chosenSection = 3
         }
         Design.NodeFilesPane {anchors.fill:parent;visible:root.section===1;controller:root.controller;taskId:root.taskId;files:root.details.files || []}
         Design.NodeDiscussionPane {

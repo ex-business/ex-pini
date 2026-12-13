@@ -60,6 +60,6 @@ ColumnLayout {
             Design.DialogAction {visible:!!event.modelData.route;quiet:true;text:Design.UiText.get("查看会话");onClicked:{const result=root.router.openRoute(root.controller.currentSessionId,event.modelData.route);failure.text=result.error||""}}
         }
     }
-    Design.TriggerEventActionDialog {id:eventAction;router:root.router;onApplied:root.refresh()}
+    Design.TriggerEventActionDialog {id:eventAction;router:root.router;onActionCompleted:root.refresh()}
     Label {id:failure;Layout.fillWidth:true;visible:!!text;wrapMode:Text.Wrap;font.pixelSize:12;color:Design.Theme.warning}
 }

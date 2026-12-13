@@ -81,7 +81,7 @@ Design.WorkbenchDialog {
                 Design.DialogSelect { id:taskKind;Layout.fillWidth:true;model:[{name:Design.UiText.get("工作任务"),value:1},{name:Design.UiText.get("独立审查"),value:2},{name:Design.UiText.get("集成任务"),value:3}];textRole:"name";valueRole:"value" }
                 Design.DialogInput { id:taskTitle;Layout.fillWidth:true;placeholderText:Design.UiText.get("任务标题");maximumLength:120 }
                 ScrollView { Layout.fillWidth:true;Layout.preferredHeight:100;clip:true
-                    TextArea { id:prompt;wrapMode:TextEdit.Wrap;selectByMouse:true;placeholderText:Design.UiText.get("任务内容");color:panel.palette.text;background:Rectangle{radius:Design.Theme.controlRadius;color:panel.palette.base;border.color:panel.palette.mid} }
+                    TextArea { id:prompt;wrapMode:TextEdit.Wrap;selectByMouse:true;placeholderText:Design.UiText.get("任务内容");color:Design.Theme.text;background:Rectangle{radius:Design.Theme.controlRadius;color:panel.palette.base;border.color:panel.palette.mid} }
                 }
                 Label { Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get("前置任务（读取结果需产物读取权限）");color:Design.Theme.secondary }
                 ListView { Layout.fillWidth:true;Layout.preferredHeight:Math.min(contentHeight,90);clip:true;reuseItems:true;model:panel.state.tasks || []
@@ -94,7 +94,7 @@ Design.WorkbenchDialog {
                 }
                 ListView { Layout.fillWidth:true;Layout.preferredHeight:260;clip:true;reuseItems:true;cacheBuffer:400;spacing:10;model:(panel.state.tasks || []).slice().reverse()
                     delegate:ColumnLayout { id:trow;required property var modelData;width:ListView.view.width;spacing:6
-                        Label { Layout.fillWidth:true;wrapMode:Text.Wrap;text:trow.modelData.title+" · "+panel.stateName(trow.modelData.state);color:panel.palette.text }
+                        Label { Layout.fillWidth:true;wrapMode:Text.Wrap;text:trow.modelData.title+" · "+panel.stateName(trow.modelData.state);color:Design.Theme.text }
                         Flow { Layout.fillWidth:true;spacing:6
                             Design.DialogAction { visible:trow.modelData.state===0;text:Design.UiText.get("确认执行");primary:true;onClicked:panel.act(trow.modelData.id,1) }
                             Design.DialogAction { visible:[0,1,2,3,8].includes(trow.modelData.state);text:Design.UiText.get("停止或取消");onClicked:panel.act(trow.modelData.id,2) }
@@ -107,7 +107,7 @@ Design.WorkbenchDialog {
                             Design.DialogAction { visible:!!trow.modelData.result;text:Design.UiText.get("结果");onClicked:panel.selectedTask=panel.selectedTask===trow.modelData.id?"":trow.modelData.id }
                             Design.DialogAction { visible:[5,6,7,8].includes(trow.modelData.state);text:Design.UiText.get("准备新任务");onClicked:{taskTitle.text=trow.modelData.title.slice(0,120);prompt.text=trow.modelData.prompt;panel.dependencies=trow.modelData.dependencies || [];taskKind.currentIndex=taskKind.model.findIndex(k => k.value===trow.modelData.kind);taskBinding.currentIndex=taskBinding.model.findIndex(b => b.id===trow.modelData.binding)} }
                         }
-                        TextArea { visible:panel.selectedTask===trow.modelData.id && !!trow.modelData.result;Layout.fillWidth:true;Layout.preferredHeight:visible?140:0;readOnly:true;selectByMouse:true;wrapMode:TextEdit.Wrap;text:visible?trow.modelData.result:"";color:panel.palette.text;background:Rectangle{radius:Design.Theme.controlRadius;color:panel.palette.base} }
+                        TextArea { visible:panel.selectedTask===trow.modelData.id && !!trow.modelData.result;Layout.fillWidth:true;Layout.preferredHeight:visible?140:0;readOnly:true;selectByMouse:true;wrapMode:TextEdit.Wrap;text:visible?trow.modelData.result:"";color:Design.Theme.text;background:Rectangle{radius:Design.Theme.controlRadius;color:panel.palette.base} }
                     }
                 }
             }
@@ -123,7 +123,7 @@ Design.WorkbenchDialog {
                 Label { Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get("未读消息在接收任职的下一任务取用，投递前重验双方权限；确认已读后不再附带。");color:Design.Theme.secondary }
                 ListView { Layout.fillWidth:true;Layout.preferredHeight:220;clip:true;reuseItems:true;spacing:8;model:(panel.state.messages || []).slice().reverse()
                     delegate:ColumnLayout { id:mrow;required property var modelData;width:ListView.view.width
-                        Label { Layout.fillWidth:true;wrapMode:Text.Wrap;text:mrow.modelData.text;color:panel.palette.text }
+                        Label { Layout.fillWidth:true;wrapMode:Text.Wrap;text:mrow.modelData.text;color:Design.Theme.text }
                         Design.DialogAction { visible:mrow.modelData.state===0;text:Design.UiText.get("确认已读");onClicked:panel.runtime.acknowledge(mrow.modelData.id,mrow.modelData.recipient) }
                     }
                 }

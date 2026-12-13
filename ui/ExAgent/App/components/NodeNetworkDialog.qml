@@ -39,7 +39,7 @@ Design.WorkbenchDialog {
                 }
             }
             ColumnLayout { visible: panel.section===0; Layout.fillWidth: true; spacing: 10
-                Label { text: Design.UiText.get(["已停止","准备 TLS 身份","正在托管","启动失败"][panel.info.state || 0]); color: panel.palette.text }
+                Label { text: Design.UiText.get(["已停止","准备 TLS 身份","正在托管","启动失败"][panel.info.state || 0]); color: Design.Theme.text }
                 Design.DialogInput { id: nodeName; Layout.fillWidth: true; text: panel.info.name || ""; placeholderText: Design.UiText.get("节点名称"); maximumLength: 80 }
                 Label { text: Design.UiText.get("监听地址"); color: Design.Theme.secondary }
                 Design.DialogSelect { id: address; Layout.fillWidth: true; model: panel.info.addresses || [] }
@@ -53,7 +53,7 @@ Design.WorkbenchDialog {
                 Design.SelectableText { Layout.fillWidth: true; visible: !!panel.info.fingerprint; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap; text: Design.UiText.get("证书指纹")+" · "+(panel.info.fingerprint || ""); color: Design.Theme.secondary }
                 Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("TLS 身份自动生成并保存在本节点。邀请含一次性凭据，5 分钟有效，请通过可信渠道交给对方。停止服务不删除连接与消息。"); color: Design.Theme.secondary }
                 ScrollView { visible: !!panel.invitation; Layout.fillWidth: true; Layout.preferredHeight: 100; clip: true
-                    TextArea { text: panel.invitation; readOnly: true; selectByMouse: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap; color: panel.palette.text; background: Rectangle { color: panel.palette.base; radius: Design.Theme.controlRadius } }
+                    TextArea { text: panel.invitation; readOnly: true; selectByMouse: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap; color: Design.Theme.text; background: Rectangle { color: panel.palette.base; radius: Design.Theme.controlRadius } }
                 }
             }
             ColumnLayout { visible: panel.section===1; Layout.fillWidth: true; spacing: 10
@@ -71,7 +71,7 @@ Design.WorkbenchDialog {
                 ListView { Layout.fillWidth: true; Layout.preferredHeight: Math.min(contentHeight,240); clip: true; reuseItems: true; spacing: 10; model: panel.nodes ? panel.nodes.peers : []
                     delegate: ColumnLayout {
                         id: connection; required property var modelData; width: ListView.view.width; spacing: 6
-                        Label { Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: connection.modelData.name+" · "+Design.UiText.get(["待批准","已批准","已撤销"][connection.modelData.state])+" · "+Design.UiText.get(connection.modelData.online===1?"在线":"离线"); color: panel.palette.text }
+                        Label { Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: connection.modelData.name+" · "+Design.UiText.get(["待批准","已批准","已撤销"][connection.modelData.state])+" · "+Design.UiText.get(connection.modelData.online===1?"在线":"离线"); color: Design.Theme.text }
                         Label { visible: !!connection.modelData.lastError; Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: Design.UiText.get(connection.modelData.lastError || ""); color: panel.warningBorder }
                         Design.SelectableText { Layout.fillWidth: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap; text: connection.modelData.node; color: Design.Theme.secondary }
                         Flow { Layout.fillWidth: true; spacing: 6
@@ -94,7 +94,7 @@ Design.WorkbenchDialog {
                 ListView { Layout.fillWidth: true; Layout.preferredHeight: 180; clip: true; reuseItems: true; spacing: 8; model: panel.nodes ? panel.nodes.messages.slice().reverse() : []
                     delegate: ColumnLayout { id: row; required property var modelData; width: ListView.view.width
                         Label { Layout.fillWidth: true; textFormat: Text.PlainText; wrapMode: Text.Wrap; text: panel.name(row.modelData.peer)+" · "+Design.UiText.get(row.modelData.direction===1?"收到":row.modelData.state===1?"已送达":"待发送"); color: Design.Theme.secondary }
-                        Design.SelectableText { Layout.fillWidth: true; text: row.modelData.text; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap; color: panel.palette.text }
+                        Design.SelectableText { Layout.fillWidth: true; text: row.modelData.text; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap; color: Design.Theme.text }
                     }
                 }
             }

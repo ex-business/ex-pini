@@ -38,7 +38,9 @@ ColumnLayout {
     spacing: 16
     readonly property var nodeTasks: {
         const direct = (record.history || []).filter(e => e.node === selectedNode && !!e.task).map(e => e.task).concat((record.tokens || []).filter(t => t.node === selectedNode && !!t.task).map(t => t.task));
-        const source = direct.length ? direct : (record.tokens || []).filter(t => t.node === selectedNode).flatMap(t => t.context || []);
+        const source = direct.length ? direct : (record.tokens || []).filter(t => t.node === selectedNode)
+            // Qt 的脚本引擎不支持 flatMap，按令牌顺序汇总上游任务。
+            .reduce((ids, token) => ids.concat(token.context || []), []);
         return Array.from(new Set(source));
     }
     function progressRecords() {

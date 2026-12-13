@@ -10,11 +10,12 @@ Design.WorkbenchDialog {
     title: Design.UiText.get("微型团队")
     sizeClass: WorkbenchDialog.Wide
     modal: true
+    focus: true
     anchors.centerIn: Overlay.overlay
     required property var controller
     signal runtimeRequested()
     readonly property var configuration: directory.data
-    closePolicy: Popup.NoAutoClose
+    closePolicy: dirty ? Popup.NoAutoClose : Popup.CloseOnEscape
     property string initialRecord: ""
     property int initialSection: 0
     function refresh() { directory.reload() }
@@ -72,7 +73,6 @@ Design.WorkbenchDialog {
         if (dirty) { pendingAction=action; discard.open() }
         else action()
     }
-    Keys.onEscapePressed: requestChange(() => panel.close())
     Design.WorkbenchConfirmDialog {
         id: discard
         title: Design.UiText.get("未保存的团队配置")
@@ -91,8 +91,10 @@ Design.WorkbenchDialog {
         const row=rows.find(t => t.id===initialRecord)
         if (row) { selectedId=row.id; name.text=row.name; draft=Object.assign({},row); dirty=false }
         initialRecord=""; initialSection=0
+        name.forceActiveFocus(Qt.PopupFocusReason)
     }
     contentItem: ScrollView {
+        Keys.onEscapePressed: panel.requestChange(() => panel.close())
         id: body
         clip: true
         contentWidth: availableWidth
@@ -101,26 +103,36 @@ Design.WorkbenchDialog {
         id: form
         width: body.availableWidth
         spacing: 12
-        Label { Layout.fillWidth: true; text: Design.UiText.get("本地团队配置 · 职位共享技能，职级绑定模型与项目授权。配置完成后，在执行工作台绑定任职并派发任务。"); wrapMode: Text.Wrap; color: Design.Theme.secondary }
         Flow {
             Layout.fillWidth: true
             spacing: 6
-            Design.DialogAction { text:Design.UiText.get("执行工作台");onClicked:panel.requestChange(() => {panel.close();panel.runtimeRequested()}) }
             Repeater {
                 model: ["团队", "职位", "职级", "成员", "项目绑定", "职级授权", "执行节点", "节点任职"]
-                delegate: Design.DialogAction {
+                delegate: Design.WorkbenchTab {
                     required property int index
                     required property string modelData
                     text: Design.UiText.get(modelData)
-                    primary: panel.section === index
-                    onClicked: panel.requestChange(() => { panel.section = index; panel.clearForm() })
+                    checked: panel.section === index
+                    onClicked: {
+                        if (!checked) panel.requestChange(() => { panel.section = index; panel.clearForm() })
+                    }
                 }
             }
+        }
+        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
+        Label {
+            Layout.fillWidth: true
+            text: Design.UiText.get(panel.section === 0 ? "先为团队命名，再添加职位、职级和成员。" : "本地团队配置 · 职位共享技能，职级绑定模型与项目授权。配置完成后，在执行工作台绑定任职并派发任务。")
+            wrapMode: Text.Wrap
+            color: Design.Theme.secondary
+            font.pixelSize: 13
         }
         GridLayout {
             columns: panel.width < 650 ? 1 : 2
             Layout.fillWidth: true
             ListView {
+                visible: panel.rows.length > 0
+                Layout.alignment: Qt.AlignTop
                 Layout.fillWidth: panel.width < 650
                 Layout.preferredWidth: 200; Layout.preferredHeight: panel.width < 650 ? 100 : 280
                 clip: true; model: panel.rows
@@ -142,11 +154,14 @@ Design.WorkbenchDialog {
                         panel.executionPreview = {}; panel.dirty=false
                     })
                 }
-                Label { anchors.centerIn: parent; visible: !panel.rows.length; text: Design.UiText.get("暂无配置"); color: Design.Theme.muted }
+
             }
             ColumnLayout {
                 Layout.fillWidth: true
-                Design.DialogInput { id: name; Layout.fillWidth: true; placeholderText: Design.UiText.get("名称"); onTextEdited: { panel.dirty=true; panel.executionPreview={} } }
+                Layout.alignment: Qt.AlignTop
+                Layout.columnSpan: panel.width >= 650 && !panel.rows.length ? 2 : 1
+                Label { text: Design.UiText.get(panel.section === 0 ? "团队名称" : "名称"); color: Design.Theme.text; font.pixelSize: 13 }
+                Design.DialogInput { id: name; Accessible.name: Design.UiText.get(panel.section === 0 ? "团队名称" : "名称"); Layout.fillWidth: true; placeholderText: Design.UiText.get("名称"); onTextEdited: { panel.dirty=true; panel.executionPreview={} } }
                 Repeater {
                     model: panel.fieldDefinitions[panel.section]
                     delegate: ColumnLayout {
@@ -228,7 +243,6 @@ Design.WorkbenchDialog {
                     color: panel.executionPreview.ok ? Design.Theme.secondary : Design.Theme.danger
                 }
                 RowLayout {
-                    Design.DialogAction { text: Design.UiText.get("新增"); onClicked: panel.requestChange(() => panel.clearForm()) }
                     Design.DialogAction {
                         text: Design.UiText.get("保存"); primary: true; enabled: !!name.text.trim()
                         onClicked: {
@@ -243,7 +257,8 @@ Design.WorkbenchDialog {
                             if (directory.put(panel.keys[panel.section], row, directory.data.revision)) panel.clearForm()
                         }
                     }
-                    Design.DialogAction { text: Design.UiText.get("重新加载"); onClicked: panel.requestChange(() => { directory.reload(); panel.clearForm() }) }
+                    Design.DialogAction { visible: !!panel.selectedId || panel.dirty; quiet: true; text: Design.UiText.get("新增"); onClicked: panel.requestChange(() => panel.clearForm()) }
+                    Design.DialogAction { quiet: true; text: Design.UiText.get("重新加载"); onClicked: panel.requestChange(() => { directory.reload(); panel.clearForm() }) }
                 }
             }
         }
@@ -251,5 +266,12 @@ Design.WorkbenchDialog {
         Label { Layout.fillWidth: true; visible: !!directory.error; text: directory.error; wrapMode: Text.Wrap; color: Design.Theme.danger }
     }
     }
-    footer: Design.WorkbenchDialogActions { primaryText: Design.UiText.get("完成"); onPrimaryRequested: panel.requestChange(() => panel.close()); onCancelled: panel.requestChange(() => panel.close()) }
+    footer: Design.WorkbenchDialogActions {
+        Keys.onEscapePressed: panel.requestChange(() => panel.close())
+        primaryText: Design.UiText.get("完成")
+        secondaryText: Design.UiText.get("执行工作台")
+        onSecondaryRequested: panel.requestChange(() => {panel.close();panel.runtimeRequested()})
+        onPrimaryRequested: panel.requestChange(() => panel.close())
+        onCancelled: panel.requestChange(() => panel.close())
+    }
 }

@@ -90,7 +90,15 @@ ColumnLayout {
                     onExecutionRequested: root.executionRequested()
                 }
             }
-            Label {visible:!root.messageIds.length && !root.failure;text:Design.UiText.get("暂无此类记录");color:Design.Theme.secondary}
+            Label {
+                visible: !root.messageIds.length && !root.failure
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: Design.UiText.get(root.section === 1 && [2, 3].includes(root.details.task?.state)
+                    ? "正在等待员工的第一条执行记录…" : "暂无此类记录")
+                color: Design.Theme.secondary
+                font.pixelSize: 13
+            }
             Design.DialogAction {visible:!!root.cursor;text:Design.UiText.get("加载更多记录");onClicked:root.more()}
             Loader { Layout.fillWidth:true; active:root.trailingContent!==null; sourceComponent:root.trailingContent }
             Design.DialogAction {

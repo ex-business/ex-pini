@@ -44,6 +44,7 @@ ColumnLayout {
         onSaved: requirement => { pane.selectedRequirement = requirement; pane.selectedRevision = 0; pane.conversationRequested(requirement) }
     }
     RowLayout {
+        visible: !!pane.selected.id || pane.requirements.length > 0
         Layout.fillWidth: true
         Design.DialogAction { visible: !!pane.selected.id; quiet: true; text: Design.UiText.get("项目需求"); onClicked: pane.selectedRequirement = "" }
         Label { Layout.fillWidth: true; textFormat: Text.PlainText; text: pane.selected.name || Design.UiText.get("项目需求"); color: Design.Theme.text; font.bold: true; font.pixelSize: 15; elide: Text.ElideRight }
@@ -55,7 +56,9 @@ ColumnLayout {
         visible: !pane.selected.id && !pane.requirements.length; Layout.fillWidth: true; iconName: "file"
         heading: Design.UiText.get("先定义需求，再拆分任务")
         description: Design.UiText.get("需求记录目标和验收标准，任务承担交付，执行记录保留每次尝试。")
-        // 新建入口保留在分组标题右侧，空状态不再重复同一操作。
+        actionText: Design.UiText.get("新建需求")
+        actionEnabled: !!pane.controller.teamRuntime && pane.controller.teamRuntime.writable
+        onActionRequested: pane.conversationRequested("")
     }
     Repeater {
         model: pane.selected.id ? [] : pane.requirements

@@ -25,6 +25,8 @@ Control {
     padding: 0
     // 全景只读取配置快照；保留下方会话与输入草稿，退出时无需重建。
     signal workspaceRequested()
+    signal teamSetupRequested()
+    signal newProjectRequested()
     function openOverview() {
         section = 2
         refresh()
@@ -91,6 +93,7 @@ Control {
             actions: [
                 Design.DialogSelect {
                     Layout.preferredWidth: Math.min(200, root.width * 0.26)
+                    visible: root.projects.length > 0
                     model: root.projects
                     textRole: "title"
                     currentIndex: root.projects.findIndex(p => p.project === root.projectId)
@@ -98,7 +101,7 @@ Control {
                     onActivated: i => root.projectId = root.projects[i].project
                 },
                 Design.DialogAction {
-                    visible: root.section === 2 && !conversationLayout.contextVisible && root.width >= 600
+                    visible: !!root.projectId && root.section === 2 && !conversationLayout.contextVisible && root.width >= 600
                     enabled: !!root.projectId
                     quiet: true
                     text: Design.UiText.get("展开流程图")
@@ -107,12 +110,12 @@ Control {
                 Design.IconButton { id: moreButton; iconName: "dots"; tooltip: Design.UiText.get("流程操作"); onClicked: workflowMenu.popup(moreButton, 0, moreButton.height) },
                 Design.IconButton { visible: root.hasConversation; iconName: "folder"; tooltip: Design.UiText.get("查看工作区"); onClicked: root.workspaceRequested() },
                 Design.IconButton {
-                    visible: root.section === 2; iconName: "sidebar"; iconSize: 20
+                    visible: !!root.projectId && root.section === 2; iconName: "sidebar"; iconSize: 20
                     tooltip: Design.UiText.get("流程上下文"); checkable: true
                     checked: conversationLayout.contextVisible; onClicked: conversationLayout.toggle()
                 },
                 Design.DialogAction {
-                    visible: root.section !== 2
+                    visible: !!root.projectId && root.section !== 2
                     text: Design.UiText.get("新建或编辑流程")
                     primary: true
                     enabled: !!root.projectId
@@ -152,20 +155,23 @@ Control {
             color: Design.Theme.danger
         }
         Design.WorkbenchEmptyState {
-            visible: root.section < 2 && (root.section === 0 ? !root.versions.length : !root.runs.length)
+            visible: !root.projectId || (root.section < 2 && (root.section === 0 ? !root.versions.length : !root.runs.length))
             Layout.fillWidth: true
+            Layout.fillHeight: !root.projectId
+            prominent: !root.projectId
             heading: Design.UiText.get(!root.projectId ? "先选择项目" : root.section === 0 ? "暂无已发布流程" : "暂无运行记录")
-            description: Design.UiText.get(root.section === 0 ? "在流程设计器中配置员工、节点和连接，校验后发布固定版本。" : "启动已发布流程后，可在这里查看节点进度与历史产出。")
-            actionText: Design.UiText.get("打开流程设计器")
-            actionEnabled: !!root.projectId
-            onActionRequested: root.designRequested(root.projectId, 0)
+            description: Design.UiText.get(!root.projectId ? "创建项目，选择数字员工，一起讨论需求。" : root.section === 0 ? "在流程设计器中配置员工、节点和连接，校验后发布固定版本。" : "启动已发布流程后，可在这里查看节点进度与历史产出。")
+            actionText: !root.projectId && root.controller.projects.writable ? Design.UiText.get("新建项目") : ""
+            onActionRequested: root.newProjectRequested()
         }
         Design.ConversationSplitView {
             id:conversationLayout
-            visible:root.section===2
+            visible:root.section===2 && !!root.projectId
             Layout.fillWidth:true;Layout.fillHeight:true
             Design.ConfigurationConversationPane {
                 id: flowChat
+                teamSetupAvailable: true
+                onTeamRequested: root.teamSetupRequested()
                 anchors.fill:parent;anchors.margins:24
                 controller:root.controller;kind:2;ownerId:root.projectId;projectId:root.projectId
                 onFileRequested:path=>root.fileRequested(path)
@@ -214,14 +220,14 @@ Control {
             }
         }
         Item {
-            visible: root.section < 2 && (root.section === 0 ? !root.versions.length : !root.runs.length)
+            visible: !!root.projectId && root.section < 2 && (root.section === 0 ? !root.versions.length : !root.runs.length)
             Layout.fillHeight: true
         }
     }
     Design.ContextMenu {
         id:workflowMenu
         Design.ContextMenuItem {text:Design.UiText.get("刷新流程");onTriggered:root.refresh()}
-        Design.ContextMenuItem {visible:root.section===2 && root.width<600 && !conversationLayout.contextVisible;text:Design.UiText.get("展开流程图");enabled:!!root.projectId;onTriggered:root.openOverview()}
+        Design.ContextMenuItem {visible:!!root.projectId && root.section===2 && root.width<600 && !conversationLayout.contextVisible;text:Design.UiText.get("展开流程图");enabled:!!root.projectId;onTriggered:root.openOverview()}
         Design.ContextMenuItem {text:Design.UiText.get("流程主会话");onTriggered:root.section=2}
         Design.ContextMenuItem {text:Design.UiText.get("已发布模板");onTriggered:root.section=0}
         Design.ContextMenuItem {text:Design.UiText.get("运行历史");onTriggered:root.section=1}
