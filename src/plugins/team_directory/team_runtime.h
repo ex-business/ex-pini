@@ -1,3 +1,4 @@
+#include <QUrl>
 #pragma once
 #include "assignment_resolver.h"
 #include "plugins/workbench_control/control_host.h"
@@ -84,6 +85,7 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE QVariantMap employeeNotificationContexts() const;
     Q_INVOKABLE QVariantMap employeeInboxContexts(const QVariantList &notices);
     Q_INVOKABLE QVariantMap planningAccess(const QString &session);
+    Q_INVOKABLE QVariantMap bindPlanningFolder(const QString &session, const QUrl &folder);
     Q_INVOKABLE QVariantMap selectPlanningAccess(const QString &session, int mode, const QString &workspace, const QString &path);
     Q_INVOKABLE QVariantList configurationConversationContexts(int kind, const QString &owner, const QString &project = {});
     Q_INVOKABLE QVariantMap openConfigurationConversation(int kind, const QString &owner, const QString &binding);

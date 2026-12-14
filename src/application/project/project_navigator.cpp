@@ -1,3 +1,4 @@
+#include "workspace_binding.h"
 #include "project_navigator.h"
 #include "project_launch_config.h"
 #include <QDir>
@@ -152,14 +153,9 @@ void ProjectNavigator::bindCreatedWorkspace(const QString &projectId, const QUrl
         for (const auto &existing : project.workspaces) {
             if (existing.path == path) { emit openGroup(projectId, existing.id); return; }
         }
-        const auto id = newId();
-        WorkspaceBinding binding{id, path};
-        binding.launch = launch;
-        // 同一路径可归属不同项目，新绑定继承已有的归档状态。
-        for (const auto &group : catalog.projects) for (const auto &other : group.workspaces)
-            if (other.path == path) { binding.state = other.state; binding.branch = other.branch; }
+        const auto binding = makeWorkspaceBinding(catalog, path, launch);
         project.workspaces.append(binding);
-        emit openGroup(projectId, id);
+        emit openGroup(projectId, binding.id);
         return;
     }
     emit failure(QStringLiteral("工作区所属项目不存在。"));

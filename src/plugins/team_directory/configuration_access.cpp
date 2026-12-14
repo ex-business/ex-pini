@@ -1,3 +1,4 @@
+#include "application/project/workspace_binding.h"
 #include "configuration_defaults.h"
 #include "runtime_helpers.h"
 #include <QFileInfo>
@@ -52,6 +53,9 @@ QVariantMap TeamRuntime::planningAccess(const QString &session) {
     if (!configurationOwner(kind, identity["owner"].toString(), ctx, &summary, &error)) return result;
     const auto *project = chat.projects()->catalog.find(ctx.projectId);
     if (!project || project->kind() != ProjectKind::Normal) return result;
+    // 只有本地项目助手可补绑首个工作区，不为受限员工或归档工作区提供旁路。
+    result["canBind"] = planner && project->workspaces.isEmpty() && chat.projects()->writable()
+                        && m_directory.error().isEmpty() && m_error.isEmpty();
     for (const auto &workspace : project->workspaces) {
         if (workspace.id.isEmpty() || (!planner && workspace.id != ctx.workspaceId) ||
             !chat.projects()->available(ctx.projectId, workspace.id) ||
@@ -65,6 +69,39 @@ QVariantMap TeamRuntime::planningAccess(const QString &session) {
     }
     result["options"] = options;
     return result;
+}
+
+QVariantMap TeamRuntime::bindPlanningFolder(const QString &session, const QUrl &folder) {
+    m_directory.reload();
+    reload();
+    auto &chat = m_host.chat;
+    auto *nav = chat.projects();
+    const QFileInfo dir(folder.toLocalFile());
+    const auto path = dir.canonicalFilePath();
+    const auto reason = QStringLiteral("请检查工作区和写入授权。");
+    if (!planningAccess(session)["canBind"].toBool() || chat.agent()->busy() || !nav->saveCatalog ||
+        !folder.isLocalFile() || !folder.host().isEmpty() || !dir.isAbsolute() || path.isEmpty() ||
+        !dir.isDir() || !dir.isReadable() || !dir.isWritable() || nav->organizingBusy(path))
+        return denied(reason);
+    const auto projectId = chat.agent()->networkSessionIdentity(session)["project"].toString();
+    const auto binding = makeWorkspaceBinding(nav->catalog, path);
+    if (binding.state != WorkspaceState::Active) return denied(reason);
+    for (auto &project : nav->catalog.projects) {
+        if (project.id != projectId || !project.workspaces.isEmpty()) continue;
+        // 原地保存目录，不触发导航的 openGroup，否则会离开当前会话并丢失输入焦点。
+        project.workspaces.append(binding);
+        if (!nav->saveCatalog()) {
+            project.workspaces.removeLast();
+            return denied(reason);
+        }
+        emit nav->catalogChanged();
+        const auto result = selectPlanningAccess(session, WorkspaceWrite, binding.id, path);
+        // 目录已持久化，若切换时授权变化，明确区分两步结果。
+        if (result.contains("error"))
+            return denied(QStringLiteral("目录已绑定，未启用写入。请重新检查当前会话的权限。"));
+        return result;
+    }
+    return denied(reason);
 }
 
 QVariantMap TeamRuntime::selectPlanningAccess(const QString &session, int mode,

@@ -21,6 +21,16 @@ void registerConversationCommands(control::Host &host, teams::TeamRuntime *r) {
                   if (state.isEmpty()) *e = QStringLiteral("请核对当前会话和执行状态。");
                   return Object::fromVariantMap(state);
                 });
+  host.addTyped("sessions.planning-bind", "为当前本地规划会话所属空项目绑定首个目录并切换为工作区写入。",
+                {{"session", "string"}, {"path", "string"}, {"confirm", "boolean"}},
+                [r](const Object &p, QString *e) {
+                  if (p["confirm"] != true || NavigationGuard().blocked()) {
+                    *e = QStringLiteral("请检查工作区和写入授权。");
+                    return Object{};
+                  }
+                  return checked(r->bindPlanningFolder(p["session"].toString(),
+                      QUrl::fromLocalFile(p["path"].toString())), e);
+                });
   // 切换只影响当前会话的桌面发送，不向后台 sessions.send 或远端调用传递写入能力。
   host.addTyped("sessions.planning-write", "确认当前会话写入。workspace 和 path 须匹配 planning-access 返回的同一目录。",
                 {{"session", "string"}, {"workspace", "string"}, {"path", "string"}, {"confirm", "boolean"}},

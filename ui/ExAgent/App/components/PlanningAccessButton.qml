@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs as Dialogs
 import QtQuick.Layouts
 import ExAgent.App as Design
 
@@ -64,6 +65,19 @@ Button {
         menu.owner = session
         menu.popup(root, 0, -menu.implicitHeight - 6)
     }
+    Dialogs.FolderDialog {
+        id: picker
+        property string owner: ""
+        title: Design.UiText.get("绑定项目目录并启用当前会话写入")
+        onAccepted: {
+            // 系统选择器可能跨越导航或后台状态变化，提交时由宿主再核对。
+            if (!owner || owner !== root.session || !root.enabled) return
+            const result = root.runtime.bindPlanningFolder(owner, selectedFolder)
+            root.failure = result.error || ""
+            root.refresh()
+            if (!root.failure) root.focusRequested()
+        }
+    }
     Design.ContextMenu {
         id: menu
         property string owner: ""
@@ -75,8 +89,15 @@ Button {
         }
         Design.ContextMenuItem {
             visible: !(root.access.options || []).length
-            text: Design.UiText.get("工作区写入") + " · " + Design.UiText.get("请检查工作区和写入授权。")
-            enabled: false
+            enabled: root.access.canBind === true
+            iconName: enabled ? "folder" : ""
+            text: Design.UiText.get("工作区写入") + " · " +
+                  Design.UiText.get(enabled ? "选择并绑定目录…" : "请检查工作区和写入授权。")
+            onTriggered: {
+                if (!menu.owner || menu.owner !== root.session) return
+                picker.owner = menu.owner
+                picker.open()
+            }
         }
         Design.ContextMenuItem {
             visible: (root.access.options || []).some(item => item.path !== root.access.path)
@@ -89,7 +110,7 @@ Button {
                 required property var modelData
                 iconName: root.writing && root.access.workspace === modelData.workspace ? "check" : "folder"
                 readonly property string folder: modelData.path.split("/").pop()
-                readonly property bool duplicate: root.access.options.some(item =>
+                readonly property bool duplicate: (root.access.options || []).some(item =>
                     item.workspace !== modelData.workspace && item.path.split("/").pop() === folder)
                 text: Design.UiText.get("工作区写入") + " · " + (duplicate ? modelData.path : folder)
                 Accessible.description: modelData.path
