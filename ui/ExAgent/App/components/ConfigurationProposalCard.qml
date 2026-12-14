@@ -241,13 +241,13 @@ Pane {
             text: Design.UiText.get(root.expanded ? "收起差异" : "展开完整差异")
             onClicked: root.expanded = !root.expanded
         }
-        Label {visible:root.preview.state===0;Layout.fillWidth:true;text:Design.UiText.get(root.preview.kind===6?"新触发器先保存草稿；启用需另行确认，原运行继续使用固定规则。":root.preview.kind===5?"仅保存明确范围的员工技能与记忆；不扩大权限，不修改已有任务。":root.preview.draftOnly?"仅保存流程草稿，不发布、不启动执行。":root.preview.kind===2?"确认后保存为新流程版本；正在执行的批次继续使用原版本。":root.preview.kind>=3?"确认后保存需求草稿；保留当前会话，不自动启动任务。":"仅调整当前团队，不扩大项目权限；模型变更后需在任职配置中重新绑定，原回合不切换。");wrapMode:Text.Wrap;font.pixelSize:12;color:Design.Theme.secondary}
+        Label {visible:root.preview.state===0;Layout.fillWidth:true;text:Design.UiText.get(root.preview.launch?"确认后保存需求并启动所列流程，将使用模型额度。":root.preview.kind===7?"仅更新本项目的团队和流程引用，不授予执行权限。":root.preview.kind===6?"新触发器先保存草稿；启用需另行确认，原运行继续使用固定规则。":root.preview.kind===5?"仅保存明确范围的员工技能与记忆；不扩大权限，不修改已有任务。":root.preview.draftOnly?"仅保存流程草稿，不发布、不启动执行。":root.preview.kind===2?"确认后保存为新流程版本；正在执行的批次继续使用原版本。":root.preview.kind>=3?"确认后保存需求草稿；保留当前会话，不自动启动任务。":"仅调整当前团队，不扩大项目权限；模型变更后需在任职配置中重新绑定，原回合不切换。");wrapMode:Text.Wrap;font.pixelSize:12;color:Design.Theme.secondary}
         Label {visible:!!root.preview.error;Layout.fillWidth:true;text:Design.UiText.error(root.preview.error || "");textFormat:Text.PlainText;wrapMode:Text.Wrap;font.pixelSize:13;color:Design.Theme.warning}
         RowLayout {
             Layout.fillWidth:true
             Design.DialogAction {
                 visible:root.preview.state===0;primary:true
-                text:Design.UiText.get(root.preview.reconcile===1?"核对并完成":root.preview.kind===4?"确认并创建需求":root.preview.draftOnly?"保存流程草稿":root.preview.kind===2?"确认并保存新版本":"确认并应用方案")
+                text:Design.UiText.get(root.preview.reconcile===1?"核对并完成":root.preview.launch?"确认并启动":root.preview.kind===4?"确认并创建需求":root.preview.draftOnly?"保存流程草稿":root.preview.kind===2?"确认并保存新版本":"确认并应用方案")
                 onClicked: root.requestConfirmation()
             }
             Design.DialogAction {visible:root.preview.state===2;quiet:true;text:Design.UiText.get("重新检查方案");onClicked:root.refresh()}
@@ -263,9 +263,9 @@ Pane {
     Design.WorkbenchConfirmDialog {
         id:confirmation
         title:Design.UiText.get("确认应用方案")
-        message:Design.UiText.get("仅应用上方已预览的变更，不启动执行，也不修改当前运行批次。")
+        message:Design.UiText.get(root.preview.launch?"确认保存需求并启动所列流程？将使用模型额度。":"仅应用上方已预览的变更，不启动执行，也不修改当前运行批次。")
         contextText: root.pending?.summary || ""
-        primaryText: Design.UiText.get(detailIsError ? "返回会话" : "确认应用")
+        primaryText: Design.UiText.get(detailIsError ? "返回会话" : root.preview.launch?"确认并启动":"确认应用")
         onClosed: root.pending = null
         onPrimaryRequested: {
             // 失败后先回到消息核对原因，不能从旧弹框反复提交。

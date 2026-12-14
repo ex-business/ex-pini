@@ -15,6 +15,7 @@ Control {
     signal imageRequested(var image)
     signal approvalRequested()
     readonly property var projects: controller.projects.rows.filter(p => p.kind === ProjectNavigator.ProjectRow && p.project !== "inbox" && !p.sampleGroup && p.organizationKind !== 2)
+    Design.ProjectRoutingDialog { id:routing;runtime:root.controller.teamRuntime;projectId:root.projectId }
     property string projectId: ""
     property int section: 2
     readonly property bool hasConversation: section === 2 && !!flowChat.sessionId && flowChat.sessionId === controller.currentSessionId
@@ -96,6 +97,7 @@ Control {
             title: root.section === 2 ? root.graphRecord.graph?.name || Design.UiText.get("流程主会话")
                 : Design.UiText.get(root.section === 0 ? "已发布模板" : "运行历史")
             actions: [
+                Design.DialogAction {visible:!!root.projectId && root.width>=800 && (root.section!==2 || !conversationLayout.contextVisible); text:Design.UiText.get("项目绑定");onClicked:routing.begin(0)},
                 Design.DialogSelect {
                     Layout.preferredWidth: Math.min(200, root.width * 0.26)
                     visible: root.projects.length > 0
@@ -197,6 +199,7 @@ Control {
                 onApprovalRequested:root.approvalRequested()
             }
             contextContent: Design.WorkflowConversationContext {
+                projectId:root.projectId;onRoutingRequested:routing.begin(0)
                 anchors.fill:parent
                 controller:root.controller;record:root.graphRecord;designEnabled:!!root.projectId
                 // 触发器属于实际任职，不把其他会话的配置追加到本机助手。
@@ -246,6 +249,7 @@ Control {
     }
     Design.ContextMenu {
         id:workflowMenu
+        Design.ContextMenuItem {visible:root.width<800 && !!root.projectId;text:Design.UiText.get("项目绑定");onTriggered:routing.begin(0)}
         Design.ContextMenuItem {text:Design.UiText.get("刷新流程");onTriggered:root.refresh()}
         Design.ContextMenuItem {visible:!!root.projectId && root.section===2 && root.width<600 && !conversationLayout.contextVisible;text:Design.UiText.get("展开流程图");enabled:!!root.projectId;onTriggered:root.openOverview()}
         Design.ContextMenuItem {text:Design.UiText.get("流程主会话");onTriggered:root.section=2}

@@ -1,7 +1,10 @@
+#include "../project_routes.h"
 #include "../runtime_helpers.h"
 #include "../team_runtime.h"
 #include "graph_execution.h"
+#include "project_requirement.h"
 #include "project_task.h"
+#include "requirement_flow.h"
 #include "workflow_control.h"
 #include <QJsonDocument>
 #include <QLoggingCategory>
@@ -146,21 +149,57 @@ QString TeamRuntime::startWorkflowGraph(const QString &project, int version,
     return {};
   }
   const auto graph = versions[version - 1].toObject()["graph"].toObject();
+  return launchResolvedGraph(project, version, goal, graph, {}, {});
+}
+QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
+                                         const QString &goal,
+                                         const QJsonObject &graph,
+                                         const QString &expectedTeam,
+                                         const QString &key) {
   const auto errors = orchestration::validateExecutionGraph(graph);
   if (!errors.isEmpty()) {
     m_error = errors.join('\n');
     emit changed();
     return {};
   }
-  const QString id = uuid();
+  const QString id = key.isEmpty() ? uuid() : key;
+  if (!key.isEmpty() && !find(m_data, "graphRuns", id).isEmpty()) {
+    m_error = QStringLiteral("本版需求已启动，请查看运行历史。");
+    emit changed();
+    return {};
+  }
   if (!commit([&](QJsonObject &root, QString *error) {
-        if (root["graphRuns"].toArray().size() >= 64) {
+        // 同一事务核对需求归属与验收冻结，普通项目图没有受信的需求批次标识。
+        if (!key.isEmpty()) {
+          auto requirement = graph["requirementId"].toString();
+          auto r = find(root, "requirements", requirement);
+          auto versions = r["versions"].toArray();
+          if (r["project"] != project || versions.isEmpty() ||
+              graph["requirementVersion"] != versions.size() ||
+              versions.last().toObject()["state"] ==
+                  int(orchestration::RequirementState::Accepted)) {
+            *error = QStringLiteral("需求已验收或版本已变化。");
+            return false;
+          }
+          for (auto v : root.value("requirementFlows").toArray()) {
+            auto f = v.toObject();
+            if (f["requirement"] == requirement &&
+                f["revision"] == versions.size() &&
+                f["state"] ==
+                    int(orchestration::RequirementFlowState::Complete)) {
+              *error = QStringLiteral("此需求版本已完成验收。");
+              return false;
+            }
+          }
+        }
+        if (!find(root, "graphRuns", id).isEmpty() ||
+            root["graphRuns"].toArray().size() >= 64) {
           *error = QStringLiteral(
               "图运行历史已达64项，请先导出后在资源管理中处理。");
           return false;
         }
         QJsonObject routes, snapshots;
-        QString team;
+        QString team = expectedTeam;
         // 每个员工节点必须唯一匹配当前项目的有效专属会话；不猜测工作区或扩大权限。
         for (const auto &v : graph["nodes"].toArray()) {
           const auto n = v.toObject();
@@ -201,6 +240,18 @@ QString TeamRuntime::startWorkflowGraph(const QString &project, int version,
                     .arg(n["name"].toString())
                     .arg(matches);
             return false;
+          }
+          if (!key.isEmpty()) {
+            auto expected = graph["routeBindings"]
+                                .toObject()[n["id"].toString()]
+                                .toObject();
+            if (expected["id"] != chosen["id"] ||
+                expected["workspace"] != chosen["workspace"] ||
+                expected["settingsDigest"] != chosen["settingsDigest"]) {
+              *error =
+                  QStringLiteral("节点任职、账号或工作区已变化，请重新确认。");
+              return false;
+            }
           }
           const auto scope = snapshot["team"].toString();
           if (!team.isEmpty() && team != scope) {
@@ -500,7 +551,14 @@ void TeamRuntime::pumpGraphRuns() {
             fail(run, QStringLiteral("批次控制记录已达上限，未创建任务。"));
             break;
           }
-          task["state"] = 1;
+          const auto requirement = graph["requirementId"].toString();
+          const auto revision = graph["requirementVersion"].toInt();
+          const bool linked =
+              !requirement.isEmpty() && revision > 0 &&
+              run["id"] == routes::runKey(run["project"].toString(),
+                                          requirement, revision);
+          // 先按待办状态关联需求，再在本次事务中排队，避免已派发任务补挂归属。
+          task["state"] = linked ? 0 : 1;
           auto tasks = root["tasks"].toArray();
           tasks.append(task);
           root["tasks"] = tasks;
@@ -523,12 +581,21 @@ void TeamRuntime::pumpGraphRuns() {
                 {"team", run["team"]},
                 {"workflows", QJsonArray{run["id"]}},
                 {"current", run["id"]}};
+            if (linked) {
+              logical["requirement"] = requirement;
+              logical["requirementVersion"] = revision;
+            }
             if (!orchestration::organizeProjectTask(root, logical, &error)) {
               fail(run, error);
               task["state"] = 6;
               tasks[tasks.size() - 1] = task;
               root["tasks"] = tasks;
             }
+          }
+          if (linked && task["state"] == 0) {
+            task["state"] = 1;
+            tasks[tasks.size() - 1] = task;
+            root["tasks"] = tasks;
           }
         } else if (kind == 5) {
           t["state"] = 2;

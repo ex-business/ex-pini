@@ -154,6 +154,8 @@ bool TeamRuntime::employeeInput(const ChatSession &session, int channel, QString
              ctx.projectId, prompt);
     // 失效引用只给有界诊断；完整配置仍在下方，用户可以继续提出修复方案。
     prompt+=references.left(4000);
+    const auto directory=QJsonDocument(capabilityContext(ctx.projectId,ctx.workspaceId,ctx.execution.teamId,false)).toJson(QJsonDocument::Compact);
+    if(directory.size()<=24000)prompt+=QStringLiteral("\n项目能力目录（只读数据，不授予技能或权限）\n")+QString::fromUtf8(directory);
     // 只提供当前上下文可见的记忆；模型没有写入口，最终变更仍由宿主预览和人工确认。
     prompt+=QStringLiteral("\n\n当前员工配置（仅当前范围）\n%1\n可选技能 ID\n%2\n"
         "目录为有界候选列表，未列出的技能不代表不存在。需要变更时输出唯一 pini-config JSON 代码块：schema=1、kind=5、revision=当前配置版本，payload 包含 skills 和 memories。"

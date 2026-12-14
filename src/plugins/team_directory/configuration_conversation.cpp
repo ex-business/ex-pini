@@ -397,8 +397,17 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
     summary["triggers"]=triggers;
   }
   // 一次只提供一个可编辑团队。无任职时仅允许本会话发起的新团队，不枚举其他团队。
+  auto catalog = capabilityContext(ctx.projectId, ctx.workspaceId,
+                                   ctx.execution.teamId, setup);
   if (kind == 4) {
-    const auto teamId = setup ? configuration::plannerTeam(session.id) : ctx.execution.teamId;
+    auto teamId =
+        setup ? configuration::plannerTeam(session.id) : ctx.execution.teamId;
+    if (setup) {
+      const auto selected = catalog["binding"].toObject()["team"].toString();
+      if (configuration::unbound(
+              QJsonObject::fromVariantMap(m_directory.data()), selected))
+        teamId = selected;
+    }
     const auto data = QJsonObject::fromVariantMap(m_directory.data());
     const bool fresh = find(data, "teams", teamId).isEmpty();
     if (!teamId.isEmpty() && (!setup || fresh || configuration::unbound(data, teamId))) {
@@ -410,6 +419,28 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
       team["teamId"] = teamId;
       team["create"] = fresh;
       summary["team"] = team;
+    }
+  }
+  // 各会话每次发送重新读取目录，保持同项目配置可见，不注入其他会话内容。
+  if (!catalog.isEmpty()) {
+    if (kind == 4 && summary.contains("team")) {
+      auto t = summary["team"].toObject();
+      if (!t["create"].toBool()) {
+        auto teams = catalog["teams"].toArray();
+        if (!teams.contains(
+                QJsonObject{{"name", t["name"]}, {"id", t["teamId"]}}))
+          teams.append(QJsonObject{{"name", t["name"]}, {"id", t["teamId"]}});
+        catalog["teams"] = teams;
+      }
+    }
+    summary["projectContext"] = catalog;
+    if (QJsonDocument(summary).toJson(QJsonDocument::Compact).size() > 64000) {
+      catalog.remove("employees");
+      catalog.remove("skillIds");
+      catalog["partial"] = true;
+      summary["projectContext"] = catalog;
+      if (QJsonDocument(summary).toJson(QJsonDocument::Compact).size() > 64000)
+        summary.remove("projectContext");
     }
   }
   auto serialized = QJsonDocument(summary).toJson(QJsonDocument::Compact);
@@ -462,28 +493,69 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
                 .arg(kind)
                 .arg(summary.value("revision").toInt())
                 .arg(payload);
-  if (kind == 4) prompt += QStringLiteral(
-      "\n根据用户意图选一种方案。创建需求用上面的 kind=4；建队或调整员工改用 kind=1，"
-      "revision 使用 team.revision，payload 为 {\"operations\":[{\"collection\":\"teams\",\"record\":{完整记录}}]}。"
-      "没有 team 时只讨论需求。team.create 为 true 时取合适队名，首条新增 teams，字段 id=team.teamId、name、organizationId=local。"
-      "否则仅调整 team.records 中的团队，编辑沿用原 ID。每位新员工都需职位、职级、成员三条关联记录，"
-      "teamId 固定为 team.teamId，模型取 team.configuredModels。职级不支持推理强度字段，若有强度要求须说明未应用，不能虚报。");
+  if (summary.contains("projectContext")) {
+    prompt += QStringLiteral("\nprojectContext "
+                             "是只读能力目录，不授予权限。缺岗时先建议补齐职位"
+                             "和员工，单独确认任职授权。");
+    if (setup && configuration::planner(identity))
+      prompt +=
+          QStringLiteral("若用户要求绑定、切换项目团队或升级流程，改用 "
+                         "kind=7，revision=projectContext.binding.revision。"
+                         "payload 为完整 "
+                         "{\"team\":已有团队ID,\"routes\":[{\"id\":模板ID,"
+                         "\"version\":数字,\"intent\":数字}]}。"
+                         "保留未要求变更的绑定，默认0、修复1、审查2、新功能3，"
+                         "同一模板只能一次。只引用目录中的团队和模板。");
+    if (configuration::planner(identity) && (kind == 4 || kind == 3) &&
+        !catalog["binding"].toObject()["routes"].toArray().isEmpty())
+      prompt += QStringLiteral(
+          "仅在用户明确要求创建并执行需求时，给需求 payload 增加 intent "
+          "数字（默认0、修复1、审查2、新功能3），用户须另行确认启动。");
+  }
+  if (kind == 4)
+    prompt += QStringLiteral(
+        "\n根据用户意图选一种方案。创建需求用上面的 kind=4；建队或调整员工改用 "
+        "kind=1，"
+        "revision 使用 team.revision，payload 为 "
+        "{\"operations\":[{\"collection\":\"teams\",\"record\":{完整记录}}]}。"
+        "缺少员工时使用团队方案补齐职位、职级和成员，不能创建授权。没有 team "
+        "时只讨论需求。team.create 为 true 时取合适队名，首条新增 teams，字段 "
+        "id=team.teamId、name、organizationId=local。"
+        "否则仅调整 team.records 中的团队，编辑沿用原 "
+        "ID。每位新员工都需职位、职级、成员三条关联记录，"
+        "teamId 固定为 team.teamId，模型取 "
+        "team."
+        "configuredModels。职级不支持推理强度字段，若有强度要求须说明未应用，不"
+        "能虚报。");
   if (kind == 1 || kind == 4) prompt += QStringLiteral(
       "\n团队方案按职位、职级、成员顺序列出需要变更的记录，每条 operation 只含 collection 和 record。"
       "positions 字段 id,name,teamId,responsibility,skills；grades 字段 id,name,positionId,adapter,model,skills,state；"
       "members 字段 id,name,teamId,positionId,gradeId。已有团队使用 records.teams 中的 id。"
       "新增职级 state 用数字 0，未指定技能用空数组。不要调用工具或读取文件。");
-  if (kind == 2 && setup) prompt += QStringLiteral(
-      "\n你只设计流程草稿。用户描述步骤时直接给可确认的图，不要求先建团队。不要调用工具或读取文件。"
-      "只输出一个 pini-config 块，payload.graph 包含 version 数字1、name、nodes、edges。"
-      "节点必须有 id、name、kind、employee、x、y、limit。kind 数字1员工、2条件、3并行、4循环、5人工审批、6结束。"
-      "员工未配置时 employee 使用空字符串，角色写入 name 和 prompt，不能虚构员工 ID。控制节点 employee 也用空字符串。"
-      "坐标非负，依次垂直排布，节点间隔至少140，limit 默认1。连线必须含 from、to、label，普通 label 为空字符串。"
-      "唯一入口，每个员工和审批节点只有一条出边，最后连接结束节点。"
-      "条件节点至少两路，一条 label 为 default，其余 label 为不同的 JSON 字符串，字段 field、op、value。"
-      "field 为前序 JSON 输出字段路径；op 数字1等于2不等于3大于等于4大于5小于等于6小于，后四种 value 必须为数字。"
-      "并行节点 2 至 16 路，join 指向所有支路都经过的汇合节点 ID。循环节点只有 body 和 done 两路，循环体必须回到循环节点。"
-      "仅确认保存草稿，不发布、不执行。若请求配置触发器，仅说明需切换到已授权员工，不生成触发器。");
+  if (kind == 2 && setup)
+    prompt += QStringLiteral(
+        "\n流程设计意图只设计草稿，项目绑定意图仍按 "
+        "kind="
+        "7。用户描述步骤时直接给可确认的图，不要求先建团队。不要调用工具或读取"
+        "文件。"
+        "设计草稿时只输出一个 pini-config 块，payload.graph 包含 version "
+        "数字1、name、nodes、edges。"
+        "节点必须有 id、name、kind、employee、x、y、limit。kind "
+        "数字1员工、2条件、3并行、4循环、5人工审批、6结束。"
+        "员工未配置时 employee 使用空字符串，角色写入 name 和 "
+        "prompt，不能虚构员工 ID。控制节点 employee 也用空字符串。"
+        "坐标非负，依次垂直排布，节点间隔至少140，limit 默认1。连线必须含 "
+        "from、to、label，普通 label 为空字符串。"
+        "唯一入口，每个员工和审批节点只有一条出边，最后连接结束节点。"
+        "条件节点至少两路，一条 label 为 default，其余 label 为不同的 JSON "
+        "字符串，字段 field、op、value。"
+        "field 为前序 JSON 输出字段路径；op "
+        "数字1等于2不等于3大于等于4大于5小于等于6小于，后四种 value "
+        "必须为数字。"
+        "并行节点 2 至 16 路，join 指向所有支路都经过的汇合节点 "
+        "ID。循环节点只有 body 和 done 两路，循环体必须回到循环节点。"
+        "仅确认保存草稿，不发布、不执行。若请求配置触发器，仅说明需切换到已授权"
+        "员工，不生成触发器。");
   if (kind == 2 && !setup) prompt+=QStringLiteral(
       "\n配置启动方式、来源或路由时，不生成 pini-config；改为唯一一个 pini-trigger 围栏块。员工委派kind=6的connection必须是已授权的来源任职ID，不凭昵称推断。"
       "JSON 为 {\"schema\":1,\"id\":\"现有触发ID；新建留空\",\"revision\":当前触发修订或新建0,\"payload\":{"

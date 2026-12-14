@@ -1,7 +1,8 @@
 #include "configuration_defaults.h"
-#include "orchestration/graph_execution.h"
 #include "configuration_proposal_store.h"
 #include "employee_configuration_store.h"
+#include "orchestration/graph_execution.h"
+#include "project_routes.h"
 #include "runtime_helpers.h"
 #include "team_runtime.h"
 #include "workflow_graph_store.h"
@@ -104,7 +105,7 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
   if (parse.error != QJsonParseError::NoError || !doc.isObject() ||
       !fields(input, {"schema", "kind", "revision", "payload"}) ||
       input["schema"] != 1 || !input["kind"].isDouble() ||
-      input["kind"].toDouble() != kind || kind < 1 || kind > 5 ||
+      input["kind"].toDouble() != kind || kind < 1 || (kind > 5 && kind != 7) ||
       !input["revision"].isDouble() ||
       input["revision"].toDouble() != revision || revision < 0 ||
       revision >= 1000000000 || !input["payload"].isObject()) {
@@ -124,7 +125,10 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
   const bool historicalTeam = kind == 1 && identity["kind"].toInt() == 3 &&
                               !identity["originOwner"].toString().isEmpty();
   const bool teamIntent = kind == 1 && (identity["kind"].toInt() == 4 || historicalTeam);
-  if (kind != identity["kind"].toInt() && !promoted && !teamIntent) {
+  // 项目绑定只允许本机规划会话提出，不扩大普通员工会话的可变更范围。
+  const bool routeIntent = kind == 7 && configuration::planner(identity);
+  if (kind != identity["kind"].toInt() && !promoted && !teamIntent &&
+      !routeIntent) {
     *error = QStringLiteral("方案类型与当前会话不一致。");
     return {};
   }
@@ -163,11 +167,29 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
       *error = QStringLiteral("方案上下文已失效或宿主只读。");
     return {};
   }
-  const auto payload = input["payload"].toObject();
+  auto payload = input["payload"].toObject();
+  const auto runIntent = (kind == 3 || kind == 4)
+                             ? payload.take("intent")
+                             : QJsonValue(QJsonValue::Undefined);
   auto owner = identity["owner"].toString();
   if (teamIntent) {
     owner = setup ? configuration::plannerTeam(session) : ctx.execution.teamId;
     const auto data = QJsonObject::fromVariantMap(m_directory.data());
+    // 只能按消息中明确的团队归属补员，切换团队后不能将旧提案套用到新团队。
+    if (setup) {
+      const auto selected =
+          capabilityContext(ctx.projectId, {}, {}, true)["binding"]
+              .toObject()["team"]
+              .toString();
+      if (configuration::unbound(data, selected)) {
+        for (auto v : payload["operations"].toArray()) {
+          auto op = v.toObject(), record = op["record"].toObject();
+          if (record["teamId"] == selected ||
+              (op["collection"] == "teams" && record["id"] == selected))
+            owner = selected;
+        }
+      }
+    }
     const auto team = find(data, "teams", owner);
     if (owner.isEmpty() || (team.isEmpty() && !setup) ||
         (setup && !team.isEmpty() && !configuration::unbound(data, owner))) {
@@ -186,9 +208,19 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
     const auto employee=find(QJsonObject::fromVariantMap(m_directory.data()),"members",owner);
     summary={{"name",employee["name"]}};
   }
-  const auto target = kind == 4 ? requirementId : owner;
+  const auto target = routeIntent ? ctx.projectId
+                      : kind == 4 ? requirementId
+                                  : owner;
   QJsonObject current;
-  if (kind == 5) {
+  QJsonObject library;
+  if (routeIntent || !runIntent.isUndefined()) {
+    library = routes::load(error);
+    if (!error->isEmpty())
+      return {};
+  }
+  if (routeIntent)
+    current = routes::config(library, ctx.projectId);
+  else if (kind == 5) {
     current=EmployeeConfigurationStore(rootPath()+"/employee-configurations").read(owner,error);
     if(current.isEmpty())return {};
   } else if (kind == 1)
@@ -202,7 +234,7 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
     current = QJsonObject::fromVariantMap(g);
   } else
     current = requirementSnapshot(find(m_data, "requirements", target));
-  const auto receipt = proposal::readReceipt(sourceKey, error);
+  auto receipt = proposal::readReceipt(sourceKey, error);
   if (!error->isEmpty())
     return {};
   // 后续回合执行时允许展示已应用回执，未确认的方案仍不可应用。
@@ -237,6 +269,15 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
     }
     // 目标已写但回执未完成时仅补记结果；目标另有变化时拒绝重放旧方案。
     if (digest(current) == receipt["after"].toString()) {
+      if (!runIntent.isUndefined()) {
+        auto rows = receipt["rows"].toArray();
+        difference(rows, QStringLiteral("恢复核对"), QString{},
+                   QStringLiteral(
+                       "需求已保存，请在运行历史核对派发状态，未自动重放。"));
+        plan["rows"] = rows;
+        receipt["rows"] = rows;
+        plan["receipt"] = receipt;
+      }
       plan["reconcile"] = 1;
       return plan;
     }
@@ -251,7 +292,47 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
     return {};
   QJsonArray rows;
   QJsonObject after;
-  if (kind == 5) {
+  if (routeIntent) {
+    const auto directory = QJsonObject::fromVariantMap(m_directory.data());
+    *error = routes::validate(library, directory, ctx.projectId, payload);
+    if (!error->isEmpty())
+      return {};
+    if (current["revision"] != revision) {
+      *error = QStringLiteral("绑定已更新，请重新生成方案。");
+      return {};
+    }
+    // AI 只能引用已在当前项目可见的团队，或同一会话新建的未授权团队。
+    const auto team = payload["team"].toString();
+    if (!team.isEmpty() && team != current["team"].toString() &&
+        configuration::unbound(directory, team) &&
+        team != configuration::plannerTeam(session)) {
+      *error = QStringLiteral("请先在项目中手动选择此团队。");
+      return {};
+    }
+    after = payload;
+    after["revision"] = revision + 1;
+    const auto label = [&](const QJsonObject &c, int intent) {
+      if (intent < 0) {
+        auto id = c["team"].toString();
+        return id.isEmpty() ? QString{}
+                            : find(directory, "teams", id)["name"].toString() +
+                                  " · " + id.left(8);
+      }
+      for (auto v : c["routes"].toArray()) {
+        auto r = v.toObject();
+        if (r["intent"] == intent)
+          return find(library, "templates", r["id"].toString())["name"]
+                     .toString() +
+                 " · v" + QString::number(r["version"].toInt());
+      }
+      return QString{};
+    };
+    const QStringList labels{"项目团队", "默认流程", "缺陷修复", "代码审查",
+                             "新功能"};
+    for (int i = -1; i <= 3; ++i)
+      difference(rows, labels[i + 1], label(current, i), label(after, i));
+    plan["name"] = QStringLiteral("项目团队与流程");
+  } else if (kind == 5) {
     if (current["revision"] != revision) {
       *error=QStringLiteral("员工配置版本已变化，请重新预览。"); return {};
     }
@@ -415,6 +496,35 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
       difference(rows, QString::fromLatin1(key), current[key], payload[key]);
     difference(rows, QStringLiteral("需求状态"), current["state"], 0);
     plan["name"] = payload["name"];
+    if (!runIntent.isUndefined()) {
+      const int intent = runIntent.toInt(-1);
+      if (intent < 0 || intent > 3 || !configuration::planner(identity)) {
+        *error = QStringLiteral("仅本机项目规划会话可以提议启动绑定流程。");
+        return {};
+      }
+      auto config = routes::config(library, ctx.projectId);
+      auto route = resolveRoute(ctx.projectId, config, intent, error);
+      if (!error->isEmpty())
+        return {};
+      auto goal = payload["name"].toString() + "\n" +
+                  payload["description"].toString() + "\n验收标准：" +
+                  payload["acceptance"].toString();
+      if (goal.size() > 4096) {
+        *error = QStringLiteral("运行目标超过4096字符，请先拆分需求。");
+        return {};
+      }
+      route["goal"] = goal;
+      route["directoryRevision"] =
+          QJsonObject::fromVariantMap(m_directory.data())["revision"];
+      plan["route"] = route;
+      difference(rows, QStringLiteral("确认后启动"), QString{},
+                 route["name"].toString() + " · v" +
+                     QString::number(route["version"].toInt()));
+      difference(rows, QStringLiteral("执行员工"), QString{},
+                 route["assignments"]);
+      difference(rows, QStringLiteral("节点与指令"), QString{}, route["steps"]);
+      plan["runIntent"] = intent;
+    }
   }
   if (rows.isEmpty()) {
     *error = QStringLiteral("方案没有实际变更，无需应用。");
@@ -502,7 +612,8 @@ QVariantMap TeamRuntime::previewConfigurationProposal(const QString &session,
                ? QVariantMap{}
                : QVariantMap{{"state", int(proposal::State::Invalid)},
                              {"error", error}};
-  QVariantMap out{{"state", plan["state"].toInt()},
+  QVariantMap out{{"launch", plan.contains("route")},
+                  {"state", plan["state"].toInt()},
                   {"scope", plan["scope"].toString()},
                   {"draftOnly", plan["draftOnly"].toBool()},
                   // 版本取自消息快照，避免把后续编辑显示成本次应用的结果。
@@ -518,6 +629,8 @@ QVariantMap TeamRuntime::previewConfigurationProposal(const QString &session,
          it != m_configurationPreviews.end(); ++it)
       if (it.value()["source"] == plan["source"] &&
           it.value()["before"] == plan["before"] &&
+          it.value().value("route") == plan.value("route") &&
+          it.value()["rows"] == plan["rows"] &&
           it.value()["expires"].toDouble() >=
               QDateTime::currentSecsSinceEpoch()) {
         token = it.key();
@@ -563,6 +676,10 @@ QVariantMap TeamRuntime::applyConfigurationProposal(const QString &token) {
     return {{"state", int(proposal::State::Applied)}, {"result", plan["result"].toString()},
             {"kind", plan["kind"].toInt()}};
   }
+  if (plan["reconcile"] != 1 &&
+      (plan.value("route") != saved.value("route") ||
+       (plan["kind"] == 7 && plan["rows"] != saved["rows"])))
+    return fail(QStringLiteral("执行范围已变化，请重新预览。"));
   if (plan["kind"] == 5 && plan["reconcile"] != 1
       && plan["after"].toObject()["skills"] != saved["after"].toObject()["skills"])
     return fail(QStringLiteral("预览后技能内容已变化，请重新查看差异。"));
@@ -589,7 +706,13 @@ QVariantMap TeamRuntime::applyConfigurationProposal(const QString &token) {
     if (!proposal::writeReceipt(key, receipt, &error))
       return fail(error);
     bool ok = false;
-    if (kind == 5) {
+    if (kind == 7) {
+      error = bindProjectRoutes(target, plan["revision"].toInt(),
+                                plan["payload"].toObject().toVariantMap());
+      if (!error.isEmpty())
+        return fail(error);
+      ok = true;
+    } else if (kind == 5) {
       ok=EmployeeConfigurationStore(rootPath()+"/employee-configurations").save(target,
           plan["revision"].toInt(),plan["after"].toObject(),&m_error);
     } else if (kind == 1)
@@ -617,11 +740,34 @@ QVariantMap TeamRuntime::applyConfigurationProposal(const QString &token) {
       !m_host.chat.promoteRequirementConversation(
           plan["session"].toString(), target, plan["name"].toString(), &error))
     return fail(error);
+  // 需求已保存后才启动；崩溃对账只补回执，不重放可能已经产生外部影响的任务。
+  QString launchError;
+  if ((kind == 3 || kind == 4) && plan.value("route").isObject() && plan.value("reconcile") != 1) {
+    const auto project = plan["project"].toString();
+    const auto intent = plan["runIntent"].toInt();
+    auto actual = requirementRoute(project, target, intent);
+    auto expected = plan["route"].toObject();
+    auto graph = expected["graph"].toObject();
+    graph["requirementId"] = target;
+    graph["requirementVersion"] = plan["revision"].toInt() + 1;
+    expected["graph"] = graph;
+    auto stamp = actual.take("stamp").toString();
+    if (QJsonObject::fromVariantMap(actual) != expected)
+      launchError = QStringLiteral("执行配置变化，请从需求重新预览。");
+    else
+      launchError = runRequirementRoute(project, target, intent, stamp);
+    auto rows = receipt["rows"].toArray();
+    difference(rows, QStringLiteral("启动结果"), QString{},
+               launchError.isEmpty() ? QStringLiteral("已启动") : launchError);
+    receipt["rows"] = rows;
+  }
   receipt["state"] = int(proposal::State::Applied);
   if (!proposal::writeReceipt(key, receipt, &error))
     return fail(error);
   m_configurationPreviews.remove(token);
   emit changed();
+  if (!launchError.isEmpty())
+    return fail(QStringLiteral("需求已保存，流程未启动。") + launchError);
   return {{"state", int(proposal::State::Applied)},
           {"result", target},
           {"kind", kind}};

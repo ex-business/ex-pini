@@ -9,6 +9,14 @@ Control {
     id: root
     required property var openParticipation
     required property ChatController controller
+    Design.ProjectRoutingDialog {
+        id:routing
+        runtime:root.runtime
+        projectId:root.projectId
+        requirementId:root.requirementId
+        appendSuggestion: root.hasConversation && conversation.inputReady && conversation.setup
+            ? text=>conversation.appendDraftReference(text) : null
+    }
     property string requirementId:""
     property string projectId:""
     property bool readingDocument: false
@@ -134,6 +142,7 @@ Control {
                         clip: true
                         ColumnLayout {
                             width: relatedList.availableWidth
+                            Design.ProjectContextSummary {Layout.fillWidth:true;runtime:root.runtime;projectId:root.projectId;onEditRequested:routing.begin(0)}
                             spacing: 12
                             Label {
                                 visible: explanation.visible && explanation.checked
@@ -199,6 +208,8 @@ Control {
     }
     Design.ContextMenu {
         id:requirementMenu
+        Design.ContextMenuItem {text:Design.UiText.get("项目团队与流程");onTriggered:routing.begin(0)}
+        Design.ContextMenuItem {text:Design.UiText.get("按流程执行");visible:!!root.record.id;onTriggered:routing.begin(2)}
         Design.ContextMenuItem {
             visible: conversation.contexts.length > 1 && root.hasConversation
             text: Design.UiText.get("切换员工")

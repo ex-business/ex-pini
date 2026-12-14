@@ -1,5 +1,7 @@
 # 微型团队领域契约、持久化与本地执行由独立内置插件维护。
 list(APPEND EX_BUILTIN_PLUGIN_SOURCES
+    "${CMAKE_CURRENT_LIST_DIR}/project_routes.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/project_context.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/delivery_evidence.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/flow_recovery.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/flow_telemetry.cpp"
