@@ -1,0 +1,146 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import ExAgent.App as Design
+
+// 未选接收人前只编辑本窗口的临时文字，不写当前打开的其他会话。
+ColumnLayout {
+    id: root
+    required property string title
+    required property string hint
+    required property string action
+    required property string scope
+    property string note: Design.UiText.get("临时草稿仅在本窗口保留，暂未发送。")
+    property bool namingEnabled: false
+    property bool naming: false
+    signal named(string name)
+    onVisibleChanged: if (!visible) naming = false
+    onScopeChanged: naming = false
+    property string guide: ""
+    property bool writable: true
+    property var drafts: ({})
+    readonly property string draft: drafts[scope] || ""
+    signal requested()
+    function save(key, value) {
+        if (!key || (drafts[key] || "") === value) return
+        const next = Object.assign({}, drafts)
+        if (value) next[key] = value
+        else delete next[key]
+        drafts = next
+    }
+    spacing: 16
+    Item { Layout.fillHeight: true; Layout.preferredHeight: 80 }
+    Label {
+        Layout.fillWidth: true
+        text: root.title
+        font.pixelSize: 22
+        font.weight: Font.Medium
+        color: Design.Theme.text
+        wrapMode: Text.Wrap
+    }
+    Rectangle {
+        Layout.fillWidth: true
+        implicitHeight: 152
+        radius: 12
+        color: Design.Theme.surface
+        border.color: editor.activeFocus ? Design.Theme.accent : Design.Theme.border
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 12
+            spacing: 8
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumHeight: 0
+                clip: true
+                TextArea {
+                    id: editor
+                    // 切换归属时一并清空撤销历史，避免跨项目恢复另一份草稿。
+                    property string loaded: ""
+                    function reload() {
+                        if (loaded === root.scope && text === root.draft) return
+                        loaded = ""
+                        clear()
+                        text = root.draft
+                        loaded = root.scope
+                    }
+                    Component.onCompleted: reload()
+                    Connections {
+                        target: root
+                        function onScopeChanged() { editor.reload() }
+                        function onDraftChanged() { editor.reload() }
+                    }
+                    onTextChanged: if (loaded && loaded === root.scope) root.save(loaded, text)
+                    readOnly: !root.writable
+                    placeholderText: root.hint
+                    Accessible.name: root.hint
+                    background: null
+                    wrapMode: TextEdit.Wrap
+                    textFormat: TextEdit.PlainText
+                    color: Design.Theme.text
+                    placeholderTextColor: Design.Theme.secondary
+                    font.pixelSize: 14
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Design.DialogInput {
+                    id: nameInput
+                    visible: root.naming
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    placeholderText: Design.UiText.get("团队名称")
+                    Accessible.name: placeholderText
+                    Keys.onEscapePressed: root.naming = false
+                }
+                Design.DialogAction {
+                    visible: root.naming
+                    text: Design.UiText.get("取消")
+                    quiet: true
+                    onClicked: root.naming = false
+                }
+                Design.DialogAction {
+                    visible: !root.naming && !!root.guide && !root.draft && root.writable
+                    text: Design.UiText.get("引导我配置")
+                    Layout.maximumWidth: root.width * 0.42
+                    quiet: true
+                    onClicked: {
+                        root.save(root.scope, root.guide)
+                        editor.forceActiveFocus()
+                        editor.cursorPosition = editor.length
+                    }
+                }
+                Label {
+                    visible: !root.naming && (!root.guide || !!root.draft || !root.writable)
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    text: root.note
+                    color: Design.Theme.secondary
+                    font.pixelSize: 12
+                    wrapMode: Text.Wrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                }
+                Item { Layout.fillWidth: true; visible: !root.naming && !!root.guide && !root.draft && root.writable }
+                Design.DialogAction {
+                    visible: !!root.action
+                    primary: true
+                    enabled: root.writable && (!root.naming || !!nameInput.text.trim())
+                    Layout.maximumWidth: Math.max(90,root.width * 0.48)
+                    text: root.naming ? Design.UiText.get("确认创建") : root.action
+                    onClicked: {
+                        if (!root.namingEnabled) root.requested()
+                        else if (root.naming) root.named(nameInput.text.trim())
+                        else {
+                            nameInput.clear()
+                            root.naming = true
+                            nameInput.forceActiveFocus()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Item { Layout.fillHeight: true; Layout.preferredHeight: 180 }
+}

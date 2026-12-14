@@ -27,7 +27,13 @@ Item {
     TeamDirectory { id: teams; projects: hub.chat.projects }
     NavigationGuard { id: guard }
     function begin(files: bool) { if (!guard.blocked(jumpDialog)) { teams.reload(); hub.activateHost(); jumpDialog.begin(files) } }
-    function showInbox() { if (!guard.blocked(inbox)) { notificationError=""; hub.activateHost(); hub.inboxRequested() } }
+    function showInbox() {
+        if (guard.blocked(inbox)) return false
+        notificationError = ""
+        hub.activateHost()
+        hub.inboxRequested()
+        return true
+    }
     function jump(row, source, notification): bool {
         if (guard.blocked(source)) return false
         const participation=hub.chat.teamRuntime?.openParticipationNotice(row.run || "") || ({});
@@ -88,8 +94,7 @@ Item {
         managesBadge: hub.chat.projects.writable
         desktopBody: Design.UiText.get("打开 Pini Agent 查看活动")
         onActivated: id => {
-            if (guard.blocked(inbox)) return
-            hub.showInbox()
+            if (!hub.showInbox()) return
             const entry=entries.find(r=>r.id === id)
             if (entry) inbox.visit(entry)
         }

@@ -15,9 +15,15 @@ QString TeamDirectory::createId() const {
     return QUuid::createUuid().toString(QUuid::WithoutBraces);
 }
 void TeamDirectory::reload() {
-    m_data = m_repository->read(&m_error);
-    if (m_error.isEmpty() && !validate(m_data, &m_error))
-        m_data = {};
+    QString error;
+    auto data = m_repository->read(&error);
+    if (error.isEmpty() && !validate(data, &error))
+        data = {};
+    // 每次仍核对最新授权，但相同快照不重复刷新所有团队选择器。
+    if (data == m_data && error == m_error)
+        return;
+    m_data = data;
+    m_error = error;
     emit changed();
 }
 bool TeamDirectory::validate(const QJsonObject &data, QString *error) const {

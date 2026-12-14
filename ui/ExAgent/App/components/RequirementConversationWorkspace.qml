@@ -12,6 +12,9 @@ Control {
     property string requirementId:""
     property string projectId:""
     property bool readingDocument: false
+    function keepProjectDraft(project, text) {
+        conversation.startPane.save("4:" + project + ":" + project, text)
+    }
     property bool browsing: false
     property var restoreWorkspace: null
     readonly property bool hasConversation: !!conversation.sessionId && conversation.sessionId === controller.currentSessionId
@@ -77,6 +80,7 @@ Control {
         // 阅读面板与会话各保留一个实例；展开和缩窄只调整可见区域，避免销毁草稿及批注。
         Design.ConversationSplitView {
             id:conversationLayout
+            expanded: false
             contextEnabled: root.showRelated
             anchors.fill: parent
             Design.ConfigurationConversationPane {

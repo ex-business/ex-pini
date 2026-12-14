@@ -6,6 +6,9 @@ function split(axis, fraction, a, b) { return {axis, fraction, a, b} }
 function has(node, id) {
     return node.tabs ? node.tabs.includes(id) : has(node.a,id) || has(node.b,id)
 }
+function isActive(node,id) {
+    return node.tabs ? node.active === id : isActive(node.a,id) || isActive(node.b,id)
+}
 function activate(node,id) {
     if (node.tabs) {
         if (node.tabs.includes(id)) node.active = id

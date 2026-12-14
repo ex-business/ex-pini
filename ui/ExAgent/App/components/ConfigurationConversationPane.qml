@@ -11,8 +11,8 @@ Design.ScopedConversationPane {
     identityKey: ownerId ? kind + ":" + ownerId + ":" + projectId : ""
     loadContexts: () => runtime.configurationConversationContexts(kind, ownerId, projectId)
     openContext: binding => runtime.openConfigurationConversation(kind, ownerId, binding)
-    emptyConversationTitle: kind===4?Design.UiText.get("和 AI 团队一起，把目标变成成果"):""
-    emptyConversationDescription: kind===4?Design.UiText.get("描述你的目标。团队会通过交流整理需求、形成文档，并提出可审核的实施计划。"):""
+    emptyConversationTitle: kind===4?Design.UiText.get("和 AI 团队一起，把目标变成成果"):kind===2?Design.UiText.get("希望 AI 怎样协作？"):kind===1?Design.UiText.get("和团队聊聊分工"):""
+    emptyConversationDescription: kind===4?Design.UiText.get("描述你的目标。团队会通过交流整理需求、形成文档，并提出可审核的实施计划。") : ""
     openOnContextSelection: kind === 1 || kind === 3 || kind === 4
     showPeople: true
     inlinePeople: true

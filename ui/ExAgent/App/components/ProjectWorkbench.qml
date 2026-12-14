@@ -10,7 +10,9 @@ import ExAgent.App as Design
 ScrollView {
     id: root
     required property ChatController controller
+    signal startRequested(string draft)
     signal projectRequested(string project)
+    function clearStart(sent) { if (start.draft === sent) start.save("new-project", "") }
     signal requirementConversationRequested(string requirement)
     signal employeeRequested(string member,string project,string task)
     function inspectEmployeeTask(workflow, task) { openExecution(workflow, task) }
@@ -231,8 +233,22 @@ ScrollView {
                 onClicked: root.projectRequested(modelData.project)
             }
         }
+        Design.ConversationStart {
+            id: start
+            visible: root.gallery && ((root.firstProject && !root.workspaces.length) || !!draft)
+            Layout.fillWidth: true
+            Layout.maximumWidth: Design.ChatPreferences.textWidth
+            Layout.alignment: Qt.AlignHCenter
+            Layout.preferredHeight: Math.max(240, root.availableHeight * 0.75)
+            scope: "new-project"
+            title: Design.UiText.get("今天想完成什么？")
+            hint: Design.UiText.get("描述你想完成的目标…")
+            writable: root.controller.projects.writable
+            action: Design.UiText.get("新建项目")
+            onRequested: root.startRequested(draft)
+        }
         Design.WorkbenchEmptyState {
-            visible: (root.gallery || root.group) && !root.visibleRepositories.length; Layout.fillWidth: true
+            visible: !(start.visible && root.firstProject) && (root.gallery || root.group) && !root.visibleRepositories.length; Layout.fillWidth: true
             prominent: root.firstProject && !root.workspaces.length
             Layout.preferredHeight: prominent ? Math.max(implicitHeight, root.availableHeight * 0.72) : implicitHeight
             heading: Design.UiText.get(projectSearch.text.trim() ? "没有匹配的项目" : root.group ? "尚未添加成员仓库" : "从一个项目开始")

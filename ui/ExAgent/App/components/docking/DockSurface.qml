@@ -133,13 +133,19 @@ Item {
         store()
     }
     function showPanel(id: string) {
-        inherited = false
         if (!tree) return
+        const reveal = hidden.includes(id)
+        const activate = !Tree.isActive(tree, id)
+        // 已显示的页签不重建布局树或同步写盘。首次固化继承布局和显式文件意图仍要保存。
+        if (!inherited && !reveal && !activate && (id !== "files" || fileVisibilityIntent === 1)) return
+        inherited = false
         if (id === "files") fileVisibilityIntent = 1
-        hidden = hidden.filter(key => key !== id)
-        const next = JSON.parse(JSON.stringify(tree))
-        Tree.activate(next,id)
-        tree = next
+        if (reveal) hidden = hidden.filter(key => key !== id)
+        if (activate) {
+            const next = JSON.parse(JSON.stringify(tree))
+            Tree.activate(next,id)
+            tree = next
+        }
         store()
     }
     function hidePanel(id: string) {

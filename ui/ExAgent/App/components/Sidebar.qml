@@ -174,7 +174,10 @@ Rectangle {
         next[key] = !(next[key] === undefined ? initiallyCollapsed : next[key]);
         folded = next;
     }
-    function createProject() {
+    property var afterCreation: null
+    function createProject(done = null) {
+        if (createDialog.visible) return
+        afterCreation = done
         createDialog.open();
     }
     function showTasks() {
@@ -231,6 +234,7 @@ Rectangle {
     }
     WorkbenchDialog {
         id: createDialog
+        onRejected: root.afterCreation = null
         preferredHeight: Design.Theme.dialogConfirmHeight
         title: Design.UiText.get("新建项目")
         anchors.centerIn: Overlay.overlay
@@ -245,12 +249,15 @@ Rectangle {
             projectName.forceActiveFocus();
         }
         onAccepted: {
-            const name = projectName.text;
+            const name = projectName.text
+            const done = root.afterCreation
+            root.afterCreation = null
             root.navigate(function () {
                 const previous = root.controller.currentProjectId
                 root.controller.projects.createProject(name)
                 const created = root.controller.currentProjectId
                 // 等待项目列表更新，沿用普通项目的会话入口，失败或已切换时不抢走焦点。
+                if (created && created !== previous && typeof done === "function" && done(created) === true) return
                 if (created && created !== previous)
                     Qt.callLater(() => {
                         if (root.controller.currentProjectId === created)
@@ -354,7 +361,7 @@ Rectangle {
                         iconName: "plus"
                         text: "新建项目"
                         shortcutLabel: Qt.platform.os === "osx" ? "⌘N" : "Ctrl+N"
-                        onTriggered: createDialog.open()
+                        onTriggered: root.createProject()
                     }
                     Design.ContextMenuItem {
                         iconName: "download"

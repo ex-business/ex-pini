@@ -86,7 +86,15 @@ ColumnLayout {
     property string failure: ""
     property bool selecting: false
     property bool migratingIdentity:false
-    function preserveIdentity(change){migratingIdentity=true;try{change()}finally{migratingIdentity=false;Qt.callLater(refresh)}}
+    function preserveIdentity(change) {
+        migratingIdentity = true
+        try { change() }
+        finally {
+            migratingIdentity = false
+            // 需求归档后若已切走，由再次显示时的授权复核接管。
+            Qt.callLater(() => { if (root.visible) root.refresh() })
+        }
+    }
     signal fileRequested(string path)
     signal imageRequested(var image)
     signal approvalRequested()
@@ -181,9 +189,14 @@ ColumnLayout {
         if (showPeople) releaseSelection()
         needsSelection = false
         bindingId = ""; sessionId = ""; failure = ""; attemptedInitialContext = ""
-        refresh()
+        // 导航先设置归属再显示页面。隐藏时只清旧身份，显示时再同步读取并核对授权。
+        if (visible) refresh()
+        else contexts = []
     }
-    onVisibleChanged: if (visible) refresh()
+    onVisibleChanged: {
+        authorizationRefresh.stop()
+        if (visible) refresh()
+    }
     // 每个渲染实例独立清理旧选区、锚点与惯性，切换员工不能沿用上一会话的滚动状态。
     onSessionIdChanged:Qt.callLater(()=>transcript.resetForSession())
     Connections {
@@ -199,7 +212,7 @@ ColumnLayout {
             if(root.visible && root.controller.currentSessionId===root.sessionId) transcript.resetForSession()
         }
     }
-    Component.onCompleted: refresh()
+    Component.onCompleted: if (visible) refresh()
     RowLayout {
         visible:!root.inlineChooser && !root.choosing && (root.contexts.length>1 || !root.sessionId) && (!root.showPeople || root.contexts.length>0)
         Layout.fillWidth: true
@@ -255,18 +268,39 @@ ColumnLayout {
         text: Design.UiText.error(root.failure || root.controller.errorMessage || Design.UiText.get("模型配置已变化，当前会话仅保留历史；请在任职配置中重新绑定后继续。"))
         color: Design.Theme.warning
     }
+    property string guidePrompt: ""
+    property alias startPane: start
+    Design.ConversationStart {
+        id: start
+        guide: root.guidePrompt
+        visible: root.teamSetupAvailable && !root.sessionId && !!root.identityKey
+        Layout.fillWidth: true
+        Layout.maximumWidth: Design.ChatPreferences.textWidth
+        Layout.alignment: Qt.AlignHCenter
+        Layout.fillHeight: !root.choosing
+        Layout.preferredHeight: root.choosing ? 218 : -1
+        scope: root.identityKey
+        writable: root.controller.projects.writable
+        title: root.emptyConversationTitle || root.heading
+        hint: root.composerHint || Design.UiText.get("描述你想完成的目标…")
+        action: root.choosing ? "" : Design.UiText.get("配置项目团队")
+        onRequested: root.teamRequested()
+    }
     Design.ConversationEntryList {
         visible: root.choosing
         enabled: root.controller.projects.writable
         Layout.fillWidth: true
         Layout.fillHeight: true
+        Layout.maximumWidth: Design.ChatPreferences.textWidth
+        Layout.alignment: Qt.AlignHCenter
+        Layout.minimumHeight: 0
         contexts: root.choosing ? root.contexts : []
-        title: root.emptyConversationTitle || root.heading
+        title: root.teamSetupAvailable ? "" : root.emptyConversationTitle || root.heading
         description: Design.UiText.get("选择一位数字员工，开始或继续对话。")
         onChosen: binding => root.choosePerson(binding)
     }
     Design.WorkbenchEmptyState {
-        visible: !root.sessionId && !root.choosing
+        visible: !root.sessionId && !root.choosing && !start.visible
         Layout.fillWidth: true
         prominent: root.teamSetupAvailable && !root.contexts.length
         iconName: prominent ? "team" : "folder"
@@ -281,8 +315,21 @@ ColumnLayout {
         visible:!!root.sessionId && root.controller.currentSessionId===root.sessionId && root.controller.messages.totalCount===0 && !!root.emptyConversationTitle
         Layout.fillWidth:true;spacing:16
         Label {Layout.fillWidth:true;text:root.emptyConversationTitle;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:18;font.weight:Font.Medium}
-        Label {Layout.fillWidth:true;text:root.emptyConversationDescription;wrapMode:Text.Wrap;color:Design.Theme.secondary;font.pixelSize:13}
-        Label {Layout.fillWidth:true;text:Design.UiText.get("先聊目标，不用先画流程");color:Design.Theme.secondary;font.pixelSize:13}
+        Label {visible:!!root.emptyConversationDescription;Layout.fillWidth:true;text:root.emptyConversationDescription;wrapMode:Text.Wrap;color:Design.Theme.secondary;font.pixelSize:13}
+        Label {visible:!!root.emptyConversationDescription;Layout.fillWidth:true;text:Design.UiText.get("先聊目标，不用先画流程");color:Design.Theme.secondary;font.pixelSize:13}
+    }
+    // 恢复历史可能发生在后台授权刷新后，必须由用户确认才将临时文字追加到指定员工的草稿。
+    Design.DialogAction {
+        visible: root.teamSetupAvailable && !!start.draft.trim() && !!root.sessionId &&
+                 root.sessionId === root.controller.currentSessionId
+        enabled: root.inputReady && root.controller.projects.writable
+        Layout.alignment: Qt.AlignHCenter
+        Layout.maximumWidth: root.width
+        text: Design.UiText.format("将临时草稿加入 %1 的输入框", [root.selectedContext?.employeeName || root.heading])
+        onClicked: {
+            const key = start.scope
+            if (root.appendDraftReference(start.draft)) start.save(key, "")
+        }
     }
     Design.MessageReadingArea {
         visible: !!root.sessionId && !root.choosing

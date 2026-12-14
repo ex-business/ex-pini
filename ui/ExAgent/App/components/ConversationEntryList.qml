@@ -15,6 +15,7 @@ ColumnLayout {
 
     Label {
         Layout.fillWidth: true
+        visible: !!root.title
         text: root.title
         font.pixelSize: 18
         font.weight: Font.Medium
@@ -31,7 +32,7 @@ ColumnLayout {
     ListView {
         id: choices
         Layout.fillWidth: true
-        Layout.maximumWidth: 640
+        Layout.minimumHeight: 0
         Layout.fillHeight: true
         Layout.topMargin: 8
         clip: true

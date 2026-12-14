@@ -26,7 +26,12 @@ Control {
     // 全景只读取配置快照；保留下方会话与输入草稿，退出时无需重建。
     signal workspaceRequested()
     signal teamSetupRequested()
-    signal newProjectRequested()
+    signal newProjectRequested(string draft)
+    function receiveProject(project, text) {
+        flowChat.startPane.save("2:" + project + ":" + project, text)
+        if (flowStart.draft === text) flowStart.save("flow", "")
+        begin(project)
+    }
     function openOverview() {
         section = 2
         refresh()
@@ -154,18 +159,31 @@ Control {
             wrapMode: Text.Wrap
             color: Design.Theme.danger
         }
-        Design.WorkbenchEmptyState {
-            visible: !root.projectId || (root.section < 2 && (root.section === 0 ? !root.versions.length : !root.runs.length))
+        Design.ConversationStart {
+            id: flowStart
             Layout.fillWidth: true
-            Layout.fillHeight: !root.projectId
-            prominent: !root.projectId
-            heading: Design.UiText.get(!root.projectId ? "先选择项目" : root.section === 0 ? "暂无已发布流程" : "暂无运行记录")
-            description: Design.UiText.get(!root.projectId ? "创建项目，选择数字员工，一起讨论需求。" : root.section === 0 ? "在流程设计器中配置员工、节点和连接，校验后发布固定版本。" : "启动已发布流程后，可在这里查看节点进度与历史产出。")
-            actionText: !root.projectId && root.controller.projects.writable ? Design.UiText.get("新建项目") : ""
-            onActionRequested: root.newProjectRequested()
+            Layout.fillHeight: true
+            Layout.leftMargin: 20
+            Layout.rightMargin: 20
+            Layout.maximumWidth: Design.ChatPreferences.textWidth
+            Layout.alignment: Qt.AlignHCenter
+            visible: !root.projectId
+            scope: "flow"
+            title: Design.UiText.get("希望 AI 怎样协作？")
+            hint: Design.UiText.get("描述你希望怎样协作…")
+            writable: root.controller.projects.writable
+            action: Design.UiText.get("新建项目")
+            onRequested: root.newProjectRequested(draft)
+        }
+        Design.WorkbenchEmptyState {
+            visible: !!root.projectId && (root.section < 2 && (root.section === 0 ? !root.versions.length : !root.runs.length))
+            Layout.fillWidth: true
+            heading: Design.UiText.get(root.section === 0 ? "暂无已发布流程" : "暂无运行记录")
+            description: Design.UiText.get(root.section === 0 ? "在流程设计器中配置员工、节点和连接，校验后发布固定版本。" : "启动已发布流程后，可在这里查看节点进度与历史产出。")
         }
         Design.ConversationSplitView {
             id:conversationLayout
+            expanded: false
             visible:root.section===2 && !!root.projectId
             Layout.fillWidth:true;Layout.fillHeight:true
             Design.ConfigurationConversationPane {

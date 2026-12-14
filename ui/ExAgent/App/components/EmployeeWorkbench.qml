@@ -11,6 +11,12 @@ Control {
     required property NotificationCenter notificationCenter
     readonly property var runtime:controller.teamRuntime
     signal notificationRequested(var entry)
+    function receiveTeamDraft(team, project, text) {
+        teamConversation.startPane.save("1:" + team + ":" + project, text)
+        if (teamStart.drafts["team:" + project] === text) teamStart.save("team:" + project, "")
+        if (visible && projectId === project) filterTeam(team)
+    }
+    readonly property string teamGuide: Design.UiText.get("请逐项询问团队目标、岗位分工、模型和技能，每次只问一个问题。最后展示配置差异，等我确认后再应用。")
     signal configurationRequested(string team)
     signal executionRequested()
     signal agentsRequested(var anchor)
@@ -42,7 +48,7 @@ Control {
         historyScope=""
         historyError=""
         tasks=[]
-        if (visible) Qt.callLater(refresh)
+        if (visible) scheduleRefresh()
     }
     function retryHistory() {
         cursor=""
@@ -113,7 +119,7 @@ Control {
     readonly property var projects:controller.projects.rows.filter(p=>p.kind===ProjectNavigator.ProjectRow && p.project!=="inbox")
     readonly property var projectOptions:[{project:"",title:Design.UiText.get("全部项目")}].concat(projects)
     // 首次使用没有可筛选的对象，直接显示团队配置入口。出错时仍保留原有操作。
-    readonly property bool emptyDirectory: !directory.error && teamOptions.length === 1 && !employees.length && workMode !== 3
+    readonly property bool emptyDirectory: teamOptions.length === 1 && !employees.length && workMode !== 3
     readonly property var teamOptions:[{id:"",name:Design.UiText.get("全部团队")}].concat(directory.data.teams || [])
     readonly property var filteredEmployees:employees.filter(e=>(e.name+" "+e.position+" "+e.teamName).toLowerCase().includes(search.text.trim().toLowerCase()))
     TeamDirectory {id:directory;projects:root.controller.projects}
@@ -133,8 +139,23 @@ Control {
         refresh()
         membersOpen=!teamId
     }
-    function openEmployee(member,project,task){membersOpen=false;participationOpen=false;search.clear();projectId=project || "";teamId="";pinnedTask=task || "";memberId=member;workMode=task?1:0;refresh();loadTasks();if(visible && task && taskId===task)openTaskConversation()}
+    function openEmployee(member,project,task){membersOpen=false;participationOpen=false;search.clear();projectId=project || "";teamId="";pinnedTask=task || "";memberId=member;workMode=task?1:0;refresh();if(visible && task && taskId===task)openTaskConversation()}
+    // 切换团队会连带改变项目、员工和任务。上层同步刷新已覆盖的下层读取不再重复排队。
+    property bool refreshPending: false
+    property bool tasksPending: false
+    property bool detailsPending: false
+    function scheduleRefresh() { refreshPending = true; Qt.callLater(flushPending) }
+    function scheduleTasks() { tasksPending = true; Qt.callLater(flushPending) }
+    function scheduleDetails() { detailsPending = true; Qt.callLater(flushPending) }
+    function flushPending() {
+        if (refreshPending) refresh()
+        else if (tasksPending) loadTasks()
+        else if (detailsPending) readDetails()
+    }
     function refresh(){
+        refreshPending = false
+        tasksPending = false
+        detailsPending = false
         if(!visible)return
         directory.reload()
         const next=runtime.employeeOverview(projectId,teamId)
@@ -143,6 +164,8 @@ Control {
         if(memberId)loadTasks();else{tasks=[];details=({});taskId=""}
     }
     function loadTasks(){
+        tasksPending = false
+        detailsPending = false
         if(!visible || !memberId)return
         const response=runtime.employeeTasks(memberId,projectId,"")
         historyError=response.error || ""
@@ -180,14 +203,14 @@ Control {
         root.projectRequested(current.task.project)
         return true
     }
-    function readDetails(){if(!visible || !memberId || !taskId){details=({});return}const next=runtime.employeeTaskDetails(memberId,taskId,"");if(JSON.stringify(next)!==JSON.stringify(details))details=next}
+    function readDetails(){detailsPending=false;if(!visible || !memberId || !taskId){details=({});return}const next=runtime.employeeTaskDetails(memberId,taskId,"");if(JSON.stringify(next)!==JSON.stringify(details))details=next}
     function more(){const response=runtime.employeeTasks(memberId,projectId,cursor);if(response.error){historyError=response.error;failure=response.error;cursor="";historyScope="";return}const merged=new Map(tasks.map(t=>[t.id,t]));for(const t of response.items || [])merged.set(t.id,t);tasks=Array.from(merged.values()).sort((a,b)=>b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));cursor=response.next || "";historyPaged=true}
-    onMemberIdChanged:{participationOpen=false;cursor="";taskId="";tasks=[];historyScope="";details=({});section=0;if(workMode!==3)workMode=0;Qt.callLater(loadTasks)}
-    onProjectIdChanged:{participationOpen=false;cursor="";details=({});taskId="";tasks=[];historyScope="";Qt.callLater(refresh)}
-    onTeamIdChanged:{if(!teamId && workMode===3)workMode=0;Qt.callLater(refresh)}
-    onTaskIdChanged:{employeeReading.reading=false;selectedFile=0;section=0;visitedMask=visible?1:0;details=({});Qt.callLater(readDetails)}
-    onVisibleChanged:if(visible){visitedMask|=1<<section;Qt.callLater(refresh)}
-    Connections {target:root.controller.teamRuntime;function onChanged(){if(root.visible){Qt.callLater(root.refresh);employeeTree.refreshExpanded()}}}
+    onMemberIdChanged:{participationOpen=false;cursor="";taskId="";tasks=[];historyScope="";details=({});section=0;if(workMode!==3)workMode=0;scheduleTasks()}
+    onProjectIdChanged:{participationOpen=false;cursor="";details=({});taskId="";tasks=[];historyScope="";scheduleRefresh()}
+    onTeamIdChanged:{if(!teamId && workMode===3)workMode=0;scheduleRefresh()}
+    onTaskIdChanged:{employeeReading.reading=false;selectedFile=0;section=0;visitedMask=visible?1:0;details=({});scheduleDetails()}
+    onVisibleChanged:if(visible){visitedMask|=1<<section;scheduleRefresh()}
+    Connections {target:root.controller.teamRuntime;function onChanged(){if(root.visible){root.scheduleRefresh();employeeTree.refreshExpanded()}}}
     Timer {interval:2000;repeat:true;running:root.visible && [1,2,3].includes(root.record.state);onTriggered:root.readDetails()}
     ColumnLayout {
         anchors.fill:parent;spacing:0
@@ -237,10 +260,35 @@ Control {
             }
             Rectangle {visible:!root.compact && !root.emptyDirectory;Layout.fillHeight:true;implicitWidth:1;color:Design.Theme.border}
             ColumnLayout {
-                visible:root.emptyDirectory || !root.compact || !root.membersOpen;Layout.fillWidth:true;Layout.fillHeight:true;spacing:0
+                visible:root.emptyDirectory || !root.compact || !root.membersOpen;Layout.maximumWidth:Infinity;Layout.fillWidth:true;Layout.fillHeight:true;spacing:0
                 Design.DialogAction {visible:!root.emptyDirectory && root.compact && !root.employee.id && root.workMode!==3;quiet:true;text:Design.UiText.get("选择数字员工");onClicked:root.membersOpen=!root.membersOpen}
+                Design.ConversationStart {
+                    id: teamStart
+                    visible: root.emptyDirectory || (!!draft && !root.employee.id && root.workMode !== 3)
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Design.ChatPreferences.textWidth
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.leftMargin: 20
+                    Layout.rightMargin: 20
+                    Layout.fillHeight: true
+                    scope: "team:" + root.projectId
+                    title: Design.UiText.get("你想组建怎样的团队？")
+                    hint: Design.UiText.get("例如，组建官网团队，设计、开发、测试各一人…")
+                    guide: root.teamGuide
+                    writable: root.controller.projects.writable
+                    action: Design.UiText.get("创建团队")
+                    namingEnabled: true
+                    onNamed: name => {
+                        // 首次只建立团队归属，不隐式授予项目或模型访问权限。
+                        const project = root.projectId
+                        const text = teamStart.draft
+                        const id = directory.createId()
+                        if (directory.put("teams", {id:id, name:name, organizationId:"local"}, directory.data.revision))
+                            root.receiveTeamDraft(id, project, text)
+                    }
+                }
                 Design.WorkbenchEmptyState {
-                    visible: !root.employee.id && root.workMode !== 3
+                    visible: !teamStart.visible && !root.employee.id && root.workMode !== 3
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     iconName: "team"
@@ -257,6 +305,14 @@ Control {
                     title: root.workMode === 3 ? root.teamTitle : (root.employee.name || "") + " · "
                         + Design.UiText.get(root.workMode === 0 ? "员工主会话" : root.workMode === 1 ? "参与会话" : "员工通知")
                     actions: [
+                    Design.DialogAction {
+                        visible: root.workMode === 3 && !!teamConversation.sessionId && root.width >= 520
+                        quiet: true
+                        text: Design.UiText.get("引导我配置")
+                        enabled: teamConversation.inputReady && root.controller.projects.writable &&
+                                 root.controller.currentSessionId === teamConversation.sessionId
+                        onClicked: teamConversation.appendDraftReference(root.teamGuide)
+                    },
                     Design.DialogAction {
                         visible:root.workMode!==3
                         text:Design.UiText.get(root.workMode!==0?"员工主会话":root.participationOpen && employeeLayout.contextVisible?"员工概况":"参与会话")
@@ -295,6 +351,7 @@ Control {
                 }
                 Design.ConversationSplitView {
                     id:employeeLayout
+                    expanded: false
                     property string pendingDraftFocus: ""
                     onContextClosed: {
                         const targetSession = pendingDraftFocus
@@ -353,6 +410,7 @@ Control {
                 }
                 Design.ConversationSplitView {
                     id:teamLayout
+                    expanded: false
                     property string pendingDraftFocus: ""
                     onContextClosed: {
                         const targetSession=pendingDraftFocus
@@ -364,6 +422,7 @@ Control {
                     compactThreshold:root.compact ? 1132 : 868
                     Design.ConfigurationConversationPane {
                         id:teamConversation
+                        guidePrompt: root.teamGuide
                         teamSetupAvailable: true
                         onTeamRequested: root.configurationRequested(root.teamId)
                         speakerName:Design.UiText.get("团队协调员")
@@ -383,7 +442,7 @@ Control {
                         onSelected:member=>root.showMember(member)
                         onConfigurationRequested:{
                             // 配置入口只准备意见，发送、方案预览与应用仍由当前会话处理。
-                            const appended=teamConversation.appendDraftReference(Design.UiText.get("请整理当前团队的成员、模型与项目授权，先讨论配置方案，确认后再应用。"))
+                            const appended=teamConversation.appendDraftReference(root.teamGuide)
                             if(appended && teamLayout.compact){teamLayout.pendingDraftFocus=teamConversation.sessionId;teamLayout.closeContext()}
                         }
                         onCloseRequested:teamLayout.closeContext()

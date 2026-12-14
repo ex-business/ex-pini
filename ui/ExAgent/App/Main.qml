@@ -220,7 +220,8 @@ Design.WorkbenchWindow {
         id: navigation
         chat: window.controller; workspace: workspaceController; terminals: consoleWindow
         beforeNavigate: action => projectWorkbench.canNavigate(action)
-        onActivateHost: { window.raise(); window.requestActivate() }
+        // 前台点击搜索和通知时直接更新页面，后台唤起才请求系统切换窗口。
+        onActivateHost: if (!window.active) { window.raise(); window.requestActivate() }
         onInboxRequested:window.showNotifications()
         onRevealChat: window.revealConversation()
         onCurrentNoticeVisited: {
@@ -565,11 +566,14 @@ Design.WorkbenchWindow {
         Design.WorkflowLibrary {
             id:flowLibrary
             onTeamSetupRequested: teamWorkspace.begin("")
-            onNewProjectRequested: sidebar.createProject()
+            onNewProjectRequested: draft => sidebar.createProject(project => {
+                flowLibrary.receiveProject(project, draft)
+                return true
+            })
             onWorkspaceRequested:window.toggleFiles()
             visible:window.libraryMode && !(window.notificationMode && notificationWorkspace.fullPage)
             anchors.fill:parent
-            anchors.rightMargin: notificationWorkspace.inset
+            anchors.rightMargin: visible ? notificationWorkspace.inset : 0
             controller:window.controller
             onDesignRequested:(project,version)=>window.openLibraryFlow(project,0,version,"")
             onRunRequested:(project,run)=>window.openLibraryFlow(project,1,0,run)
@@ -582,7 +586,7 @@ Design.WorkbenchWindow {
             openParticipation: task => window.openRelatedParticipation(task)
             visible:window.requirementMode && !(window.notificationMode && notificationWorkspace.fullPage)
             anchors.fill:parent
-            anchors.rightMargin: notificationWorkspace.inset
+            anchors.rightMargin: visible ? notificationWorkspace.inset : 0
             controller:window.controller
             onBackRequested:window.showProject(requirementWorkspace.projectId, "")
             onRequirementRequested: id => window.showRequirementConversation(requirementWorkspace.projectId, id)
@@ -613,7 +617,7 @@ Design.WorkbenchWindow {
             onLinkedProjectRequested: project => window.showProject(project, "")
             visible: window.teamMode && !window.libraryMode && !(window.notificationMode && notificationWorkspace.fullPage)
             anchors.fill: parent
-            anchors.rightMargin: notificationWorkspace.inset
+            anchors.rightMargin: visible ? notificationWorkspace.inset : 0
             controller: window.controller
             notificationCenter:navigation.notificationCenter
             onNotificationRequested:entry=>navigation.choose(entry,null,true)
@@ -640,7 +644,7 @@ Design.WorkbenchWindow {
                     id: sessionColumn
                     visible: !window.requirementMode && !window.teamMode && !window.libraryMode && !(window.notificationMode && notificationWorkspace.fullPage)
                     anchors.fill: parent
-                    anchors.rightMargin: notificationWorkspace.inset
+                    anchors.rightMargin: visible ? notificationWorkspace.inset : 0
                     spacing: 0
                     Design.ConversationPageHeader {
                         visible: !!window.controller.currentSessionId && !window.controller.previewMode
@@ -766,6 +770,11 @@ Design.WorkbenchWindow {
                                 }
                                 Design.ProjectWorkbench {
                                     id: projectWorkbench
+                                    onStartRequested: draft => sidebar.createProject(project => {
+                                        // 新建成功才交接，取消或失败保留原文，绝不自动发给模型。
+                                        requirementWorkspace.keepProjectDraft(project, draft)
+                                        projectWorkbench.clearStart(draft)
+                                    })
                                     onProjectRequested: project => window.enterProject(project, "")
                                     anchors.fill: parent
                                     visible: !window.controller.currentSessionId && !window.controller.previewMode

@@ -21,15 +21,13 @@ AbstractButton {
     Accessible.name: text
     leftPadding: 8
     rightPadding: 8
-    transform: Design.PressFeedback {
-        button: root
-    }
+    // 整行导航立即反馈按下状态，文字与图标保持在同一像素位置。
     HoverHandler {
         cursorShape: Qt.PointingHandCursor
     }
     background: Rectangle {
         radius: Design.Theme.controlRadius
-        color: root.checked ? Design.Theme.selected : root.hovered ? Design.Theme.hover : root.outlined ? Design.Theme.background : "transparent"
+        color: root.checked || root.down ? Design.Theme.selected : root.hovered ? Design.Theme.hover : root.outlined ? Design.Theme.background : "transparent"
         border.color: root.visualFocus ? Design.Theme.accent : root.outlined ? Design.Theme.border : "transparent"
     }
     contentItem: RowLayout {
