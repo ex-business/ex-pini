@@ -1,4 +1,5 @@
 #pragma once
+#include "task_commands.h"
 #include "git_commands.h"
 #include "session_commands.h"
 #include "control_host.h"
@@ -11,6 +12,7 @@ namespace exagent::control {
 // 业务命令。固定桥接函数和内置目录，不接受调用方提供的对象路径、方法名或脚本。
 inline void registerDesktop(Host &host, QObject *window) {
   registerSessionActions(host);
+  registerTaskCenter(host);
   registerGitActions(host);
   registerEditor(
       host,

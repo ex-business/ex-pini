@@ -16,7 +16,7 @@ Design.WorkbenchWindow {
     readonly property WorkspaceController commandWorkspace: workspaceController
     readonly property var desktopHandlers: Object.assign({},
         DesktopCommands.create(window, controller, settingsPage, navigation, consoleWindow, dock, projectWorkbench,
-                               AppearanceRegistry, ChatConfiguration, EditorDisplayPreferences),
+                               AppearanceRegistry, ChatConfiguration, EditorDisplayPreferences, TerminalPreferences, browserPane),
         WorkspaceCommands.create(controller, workspaceController, filePanel))
     readonly property string desktopCommandCatalog: JSON.stringify(desktopHandlers)
     function desktopCommand(name: string, payload: string): string {
@@ -886,6 +886,7 @@ Design.WorkbenchWindow {
             Design.DockPanel {
                 host: dock; panelId: "browser"
                 Design.WorkspaceBrowser {
+                    id: browserPane
                     anchors.fill: parent
                     workspaceId: window.controller.currentWorkspaceId
                     sessionId: window.controller.currentSessionId

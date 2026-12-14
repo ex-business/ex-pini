@@ -94,6 +94,7 @@ function create(chat, workspace, panel) {
              d.editCell(p.index,d.cellKind(p.index),p.source,p.revision))
     edit("pdf.edit","修改指定 PDF 批注。",{id:"string",text:"string"},
          ()=>workspace.pdfAnnotations,(d,p)=>d.edit(p.id,p.text,p.revision))
+    viewerActions(file,edit,identify,workspace,fail)
     for(const action of ["definition","complete"])
         file("language."+action,"向已连接的语言服务请求"+(action==="definition"?"定义":"补全")+"。",{cursor:"integer"},p=>{
             const d=workspace.document?.languageService
@@ -108,4 +109,86 @@ function create(chat, workspace, panel) {
     add("git.open","打开当前工作区差异视图。",{},()=>panel.openChanges())
     add("git.changes","查看已打开的差异视图。",{},()=>panel.readChanges(),true)
     return commands
+}
+
+// 读回实例与修订号后才能改动内容，异步解析、排序和内核运行均需重新查询状态。
+function viewerActions(file,edit,identify,workspace,fail) {
+    const table=()=>workspace.tableDocument
+    const book=()=>workspace.notebookDocument
+    const pdf=()=>workspace.pdfAnnotations
+    file("table.status","读取表格尺寸、排序和修订信息。",{},()=>{
+        const d=table()
+        return d ? {instance:identify(d),revision:d.revision,state:d.state,rows:d.rowCount,columns:d.columnCount,
+                     sorting:d.sorting,editable:d.editable} : fail("当前文件不是表格。")
+    })
+    edit("table.append","追加空行。",{},table,d=>d.appendRow())
+    edit("table.remove","确认移除指定行。",{row:"integer",confirm:"boolean"},table,
+         (d,p)=>p.confirm && p.row>=0 && p.row<d.rowCount && d.removeRow(p.row))
+    edit("table.sort","预览排序，方向 1 升序 2 降序，模式 1 文本 2 数字。",
+         {column:"integer",direction:"integer",mode:"integer"},table,(d,p)=>{
+             d.sortColumn(p.column,p.direction,p.mode)
+             return d.sorting
+         })
+    edit("table.apply-sort","确认将预览顺序写入当前编辑缓冲区。",{confirm:"boolean"},table,
+         (d,p)=>p.confirm && d.applySort())
+    file("notebook.status","查询文档与内核状态。",{},()=>{
+        const d=book()
+        return d ? {instance:identify(d),revision:d.revision,state:d.state,cells:d.cellCount,
+                     kernel:d.kernel.state,running:d.runningCell,editable:d.editable} : fail("当前文件不是 Notebook。")
+    })
+    edit("notebook.append","追加单元，1 代码、2 Markdown、3 原始文本。",{kind:"integer"},book,(d,p)=>d.appendCell(p.kind))
+    edit("notebook.move","移动单元，方向 -1 向前、1 向后。",{index:"integer",direction:"integer"},book,
+         (d,p)=>d.moveCell(p.index,p.direction))
+    edit("notebook.remove","确认移除单元。",{index:"integer",confirm:"boolean"},book,
+         (d,p)=>p.confirm && d.removeCell(p.index))
+    edit("notebook.clear-output","确认清空指定单元的输出。",{index:"integer",confirm:"boolean"},book,
+         (d,p)=>p.confirm && d.clearOutputs(p.index))
+    edit("notebook.run","在已就绪的内核中运行原文未改变的单元。",{index:"integer",source:"string",confirm:"boolean"},book,
+         (d,p)=>p.confirm && p.index>=0 && p.index<d.cellCount && d.cellSource(p.index)===p.source && d.runCell(p.index))
+    edit("pdf.add","新增批注，page 从 0 开始，rect 包含归一化 x、y、width、height。",
+         {page:"integer",kind:"integer",rect:"object",text:"string"},pdf,(d,p)=>{
+             const r=p.rect
+             return Object.keys(r).length===4 && ["x","y","width","height"].every(k=>Number.isFinite(r[k])) &&
+                    d.add(p.page,p.kind,r.x,r.y,r.width,r.height,p.text)
+         })
+    edit("pdf.remove","确认移除指定 PDF 批注。",{id:"string",confirm:"boolean"},pdf,
+         (d,p)=>p.confirm && d.remove(p.id,p.revision))
+    file("language.detect","探测当前文件的语言服务。",{},()=>{
+        const d=workspace.document?.languageService
+        return d ? {server:d.detectServer()} : fail("当前文档无语言服务。")
+    })
+    file("language.rename-preview","请求符号重命名预览，应用须在桌面弹窗人工确认。",{name:"string",cursor:"integer"},p=>{
+        const d=workspace.document?.languageService
+        if(!d || p.cursor<0 || p.cursor>workspace.source.length || p.name.length>256)return fail("重命名参数无效。")
+        d.rename(p.cursor,p.name)
+        return d.message ? fail(d.message) : {requested:true}
+    },false)
+    // 模型必须先读取本次候选快照，防止旧索引作用到新补全列表。
+    let snapshot=null
+    function invalidate() {
+        if(snapshot?.d)snapshot.d.changed.disconnect(invalidate)
+        snapshot=null
+    }
+    file("language.candidates","查看补全、片段与重命名预览。",{},()=>{
+        const d=workspace.document?.languageService
+        if(!d)return fail("当前文档无语言服务。")
+        const result={completions:d.completions.slice(0,50),choices:d.snippetChoices,rename:d.renamePreview}
+        const token=Date.now().toString(36)+"-"+Math.random().toString(36).slice(2)
+        invalidate()
+        snapshot={d,token,content:JSON.stringify(result)}
+        d.changed.connect(invalidate)
+        return {token,items:result}
+    })
+    for(const action of ["accept","choice"])
+        file("language."+action,"确认应用最近一次读取的候选。",
+             {token:"string",confirm:"boolean",index:"integer"},p=>{
+            const d=workspace.document?.languageService
+            if(!p.confirm || !d || snapshot?.d!==d || snapshot.token!==p.token ||
+               snapshot.content!==JSON.stringify({completions:d.completions.slice(0,50),choices:d.snippetChoices,rename:d.renamePreview}))
+                return fail("请重新读取候选。")
+            invalidate()
+            const ok=action==="choice" ? p.index>=0 && p.index<d.snippetChoices.length && d.chooseSnippet(p.index) :
+                p.index>=0 && p.index<Math.min(50,d.completions.length) && d.acceptCompletion(p.index)
+            return ok ? {ok:true} : fail(d.message || "未应用候选。")
+        },false)
 }

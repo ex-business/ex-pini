@@ -1,5 +1,5 @@
 // 桌面模块只声明固定动作。读操作不切换页面，配置写入带原值或版本，防止覆盖别的窗口。
-function create(win, chat, settings, nav, terminal, dock, workbench, appearance, display, editor) {
+function create(win, chat, settings, nav, terminal, dock, workbench, appearance, display, editor, preferences, browser) {
     const commands = {}
     const add = (name, description, fields, call, read = false) => {
         commands[name] = { description, fields, call, read }
@@ -116,5 +116,104 @@ function create(win, chat, settings, nav, terminal, dock, workbench, appearance,
             return terminal.selectedId && terminal.selectedId!==previous ?
                 {id:terminal.selectedId} : fail(backend.error || "终端尚未创建，请核对实际状态。")
         })
+    browserActions(add,fail,chat,browser)
+    preferenceActions(add,fail,chat,preferences,appearance,display)
     return commands
+}
+
+// 只交出当前浏览器分区的操作能力，不返回 Cookie、地址历史或网页正文。
+function browserActions(add,fail,chat,browser) {
+    function command(action,title,fields,run,read=false) {
+        add("browser."+action,title,Object.assign({project:"string",workspace:"string"},fields),p=>{
+            if(chat.previewMode || !browser.available || p.project!==chat.currentProjectId ||
+               p.workspace!==chat.currentWorkspaceId || p.workspace!==browser.workspaceId)
+                return fail("浏览器工作区已改变。")
+            return run(p,browser.profileCatalog)
+        },read)
+    }
+    command("profiles","查询工作区浏览器配置。",{},(p,c)=>({
+        items:c.profiles(p.workspace), selected:c.selected(p.workspace)
+    }),true)
+    command("create","新增浏览器配置。",{name:"string"},(p,c)=>{
+        const id=c.create(p.workspace,p.name)
+        if(!id)return fail("浏览器配置名称重复或不可用。")
+        if(browser.visible)browser.activate()
+        return {id}
+    })
+    command("select","切换浏览器配置。",{profile:"string",expected:"string"},(p,c)=>{
+        if(c.selected(p.workspace)!==p.expected || !c.profiles(p.workspace).some(x=>x.id===p.profile))
+            return fail("目标配置不可用或当前选择已变化。")
+        browser.choose(p.profile)
+        return c.selected(p.workspace)===p.profile ? {selected:p.profile} : fail("配置切换失败。")
+    })
+    function pages(action,title,fields,run,read=false) {
+        command(action,title,Object.assign({profile:"string"},fields),(p,c)=>{
+            const view=browser.currentPages
+            if(!browser.visible || !view?.ready || browser.selectedProfile!==p.profile ||
+               c.selected(p.workspace)!==p.profile || view.partition!==c.partition(p.workspace,p.profile))
+                return fail("请先打开对应配置的浏览器。")
+            return run(p,view,c)
+        },read)
+    }
+    const status=v=>({count:v.tabCount,index:v.current,loading:!!v.web?.loading})
+    pages("tabs","读取当前页签序号和数量。",{},(p,v)=>status(v),true)
+    pages("activate","按序号选中页签。",{index:"integer"},(p,v)=>{
+        if(p.index<0 || p.index>=v.tabCount)return fail("页签不存在。")
+        v.activateTab(p.index)
+        return status(v)
+    })
+    pages("navigate","确认后在新页签打开 HTTP 或 HTTPS 地址。",{url:"string",confirm:"boolean"},(p,v,c)=>{
+        const url=c.address(p.url)
+        if(!p.confirm || !url.toString() || !c.allowed(url))return fail("请确认目标地址。")
+        v.addTab(url.toString())
+        return {requested:true,index:v.current}
+    })
+}
+
+// 设置值只通过现有单例保存，确保桌面预览和持久化共享版本检查。
+function preferenceActions(add,fail,chat,terminal,appearance,display) {
+    add("settings.metrics","读取主题设计参数。",{},()=>({values:appearance.metrics}),true)
+    add("settings.metric","按原值调整单个主题参数。",{key:"string",expected:"integer",value:"integer"},p=>{
+        if(appearance.metrics[p.key]!==p.expected || !appearance.setMetric(p.key,p.value))
+            return fail(appearance.configurationError || "参数已变化或超出范围。")
+        return {values:appearance.metrics}
+    })
+    add("settings.themes-reload","重读主题包。",{},()=>{
+        appearance.reloadThemes()
+        return appearance.configurationError ? fail(appearance.configurationError) : {items:appearance.themes.map(row=>row.id)}
+    })
+    add("settings.chat-global","按版本保存全局聊天显示设置。",{values:"object",revision:"integer"},p=>{
+        return display.apply(1,"",p.values,p.revision) ? display.snapshot(chat.currentProjectId) :
+            fail(display.error || "保存失败。")
+    })
+    add("settings.chat-reset","确认恢复项目的全局聊天设置。",{project:"string",revision:"integer",confirm:"boolean"},p=>{
+        if(!p.confirm || chat.previewMode || p.project!==chat.currentProjectId)return fail("请确认当前项目。")
+        return display.removeProject(p.project,p.revision) ? display.snapshot(p.project) : fail(display.error || "恢复失败。")
+    })
+    add("terminal.display","读取终端字号和主题，不输出启动参数和快速命令内容。",{},()=>({
+        fontSize:terminal.values.fontSize,theme:terminal.values.theme
+    }),true)
+    add("terminal.font","按当前字号更新终端字号。",{expected:"integer",value:"integer"},p=>{
+        if(terminal.values.fontSize!==p.expected)return fail("终端字号已变化。")
+        const error=terminal.saveFontSize(p.value)
+        return error ? fail(error) : {fontSize:terminal.values.fontSize}
+    })
+    add("terminal.configure","确认保存后续 Shell 参数与快速命令。config 含 shell、arguments、commands。",
+        {confirm:"boolean",config:"object"},p=>{
+            const c=p.config
+            if(!p.confirm || Object.keys(c).length!==3 ||
+               !["shell","arguments","commands"].every(k=>typeof c[k]==="string"))
+                return fail("请确认终端配置及字段类型。")
+            const error=terminal.save(c.shell,c.arguments,c.commands)
+            return error ? fail(error) : {ok:true}
+        })
+    for(const action of ["enable","reset-availability"])
+        add("accounts."+action,action==="enable"?"确认切换账号状态，0 停用、1 启用。":"确认重新检查账号可用性。",
+            Object.assign({id:"string",confirm:"boolean"},action==="enable"?{state:"integer"}:{}),p=>{
+                const accounts=chat.agent.accounts
+                if(!p.confirm || !accounts?.writable || chat.previewMode)return fail("请核对授权和账号配置。")
+                if(action==="enable" && ![0,1].includes(p.state))return fail("账号状态无效。")
+                const ok=action==="enable"?accounts.setEnabled(p.id,p.state===1):accounts.resetAvailability(p.id)
+                return ok ? {ok:true} : fail(accounts.error || "账号状态未更新。")
+            })
 }

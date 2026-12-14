@@ -17,6 +17,7 @@ Item {
     property var cached: []
     readonly property bool available: writable && !!workspaceId
     property bool initialized: false
+    readonly property alias profileCatalog: catalog
     BrowserCatalog { id: catalog }
     Component {
         id: pageFactory

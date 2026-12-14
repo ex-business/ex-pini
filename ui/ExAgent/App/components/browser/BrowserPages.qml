@@ -65,6 +65,7 @@ Item {
         if (web) { pageError=""; web.url=url; web.forceActiveFocus() }
     }
     WebEngineProfilePrototype { id: prototype; storageName: pages.partition }
+    readonly property int tabCount: tabs.count
     ListModel { id: tabs }
     Component.onCompleted: {
         profileInstance=prototype.instance()

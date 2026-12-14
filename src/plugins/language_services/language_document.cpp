@@ -248,9 +248,14 @@ void LanguageDocument::complete(int cursor) {
   const auto text = doc->text();
   if (cursor < 0 || cursor > text.size())
     return;
+  // 切换补全位置时立即作废旧候选，避免异步响应到达前在新的位置套用旧编辑。
+  completionItems = {};
+  completionRows.clear();
+  completionVersion = 0;
   const auto serial = ++completionSerial;
   const int v = revision;
   completionCursor = cursor;
+  emit changed();
   completionStart = cursor;
   while (completionStart > 0 && (text[completionStart - 1].isLetterOrNumber() ||
                                  text[completionStart - 1] == '_'))
