@@ -42,14 +42,16 @@ ColumnLayout {
         sessionId = ""
         attemptedInitialContext = ""
     }
-    readonly property bool setup: contexts.length === 1 && contexts[0].setup === 1
-    readonly property bool choosing: showPeople && !sessionId && contexts.length > 0 && !setup
+    // 有历史或已选任职时尊重原选择，新讨论默认使用本机助手。
+    readonly property var setupContext: contexts.find(c => c.setup === 1)
+    readonly property bool setup: !!setupContext && (!bindingId || bindingId === setupContext.binding)
+    readonly property bool choosing: showPeople && !sessionId && contexts.length > 0 && (!setup || contexts.length > 1)
     function sendSetup() {
         if (!setup || !visible || !controller.projects.writable || !start.draft.trim()) return
         const key = identityKey
         const text = start.draft
         // 点击发送才创建首个模型会话。并发恢复到有历史或已有草稿的会话时只允许手动合入。
-        choosePerson(contexts[0].binding)
+        choosePerson(setupContext.binding)
         if (!visible || identityKey !== key || !setup || !sessionId || controller.currentSessionId !== sessionId ||
                 controller.draft || controller.messages.totalCount || !inputReady || !controller.agent.account) return
         controller.draft = text
@@ -151,7 +153,7 @@ ColumnLayout {
             // 启动时严格匹配原工作区，空值也须相同。手动进入项目仍可选择任一已授权员工。
             const workspace = restoreWorkspace ?? controller.currentWorkspaceId
             const linked = showPeople ? contexts.filter(c => c.session &&
-                    (!requireExplicitStart || (restoreWorkspace === null && !workspace) || c.workspace === workspace)) : []
+                    (c.setup === 1 || !requireExplicitStart || (restoreWorkspace === null && !workspace) || c.workspace === workspace)) : []
             const restored = requireExplicitStart ? linked.find(c => c.lastSelected) : null
             // 仅有一条可读历史时可直接续接。多条历史保留明确选择，不按排列顺序猜测。
             bindingId = (requireExplicitStart ? linked : contexts).some(c => c.binding === remembered) ? remembered
@@ -297,7 +299,7 @@ ColumnLayout {
         writable: root.controller.projects.writable
         title: root.emptyConversationTitle || root.heading
         hint: root.composerHint || Design.UiText.get("描述你想完成的目标…")
-        note: root.setup ? root.contexts[0].model + " · " + Design.UiText.get("中等推理") : Design.UiText.get("临时草稿仅在本窗口保留，暂未发送。")
+        note: root.setup ? root.setupContext.model + " · " + Design.UiText.get("中等推理") : Design.UiText.get("临时草稿仅在本窗口保留，暂未发送。")
         action: root.setup ? Design.UiText.get("发送") : root.choosing ? "" : Design.UiText.get("配置项目团队")
         sendMode: root.setup
         onRequested: root.setup ? root.sendSetup() : root.teamRequested()
@@ -384,7 +386,7 @@ ColumnLayout {
     Label {
         visible: root.setup && !!root.sessionId && root.controller.currentSessionId === root.sessionId
         Layout.alignment: Qt.AlignHCenter
-        text: root.setup ? root.contexts[0].model + " · " + Design.UiText.get("中等推理") : ""
+        text: root.setup ? root.setupContext.model + " · " + Design.UiText.get("中等推理") : ""
         font.pixelSize: 12
         color: Design.Theme.secondary
     }

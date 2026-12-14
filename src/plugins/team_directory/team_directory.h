@@ -32,8 +32,8 @@ class TeamDirectory : public QObject {
     }
     Q_INVOKABLE void reload();
     Q_INVOKABLE bool put(const QString &collection, const QVariantMap &record, int expectedRevision);
-    QVariantMap previewConversationChanges(const QString &team, const QVariantList &operations, int revision) const;
-    bool applyConversationChanges(const QString &team, const QVariantList &operations, int revision);
+    QVariantMap previewConversationChanges(const QString &team, const QVariantList &operations, int revision, bool allowCreate = false) const;
+    bool applyConversationChanges(const QString &team, const QVariantList &operations, int revision, bool allowCreate = false);
     Q_INVOKABLE QString createId() const;
     Q_INVOKABLE QVariantMap previewExecution(const QString &memberId) const;
   signals:

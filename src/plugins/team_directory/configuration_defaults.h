@@ -2,11 +2,22 @@
 #include "assignment_resolver.h"
 #include "domain/project/project_catalog.h"
 #include <QJsonArray>
+#include <QUuid>
 #include <QVariantMap>
 
 namespace exagent::teams::configuration {
 inline QString model() { return QStringLiteral("gpt-6.3-astra"); }
 inline QString setupKey() { return QStringLiteral("local-team-setup"); }
+inline QString projectKey() { return QStringLiteral("local-project-planner"); }
+// 新需求确认后仍沿用原会话和项目，不能由模型指定目标团队。
+inline bool planner(const QVariantMap &identity) {
+    const int kind = identity["kind"].toInt();
+    return identity["binding"] == projectKey() && (kind == 4 || kind == 3);
+}
+inline QString plannerTeam(const QString &session) {
+    return QUuid::createUuidV5(QUuid("{c7f1485b-5536-4d68-b7d4-fe049a8ef207}"),
+                               session.toUtf8()).toString(QUuid::WithoutBraces);
+}
 inline bool isSetup(const QVariantMap &identity) {
     return identity["kind"].toInt() == 1 && identity["binding"] == setupKey();
 }
@@ -31,14 +42,19 @@ inline bool unbound(const QJsonObject &data, const QString &team) {
 inline bool validSetup(const QVariantMap &identity, const QJsonObject &data, const QVariantMap &location,
                        const QVariantMap &settings, LocalAssignmentContext *ctx) {
     const auto owner = identity["owner"].toString();
-    if (!isSetup(identity) || !unbound(data,owner) || location["project"] != ProjectCatalog::inboxId() ||
+    const bool project = planner(identity);
+    const auto expected = project ? (identity["kind"].toInt() == 4 ? owner : identity["originOwner"].toString())
+                                  : ProjectCatalog::inboxId();
+    if ((project ? expected.isEmpty() || expected == ProjectCatalog::inboxId()
+                 : !isSetup(identity) || !unbound(data, owner)) ||
+        location["project"] != expected ||
         !location["workspace"].toString().isEmpty() || settings["profile"] != "system" ||
         settings["model"] != model() || settings["adapter"] != "codex" || settings["write"] != 0 ||
         settings["tools"] != 0 || settings["fullAccess"] != 0 || settings["autoSwitch"] != 0)
         return false;
-    ctx->projectId = ProjectCatalog::inboxId();
+    ctx->projectId = expected;
     ctx->capability = setupKey();
-    ctx->execution.teamId = owner;
+    if (!project) ctx->execution.teamId = owner;
     return true;
 }
 }

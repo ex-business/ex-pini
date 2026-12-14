@@ -19,7 +19,7 @@ Design.ScopedConversationPane {
     rememberContextSelection: true
     compactContextSelection: true
     speakerName: selectedContext?.employeeName || ""
-    composerHint: kind === 4 ? Design.UiText.get("描述你想完成的目标…")
+    composerHint: kind === 4 ? Design.UiText.get("描述你想完成的目标，或让我帮你组建团队、配置员工…")
                 : kind === 2 ? Design.UiText.get("描述你希望怎样协作…")
                 : kind === 3 ? Design.UiText.get("继续讨论需求和计划…") : ""
     contextLabel: Design.UiText.get("主会话执行上下文")

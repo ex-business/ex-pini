@@ -3,7 +3,7 @@
 #include <QSet>
 namespace exagent::teams {
 QVariantMap TeamDirectory::previewConversationChanges(
-    const QString &team, const QVariantList &operations, int revision) const {
+    const QString &team, const QVariantList &operations, int revision, bool allowCreate) const {
   auto reject = [](const QString &why) { return QVariantMap{{"error", why}}; };
   if (m_data.isEmpty() || revision != m_data["revision"].toInt(-1) ||
       operations.isEmpty() || operations.size() > 32)
@@ -17,8 +17,14 @@ QVariantMap TeamDirectory::previewConversationChanges(
         return v.toObject();
     return QJsonObject{};
   };
-  if (find(next, "teams", team).isEmpty())
-    return reject(QStringLiteral("团队不存在。"));
+  // 仅项目助手可在同一版本内原子创建本地团队、职位、职级和员工。
+  if (find(next, "teams", team).isEmpty()) {
+    const auto first = operations.first().toMap();
+    const auto record = first["record"].toMap();
+    if (!allowCreate || first["collection"] != "teams" || record["id"] != team ||
+        record["organizationId"] != "local")
+      return reject(QStringLiteral("团队不存在。"));
+  }
   const QMap<QString, QStringList> required{
       {"teams", {"id", "name", "organizationId"}},
       {"positions", {"id", "name", "teamId", "responsibility", "skills"}},
@@ -122,14 +128,14 @@ QVariantMap TeamDirectory::previewConversationChanges(
 }
 bool TeamDirectory::applyConversationChanges(const QString &team,
                                              const QVariantList &operations,
-                                             int revision) {
+                                             int revision, bool allowCreate) {
   if (!m_projects || !m_projects->writable()) {
     m_error = QStringLiteral("当前项目宿主只读，不能应用方案。");
     emit changed();
     return false;
   }
   reload();
-  const auto preview = previewConversationChanges(team, operations, revision);
+  const auto preview = previewConversationChanges(team, operations, revision, allowCreate);
   if (preview.contains("error")) {
     m_error = preview["error"].toString();
     emit changed();

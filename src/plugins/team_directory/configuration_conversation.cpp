@@ -45,7 +45,7 @@ bool TeamRuntime::configurationOwner(int kind, const QString &owner,
   }
   if (kind == int(ConfigurationConversationKind::Team)) {
     const auto team = find(definitions, "teams", owner);
-    if (!team.isEmpty() && ctx.execution.teamId == owner) {
+    if ((!team.isEmpty() || ctx.capability == configuration::projectKey()) && ctx.execution.teamId == owner) {
       if (!full) {
         *summary = {{"name", team["name"]},
                     {"revision", definitions["revision"]}};
@@ -193,6 +193,20 @@ TeamRuntime::configurationConversationContexts(int kind, const QString &owner,
                              ctx.projectId == catalog.selectedProject && ctx.workspaceId == catalog.selectedWorkspace},
         {"session", session}});
   }
+  // 未配置执行员工也可先讨论。已转成需求的助手只恢复原会话，不新建第二份。
+  const auto *target = m_host.chat.projects()->catalog.find(project);
+  if ((kind == 4 || kind == 3) && writable() && target && target->kind() == ProjectKind::Normal &&
+      project != ProjectCatalog::inboxId() && (kind != 4 || owner == project)) {
+    const auto id = configuration::projectKey();
+    const auto existing = m_host.chat.configurationConversation(kind, owner, id);
+    if ((kind == 4 || !existing.isEmpty()) &&
+        (existing.isEmpty() || m_host.chat.agent()->networkSessionIdentity(existing)["project"] == project)) {
+      result.prepend(QVariantMap{{"binding", id}, {"project", project}, {"workspace", QString{}},
+                                 {"model", configuration::model()}, {"label", configuration::model()},
+                                 {"employeeName", configuration::model()}, {"setup", 1},
+                                 {"ready", 1}, {"session", existing}});
+    }
+  }
   // 尚未关联任何项目的本机团队可以先讨论组建方案，不借用其他员工的任职。
   if (kind == 1 && project.isEmpty() && result.isEmpty() && writable() &&
       configuration::unbound(definitions, owner)) {
@@ -215,15 +229,22 @@ QVariantMap TeamRuntime::openConfigurationConversation(int kind,
   QJsonObject summary;
   const auto binding = find(m_data, "bindings", id);
   auto session = m_host.chat.configurationConversation(kind, owner, id);
-  if (kind == 1 && id == configuration::setupKey()) {
+  const bool planner = id == configuration::projectKey() && (kind == 4 || kind == 3);
+  if (planner || (kind == 1 && id == configuration::setupKey())) {
     const auto data = QJsonObject::fromVariantMap(m_directory.data());
-    if (!writable() || !m_directory.error().isEmpty() || !configuration::unbound(data, owner))
+    const auto project = !planner ? ProjectCatalog::inboxId() : kind == 4 ? owner :
+        m_host.chat.agent()->networkSessionIdentity(session)["project"].toString();
+    const auto *target = m_host.chat.projects()->catalog.find(project);
+    ctx.projectId = project;
+    if (!writable() || !m_directory.error().isEmpty() ||
+        (planner ? !target || target->kind() != ProjectKind::Normal || (kind == 3 && session.isEmpty()) ||
+                   !configurationOwner(kind, owner, ctx, &summary, &m_error)
+                 : !configuration::unbound(data, owner)))
       return {{"error", QStringLiteral("当前主会话上下文不可用。")}};
-    const auto project = ProjectCatalog::inboxId();
     if (session.isEmpty()) {
       const QVariantMap identity{{"kind", kind}, {"owner",owner}, {"binding",id}};
       session = m_host.chat.createTeamConversation(project, {},
-          (QStringLiteral("团队 · ") + find(data,"teams",owner)["name"].toString()).left(120),
+          (planner ? QStringLiteral("需求与计划 · ") + target->name : QStringLiteral("团队 · ") + find(data,"teams",owner)["name"].toString()).left(120),
           &m_error, {{"configuration-chat", identity}});
       if (session.isEmpty()) return {{"error", m_error}};
     }
@@ -304,7 +325,7 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
   LocalAssignmentContext ctx, allowed;
   QJsonObject summary;
   const auto kind = identity["kind"].toInt();
-  const bool setup = configuration::isSetup(identity);
+  const bool setup = configuration::isSetup(identity) || configuration::planner(identity);
   if (setup) {
     if (!writable() || !m_directory.error().isEmpty() || channel != AgentController::ChatInput ||
         !configuration::validSetup(identity, QJsonObject::fromVariantMap(m_directory.data()),
@@ -374,7 +395,29 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
     }
     summary["triggers"]=triggers;
   }
-  const auto serialized = QJsonDocument(summary).toJson(QJsonDocument::Compact);
+  // 一次只提供一个可编辑团队。无任职时仅允许本会话发起的新团队，不枚举其他团队。
+  if (kind == 4) {
+    const auto teamId = setup ? configuration::plannerTeam(session.id) : ctx.execution.teamId;
+    const auto data = QJsonObject::fromVariantMap(m_directory.data());
+    const bool fresh = find(data, "teams", teamId).isEmpty();
+    if (!teamId.isEmpty() && (!setup || fresh || configuration::unbound(data, teamId))) {
+      auto teamContext = ctx;
+      teamContext.execution.teamId = teamId;
+      if (setup) teamContext.capability = configuration::projectKey();
+      QJsonObject team;
+      if (!configurationOwner(1, teamId, teamContext, &team, error, true)) return false;
+      team["teamId"] = teamId;
+      team["create"] = fresh;
+      summary["team"] = team;
+    }
+  }
+  auto serialized = QJsonDocument(summary).toJson(QJsonDocument::Compact);
+  // 团队资料是可选上下文，大团队不能阻断创建需求，也不能截断记录后让模型猜测修改。
+  if (kind == 4 && serialized.size() > 64000 && summary.contains("team")) {
+    summary.remove("team");
+    summary["teamUnavailable"] = QStringLiteral("团队资料过大，请在团队页分开配置");
+    serialized = QJsonDocument(summary).toJson(QJsonDocument::Compact);
+  }
   if (serialized.size() > 64000) {
     *error = QStringLiteral("主会话配置摘要过大，请在配置界面查看和调整。");
     return false;
@@ -418,10 +461,16 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
                 .arg(kind)
                 .arg(summary.value("revision").toInt())
                 .arg(payload);
-  if (kind == 1) prompt += QStringLiteral(
+  if (kind == 4) prompt += QStringLiteral(
+      "\n根据用户意图选一种方案。创建需求用上面的 kind=4；建队或调整员工改用 kind=1，"
+      "revision 使用 team.revision，payload 为 {\"operations\":[{\"collection\":\"teams\",\"record\":{完整记录}}]}。"
+      "没有 team 时只讨论需求。team.create 为 true 时取合适队名，首条新增 teams，字段 id=team.teamId、name、organizationId=local。"
+      "否则仅调整 team.records 中的团队，编辑沿用原 ID。每位新员工都需职位、职级、成员三条关联记录，"
+      "teamId 固定为 team.teamId，模型取 team.configuredModels。职级不支持推理强度字段，若有强度要求须说明未应用，不能虚报。");
+  if (kind == 1 || kind == 4) prompt += QStringLiteral(
       "\n团队方案按职位、职级、成员顺序列出需要变更的记录，每条 operation 只含 collection 和 record。"
       "positions 字段 id,name,teamId,responsibility,skills；grades 字段 id,name,positionId,adapter,model,skills,state；"
-      "members 字段 id,name,teamId,positionId,gradeId。teamId 使用当前 records.teams 中的 id。"
+      "members 字段 id,name,teamId,positionId,gradeId。已有团队使用 records.teams 中的 id。"
       "新增职级 state 用数字 0，未指定技能用空数组。不要调用工具或读取文件。");
   if(kind==2)prompt+=QStringLiteral(
       "\n配置启动方式、来源或路由时，不生成 pini-config；改为唯一一个 pini-trigger 围栏块。员工委派kind=6的connection必须是已授权的来源任职ID，不凭昵称推断。"

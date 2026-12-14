@@ -227,6 +227,7 @@ Item {
     Component {
         id: assistantBody
         ColumnLayout {
+            id: assistantLayout
             readonly property alias blockLayout: assistantContent
             readonly property bool layoutReady: assistantContent.layoutReady
             spacing: root.speakerName ? 8 : 14
@@ -256,7 +257,16 @@ Item {
                     }
                 }
             }
-            Design.MessageContent { pooled: root.pooled; id: assistantContent; Layout.fillWidth: true; blocks: root.contentBlocks; suppressedLanguages: proposalCard.item?.formatted?["pini-config","pini-trigger"]:[]; messageId: root.messageId; controller: root.controller; outerWheel: root.outerWheel; onLinkActivated: (link) => root.openLink(link) }
+            // 流式生成期间保留自然语言说明，协议块完成后由预览卡接管。中断时仍可读原文。
+            readonly property bool preparingPlan: root.messageStatus === 1 && !!root.speakerName &&
+                (root.content.includes("```pini-config") || root.content.includes("```pini-trigger"))
+            Label {
+                visible: assistantLayout.preparingPlan
+                text: Design.UiText.get("正在整理配置方案…")
+                color: Design.Theme.secondary
+                font.pixelSize: 13
+            }
+            Design.MessageContent { pooled: root.pooled; id: assistantContent; Layout.fillWidth: true; blocks: root.contentBlocks; suppressedLanguages: (assistantLayout.preparingPlan || proposalCard.item?.formatted) ?["pini-config","pini-trigger"]:[]; messageId: root.messageId; controller: root.controller; outerWheel: root.outerWheel; onLinkActivated: (link) => root.openLink(link) }
             Loader {
                 id:proposalCard
                 Layout.fillWidth:true

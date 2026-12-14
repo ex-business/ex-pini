@@ -69,8 +69,7 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
   if (!source->content.contains("```pini-config"))
     return {};
   if (source->role != MessageRole::Assistant ||
-      source->status != MessageStatus::Complete ||
-      m_host.chat.agent()->activeSession(session)) {
+      source->status != MessageStatus::Complete) {
     *error = QStringLiteral(
         "仅能预览已完成的 AI 方案，执行中或非助手消息不能应用。");
     return {};
@@ -120,7 +119,11 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
   const bool promoted = kind == 4 && identity["kind"].toInt() == 3 &&
                         identity["owner"] == requirementId &&
                         !identity["originOwner"].toString().isEmpty();
-  if (kind != identity["kind"].toInt() && !promoted) {
+  // 需求草稿中的建队或员工提案仍走团队完整校验，绝不将模型给出的 ID 当授权。
+  const bool historicalTeam = kind == 1 && identity["kind"].toInt() == 3 &&
+                              !identity["originOwner"].toString().isEmpty();
+  const bool teamIntent = kind == 1 && (identity["kind"].toInt() == 4 || historicalTeam);
+  if (kind != identity["kind"].toInt() && !promoted && !teamIntent) {
     *error = QStringLiteral("方案类型与当前会话不一致。");
     return {};
   }
@@ -130,13 +133,13 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
   QJsonObject summary;
   const auto binding = find(m_data, "bindings", identity["binding"].toString());
   const auto location = m_host.chat.agent()->networkSessionIdentity(session);
-  const bool setup = configuration::isSetup(identity);
+  const bool setup = configuration::isSetup(identity) || configuration::planner(identity);
   // 本地组建提案只允许未关联项目的团队，确认时重新检查会话归属与模型权限。
   if (setup) {
     if (!writable() || !m_directory.error().isEmpty() ||
         !configuration::validSetup(identity, QJsonObject::fromVariantMap(m_directory.data()),
             location, m_host.chat.agent()->teamSessionSettings(session), &ctx) ||
-        !configurationOwner(kind, identity["owner"].toString(), ctx, &summary, error, true)) {
+        !configurationOwner(identity["kind"].toInt(), identity["owner"].toString(), ctx, &summary, error, true)) {
       *error = QStringLiteral("方案上下文已失效或宿主只读。");
       return {};
     }
@@ -160,7 +163,24 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
     return {};
   }
   const auto payload = input["payload"].toObject();
-  const auto owner = identity["owner"].toString();
+  auto owner = identity["owner"].toString();
+  if (teamIntent) {
+    owner = setup ? configuration::plannerTeam(session) : ctx.execution.teamId;
+    const auto data = QJsonObject::fromVariantMap(m_directory.data());
+    const auto team = find(data, "teams", owner);
+    if (owner.isEmpty() || (team.isEmpty() && !setup) ||
+        (setup && !team.isEmpty() && !configuration::unbound(data, owner))) {
+      *error = QStringLiteral("方案上下文已失效或宿主只读。");
+      return {};
+    }
+    const auto operations = payload["operations"].toArray();
+    if (operations.isEmpty()) {
+      *error = QStringLiteral("团队方案需要明确的变更记录。");
+      return {};
+    }
+    summary["name"] = team.isEmpty() ? operations.first().toObject()["record"].toObject()["name"]
+                                     : team["name"];
+  }
   if (kind == 5) {
     const auto employee=find(QJsonObject::fromVariantMap(m_directory.data()),"members",owner);
     summary={{"name",employee["name"]}};
@@ -184,6 +204,16 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
   const auto receipt = proposal::readReceipt(sourceKey, error);
   if (!error->isEmpty())
     return {};
+  // 后续回合执行时允许展示已应用回执，未确认的方案仍不可应用。
+  if (receipt["state"] != int(proposal::State::Applied) && m_host.chat.agent()->activeSession(session)) {
+    *error = QStringLiteral("仅能预览已完成的 AI 方案，执行中或非助手消息不能应用。");
+    return {};
+  }
+  // 归档后只可读取已确认的历史回执，旧草稿不能再改团队。
+  if (historicalTeam && receipt["state"] != int(proposal::State::Applied)) {
+    *error = QStringLiteral("方案类型与当前会话不一致。");
+    return {};
+  }
   QJsonObject plan{
       {"session", session},  {"message", message},
       {"source", sourceKey}, {"kind", kind},
@@ -231,11 +261,12 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
     }
     const auto ops = payload["operations"].toArray();
     const auto preview = m_directory.previewConversationChanges(
-        owner, ops.toVariantList(), revision);
+        owner, ops.toVariantList(), revision, teamIntent && setup);
     if (preview.contains("error")) {
       *error = preview["error"].toString();
       return {};
     }
+    plan["createTeam"] = teamIntent && setup && find(current, "teams", owner).isEmpty();
     after = QJsonObject::fromVariantMap(preview["data"].toMap());
     auto *profiles = qobject_cast<accounts::Profiles *>(
         m_host.chat.agent()->accountProfiles());
@@ -390,7 +421,7 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
                                     .toString()
                               : r["teamId"].toString();
         // 名称也是受保护的数据，只解析本次授权团队内的明确引用。
-        if (team == ctx.execution.teamId)
+        if (team == (kind == 1 ? owner : ctx.execution.teamId))
           names[r["id"].toString()] = r["name"].toString();
       }
   };
@@ -512,7 +543,13 @@ QVariantMap TeamRuntime::applyConfigurationProposal(const QString &token) {
       (plan["state"] != 1 && plan["reconcile"] != 1 &&
        plan["before"] != saved["before"]))
     return fail(QStringLiteral("预览后配置已变化，请重新查看差异。"));
-  if (plan["kind"] == 5 && plan["state"] != 1 && plan["reconcile"] != 1
+  // 其他入口已完成确认时只消费旧令牌，避免重写回执或再次升级会话。
+  if (plan["state"] == int(proposal::State::Applied)) {
+    m_configurationPreviews.remove(token);
+    return {{"state", int(proposal::State::Applied)}, {"result", plan["result"].toString()},
+            {"kind", plan["kind"].toInt()}};
+  }
+  if (plan["kind"] == 5 && plan["reconcile"] != 1
       && plan["after"].toObject()["skills"] != saved["after"].toObject()["skills"])
     return fail(QStringLiteral("预览后技能内容已变化，请重新查看差异。"));
   const auto key = plan["source"].toString();
@@ -545,7 +582,7 @@ QVariantMap TeamRuntime::applyConfigurationProposal(const QString &token) {
       ok = m_directory.applyConversationChanges(
           plan["owner"].toString(),
           plan["payload"].toObject()["operations"].toArray().toVariantList(),
-          plan["revision"].toInt());
+          plan["revision"].toInt(), plan["createTeam"].toBool());
     else if (kind == 2)
       ok = saveWorkflowGraph(plan["project"].toString(),
                              plan["after"].toObject().toVariantMap(),

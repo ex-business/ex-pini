@@ -4,6 +4,8 @@
   "id": "en",
   "name": "English",
   "strings": {
+    "描述你想完成的目标，或让我帮你组建团队、配置员工…": "Describe your goal, build a team or configure a team member…",
+    "正在整理配置方案…": "Preparing configuration preview…",
     "中等推理": "Medium reasoning",
     "确认创建": "Confirm",
     "例如，组建官网团队，设计、开发、测试各一人…": "For example, a website team with a designer, developer and tester…",
