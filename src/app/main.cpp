@@ -141,7 +141,8 @@ if (!engine.rootObjects().isEmpty()) {
         }
     }
 #ifdef Q_OS_MACOS
-    if (!engine.rootObjects().isEmpty()) {
+    // 离屏宿主的窗口句柄不是 NSView，仅原生 Cocoa 窗口可安装系统交互。
+    if (app.platformName() == QStringLiteral("cocoa") && !engine.rootObjects().isEmpty()) {
         if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first())) {
             configureMacWindowChrome(window);
             installMacInactiveHover(window);

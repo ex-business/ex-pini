@@ -179,10 +179,19 @@ set_target_properties(ex-agent-code PROPERTIES
     MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
     MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
 )
+# CLI 独立运行，只连接已启动的宿主，不加载桌面和 WebEngine。
+add_executable(pini plugins/workbench_control/pini.cpp)
+target_link_libraries(pini PRIVATE ex_agent_ipc)
+add_dependencies(ex-agent-code pini)
+if(APPLE)
+    set_target_properties(pini PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:ex-agent-code>" BUILD_RPATH "@executable_path/../Frameworks" INSTALL_RPATH "@executable_path/../Frameworks")
+else()
+    install(TARGETS pini RUNTIME DESTINATION bin)
+endif()
 install(TARGETS ex-agent-code BUNDLE DESTINATION . RUNTIME DESTINATION bin)
 if(APPLE)
     # 先复制完整bundle，再安装辅助程序，避免bundle副本覆盖INSTALL_RPATH。
-    install(TARGETS ex-pdf-worker RUNTIME DESTINATION "ex-agent-code.app/Contents/MacOS")
+    install(TARGETS ex-pdf-worker pini RUNTIME DESTINATION "ex-agent-code.app/Contents/MacOS")
 endif()
 
 qt_add_resources(ex_agent_chat viewer_assets PREFIX "/workspace-viewers" BASE plugins/workspace_viewers/mermaid/assets FILES plugins/workspace_viewers/mermaid/assets/mermaid.js plugins/workspace_viewers/mermaid/assets/mermaid.js.LEGAL.txt plugins/workspace_viewers/mermaid/assets/LICENSE.txt plugins/workspace_viewers/mermaid/assets/THIRD_PARTY_NOTICES.txt plugins/workspace_viewers/mermaid/assets/provenance.json)

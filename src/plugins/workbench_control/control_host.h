@@ -16,6 +16,7 @@ public:
     explicit Host(ChatController &chat, QObject *parent = nullptr);
     ~Host() override;
     void add(const QString &method, QSet<QString> fields, Handler handler);
+    void addTyped(const QString &method, const QString &description, const QJsonObject &types, Handler handler);
     bool hasMethod(const QString &method) const { return m_methods.contains(method); }
     QJsonObject invoke(const QString &method, const QJsonObject &params, QString *error, int *code = nullptr) const;
     bool ready() const { return m_server.isListening(); }
@@ -23,6 +24,7 @@ public:
 private:
     struct Method { QSet<QString> fields; Handler handler; };
     QHash<QString, Method> m_methods;
+    QHash<QString, QJsonObject> m_specs;
     QLocalServer m_server;
     QString m_descriptor, m_token;
     int m_connections = 0;
@@ -31,5 +33,5 @@ QJsonObject paginate(const QJsonArray &items, const QJsonObject &params, QString
 void registerCore(Host &host);
 void registerSkills(Host &host);
 QString descriptorPath();
-int runCli(QStringList arguments);
+
 }

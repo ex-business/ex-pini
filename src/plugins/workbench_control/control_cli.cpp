@@ -12,7 +12,7 @@
 
 namespace exagent::control {
 QString descriptorPath() { return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/control.json"; }
-int runCli(QStringList args)
+int runCli(QStringList args, bool standard)
 {
     args.removeAll("--json");
     QString endpoint = descriptorPath();
@@ -21,6 +21,7 @@ int runCli(QStringList args)
     const auto method = args.isEmpty() ? QStringLiteral("help") : args.takeFirst();
     if (method == "help" || method == "--help") {
         std::puts("ex-agent-code control <method> [JSON | --stdin] [--json]\n"
+                  "  commands.list | commands.describe  查询当前实例的完整命令和参数\n"
                   "  acp.create | acp.configure  创建或配置本机ACP连接；账号选择沿用accounts.select\n"
                   "  capabilities | projects.list | projects.create | projects.open\n"
                   "  groups.scan | groups.scan-result | groups.cancel-scan | groups.import | groups.list | groups.create-folder | groups.archive | groups.restore | groups.remove-member | groups.delete\n"
@@ -50,17 +51,31 @@ int runCli(QStringList args)
                   "  参数及返回值使用 JSON，对象 ID 由 list 命令获取。");
         return 0;
     }
-    auto fail = [](int code, const QString &message) {
+    // 原 control 调用方沿用旧返回值，pini 将连接失败与已派发但结果未知分开。
+    const auto status = [standard](int code) {
+        if (!standard || code == -32602 || code == -32601) return 2;
+        if (code == -32001) return 3;
+        if (code == -32002) return 5;
+        return 4;
+    };
+    auto fail = [status](int code, const QString &message) {
         const QJsonObject body{{"ok", false}, {"error", QJsonObject{{"code", code}, {"message", message}}}};
         std::puts(QJsonDocument(body).toJson(QJsonDocument::Compact).constData());
-        return 2;
+        return status(code);
     };
     if (args.size() > 1) return fail(-32602, QStringLiteral("请提供单个 JSON 对象或 --stdin。"));
     QByteArray input;
     if (args.value(0) == "--stdin") {
         QFile stream;
         if (!stream.open(stdin, QIODevice::ReadOnly)) return fail(-32602, QStringLiteral("无法读取标准输入。"));
-        input = stream.read(65537);
+        while (input.size() < 65537) {
+            auto bytes = stream.read(65537 - input.size());
+            if (bytes.isEmpty()) {
+                if (stream.error() != QFileDevice::NoError) return fail(-32602, QStringLiteral("读取标准输入失败。"));
+                break;
+            }
+            input += bytes;
+        }
     } else input = args.value(0, "{}").toUtf8();
     const auto document = QJsonDocument::fromJson(input);
     if (input.size() > 65536 || !document.isObject()) return fail(-32602, QStringLiteral("参数必须是 64 KiB 内的 JSON 对象。"));
@@ -98,6 +113,10 @@ int runCli(QStringList args)
         }
     });
     QObject::connect(&channel, &ipc::RpcChannel::requestFailed, &loop, [&](const QString &, int code, const QString &message) {
+        // 握手期间尚未派发业务命令，退出后按连接失败处理。
+        if (standard && request.isEmpty()) { loop.quit(); return; }
+        if (standard && code == -32001 && !request.isEmpty()) code = -32002;
+        if (standard) result = status(code);
         output = {{"ok", false}, {"error", QJsonObject{{"code", code}, {"message", message}}}};
         loop.quit();
     });
@@ -106,6 +125,7 @@ int runCli(QStringList args)
     QTimer::singleShot(12000, &loop, &QEventLoop::quit);
     socket->connectToServer(descriptor["socket"].toString());
     loop.exec();
+    if (standard && output.isEmpty() && request.isEmpty()) return fail(-32001, QStringLiteral("无法连接或认证桌面实例，命令未发送。"));
     if (output.isEmpty()) return fail(-32002, QStringLiteral("桌面连接中断或超时，修改结果待核对，请勿自动重放。"));
     std::puts(QJsonDocument(output).toJson(QJsonDocument::Compact).constData());
     return result;

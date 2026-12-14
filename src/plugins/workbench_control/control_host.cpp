@@ -34,6 +34,39 @@ Host::Host(ChatController &controller, QObject *parent) : QObject(parent), chat(
         }
         return QJsonObject{{"version", 1}, {"methods", QJsonArray::fromStringList(methods)}, {"schemas", schemas}};
     });
+    // 实时读取已注册插件，避免 CLI 帮助和实际可调用能力漂移。
+    add("commands.list", {"prefix"}, [this](const QJsonObject &p, QString *error) {
+        if (p.contains("prefix") && !p["prefix"].isString()) {
+            *error = QStringLiteral("命令前缀必须为字符串。");
+            return QJsonObject{};
+        }
+        QStringList names;
+        for (auto it = m_methods.cbegin(); it != m_methods.cend(); ++it)
+            if (it.key().startsWith(p["prefix"].toString())) names << it.key();
+        names.sort();
+        return QJsonObject{{"methods", QJsonArray::fromStringList(names)}, {"count", int(names.size())}};
+    });
+    add("commands.describe", {"method"}, [this](const QJsonObject &p, QString *error) {
+        const auto name = p["method"].toString();
+        auto it = m_methods.constFind(name);
+        if (it == m_methods.cend()) {
+            *error = QStringLiteral("未知桌面命令。");
+            return QJsonObject{};
+        }
+        auto fields = it->fields.values();
+        fields.sort();
+        auto spec = m_specs.value(name);
+        spec["method"] = name;
+        spec["fields"] = QJsonArray::fromStringList(fields);
+        spec["typed"] = m_specs.contains(name);
+        // 老插件只声明字段白名单，保留未知类型，不猜测必填项。
+        if (!m_specs.contains(name)) {
+            QJsonObject properties;
+            for (const auto &field : fields) properties[field] = QJsonObject{};
+            spec["inputSchema"] = QJsonObject{{"type","object"},{"properties",properties},{"additionalProperties",false}};
+        }
+        return spec;
+    });
     builtin::installHostPlugins(*this);
     m_server.setSocketOptions(QLocalServer::UserAccessOption);
     connect(&m_server, &QLocalServer::newConnection, this, [this] {
@@ -89,11 +122,46 @@ QJsonObject Host::invoke(const QString &method, const QJsonObject &params, QStri
         if (!found->fields.contains(it.key())) {
             *error = QStringLiteral("命令包含未定义的字段。"); if (code) *code = -32602; return {};
         }
+    const auto schema = m_specs.value(method)["inputSchema"].toObject();
+    const auto properties = schema["properties"].toObject();
+    for (auto it = properties.begin(); it != properties.end(); ++it) {
+        const auto v = params[it.key()];
+        const auto t = it.value().toObject()["type"].toString();
+        if ((t == "string" && v.isString() && !v.toString().trimmed().isEmpty()) ||
+            (t == "integer" && v.isDouble() && v.toDouble() == v.toInt()) ||
+            (t == "object" && v.isObject()) || (t == "boolean" && v.isBool()))
+            continue;
+        *error = QStringLiteral("缺少参数或类型不符：%1").arg(it.key());
+        if (code) *code = -32602;
+        return {};
+    }
     if (code) *code = -32000;
     return found->handler(params, error);
 }
 void Host::add(const QString &method, QSet<QString> fields, Handler handler)
 {
+    m_specs.remove(method);
     m_methods.insert(method, {std::move(fields), std::move(handler)});
+}
+
+// 参数定义同时用于命令发现和输入校验，禁止把缺失值隐式转换成默认版本或确认。
+void Host::addTyped(const QString &name, const QString &description, const QJsonObject &types, Handler handler)
+{
+    QSet<QString> fields;
+    QJsonObject properties;
+    for (auto it = types.begin(); it != types.end(); ++it) {
+        fields.insert(it.key());
+        QJsonObject field{{"type", it.value()}};
+        if (it.value() == "string") field["pattern"] = "\\S";
+        if (it.value() == "integer") {
+            field["minimum"] = -2147483647 - 1;
+            field["maximum"] = 2147483647;
+        }
+        properties[it.key()] = field;
+    }
+    add(name, fields, std::move(handler));
+    m_specs[name] = {{"description", description},
+                     {"inputSchema", QJsonObject{{"type", "object"}, {"properties", properties},
+                        {"required", QJsonArray::fromStringList(types.keys())}, {"additionalProperties", false}}}};
 }
 }

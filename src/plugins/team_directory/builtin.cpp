@@ -4,11 +4,13 @@
 #include "team_runtime.h"
 #include <QJsonArray>
 namespace exagent::builtin {
+void registerConversationCommands(control::Host &host, teams::TeamRuntime *runtime);
 void install_team_directory(control::Host &host) {
     auto *directory = new teams::TeamDirectory(&host);
     directory->setProjects(host.chat.projects());
     auto *runtime = new teams::TeamRuntime(host);
     host.chat.setTeamRuntime(runtime);
+    registerConversationCommands(host, runtime);
     // 桌面与 CLI 复用同一图执行接口，禁止另开绕过授权的后台派发路径。
     host.add("teams.graph-status", {}, [runtime](const QJsonObject &,QString *){return QJsonObject{{"error",runtime->error()},{"lastError",runtime->property("graphLastError").toString()},{"writable",runtime->writable()?1:0}};});
     host.add("teams.graph-get", {"project"}, [runtime](const QJsonObject &p,QString *error){const auto result=runtime->workflowGraph(p["project"].toString());if(result.contains("error"))*error=result.value("error").toString();return QJsonObject::fromVariantMap(result);});
