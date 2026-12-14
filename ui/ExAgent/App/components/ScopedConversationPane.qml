@@ -46,6 +46,24 @@ ColumnLayout {
     readonly property var setupContext: contexts.find(c => c.setup === 1)
     readonly property bool setup: !!setupContext && (!bindingId || bindingId === setupContext.binding)
     readonly property bool choosing: showPeople && !sessionId && contexts.length > 0 && (!setup || contexts.length > 1)
+    property bool planningModes: false
+    function prepareAccess() {
+        if (!setup || !planningModes || !visible || !controller.projects.writable) return
+        const key = identityKey
+        const text = start.draft
+        // 首次点击权限才打开本项目助手，已有草稿或消息时保留临时文字待用户合入。
+        choosePerson(setupContext.binding)
+        const target = sessionId
+        if (!target || identityKey !== key || !setup || controller.currentSessionId !== target) return
+        if (text && !controller.draft && !controller.messages.totalCount && inputReady) {
+            controller.draft = text
+            if (controller.draft === text) start.save(key, "")
+        }
+        Qt.callLater(() => {
+            if (root.visible && key === root.identityKey && target === root.sessionId &&
+                root.controller.currentSessionId === target && composer.enabled) composer.openPlanningAccess()
+        })
+    }
     function sendSetup() {
         if (!setup || !visible || !controller.projects.writable || !start.draft.trim()) return
         const key = identityKey
@@ -302,6 +320,8 @@ ColumnLayout {
         note: root.setup ? root.setupContext.model + " · " + Design.UiText.get("中等推理") : Design.UiText.get("临时草稿仅在本窗口保留，暂未发送。")
         action: root.setup ? Design.UiText.get("发送") : root.choosing ? "" : Design.UiText.get("配置项目团队")
         sendMode: root.setup
+        accessEnabled: root.planningModes && root.setup
+        onAccessRequested: root.prepareAccess()
         onRequested: root.setup ? root.sendSetup() : root.teamRequested()
     }
     Design.ConversationEntryList {

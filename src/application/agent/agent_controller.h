@@ -70,6 +70,12 @@ public:
     bool activeSession(const QString &id) const { return m_active.contains(id); }
     QVariantMap executionInfo(const QString &session, const QString &run) const;
     std::function<bool(const ChatSession &)> workspaceAvailable;
+    // 仅桌面配置对话的直接输入允许插件提供本回合的工作区，后台和批注不继承。
+    std::function<bool(const QString &, QString &, bool &, QString *)> planningDirectory;
+    QString activeDirectory(const QString &id) const {
+        const auto run = m_active.constFind(id);
+        return run == m_active.cend() ? QString{} : run->snapshot.value("cwd").toString();
+    }
     std::function<bool()> accountStorageWritable;
     bool stopping() const {
         const auto run = m_active.constFind(m_selected);

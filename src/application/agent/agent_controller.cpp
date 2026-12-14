@@ -490,7 +490,34 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
     }
     if(!codex::threadAvailable(runConfig.value("threadId").toString())){emit failure(QStringLiteral("候选账号的线程正由终端占用。"));return false;}
     QString directory;
-    if (cwd.isEmpty()) {
+    bool planningWrite = false;
+    if (!worker && reviewNote.isEmpty() && planningDirectory &&
+        !sessionExtension(session, "configuration-chat").isEmpty()) {
+        if (!planningDirectory(session, directory, planningWrite, &policyError)) {
+            emit failure(policyError);
+            return false;
+        }
+    }
+    // 配置提案仍需人工确认。文件工具限制随本次实际沙箱生成，后台调用不能继承桌面写入。
+    const auto configChat = sessionExtension(session, "configuration-chat");
+    if (!configChat.isEmpty() && configChat["kind"].toInt() != 1) {
+        if (!directory.isEmpty()) {
+            effectivePrompt += planningWrite
+                ? QStringLiteral("\n本回合允许工作区写入。用户明确要求文件操作时，使用文件工具在当前工作区实际完成并核对。文件操作不等于应用项目配置。")
+                : QStringLiteral("\n本回合工作区只读。可以使用工具读取当前目录的文件，禁止修改。");
+        } else if (cwd.isEmpty() || configChat["kind"].toInt() == 4) {
+            effectivePrompt += QStringLiteral("\n不要调用工具或读取文件。");
+        }
+        if (effectivePrompt.size() > 65536) {
+            emit failure(QStringLiteral("扩展上下文与输入合计超过 64K 字符。"));
+            return false;
+        }
+    }
+    if (!directory.isEmpty()) {
+        // 只改变本回合沙箱，保留原账号、模型、线程归属和审批策略。
+        runConfig.insert("write", planningWrite);
+        runConfig.insert("fullAccess", false);
+    } else if (cwd.isEmpty()) {
         if (runConfig.value("write").toBool()) {
             emit failure(QStringLiteral("写入文件需要绑定工作区。只想聊天时，可在会话执行设置中关闭工作区写入。"));
             return false;
@@ -520,7 +547,6 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
     QJsonObject spec { { "conversationId", s->id }, { "runId", run }, { "prompt", effectivePrompt }, { "cwd", directory },
         { "terminalPolicy",runConfig.value("terminalPolicy",0).toInt() }, { "model", runConfig.value("model").toString() }, { "write", runConfig.value("write").toBool() }, { "fullAccess", runConfig.value("fullAccess").toBool() }, { "account", runConfig.value("account").toInt() } };
     // 配置助手逐回合指定推理强度，不改全局 Codex 设置或员工任务。
-    const auto configChat = sessionExtension(session, "configuration-chat");
     if (!configChat.isEmpty() && runConfig.value("account").toInt() <= 2) {
         spec.insert("configurationEffort", "medium");
         spec.insert("teamMode", 1);

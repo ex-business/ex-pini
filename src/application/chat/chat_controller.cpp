@@ -117,7 +117,13 @@ ChatController::ChatController(QObject *parent)
         QStringList active;
         for (const auto &s : m_sessions) {
             const auto *w = m_projects.catalog.workspace(s.projectId, s.workspaceId);
-            if (!w || w->path != path) continue;
+            if (!w || w->path != path) {
+                // 项目助手保持原会话归属，归档/清理还须保护已排队和在途回合实际使用的目录。
+                const auto cwd = m_agent.activeDirectory(s.id);
+                if (!cwd.isEmpty() && (cwd == path || cwd.startsWith(path + '/')))
+                    active.append(s.title + " · " + s.id);
+                continue;
+            }
             if(m_networkWorkers) {
                 bool busy=true;
                 if(!QMetaObject::invokeMethod(m_networkWorkers,"workspaceBusy",Qt::DirectConnection,Q_RETURN_ARG(bool,busy),Q_ARG(QString,s.workspaceId)) || busy) {

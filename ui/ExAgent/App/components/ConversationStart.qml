@@ -13,6 +13,8 @@ ColumnLayout {
     required property string scope
     property string note: Design.UiText.get("临时草稿仅在本窗口保留，暂未发送。")
     property bool sendMode: false
+    property bool accessEnabled: false
+    signal accessRequested()
     property bool namingEnabled: false
     property bool naming: false
     signal named(string name)
@@ -118,6 +120,14 @@ ColumnLayout {
                         editor.forceActiveFocus()
                         editor.cursorPosition = editor.length
                     }
+                }
+                Design.DialogAction {
+                    visible: root.accessEnabled && !root.naming
+                    enabled: root.writable
+                    quiet: true
+                    text: Design.UiText.get("只读") + " ▾"
+                    Accessible.name: Design.UiText.get("执行权限")
+                    onClicked: root.accessRequested()
                 }
                 Label {
                     visible: !root.naming && (!root.guide || !!root.draft || !root.writable)

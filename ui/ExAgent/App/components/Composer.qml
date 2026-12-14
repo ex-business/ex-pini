@@ -31,6 +31,7 @@ ColumnLayout {
     signal submitted()
     signal approvalRequested()
     spacing: 0
+    function openPlanningAccess() { toolbar.openPlanningAccess() }
     function send() {
         if (!participationBlocked && !controller.agent.busy && controller.sendMessage()) submitted()
     }
@@ -150,6 +151,9 @@ ColumnLayout {
                 }
             }
             Design.ComposerToolbar {
+                id: toolbar
+                controller: root.controller
+                onAccessSelected: editor.forceActiveFocus()
                 textSendButton:root.textSendButton
                 showEngine:root.showEngine
                 employeeName: root.employeeName

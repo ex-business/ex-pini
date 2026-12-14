@@ -17,6 +17,22 @@ TeamRuntime::TeamRuntime(control::Host &host)
     : QObject(&host), m_host(host), m_directory(this), m_store(rootPath()), m_versions(rootPath()),
       m_owner(rootPath() + "/owner.lock") {
     m_directory.setProjects(host.chat.projects());
+    host.chat.agent()->planningDirectory = [self = QPointer<TeamRuntime>(this)](
+            const QString &session, QString &directory, bool &write, QString *error) {
+        if (!self) return false;
+        const auto chosen = self->m_planningAccess.value(session);
+        if (chosen.isEmpty()) return true;
+        // 输入策略已重载团队，派发前再次核对目录身份，防止撤权或目录替换后继续写入。
+        const auto current = self->planningAccess(session);
+        const QVariantMap target{{"workspace", chosen["workspace"]}, {"path", chosen["path"]}};
+        if (!self->m_error.isEmpty() || !current["options"].toList().contains(target)) {
+            *error = QStringLiteral("请检查工作区和写入授权。");
+            return false;
+        }
+        write = chosen["mode"].toInt() == 1;
+        directory = chosen["path"].toString();
+        return true;
+    };
     // 一个本地实例只由一个写宿主调度；进程重启先对账，不能因内存租约消失就重跑。
     if (!QFileInfo(rootPath()).isSymLink() && QDir().mkpath(rootPath()) && host.chat.projects()->writable()) {
         m_owner.setStaleLockTime(0);

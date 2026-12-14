@@ -10,6 +10,7 @@ list(APPEND EX_BUILTIN_PLUGIN_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/employee_configuration_store.h"
     "${CMAKE_CURRENT_LIST_DIR}/employee_configuration_store.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/employee_configuration.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/configuration_access.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/configuration_conversation.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/conversation_team_changes.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/configuration_proposal.cpp"

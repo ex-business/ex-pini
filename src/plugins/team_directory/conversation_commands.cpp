@@ -1,3 +1,5 @@
+#include <QCryptographicHash>
+#include "plugins/global_navigation/navigation_guard.h"
 #include "team_runtime.h"
 #include <QJsonArray>
 namespace exagent::builtin {
@@ -13,6 +15,53 @@ Object done(const QString &reason, QString *error) {
 }
 } // namespace
 void registerConversationCommands(control::Host &host, teams::TeamRuntime *r) {
+  host.addTyped("sessions.planning-access", "读取当前需求或流程会话的模式和可选工作区。0 只读，1 工作区写入。",
+                {{"session", "string"}}, [r](const Object &p, QString *e) {
+                  auto state = r->planningAccess(p["session"].toString());
+                  if (state.isEmpty()) *e = QStringLiteral("请核对当前会话和执行状态。");
+                  return Object::fromVariantMap(state);
+                });
+  // 切换只影响当前会话的桌面发送，不向后台 sessions.send 或远端调用传递写入能力。
+  host.addTyped("sessions.planning-write", "确认当前会话写入。workspace 和 path 须匹配 planning-access 返回的同一目录。",
+                {{"session", "string"}, {"workspace", "string"}, {"path", "string"}, {"confirm", "boolean"}},
+                [r](const Object &p, QString *e) {
+                  if (p["confirm"] != true || NavigationGuard().blocked()) {
+                    *e = QStringLiteral("请检查工作区和写入授权。");
+                    return Object{};
+                  }
+                  return checked(r->selectPlanningAccess(p["session"].toString(), 1,
+                      p["workspace"].toString(), p["path"].toString()), e);
+                });
+  host.addTyped("sessions.planning-readonly", "将当前需求或流程会话切回只读。",
+                {{"session", "string"}}, [r](const Object &p, QString *e) {
+                  return checked(r->selectPlanningAccess(p["session"].toString(), 0, {}, {}), e);
+                });
+  host.addTyped("sessions.planning-send",
+                "确认发送当前规划会话纯文本草稿。按草稿摘要和当前权限复核，target 须为当前 workspace、path 或未绑定时的空对象。",
+                {{"session","string"},{"digest","string"},{"mode","integer"},{"target","object"},{"confirm","boolean"}},
+                [r, &host](const Object &p, QString *e) {
+                  const auto id = p["session"].toString();
+                  auto &chat = host.chat;
+                  const auto state = r->planningAccess(id);
+                  Object target;
+                  if (state.contains("workspace"))
+                    target = {{"workspace",state["workspace"].toString()}, {"path",state["path"].toString()}};
+                  const auto digest = QString::fromLatin1(QCryptographicHash::hash(
+                      chat.draft().toUtf8(), QCryptographicHash::Sha256).toHex());
+                  // 只消费用户确认的当前纯文本草稿，避免夹带页面附件、历史选区或覆写并发编辑。
+                  if (p["confirm"] != true || state.isEmpty() || p["mode"] != state["mode"].toInt() ||
+                      p["target"] != target || p["digest"] != digest || NavigationGuard().blocked() ||
+                      chat.agent()->busy() || !chat.agent()->account() || !chat.designSelection().isEmpty() ||
+                      !chat.agent()->contextLabel().isEmpty() || chat.draft().trimmed().isEmpty()) {
+                    *e = QStringLiteral("请核对当前会话和执行状态。");
+                    return Object{};
+                  }
+                  if (!chat.sendMessage()) {
+                    *e = chat.errorMessage().isEmpty() ? QStringLiteral("请核对当前会话和执行状态。") : chat.errorMessage();
+                    return Object{};
+                  }
+                  return Object{{"session",id},{"run",chat.agent()->executionInfo(id, {})["id"].toString()}};
+                });
   host.addTyped("projects.context",
                 "读取项目的团队、员工、技能标识、流程库与绑定版本。",
                 {{"project", "string"}}, [r](const Object &p, QString *e) {

@@ -83,6 +83,8 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE QVariantMap openEmployeeConversation(const QString &member, const QString &binding);
     Q_INVOKABLE QVariantMap employeeNotificationContexts() const;
     Q_INVOKABLE QVariantMap employeeInboxContexts(const QVariantList &notices);
+    Q_INVOKABLE QVariantMap planningAccess(const QString &session);
+    Q_INVOKABLE QVariantMap selectPlanningAccess(const QString &session, int mode, const QString &workspace, const QString &path);
     Q_INVOKABLE QVariantList configurationConversationContexts(int kind, const QString &owner, const QString &project = {});
     Q_INVOKABLE QVariantMap openConfigurationConversation(int kind, const QString &owner, const QString &binding);
     Q_INVOKABLE QVariantMap previewConfigurationProposal(const QString &session, const QString &message);
@@ -132,6 +134,7 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE bool acknowledge(const QString &message, const QString &recipient);
   signals:
     void projectRoutesChanged();
+    void planningAccessChanged();
     void changed();
     void participationOpened();
 
@@ -195,6 +198,8 @@ class TeamRuntime final : public QObject {
     bool configurationOwner(int kind, const QString &owner, const LocalAssignmentContext &, QJsonObject *, QString *, bool full = false) const;
     bool configurationInput(const ChatSession &, int, QString &, QString *error);
     bool employeeInput(const ChatSession &, int, QString &, QString *error);
+    // 仅在本次桌面运行期间按会话保存选择，不写入账号或团队默认权限。
+    QHash<QString, QVariantMap> m_planningAccess;
     control::Host &m_host;
     TeamDirectory m_directory;
     RuntimeRepository m_store;

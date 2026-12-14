@@ -7,6 +7,7 @@ Design.ScopedConversationPane {
     // 1 团队、2 流程、3 需求；与插件的归属数字契约一致。
     required property int kind
     required property string ownerId
+    planningModes: kind === 2 || kind === 3 || kind === 4
     property string projectId: ""
     identityKey: ownerId ? kind + ":" + ownerId + ":" + projectId : ""
     loadContexts: () => runtime.configurationConversationContexts(kind, ownerId, projectId)
