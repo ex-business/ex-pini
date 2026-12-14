@@ -12,6 +12,10 @@ function create(win, chat, settings, nav, terminal, dock, workbench, appearance,
         notifications:win.notificationMode, requirement:win.requirementMode, preview:chat.previewMode
     })
     add("desktop.context", "读取当前项目、工作区、会话与面板状态。", {}, context, true)
+    add("search.query","按快速跳转规则查找正式项目、团队、成员和会话。",{query:"string"},p=>({items:nav.queryTargets(p.query)}),true)
+    add("search.scan","请求扫描当前工作区文件。",{project:"string",workspace:"string"},p=>nav.queryFiles(p,true))
+    add("search.matches","查询本次文件索引，loading 结束后读取最终结果。",
+        {project:"string",workspace:"string",id:"string",query:"string"},p=>nav.queryFiles(p,false),true)
     const pages = {
         "teams.open": ["团队工作台", () => win.showTeams(false)],
         "flows.open": ["流程库", () => win.showWorkflowLibrary()],

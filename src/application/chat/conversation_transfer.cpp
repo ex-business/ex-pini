@@ -60,6 +60,8 @@ QVariantList ConversationTransfer::turns(const QString &sessionId) const
 QVariantMap ConversationTransfer::preview(int mode, const QString &sourceId, const QString &targetId, int first, int last)
 {
     if (m_copying) return {{"error", QStringLiteral("上一次会话附件仍在复制。")}};
+    // 桌面和 CLI 共用预览缓冲，每次重选或提交都使前一份命令确认失效。
+    setProperty("piniTransferPreview", QVariant{});
     m_pending = false;
     const auto *source = find(sourceId);
     m_create = mode == Fork || mode == Extract;
@@ -119,12 +121,15 @@ QVariantMap ConversationTransfer::preview(int mode, const QString &sourceId, con
             {"lastMessageId", source->messages[end - 1].id}, {"added", added}});
     }
     m_pending = added > 0;
-    return {{"added", added}, {"duplicates", skipped}, {"target", m_result.title}, {"ready", m_pending}};
+    return {{"added", added}, {"duplicates", skipped}, {"target", m_result.title},
+            {"targetId", m_result.id}, {"ready", m_pending}};
 }
 
 bool ConversationTransfer::commit()
 {
     if (!m_pending) return false;
+    // 桌面和 CLI 共用预览缓冲，每次重选或提交都使前一份命令确认失效。
+    setProperty("piniTransferPreview", QVariant{});
     m_pending = false;
     const auto start = m_target.messages.size();
     const auto &messages = std::as_const(m_result.messages);

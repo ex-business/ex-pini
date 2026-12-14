@@ -27,6 +27,32 @@ Item {
     TeamDirectory { id: teams; projects: hub.chat.projects }
     NavigationGuard { id: guard }
     function begin(files: bool) { if (!guard.blocked(jumpDialog)) { teams.reload(); hub.activateHost(); jumpDialog.begin(files) } }
+    function queryTargets(query: string): var {
+        teams.reload()
+        return jumpDialog.queryTargets(query)
+    }
+    // 命令行索引独立于用户正在输入的快速打开窗口。
+    QuickFileIndex { id: commandFiles }
+    property string commandRoot: ""
+    property string commandProject: ""
+    property string commandWorkspace: ""
+    property string scanId: ""
+    function queryFiles(p, start) {
+        if(chat.previewMode || !workspace.writableWorkspace || workspace.rootPath!==chat.workspacePath ||
+           p.project!==chat.currentProjectId || p.workspace!==chat.currentWorkspaceId)
+            return {failure:"当前工作区已变化。"}
+        if(start) {
+            commandRoot=workspace.rootPath
+            commandProject=p.project
+            commandWorkspace=p.workspace
+            scanId=Date.now().toString(36)+"-"+Math.random().toString(36).slice(2)
+            commandFiles.scan(commandRoot)
+            return {id:scanId,loading:commandFiles.loading}
+        }
+        if(scanId!==p.id || commandRoot!==workspace.rootPath || commandProject!==p.project ||
+           commandWorkspace!==p.workspace)return {failure:"文件索引已变化，请重新扫描。"}
+        return {items:commandFiles.matches(p.query,workspace.tabs),loading:commandFiles.loading,limited:commandFiles.limited}
+    }
     function showInbox() {
         if (guard.blocked(inbox)) return false
         notificationError = ""

@@ -24,10 +24,21 @@ Design.WorkbenchDialog {
         const kept = selected ? results.findIndex(row => row.file === selected) : -1
         list.currentIndex = kept >= 0 ? kept : results.length ? 0 : -1
     }
-    function refreshTargets() {
+    function collectTargets() {
         // 展示数据使用独立资源视图；快速跳转只提供正式项目，展示节点不是可打开的工作区。
-        targets = Targets.collect(chat.projects.rows.filter(row => !row.sample && !row.sampleGroup && row.kind !== ProjectNavigator.UnboundRow),chat.agent.workspaceActivity(true),terminalRows,terminalTabs).concat(Targets.collectTeams(teamData)).map(row => Object.assign({},row,{searchType:Design.UiText.get(row.type || "")}))
+        return Targets.collect(chat.projects.rows.filter(row => !row.sample && !row.sampleGroup && row.kind !== ProjectNavigator.UnboundRow),chat.agent.workspaceActivity(true),terminalRows,terminalTabs).concat(Targets.collectTeams(teamData)).map(row => Object.assign({},row,{searchType:Design.UiText.get(row.type || "")}))
+    }
+    function refreshTargets() {
+        targets=collectTargets()
         updateResults(false)
+    }
+    function queryTargets(query) {
+        // 与快速跳转使用同一套排序，审批凭据不作为搜索结果返回。
+        return Targets.filter(collectTargets(),query).map(row=>{
+            const item=Object.assign({},row)
+            delete item.token
+            return item
+        })
     }
     function begin(fileMode: bool) {
         files=fileMode
