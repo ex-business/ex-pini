@@ -11,9 +11,19 @@ ColumnLayout {
     property var record:({})
     signal configureRequested(string text)
     spacing:12
+    property bool refreshing: false
     function refresh(){
-        const next=router?router.overview(controller.currentSessionId):({})
-        if(JSON.stringify(record)!==JSON.stringify(next))record=next
+        // overview 会同步重载团队并通知变更，本次读取已经包含最新授权，避免递归查询。
+        if(refreshing) return
+        refreshing=true
+        const session=controller.currentSessionId
+        try {
+            const next=router?router.overview(session):({})
+            if(session===controller.currentSessionId && JSON.stringify(record)!==JSON.stringify(next))
+                record=next
+        } finally {
+            refreshing=false
+        }
     }
     Component.onCompleted:refresh()
     Connections {target:root.router;function onChanged(){update.restart()}}
