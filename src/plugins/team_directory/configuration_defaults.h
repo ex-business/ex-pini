@@ -10,9 +10,12 @@ inline QString model() { return QStringLiteral("gpt-6.3-astra"); }
 inline QString setupKey() { return QStringLiteral("local-team-setup"); }
 inline QString projectKey() { return QStringLiteral("local-project-planner"); }
 // 新需求确认后仍沿用原会话和项目，不能由模型指定目标团队。
+inline bool plannerKind(int kind) {
+    return kind == 2 || kind == 3 || kind == 4;
+}
 inline bool planner(const QVariantMap &identity) {
     const int kind = identity["kind"].toInt();
-    return identity["binding"] == projectKey() && (kind == 4 || kind == 3);
+    return identity["binding"] == projectKey() && plannerKind(kind);
 }
 inline QString plannerTeam(const QString &session) {
     return QUuid::createUuidV5(QUuid("{c7f1485b-5536-4d68-b7d4-fe049a8ef207}"),
@@ -43,7 +46,7 @@ inline bool validSetup(const QVariantMap &identity, const QJsonObject &data, con
                        const QVariantMap &settings, LocalAssignmentContext *ctx) {
     const auto owner = identity["owner"].toString();
     const bool project = planner(identity);
-    const auto expected = project ? (identity["kind"].toInt() == 4 ? owner : identity["originOwner"].toString())
+    const auto expected = project ? (identity["kind"].toInt() == 3 ? identity["originOwner"].toString() : owner)
                                   : ProjectCatalog::inboxId();
     if ((project ? expected.isEmpty() || expected == ProjectCatalog::inboxId()
                  : !isSetup(identity) || !unbound(data, owner)) ||

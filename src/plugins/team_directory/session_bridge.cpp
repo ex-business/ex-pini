@@ -196,7 +196,7 @@ QString ChatController::createTeamConversation(const QString &project, const QSt
     const auto config = initialExtensions.value("configuration-chat").toMap();
     const auto *target = m_projects.catalog.find(project);
     // 本机项目助手同样只用独立聊天目录，绝不继承项目工作区。
-    const bool planner = teams::configuration::planner(config) && config["kind"].toInt() == 4 &&
+    const bool planner = teams::configuration::planner(config) && config["kind"].toInt() != 3 &&
                          config["owner"] == project && target && target->kind() == ProjectKind::Normal &&
                          project != ProjectCatalog::inboxId();
     const bool setup = (planner || (teams::configuration::isSetup(config) && project == ProjectCatalog::inboxId()))

@@ -6,6 +6,9 @@
   "strings": {
     "描述你想完成的目标，或让我帮你组建团队、配置员工…": "Describe your goal, build a team or configure a team member…",
     "正在整理配置方案…": "Preparing configuration preview…",
+    "描述流程步骤，按 Enter 发送，确认后保存草稿…": "Describe the steps and press Enter. Review before saving the draft…",
+    "仅保存流程草稿，不发布、不启动执行。": "Only the draft will be saved. This will not publish or run the workflow.",
+    "配置触发器请先选择已授权的数字员工。": "Choose an authorized team member to configure triggers.",
     "中等推理": "Medium reasoning",
     "确认创建": "Confirm",
     "例如，组建官网团队，设计、开发、测试各一人…": "For example, a website team with a designer, developer and tester…",

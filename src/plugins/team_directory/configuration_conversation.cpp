@@ -195,11 +195,11 @@ TeamRuntime::configurationConversationContexts(int kind, const QString &owner,
   }
   // 未配置执行员工也可先讨论。已转成需求的助手只恢复原会话，不新建第二份。
   const auto *target = m_host.chat.projects()->catalog.find(project);
-  if ((kind == 4 || kind == 3) && writable() && target && target->kind() == ProjectKind::Normal &&
-      project != ProjectCatalog::inboxId() && (kind != 4 || owner == project)) {
+  if (configuration::plannerKind(kind) && writable() && target && target->kind() == ProjectKind::Normal &&
+      project != ProjectCatalog::inboxId() && (kind == 3 || owner == project)) {
     const auto id = configuration::projectKey();
     const auto existing = m_host.chat.configurationConversation(kind, owner, id);
-    if ((kind == 4 || !existing.isEmpty()) &&
+    if ((kind != 3 || !existing.isEmpty()) &&
         (existing.isEmpty() || m_host.chat.agent()->networkSessionIdentity(existing)["project"] == project)) {
       result.prepend(QVariantMap{{"binding", id}, {"project", project}, {"workspace", QString{}},
                                  {"model", configuration::model()}, {"label", configuration::model()},
@@ -229,10 +229,10 @@ QVariantMap TeamRuntime::openConfigurationConversation(int kind,
   QJsonObject summary;
   const auto binding = find(m_data, "bindings", id);
   auto session = m_host.chat.configurationConversation(kind, owner, id);
-  const bool planner = id == configuration::projectKey() && (kind == 4 || kind == 3);
+  const bool planner = id == configuration::projectKey() && configuration::plannerKind(kind);
   if (planner || (kind == 1 && id == configuration::setupKey())) {
     const auto data = QJsonObject::fromVariantMap(m_directory.data());
-    const auto project = !planner ? ProjectCatalog::inboxId() : kind == 4 ? owner :
+    const auto project = !planner ? ProjectCatalog::inboxId() : kind != 3 ? owner :
         m_host.chat.agent()->networkSessionIdentity(session)["project"].toString();
     const auto *target = m_host.chat.projects()->catalog.find(project);
     ctx.projectId = project;
@@ -244,7 +244,7 @@ QVariantMap TeamRuntime::openConfigurationConversation(int kind,
     if (session.isEmpty()) {
       const QVariantMap identity{{"kind", kind}, {"owner",owner}, {"binding",id}};
       session = m_host.chat.createTeamConversation(project, {},
-          (planner ? QStringLiteral("需求与计划 · ") + target->name : QStringLiteral("团队 · ") + find(data,"teams",owner)["name"].toString()).left(120),
+          (planner ? (kind == 2 ? QStringLiteral("流程 · ") : QStringLiteral("需求与计划 · ")) + target->name : QStringLiteral("团队 · ") + find(data,"teams",owner)["name"].toString()).left(120),
           &m_error, {{"configuration-chat", identity}});
       if (session.isEmpty()) return {{"error", m_error}};
     }
@@ -387,7 +387,8 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
     }
     summary["employees"] = employees;
     QJsonArray triggers;
-    if(const auto router=qobject_cast<orchestration::TriggerRouter *>(m_triggers)) {
+    // 本机设计会话不继承员工的触发器及授权，只有已绑定任职能修改触发规则。
+    if (const auto router = qobject_cast<orchestration::TriggerRouter *>(m_triggers); !setup && router) {
       for(const auto &v:QJsonObject::fromVariantMap(router->data())["triggers"].toArray()) {
         const auto t=v.toObject();
         if(t["project"]==ctx.projectId && t["binding"]==binding["id"])triggers.append(t);
@@ -472,7 +473,18 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
       "positions 字段 id,name,teamId,responsibility,skills；grades 字段 id,name,positionId,adapter,model,skills,state；"
       "members 字段 id,name,teamId,positionId,gradeId。已有团队使用 records.teams 中的 id。"
       "新增职级 state 用数字 0，未指定技能用空数组。不要调用工具或读取文件。");
-  if(kind==2)prompt+=QStringLiteral(
+  if (kind == 2 && setup) prompt += QStringLiteral(
+      "\n你只设计流程草稿。用户描述步骤时直接给可确认的图，不要求先建团队。不要调用工具或读取文件。"
+      "只输出一个 pini-config 块，payload.graph 包含 version 数字1、name、nodes、edges。"
+      "节点必须有 id、name、kind、employee、x、y、limit。kind 数字1员工、2条件、3并行、4循环、5人工审批、6结束。"
+      "员工未配置时 employee 使用空字符串，角色写入 name 和 prompt，不能虚构员工 ID。控制节点 employee 也用空字符串。"
+      "坐标非负，依次垂直排布，节点间隔至少140，limit 默认1。连线必须含 from、to、label，普通 label 为空字符串。"
+      "唯一入口，每个员工和审批节点只有一条出边，最后连接结束节点。"
+      "条件节点至少两路，一条 label 为 default，其余 label 为不同的 JSON 字符串，字段 field、op、value。"
+      "field 为前序 JSON 输出字段路径；op 数字1等于2不等于3大于等于4大于5小于等于6小于，后四种 value 必须为数字。"
+      "并行节点 2 至 16 路，join 指向所有支路都经过的汇合节点 ID。循环节点只有 body 和 done 两路，循环体必须回到循环节点。"
+      "仅确认保存草稿，不发布、不执行。若请求配置触发器，仅说明需切换到已授权员工，不生成触发器。");
+  if (kind == 2 && !setup) prompt+=QStringLiteral(
       "\n配置启动方式、来源或路由时，不生成 pini-config；改为唯一一个 pini-trigger 围栏块。员工委派kind=6的connection必须是已授权的来源任职ID，不凭昵称推断。"
       "JSON 为 {\"schema\":1,\"id\":\"现有触发ID；新建留空\",\"revision\":当前触发修订或新建0,\"payload\":{"
       "\"name\":\"名称\",\"kind\":1,\"state\":0,\"connection\":\"已授权来源标识\",\"routeMode\":2,"

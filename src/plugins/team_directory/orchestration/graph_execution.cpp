@@ -40,7 +40,7 @@ bool ruleObject(const QString &text, QJsonObject *out) {
   return true;
 }
 } // namespace
-QStringList validateExecutionGraph(const QJsonObject &graph) {
+static QStringList validateGraph(const QJsonObject &graph, bool draft) {
   QStringList errors;
   const auto nodes = graph["nodes"].toArray(), edges = graph["edges"].toArray();
   if (graph["version"] != 1 || !graph["nodes"].isArray() ||
@@ -57,7 +57,7 @@ QStringList validateExecutionGraph(const QJsonObject &graph) {
         !bounded(n["name"], 120) || !integer(n["kind"], 1, 6) ||
         !integer(n["limit"], 1, 100))
       errors << QStringLiteral("节点标识、名称、类型或循环上限无效。");
-    if (n["kind"] == 1 && !uuid(n["employee"]))
+    if (n["kind"] == 1 && !(draft && n["employee"] == "") && !uuid(n["employee"]))
       errors << n["name"].toString() + QStringLiteral("：需要配置数字员工。");
     if (n.contains("prompt") && !bounded(n["prompt"], 4096, true))
       errors << QStringLiteral("节点任务说明超过4096字符。");
@@ -245,6 +245,14 @@ QStringList validateExecutionGraph(const QJsonObject &graph) {
   errors.removeDuplicates();
   return errors;
 }
+// 讨论阶段仅允许暂缺任职，拓扑检查不放宽；发布、执行和恢复始终使用严格入口。
+QStringList validateDraftGraph(const QJsonObject &graph) {
+  return validateGraph(graph, true);
+}
+QStringList validateExecutionGraph(const QJsonObject &graph) {
+  return validateGraph(graph, false);
+}
+
 QJsonObject graphOutput(const QString &result, QString *error) {
   auto bytes = result.trimmed();
   if (bytes.startsWith("```json\n") && bytes.endsWith("```"))

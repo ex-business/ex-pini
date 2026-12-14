@@ -27,6 +27,7 @@ enum class GraphTokenState : int {
   Complete = 3,
   Fork = 4
 };
+QStringList validateDraftGraph(const QJsonObject &graph);
 QStringList validateExecutionGraph(const QJsonObject &graph);
 bool validGraphRuns(const QJsonObject &root);
 // 分支仅比较前序结构化产出，不执行表达式、脚本或 Shell。

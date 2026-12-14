@@ -15,6 +15,8 @@ Pane {
     property var pending: null
     readonly property bool applied: preview.state === 1
     readonly property bool triggerReceipt: applied && preview.kind === 6
+    readonly property bool initialFlow: preview.draftOnly === true && preview.revision === 0
+    readonly property bool hidePrevious: triggerReceipt || initialFlow
     readonly property bool compact: availableWidth < 560
     readonly property string previousTitle: Design.UiText.get(applied ? "变更前" : "当前值")
     readonly property string proposedTitle: Design.UiText.get(triggerReceipt ? "生效值" : applied ? "变更后" : "拟修改值")
@@ -26,6 +28,9 @@ Pane {
     readonly property var allRows: preview.rows || []
     readonly property var mainRows: {
         if (preview.kind !== 2) return allRows
+        // 首次设计优先展示每个节点的名称、类型及实际分配，完整差异保留所有属性和连接。
+        if (initialFlow) return allRows.filter(row => row.field === "流程名称" ||
+            row.field.endsWith(" · kind") || (row.field.endsWith(" · employee") && row.after && row.after !== "—"))
         const rows = allRows.filter(row => !["x", "y"].includes(row.field.split(" · ").pop()))
         return rows.length ? rows : allRows
     }
@@ -162,18 +167,19 @@ Pane {
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
         GridLayout {
             Layout.fillWidth: true
-            columns: root.compact ? 1 : root.triggerReceipt ? 2 : 3
+            columns: root.compact ? 1 : root.hidePrevious ? 2 : 3
             columnSpacing: 16
             rowSpacing: 6
             FieldCell {
-                text: root.fieldTitle(entry.modelData.field)
+                text: root.initialFlow && !root.expanded && entry.modelData.field.endsWith(" · kind")
+                      ? entry.modelData.field.slice(0, -7) : root.fieldTitle(entry.modelData.field)
                 font.weight: Font.Medium
                 color: Design.Theme.text
             }
             ValueCell {
                 id: previous
                 // 触发器通过当前配置识别已应用状态，没有原值快照。
-                visible: !root.triggerReceipt
+                visible: !root.hidePrevious
                 caption: root.previousTitle
                 proposed: false
                 value: root.displayedValue(entry.modelData, "before")
@@ -214,7 +220,7 @@ Pane {
             Layout.fillWidth: true
             spacing: 16
             FieldCell { text: Design.UiText.get("字段") }
-            FieldCell { visible: !root.triggerReceipt; Layout.fillWidth: true; Layout.preferredWidth: 1; text: root.previousTitle }
+            FieldCell { visible: !root.hidePrevious; Layout.fillWidth: true; Layout.preferredWidth: 1; text: root.previousTitle }
             FieldCell { Layout.fillWidth: true; Layout.preferredWidth: 1; text: root.proposedTitle }
         }
         Repeater {
@@ -235,13 +241,13 @@ Pane {
             text: Design.UiText.get(root.expanded ? "收起差异" : "展开完整差异")
             onClicked: root.expanded = !root.expanded
         }
-        Label {visible:root.preview.state===0;Layout.fillWidth:true;text:Design.UiText.get(root.preview.kind===6?"新触发器先保存草稿；启用需另行确认，原运行继续使用固定规则。":root.preview.kind===5?"仅保存明确范围的员工技能与记忆；不扩大权限，不修改已有任务。":root.preview.kind===2?"确认后保存为新流程版本；正在执行的批次继续使用原版本。":root.preview.kind>=3?"确认后保存需求草稿；保留当前会话，不自动启动任务。":"仅调整当前团队，不扩大项目权限；模型变更后需在任职配置中重新绑定，原回合不切换。");wrapMode:Text.Wrap;font.pixelSize:12;color:Design.Theme.secondary}
+        Label {visible:root.preview.state===0;Layout.fillWidth:true;text:Design.UiText.get(root.preview.kind===6?"新触发器先保存草稿；启用需另行确认，原运行继续使用固定规则。":root.preview.kind===5?"仅保存明确范围的员工技能与记忆；不扩大权限，不修改已有任务。":root.preview.draftOnly?"仅保存流程草稿，不发布、不启动执行。":root.preview.kind===2?"确认后保存为新流程版本；正在执行的批次继续使用原版本。":root.preview.kind>=3?"确认后保存需求草稿；保留当前会话，不自动启动任务。":"仅调整当前团队，不扩大项目权限；模型变更后需在任职配置中重新绑定，原回合不切换。");wrapMode:Text.Wrap;font.pixelSize:12;color:Design.Theme.secondary}
         Label {visible:!!root.preview.error;Layout.fillWidth:true;text:Design.UiText.error(root.preview.error || "");textFormat:Text.PlainText;wrapMode:Text.Wrap;font.pixelSize:13;color:Design.Theme.warning}
         RowLayout {
             Layout.fillWidth:true
             Design.DialogAction {
                 visible:root.preview.state===0;primary:true
-                text:Design.UiText.get(root.preview.reconcile===1?"核对并完成":root.preview.kind===4?"确认并创建需求":root.preview.kind===2?"确认并保存新版本":"确认并应用方案")
+                text:Design.UiText.get(root.preview.reconcile===1?"核对并完成":root.preview.kind===4?"确认并创建需求":root.preview.draftOnly?"保存流程草稿":root.preview.kind===2?"确认并保存新版本":"确认并应用方案")
                 onClicked: root.requestConfirmation()
             }
             Design.DialogAction {visible:root.preview.state===2;quiet:true;text:Design.UiText.get("重新检查方案");onClicked:root.refresh()}

@@ -1,4 +1,5 @@
 #include "configuration_defaults.h"
+#include "orchestration/graph_execution.h"
 #include "configuration_proposal_store.h"
 #include "employee_configuration_store.h"
 #include "runtime_helpers.h"
@@ -222,6 +223,9 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
       {"payload", payload},  {"scope", summary["name"]},
       {"before", current},   {"state", int(proposal::State::Pending)},
       {"rows", QJsonArray{}}};
+  // 保存方式由会话身份固定，不能由模型选择发布，历史回执沿用原方式。
+  const bool flowDraft = kind == 2 && configuration::planner(identity);
+  if (flowDraft) plan["draftOnly"] = true;
   if (!receipt.isEmpty()) {
     plan["receipt"] = receipt;
     plan["name"] = receipt["name"];
@@ -317,7 +321,8 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
       return {};
     }
     const auto graph = payload["graph"].toObject();
-    const auto issues = validateWorkflowGraph(graph.toVariantMap());
+    const auto issues = flowDraft ? orchestration::validateDraftGraph(graph)
+                                  : validateWorkflowGraph(graph.toVariantMap());
     if (!issues.isEmpty()) {
       *error = issues.join('\n');
       return {};
@@ -325,7 +330,7 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
     // 员工节点只可引用本项目当前可用任职；发布并不启动执行或扩大任何授权。
     for (const auto &v : graph["nodes"].toArray()) {
       const auto n = v.toObject();
-      if (n["kind"] != 1)
+      if (n["kind"] != 1 || (flowDraft && n["employee"] == ""))
         continue;
       bool available = false;
       for (const auto &b : m_data["bindings"].toArray()) {
@@ -345,10 +350,12 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
     after = current;
     after["graph"] = graph;
     auto versions = current["versions"].toArray();
-    versions.append(QJsonObject{{"revision", versions.size() + 1},
-                                {"state", int(proposal::State::Applied)},
-                                {"createdAt", now()},
-                                {"graph", graph}});
+    // 本机助手只更新可编辑草稿，保留所有已发布版本。员工路径仍按原规则发布。
+    if (!flowDraft)
+      versions.append(QJsonObject{{"revision", versions.size() + 1},
+                                  {"state", int(proposal::State::Applied)},
+                                  {"createdAt", now()},
+                                  {"graph", graph}});
     after["versions"] = versions;
     after["revision"] = revision + 1;
     if (!validStoredWorkflowGraph(after)) {
@@ -366,6 +373,12 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
     // 同一份草稿重启后仍按相同的节点与字段顺序展示，方便逐项复核。
     auto orderedIds = nodeIds.values();
     orderedIds.sort();
+    // 首份草稿按图中节点顺序预览，避免按随机标识排序打乱步骤。
+    if (flowDraft && revision == 0) {
+      orderedIds.clear();
+      for (const auto &node : graph["nodes"].toArray())
+        orderedIds.append(node.toObject()["id"].toString());
+    }
     for (const auto &id : orderedIds) {
       const auto before = find(oldGraph, "nodes", id),
                  next = find(graph, "nodes", id);
@@ -491,6 +504,7 @@ QVariantMap TeamRuntime::previewConfigurationProposal(const QString &session,
                              {"error", error}};
   QVariantMap out{{"state", plan["state"].toInt()},
                   {"scope", plan["scope"].toString()},
+                  {"draftOnly", plan["draftOnly"].toBool()},
                   // 版本取自消息快照，避免把后续编辑显示成本次应用的结果。
                   {"revision", plan["revision"].toInt()},
                   {"name", plan["name"].toString()},

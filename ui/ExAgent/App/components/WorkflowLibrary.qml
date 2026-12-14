@@ -199,6 +199,8 @@ Control {
             contextContent: Design.WorkflowConversationContext {
                 anchors.fill:parent
                 controller:root.controller;record:root.graphRecord;designEnabled:!!root.projectId
+                // 触发器属于实际任职，不把其他会话的配置追加到本机助手。
+                triggerEnabled: root.hasConversation && !flowChat.setup && flowChat.inputReady
                 onDesignRequested:root.openOverview()
                 onCloseRequested:conversationLayout.closeContext()
             }
