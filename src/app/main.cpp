@@ -9,6 +9,7 @@
 #include "application/chat/chat_controller.h"
 #include "plugins/computer_use/computer_cli.h"
 #include "plugins/workbench_control/control_host.h"
+#include "plugins/workbench_control/desktop_commands.h"
 #include "plugins/workbench_control/control_cli.h"
 #include "infrastructure/storage/history_migration.h"
 #include <QStandardPaths>
@@ -134,6 +135,8 @@ int main(int argc, char *argv[])
     }, Qt::QueuedConnection);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &controller, &exagent::ChatController::flush);
     engine.loadFromModule("ExAgent.App", "Main");
+    if (control.ready() && !engine.rootObjects().isEmpty())
+        exagent::control::registerDesktop(control, engine.rootObjects().first());
 if (!engine.rootObjects().isEmpty()) {
         if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first())) {
             if (auto *motion = engine.singletonInstance<QObject *>("ExAgent.App", "InteractionMotion"))

@@ -5,11 +5,30 @@ import QtQuick.Layouts
 import ExAgent.App as Design
 import ExAgent.Chat
 import QtQuick.Dialogs
+import "components/DesktopCommands.js" as DesktopCommands
+import "components/WorkspaceCommands.js" as WorkspaceCommands
 import "components/ConversationTaskNavigation.js" as TaskNavigation
 
 Design.WorkbenchWindow {
     id: window
     required property ChatController controller
+    // 命令与按钮复用同一控制器、草稿、工作区和页面守卫。
+    readonly property WorkspaceController commandWorkspace: workspaceController
+    readonly property var desktopHandlers: Object.assign({},
+        DesktopCommands.create(window, controller, settingsPage, navigation, consoleWindow, dock, projectWorkbench,
+                               AppearanceRegistry, ChatConfiguration, EditorDisplayPreferences),
+        WorkspaceCommands.create(controller, workspaceController, filePanel))
+    readonly property string desktopCommandCatalog: JSON.stringify(desktopHandlers)
+    function desktopCommand(name: string, payload: string): string {
+        if (!Object.prototype.hasOwnProperty.call(desktopHandlers, name))
+            return JSON.stringify({failure:"此桌面命令不可用。"})
+        try {
+            return JSON.stringify(desktopHandlers[name].call(JSON.parse(payload)))
+        } catch (err) {
+            console.warn("桌面命令执行异常", name)
+            return JSON.stringify({failure:"桌面命令结果待核对，请勿自动重放。"})
+        }
+    }
     readonly property bool disclosureMotionSuppressed: Design.InteractionMotion.suppressed
     readonly property int activeDisclosureMotions: Design.InteractionMotion.activeCount
     width: 1440

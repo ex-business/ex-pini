@@ -60,6 +60,8 @@ public:
     Q_INVOKABLE void bindReadOnlyFolder(const QString &path);
     Q_INVOKABLE void bindFolder(const QString &path, bool preview);
     Q_INVOKABLE void refresh();
+    // 命令入口复用文件树的路径边界，已打开的文件也要检查是否仍存在。
+    Q_INVOKABLE bool availableFile(const QString &relative) const { return !regularWorkspaceFile(relative).isEmpty(); }
     Q_INVOKABLE void previewWorkspaceFile(const QString &relative);
     Q_INVOKABLE void pinTab(int index);
     Q_INVOKABLE void openWorkspaceFile(const QString &relative);

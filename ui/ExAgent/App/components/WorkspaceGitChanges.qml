@@ -7,6 +7,7 @@ import ExAgent.App as Design
 
 FocusScope {
     id: root
+    readonly property alias cliModel: git
     required property ChatController chat
     property bool writable: false
     required property string folder

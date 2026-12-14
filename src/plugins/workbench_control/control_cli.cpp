@@ -99,7 +99,9 @@ int runCli(QStringList args, bool standard)
     int result = 2;
     QString hello, request;
     QObject::connect(socket, &QLocalSocket::connected, &loop, [&] {
-        hello = channel.request("control.hello", {{"version", 1}, {"token", descriptor["token"]}});
+        QJsonObject auth{{"version", 1}, {"token", descriptor["token"]}};
+        if (standard) auth["schemaVersion"] = 1;
+        hello = channel.request("control.hello", auth);
         if (hello.isEmpty()) loop.quit();
     });
     QObject::connect(&channel, &ipc::RpcChannel::responseReceived, &loop, [&](const QString &id, const QJsonValue &value) {

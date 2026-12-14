@@ -1,4 +1,5 @@
 #include "control_host.h"
+#include "legacy_contracts.h"
 #include "plugins/builtin/host_plugins.h"
 #include "automation_service.h"
 #include "infrastructure/ipc/rpc_channel.h"
@@ -30,7 +31,11 @@ Host::Host(ChatController &controller, QObject *parent) : QObject(parent), chat(
         QJsonObject schemas;
         for (const auto &method : methods) {
             auto fields = m_methods.value(method).fields.values(); fields.sort();
-            schemas.insert(method, QJsonObject{{"fields", QJsonArray::fromStringList(fields)}});
+            auto spec = m_specs.value(method);
+            if (spec.isEmpty()) spec = legacySpec(method, m_methods.value(method).fields);
+            spec["typed"] = !spec.isEmpty();
+            spec["fields"] = QJsonArray::fromStringList(fields);
+            schemas.insert(method, spec);
         }
         return QJsonObject{{"version", 1}, {"methods", QJsonArray::fromStringList(methods)}, {"schemas", schemas}};
     });
@@ -56,11 +61,12 @@ Host::Host(ChatController &controller, QObject *parent) : QObject(parent), chat(
         auto fields = it->fields.values();
         fields.sort();
         auto spec = m_specs.value(name);
+        if (spec.isEmpty()) spec = legacySpec(name, it->fields);
         spec["method"] = name;
         spec["fields"] = QJsonArray::fromStringList(fields);
-        spec["typed"] = m_specs.contains(name);
+        spec["typed"] = spec.contains("inputSchema");
         // 老插件只声明字段白名单，保留未知类型，不猜测必填项。
-        if (!m_specs.contains(name)) {
+        if (!spec["typed"].toBool()) {
             QJsonObject properties;
             for (const auto &field : fields) properties[field] = QJsonObject{};
             spec["inputSchema"] = QJsonObject{{"type","object"},{"properties",properties},{"additionalProperties",false}};
@@ -81,17 +87,22 @@ Host::Host(ChatController &controller, QObject *parent) : QObject(parent), chat(
             });
             QTimer::singleShot(30000, channel, [channel] { channel->abort(QStringLiteral("桌面控制连接已到期。")); });
             connect(channel, &ipc::RpcChannel::requestReceived, this,
-                [this, channel, authenticated](const QString &id, const QString &method, const QJsonObject &params) {
+                [this, channel, authenticated, strict = false](const QString &id, const QString &method, const QJsonObject &params) mutable {
                     if (!*authenticated) {
                         if (method != "control.hello" || params["version"].toDouble(-1) != 1
                             || params["token"].toString() != m_token) {
                             channel->abort(QStringLiteral("桌面控制认证失败。")); return;
                         }
+                        strict = params["schemaVersion"] == 1;
                         *authenticated = true;
                         channel->respond(id, QJsonObject{{"version", 1}});
                         return;
                     }
                     QString error;
+                    if (strict && !m_specs.contains(method) && m_methods.contains(method)) {
+                        error = checkLegacy(legacySpec(method, m_methods.value(method).fields), params);
+                        if (!error.isEmpty()) { channel->reject(id, -32602, error); return; }
+                    }
                     int code = -32000;
                     const auto result = invoke(method, params, &error, &code);
                     if (error.isEmpty()) channel->respond(id, result);

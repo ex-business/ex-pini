@@ -9,6 +9,14 @@ import ExAgent.App as Design
 
 Rectangle {
     id: root
+    function openChanges() { gitDialog.open(); return {requested:true} }
+    function readChanges() {
+        if (!gitDialog.visible || changes.cliModel.folder !== changes.gitFolder)
+            return {failure:"请先打开工作区变更。"}
+        const model = changes.cliModel
+        return {branch:model.branch,scope:model.scope,selection:model.selection,
+                entries:model.entries.slice(0,100),message:model.message}
+    }
     required property WorkspaceController workspace
     required property ChatController controller
     // 未绑定目录时只保留引导，避免展示不可用的文件操作。
