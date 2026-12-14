@@ -42,7 +42,21 @@ ColumnLayout {
         sessionId = ""
         attemptedInitialContext = ""
     }
-    readonly property bool choosing: showPeople && !sessionId && contexts.length > 0
+    readonly property bool setup: contexts.length === 1 && contexts[0].setup === 1
+    readonly property bool choosing: showPeople && !sessionId && contexts.length > 0 && !setup
+    function sendSetup() {
+        if (!setup || !visible || !controller.projects.writable || !start.draft.trim()) return
+        const key = identityKey
+        const text = start.draft
+        // 点击发送才创建首个模型会话。并发恢复到有历史或已有草稿的会话时只允许手动合入。
+        choosePerson(contexts[0].binding)
+        if (!visible || identityKey !== key || !setup || !sessionId || controller.currentSessionId !== sessionId ||
+                controller.draft || controller.messages.totalCount || !inputReady || !controller.agent.account) return
+        controller.draft = text
+        if (controller.draft !== text) return
+        start.save(key, "")
+        composer.send()
+    }
     readonly property var selectedContext: contexts.find(c => c.binding === bindingId)
     // 只允许显式选中的任职开始新会话，项目浏览和权限轮询都不得创建空会话。
     function choosePerson(binding) {
@@ -155,7 +169,7 @@ ColumnLayout {
         // 已创建身份但模型配置失败也停止自动重试，保留按钮供用户明确重试。
         if (openOnContextSelection && attemptedInitialContext === initialKey && failure) return
         // 只尝试一次创建：轮询授权不能反复重试失败，也不能触发任何模型执行。
-        if (!existing && !requireExplicitStart && openOnContextSelection && visible && bindingId
+        if (!existing && !setup && !requireExplicitStart && openOnContextSelection && visible && bindingId
                 && contexts.find(c => c.binding === bindingId)?.ready === 1
                 && controller.projects.writable && attemptedInitialContext !== initialKey) {
             attemptedInitialContext = initialKey
@@ -214,7 +228,7 @@ ColumnLayout {
     }
     Component.onCompleted: if (visible) refresh()
     RowLayout {
-        visible:!root.inlineChooser && !root.choosing && (root.contexts.length>1 || !root.sessionId) && (!root.showPeople || root.contexts.length>0)
+        visible:!root.setup && !root.inlineChooser && !root.choosing && (root.contexts.length>1 || !root.sessionId) && (!root.showPeople || root.contexts.length>0)
         Layout.fillWidth: true
         Item {visible:root.compactContextSelection && !!root.sessionId;Layout.fillWidth:true}
         Design.DialogSelect {
@@ -283,8 +297,10 @@ ColumnLayout {
         writable: root.controller.projects.writable
         title: root.emptyConversationTitle || root.heading
         hint: root.composerHint || Design.UiText.get("描述你想完成的目标…")
-        action: root.choosing ? "" : Design.UiText.get("配置项目团队")
-        onRequested: root.teamRequested()
+        note: root.setup ? root.contexts[0].model + " · " + Design.UiText.get("中等推理") : Design.UiText.get("临时草稿仅在本窗口保留，暂未发送。")
+        action: root.setup ? Design.UiText.get("发送") : root.choosing ? "" : Design.UiText.get("配置项目团队")
+        sendMode: root.setup
+        onRequested: root.setup ? root.sendSetup() : root.teamRequested()
     }
     Design.ConversationEntryList {
         visible: root.choosing
@@ -364,6 +380,13 @@ ColumnLayout {
         color: Design.Theme.secondary
         font.pixelSize: 12
         wrapMode: Text.Wrap
+    }
+    Label {
+        visible: root.setup && !!root.sessionId && root.controller.currentSessionId === root.sessionId
+        Layout.alignment: Qt.AlignHCenter
+        text: root.setup ? root.contexts[0].model + " · " + Design.UiText.get("中等推理") : ""
+        font.pixelSize: 12
+        color: Design.Theme.secondary
     }
     Design.Composer {
         id: composer

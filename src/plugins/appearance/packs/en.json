@@ -4,6 +4,7 @@
   "id": "en",
   "name": "English",
   "strings": {
+    "中等推理": "Medium reasoning",
     "确认创建": "Confirm",
     "例如，组建官网团队，设计、开发、测试各一人…": "For example, a website team with a designer, developer and tester…",
     "创建团队": "Create team",

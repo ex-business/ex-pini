@@ -12,6 +12,7 @@ ColumnLayout {
     required property string action
     required property string scope
     property string note: Design.UiText.get("临时草稿仅在本窗口保留，暂未发送。")
+    property bool sendMode: false
     property bool namingEnabled: false
     property bool naming: false
     signal named(string name)
@@ -72,6 +73,13 @@ ColumnLayout {
                         function onDraftChanged() { editor.reload() }
                     }
                     onTextChanged: if (loaded && loaded === root.scope) root.save(loaded, text)
+                    Keys.onPressed: event => {
+                        if (!root.sendMode || !root.writable || inputMethodComposing ||
+                            event.modifiers !== Qt.NoModifier ||
+                            (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter)) return
+                        event.accepted = true
+                        if (!event.isAutoRepeat && root.draft.trim()) root.requested()
+                    }
                     readOnly: !root.writable
                     placeholderText: root.hint
                     Accessible.name: root.hint
@@ -126,7 +134,7 @@ ColumnLayout {
                 Design.DialogAction {
                     visible: !!root.action
                     primary: true
-                    enabled: root.writable && (!root.naming || !!nameInput.text.trim())
+                    enabled: root.writable && (!root.sendMode || !!root.draft.trim()) && (!root.naming || !!nameInput.text.trim())
                     Layout.maximumWidth: Math.max(90,root.width * 0.48)
                     text: root.naming ? Design.UiText.get("确认创建") : root.action
                     onClicked: {

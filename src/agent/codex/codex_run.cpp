@@ -271,7 +271,11 @@ void Run::result(const QString &method, const QJsonObject &value)
         for (const auto &image : m_spec["images"].toArray())
             input.append(QJsonObject { { "type", "localImage" }, { "path", image } });
         input.append(QJsonObject { { "type", "text" }, { "text", m_spec["prompt"] } });
-        request("turn/start", { { "threadId", m_thread }, { "input", input } });
+        QJsonObject turnOptions{{"threadId", m_thread}, {"input", input}};
+        // 配置会话显式指定中等推理，避免继承个人全局的低强度设置。
+        if (m_spec["configurationEffort"] == "medium")
+            turnOptions.insert("effort", "medium");
+        request("turn/start", turnOptions);
     } else if (method == "turn/start") {
         const auto id = value["turn"].toObject()["id"].toString();
         if (id.isEmpty() || (!m_turn.isEmpty() && id != m_turn)) {

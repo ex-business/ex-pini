@@ -519,6 +519,12 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
     const auto run = newId();
     QJsonObject spec { { "conversationId", s->id }, { "runId", run }, { "prompt", effectivePrompt }, { "cwd", directory },
         { "terminalPolicy",runConfig.value("terminalPolicy",0).toInt() }, { "model", runConfig.value("model").toString() }, { "write", runConfig.value("write").toBool() }, { "fullAccess", runConfig.value("fullAccess").toBool() }, { "account", runConfig.value("account").toInt() } };
+    // 配置助手逐回合指定推理强度，不改全局 Codex 设置或员工任务。
+    const auto configChat = sessionExtension(session, "configuration-chat");
+    if (!configChat.isEmpty() && runConfig.value("account").toInt() <= 2) {
+        spec.insert("configurationEffort", "medium");
+        spec.insert("teamMode", 1);
+    }
     if(!m_teamDispatches.value(session).isEmpty())spec.insert("teamMode",1);
     if (runConfig.value("boundAccount").toInt() == runConfig.value("account").toInt() && runConfig.value("boundCwd").toString() == directory)
         spec.insert("threadId", runConfig.value("threadId").toString());

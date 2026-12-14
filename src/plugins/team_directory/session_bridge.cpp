@@ -1,3 +1,4 @@
+#include "configuration_defaults.h"
 #include "agent/cli/session_binding.h"
 #include "application/chat/chat_controller.h"
 #include <QCryptographicHash>
@@ -191,7 +192,11 @@ QString ChatController::createTeamConversation(const QString &project, const QSt
     if (error)
         error->clear();
     const auto *binding = m_projects.catalog.workspace(project, workspace);
-    if (!m_storageWritable || !binding || binding->state != WorkspaceState::Active ||
+    // 仅本机建队会话允许使用未归档的独立空目录，项目和员工会话仍须活动工作区。
+    const auto config = initialExtensions.value("configuration-chat").toMap();
+    const bool setup = teams::configuration::isSetup(config) && project == ProjectCatalog::inboxId()
+                       && workspace.isEmpty() && initialExtensions.size() == 1;
+    if (!m_storageWritable || (!setup && (!binding || binding->state != WorkspaceState::Active)) ||
         title.trimmed().isEmpty() || title.size() > 120) {
         if (error)
             *error = QStringLiteral("团队会话需要可写的活动项目工作区。");

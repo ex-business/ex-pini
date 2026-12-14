@@ -1,3 +1,4 @@
+#include "configuration_defaults.h"
 #include "runtime_helpers.h"
 #include "team_runtime.h"
 #include "orchestration/trigger_router.h"
@@ -38,7 +39,7 @@ bool TeamRuntime::configurationOwner(int kind, const QString &owner,
                                      bool full) const {
   const auto definitions = QJsonObject::fromVariantMap(m_directory.data());
   const auto *project = m_host.chat.projects()->catalog.find(ctx.projectId);
-  if (!project || project->id == ProjectCatalog::inboxId()) {
+  if (!project || (project->id == ProjectCatalog::inboxId() && !(kind == 1 && ctx.capability == configuration::setupKey()))) {
     *error = QStringLiteral("主会话需要有效项目上下文。");
     return false;
   }
@@ -83,7 +84,7 @@ bool TeamRuntime::configurationOwner(int kind, const QString &owner,
               m_host.chat.agent()->accountProfiles()))
         for (const auto &v : profiles->rows()) {
           const auto p = v.toMap();
-          if (p["enabled"].toInt() != 1 || p["model"].toString().isEmpty())
+          if (p["enabled"].toInt() != 1 || configuration::profileModel(p).isEmpty())
             continue;
           const int k = p["kind"].toInt();
           const auto adapter = k == 1 || k == 2 ? QStringLiteral("codex")
@@ -92,7 +93,7 @@ bool TeamRuntime::configurationOwner(int kind, const QString &owner,
                                         : QString{};
           if (!adapter.isEmpty())
             models.append(QJsonObject{{"adapter", adapter},
-                                      {"model", p["model"].toString()}});
+                                      {"model", configuration::profileModel(p)}});
         }
       *summary = {{"name", team["name"]},
                   {"revision", definitions["revision"]},
@@ -180,7 +181,10 @@ TeamRuntime::configurationConversationContexts(int kind, const QString &owner,
         {"label", p->name + QStringLiteral(" / ") +
                       (w ? QFileInfo(w->path).fileName() : ctx.workspaceId) +
                       QStringLiteral(" · ") + member["name"].toString()},
-        {"model", ctx.execution.model.modelId},
+        {"model", session.isEmpty()
+                      ? (ctx.execution.model.adapter == "codex" ? configuration::model()
+                                                                : ctx.execution.model.modelId)
+                      : m_host.chat.agent()->teamSessionSettings(session)["model"].toString()},
         {"skillCount", ctx.execution.skills.size()},
         {"ready", bindingReady ? 1 : 0},
         // 仅为已经通过读取授权的同项目、同工作区会话标记恢复偏好，不能由此授予访问权。
@@ -188,6 +192,15 @@ TeamRuntime::configurationConversationContexts(int kind, const QString &owner,
         {"lastSelected", !session.isEmpty() && session == catalog.selectedSession &&
                              ctx.projectId == catalog.selectedProject && ctx.workspaceId == catalog.selectedWorkspace},
         {"session", session}});
+  }
+  // 尚未关联任何项目的本机团队可以先讨论组建方案，不借用其他员工的任职。
+  if (kind == 1 && project.isEmpty() && result.isEmpty() && writable() &&
+      configuration::unbound(definitions, owner)) {
+    const auto id = configuration::setupKey();
+    const auto existing = m_host.chat.configurationConversation(kind, owner, id);
+    result.append(QVariantMap{{"binding", id}, {"model", configuration::model()},
+                              {"label", configuration::model()}, {"employeeName", configuration::model()},
+                              {"setup", 1}, {"ready", 1}, {"session", existing}});
   }
   return result;
 }
@@ -202,6 +215,28 @@ QVariantMap TeamRuntime::openConfigurationConversation(int kind,
   QJsonObject summary;
   const auto binding = find(m_data, "bindings", id);
   auto session = m_host.chat.configurationConversation(kind, owner, id);
+  if (kind == 1 && id == configuration::setupKey()) {
+    const auto data = QJsonObject::fromVariantMap(m_directory.data());
+    if (!writable() || !m_directory.error().isEmpty() || !configuration::unbound(data, owner))
+      return {{"error", QStringLiteral("当前主会话上下文不可用。")}};
+    const auto project = ProjectCatalog::inboxId();
+    if (session.isEmpty()) {
+      const QVariantMap identity{{"kind", kind}, {"owner",owner}, {"binding",id}};
+      session = m_host.chat.createTeamConversation(project, {},
+          (QStringLiteral("团队 · ") + find(data,"teams",owner)["name"].toString()).left(120),
+          &m_error, {{"configuration-chat", identity}});
+      if (session.isEmpty()) return {{"error", m_error}};
+    }
+    auto *agent = m_host.chat.agent();
+    if (agent->teamSessionSettings(session)["model"].toString().isEmpty() &&
+        !agent->configureTeamConversation(session, "codex", configuration::model(), "system", false, false, &m_error))
+      return {{"error", m_error}};
+    if (!configuration::validSetup(agent->sessionExtension(session, "configuration-chat"),
+          data, agent->networkSessionIdentity(session), agent->teamSessionSettings(session), &ctx))
+      return {{"error", QStringLiteral("主会话的模型或只读权限已变化，已阻止输入。")}};
+    m_host.chat.selectSession(session);
+    return {{"session",session},{"project",project},{"workspace",QString{}}};
+  }
   const bool bindingReady = validateBinding(binding, &ctx, &m_error);
   if (!bindingReady && !session.isEmpty()) {
     m_error.clear();
@@ -228,18 +263,21 @@ QVariantMap TeamRuntime::openConfigurationConversation(int kind,
         (prefix + QStringLiteral(" · ") + summary["name"].toString()).left(120),
         &m_error,
         {{"configuration-chat",
-          QVariantMap{{"kind", kind}, {"owner", owner}, {"binding", id}}}});
+          QVariantMap{{"kind", kind}, {"owner", owner}, {"binding", id},
+                      {"configurationModel", ctx.execution.model.adapter == "codex" ? configuration::model() : ctx.execution.model.modelId}}}});
     // 身份和会话已原子落盘；模型配置失败后重试复用同一条记录。
     if (session.isEmpty())
       return {{"error", m_error}};
   }
+  // 新会话冻结默认模型；历史会话仍按原任职模型校验，保留线程与账号归属。
+  const auto frozen = m_host.chat.agent()->sessionExtension(session, "configuration-chat");
   if (bindingReady &&
       m_host.chat.agent()
           ->teamSessionSettings(session)["model"]
           .toString()
           .isEmpty() &&
       !m_host.chat.agent()->configureTeamConversation(
-          session, ctx.execution.model.adapter, ctx.execution.model.modelId,
+          session, ctx.execution.model.adapter, configuration::expectedModel(frozen, ctx),
           settings["profile"].toString(), false, false, &m_error))
     return {{"error", m_error}};
   const auto conversationLocation=m_host.chat.agent()->networkSessionIdentity(session);
@@ -266,31 +304,43 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
   LocalAssignmentContext ctx, allowed;
   QJsonObject summary;
   const auto kind = identity["kind"].toInt();
-  if (!m_directory.error().isEmpty() || channel != AgentController::ChatInput ||
-      !validateBinding(binding, &ctx, error) ||
-      session.projectId != ctx.projectId ||
-      session.workspaceId != ctx.workspaceId ||
-      !context(binding["assignment"].toString(), binding["grant"].toString(),
-               ctx.workspaceId, "conversation.read", &allowed, error) ||
-      !context(binding["assignment"].toString(), binding["grant"].toString(),
-               ctx.workspaceId, "conversation.send", &allowed, error) ||
-      !configurationOwner(kind, identity["owner"].toString(), ctx, &summary,
-                          error, true)) {
-    if (error->isEmpty())
+  const bool setup = configuration::isSetup(identity);
+  if (setup) {
+    if (!writable() || !m_directory.error().isEmpty() || channel != AgentController::ChatInput ||
+        !configuration::validSetup(identity, QJsonObject::fromVariantMap(m_directory.data()),
+            m_host.chat.agent()->networkSessionIdentity(session.id),
+            m_host.chat.agent()->teamSessionSettings(session.id), &ctx) ||
+        !configurationOwner(kind, identity["owner"].toString(), ctx, &summary, error, true)) {
       *error = QStringLiteral("主会话归属或授权已变化，已阻止输入。");
-    return false;
-  }
-  const auto settings = m_host.chat.agent()->teamSessionSettings(session.id);
-  const auto original =
-      m_host.chat.agent()->teamSessionSettings(binding["session"].toString());
-  if (settings["write"] != 0 || settings["tools"] != 0 ||
-      settings["fullAccess"] != 0 || settings["autoSwitch"] != 0 ||
-      settings["adapter"] != ctx.execution.model.adapter ||
-      settings["model"] != ctx.execution.model.modelId ||
-      settings["profile"] != original["profile"] ||
-      settings["executionCwd"] != original["executionCwd"]) {
-    *error = QStringLiteral("主会话的模型或只读权限已变化，已阻止输入。");
-    return false;
+      return false;
+    }
+  } else {
+    if (!m_directory.error().isEmpty() || channel != AgentController::ChatInput ||
+        !validateBinding(binding, &ctx, error) ||
+        session.projectId != ctx.projectId ||
+        session.workspaceId != ctx.workspaceId ||
+        !context(binding["assignment"].toString(), binding["grant"].toString(),
+                 ctx.workspaceId, "conversation.read", &allowed, error) ||
+        !context(binding["assignment"].toString(), binding["grant"].toString(),
+                 ctx.workspaceId, "conversation.send", &allowed, error) ||
+        !configurationOwner(kind, identity["owner"].toString(), ctx, &summary,
+                            error, true)) {
+      if (error->isEmpty())
+        *error = QStringLiteral("主会话归属或授权已变化，已阻止输入。");
+      return false;
+    }
+    const auto settings = m_host.chat.agent()->teamSessionSettings(session.id);
+    const auto original =
+        m_host.chat.agent()->teamSessionSettings(binding["session"].toString());
+    if (settings["write"] != 0 || settings["tools"] != 0 ||
+        settings["fullAccess"] != 0 || settings["autoSwitch"] != 0 ||
+        settings["adapter"] != ctx.execution.model.adapter ||
+        settings["model"] != configuration::expectedModel(identity, ctx) ||
+        settings["profile"] != original["profile"] ||
+        settings["executionCwd"] != original["executionCwd"]) {
+      *error = QStringLiteral("主会话的模型或只读权限已变化，已阻止输入。");
+      return false;
+    }
   }
   if (kind == int(ConfigurationConversationKind::Workflow)) {
     QJsonArray employees;
@@ -368,6 +418,11 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
                 .arg(kind)
                 .arg(summary.value("revision").toInt())
                 .arg(payload);
+  if (kind == 1) prompt += QStringLiteral(
+      "\n团队方案按职位、职级、成员顺序列出需要变更的记录，每条 operation 只含 collection 和 record。"
+      "positions 字段 id,name,teamId,responsibility,skills；grades 字段 id,name,positionId,adapter,model,skills,state；"
+      "members 字段 id,name,teamId,positionId,gradeId。teamId 使用当前 records.teams 中的 id。"
+      "新增职级 state 用数字 0，未指定技能用空数组。不要调用工具或读取文件。");
   if(kind==2)prompt+=QStringLiteral(
       "\n配置启动方式、来源或路由时，不生成 pini-config；改为唯一一个 pini-trigger 围栏块。员工委派kind=6的connection必须是已授权的来源任职ID，不凭昵称推断。"
       "JSON 为 {\"schema\":1,\"id\":\"现有触发ID；新建留空\",\"revision\":当前触发修订或新建0,\"payload\":{"

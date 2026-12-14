@@ -1,3 +1,4 @@
+#include "configuration_defaults.h"
 #include "configuration_proposal_store.h"
 #include "employee_configuration_store.h"
 #include "runtime_helpers.h"
@@ -129,7 +130,17 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
   QJsonObject summary;
   const auto binding = find(m_data, "bindings", identity["binding"].toString());
   const auto location = m_host.chat.agent()->networkSessionIdentity(session);
-  if (!writable() || !m_directory.error().isEmpty() ||
+  const bool setup = configuration::isSetup(identity);
+  // 本地组建提案只允许未关联项目的团队，确认时重新检查会话归属与模型权限。
+  if (setup) {
+    if (!writable() || !m_directory.error().isEmpty() ||
+        !configuration::validSetup(identity, QJsonObject::fromVariantMap(m_directory.data()),
+            location, m_host.chat.agent()->teamSessionSettings(session), &ctx) ||
+        !configurationOwner(kind, identity["owner"].toString(), ctx, &summary, error, true)) {
+      *error = QStringLiteral("方案上下文已失效或宿主只读。");
+      return {};
+    }
+  } else if (!writable() || !m_directory.error().isEmpty() ||
       (binding["state"] != 1 ||
        !context(binding["assignment"].toString(), binding["grant"].toString(),
                 binding["workspace"].toString(), "execution.run", &ctx,
@@ -202,7 +213,7 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
     }
   }
   // 已应用/崩溃对账只依赖当前读取授权；新的写入仍要求原绑定执行器完整匹配。
-  if (!validateBinding(binding, &ctx, error))
+  if (!setup && !validateBinding(binding, &ctx, error))
     return {};
   QJsonArray rows;
   QJsonObject after;
@@ -246,7 +257,7 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
                                  : type == 6 ? QStringLiteral("model_gateway")
                                              : QString{};
             if (p["enabled"].toInt() == 1 && adapter == record["adapter"] &&
-                p["model"].toString() == record["model"])
+                configuration::profileModel(p) == record["model"])
               configured = true;
           }
         if (!configured) {

@@ -12,9 +12,13 @@ Control {
     readonly property var runtime:controller.teamRuntime
     signal notificationRequested(var entry)
     function receiveTeamDraft(team, project, text) {
-        teamConversation.startPane.save("1:" + team + ":" + project, text)
+        // 新团队还没有项目授权，组建草稿只交给团队自己的配置会话。
+        teamConversation.startPane.save("1:" + team + ":", text)
         if (teamStart.drafts["team:" + project] === text) teamStart.save("team:" + project, "")
-        if (visible && projectId === project) filterTeam(team)
+        if (visible && projectId === project) {
+            projectId = ""
+            filterTeam(team)
+        }
     }
     readonly property string teamGuide: Design.UiText.get("请逐项询问团队目标、岗位分工、模型和技能，每次只问一个问题。最后展示配置差异，等我确认后再应用。")
     signal configurationRequested(string team)
