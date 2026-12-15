@@ -7,6 +7,7 @@ import ExAgent.App as Design
 
 Control {
     id: root
+    property bool notificationsOpen: false
     required property var openParticipation
     required property ChatController controller
     Design.ProjectRoutingDialog {
@@ -53,7 +54,7 @@ Control {
     // 没有可关联的需求时，让对话使用全部宽度，不显示空抽屉。
     readonly property var projectRequirements: visible && !requirementId
         ? (runtime.data.requirements || []).filter(r => r.project === projectId && r.versions?.length) : []
-    readonly property bool showRelated: !readingDocument && !employeeDocument && !delivery.expanded && (!!requirementId || projectRequirements.length > 0)
+    readonly property bool showRelated: !notificationsOpen && !readingDocument && !employeeDocument && !delivery.expanded && (!!requirementId || projectRequirements.length > 0)
     property var lastRequirement: ({})
     signal requirementRequested(string id)
     signal teamRequested()

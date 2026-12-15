@@ -43,7 +43,7 @@ ColumnLayout {
         text: Design.UiText.get("任务交付汇总")
         Accessible.name: text + " · " + names.text
         background: Rectangle {
-            radius: 6
+            radius: Design.Theme.messageRadius
             color: summary.hovered ? Design.Theme.hover : "transparent"
             border.color: summary.visualFocus ? Design.Theme.accent : "transparent"
         }

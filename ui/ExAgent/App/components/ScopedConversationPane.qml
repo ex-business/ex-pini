@@ -22,6 +22,11 @@ ColumnLayout {
     property bool showPeople: false
     property bool teamSetupAvailable: false
     property bool compactStart: false
+    // 已有团队树时按需选择执行身份。显式切换员工始终显示授权列表，不自动选人。
+    property bool foldRecipients: false
+    property bool recipientsOpen: false
+    readonly property bool showChoices: choosing && (!foldRecipients || recipientsOpen || needsSelection)
+
     property bool inlinePeople: false
     readonly property bool inlineChooser: inlinePeople && inputReady && !!sessionId &&
                                           (controller.agent.account !== 0 || controller.agent.nativeAvailable)
@@ -221,6 +226,7 @@ ColumnLayout {
         } finally { selecting=false }
     }
     onIdentityKeyChanged: {
+        recipientsOpen = false
         if (migratingIdentity) return
         if (showPeople) releaseSelection()
         needsSelection = false
@@ -234,7 +240,10 @@ ColumnLayout {
         if (visible) refresh()
     }
     // 每个渲染实例独立清理旧选区、锚点与惯性，切换员工不能沿用上一会话的滚动状态。
-    onSessionIdChanged:Qt.callLater(()=>transcript.resetForSession())
+    onSessionIdChanged: {
+        if (sessionId) recipientsOpen = false
+        Qt.callLater(()=>transcript.resetForSession())
+    }
     Connections {
         target:root.runtime
         function onChanged() {if(root.visible)authorizationRefresh.restart()}
@@ -305,16 +314,20 @@ ColumnLayout {
         color: Design.Theme.warning
     }
     property string guidePrompt: ""
+    property var conversationStarters: []
     property alias startPane: start
     Design.ConversationStart {
         id: start
         guide: root.guidePrompt
+        chooserAvailable: root.foldRecipients && root.choosing && !root.needsSelection
+        chooserVisible: root.showChoices
+        onToggleChooser: root.recipientsOpen = !root.recipientsOpen
         visible: root.teamSetupAvailable && !root.sessionId && !!root.identityKey
         Layout.fillWidth: true
         Layout.maximumWidth: Design.ChatPreferences.textWidth
         Layout.alignment: Qt.AlignHCenter
-        Layout.fillHeight: !root.choosing
-        Layout.preferredHeight: root.choosing ? 218 : -1
+        Layout.fillHeight: !root.showChoices
+        Layout.preferredHeight: root.showChoices ? 192 : -1
         scope: root.identityKey
         writable: root.controller.projects.writable
         title: root.emptyConversationTitle || root.heading
@@ -327,14 +340,14 @@ ColumnLayout {
         onRequested: root.setup ? root.sendSetup() : root.teamRequested()
     }
     Design.ConversationEntryList {
-        visible: root.choosing
+        visible: root.showChoices
         enabled: root.controller.projects.writable
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.maximumWidth: Design.ChatPreferences.textWidth
         Layout.alignment: Qt.AlignHCenter
         Layout.minimumHeight: 0
-        contexts: root.choosing ? root.contexts : []
+        contexts: root.showChoices ? root.contexts : []
         title: root.teamSetupAvailable ? "" : root.emptyConversationTitle || root.heading
         description: Design.UiText.get("选择一位数字员工，开始或继续对话。")
         onChosen: binding => root.choosePerson(binding)
@@ -353,10 +366,28 @@ ColumnLayout {
     }
     ColumnLayout {
         visible:!!root.sessionId && root.controller.currentSessionId===root.sessionId && root.controller.messages.totalCount===0 && !!root.emptyConversationTitle
-        Layout.fillWidth:true;spacing:16
+        Layout.fillWidth:true;spacing:12
+        Layout.maximumWidth: root.conversationStarters.length ? 760 : Infinity
+        Layout.alignment: Qt.AlignHCenter
         Label {Layout.fillWidth:true;text:root.emptyConversationTitle;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:18;font.weight:Font.Medium}
         Label {visible:!!root.emptyConversationDescription;Layout.fillWidth:true;text:root.emptyConversationDescription;wrapMode:Text.Wrap;color:Design.Theme.secondary;font.pixelSize:13}
         Label {visible:!!root.emptyConversationDescription;Layout.fillWidth:true;text:Design.UiText.get("先聊目标，不用先画流程");color:Design.Theme.secondary;font.pixelSize:13}
+        // 引导只追加到当前草稿，保留原文，由用户检查并主动发送。
+        Flow {
+            visible: root.conversationStarters.length > 0
+            Layout.fillWidth: true
+            Layout.preferredHeight: childrenRect.height
+            spacing: 8
+            Repeater {
+                model: root.conversationStarters
+                delegate: Design.DialogAction {
+                    required property var modelData
+                    text: modelData.label
+                    enabled: root.inputReady && root.controller.projects.writable && !root.controller.agent.busy
+                    onClicked: root.appendDraftReference(modelData.prompt)
+                }
+            }
+        }
     }
     // 恢复历史可能发生在后台授权刷新后，必须由用户确认才将临时文字追加到指定员工的草稿。
     Design.DialogAction {

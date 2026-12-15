@@ -211,7 +211,7 @@ ColumnLayout {
             Layout.fillWidth: true
             implicitHeight: 56
             color: Design.Theme.selected
-            radius: 6
+            radius: Design.Theme.messageRadius
             RowLayout {
                 anchors.fill: parent
                 anchors.margins: 12

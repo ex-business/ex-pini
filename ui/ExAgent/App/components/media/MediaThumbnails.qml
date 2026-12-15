@@ -17,7 +17,7 @@ ListView {
         id: tile
         required property var modelData
         required property int index
-        width: 76; height: 66; radius: 7
+        width: 76; height: 66; radius: Design.Theme.controlRadius
         color: Design.Theme.mediaTokens.surface
         border.width: strip.session.frameIndex === index ? 2 : 1
         border.color: strip.session.frameIndex === index ? Design.Theme.mediaTokens.accent : Design.Theme.mediaTokens.border

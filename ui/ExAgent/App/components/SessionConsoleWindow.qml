@@ -137,7 +137,7 @@ Window {
                     palette.base: Design.Theme.terminalTokens.panelBase
                     palette.button: Design.Theme.terminalTokens.panelButton
                     palette.mid: Design.Theme.terminalTokens.panelMid
-                    background: Rectangle { radius: 6; color: Design.Theme.terminalTokens.panelBase; border.color: Design.Theme.terminalTokens.panelMid }
+                    background: Rectangle { radius: Design.Theme.controlRadius; color: Design.Theme.terminalTokens.panelBase; border.color: Design.Theme.terminalTokens.panelMid }
                     from: 1; to: 1440; editable: true; value: consoleModel.idleMinutes
                     onValueModified: consoleModel.configureHibernation(true,value)
                 }
@@ -258,7 +258,7 @@ Window {
                 Layout.fillWidth: true; Layout.fillHeight: true
                 TextArea {
                     id: output
-                    color: Design.Theme.terminalTokens.text; padding: 12; background: Rectangle { radius: 8; color: Design.Theme.terminalTokens.code }
+                    color: Design.Theme.terminalTokens.text; padding: 12; background: Rectangle { radius: Design.Theme.controlRadius; color: Design.Theme.terminalTokens.code }
                     text: consoleModel.current.text || ""
                     readOnly: true; selectByMouse: true; textFormat: TextEdit.PlainText
                     // 快照沿用终端字体回退；保留原始行，不再次软换行。
@@ -278,7 +278,7 @@ Window {
             TextField {
                 id: input
                 color: Design.Theme.terminalTokens.text; placeholderTextColor: Design.Theme.terminalTokens.muted
-                background: Rectangle { radius: 7; color: Design.Theme.terminalTokens.surface; border.color: input.activeFocus ? Design.Theme.terminalTokens.panelHighlight : Design.Theme.terminalTokens.border }
+                background: Rectangle { radius: Design.Theme.controlRadius; color: Design.Theme.terminalTokens.surface; border.color: input.activeFocus ? Design.Theme.terminalTokens.panelHighlight : Design.Theme.terminalTokens.border }
                 visible: !paneSplit.visible
                 readonly property string terminalId: consoleModel.current.id || ""
                 onTerminalIdChanged: text = consoleModel.draft(terminalId)

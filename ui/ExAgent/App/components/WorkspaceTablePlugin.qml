@@ -80,7 +80,7 @@ Item {
             }
             RowLayout {
                 visible: root.selectedRow>=0; Layout.fillWidth: true; Layout.margins: 10
-                TextArea { id: selection; Layout.fillWidth: true; Layout.maximumHeight: 100; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText; color: Design.Theme.text; background: Rectangle { radius: 6; color: Design.Theme.surface } }
+                TextArea { id: selection; Layout.fillWidth: true; Layout.maximumHeight: 100; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText; color: Design.Theme.text; background: Rectangle { radius: Design.Theme.messageRadius; color: Design.Theme.surface } }
                 Design.IconButton { iconName: "copy"; tooltip: Design.UiText.get("复制单元格"); onClicked: host.controller.copyText(root.tableData.cellValue(root.selectedRow,root.selectedColumn)) }
             }
             Item {

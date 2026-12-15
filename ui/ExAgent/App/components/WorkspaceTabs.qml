@@ -45,7 +45,7 @@ ListView {
         required property int index
         width: Math.min(190, label.implicitWidth + 62)
         height: root.height
-        radius: 6
+        radius: Design.Theme.controlRadius
         color: root.workspace.activeTab === index ? Design.Theme.background : "transparent"
         MouseArea { id: tabMouse; hoverEnabled: true; anchors.fill: parent; onClicked: root.workspace.selectTab(tab.index); onDoubleClicked: root.workspace.pinTab(tab.index) }
         ToolTip.visible: tabMouse.containsMouse

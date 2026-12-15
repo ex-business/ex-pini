@@ -71,13 +71,13 @@ ColumnLayout {
                     id:output;required property var modelData;Layout.fillWidth:true
                     sourceComponent:modelData.kind===2?picture:plain
                     Component {id:picture;Image {width:cell.width;height:Math.min(480,sourceSize.height>0?width*sourceSize.height/sourceSize.width:200);source:output.modelData.url;asynchronous:true;fillMode:Image.PreserveAspectFit;sourceSize.width:1280;sourceSize.height:960}}
-                    Component {id:plain;TextArea {width:cell.width;text:output.modelData.kind===3?Design.UiText.get(output.modelData.text):output.modelData.text;textFormat:TextEdit.PlainText;readOnly:true;selectByMouse:true;wrapMode:TextEdit.Wrap;font.family:Design.Theme.monoFont;color:Design.Theme.text;background:Rectangle {radius:6;color:Design.Theme.surface}}}
+                    Component {id:plain;TextArea {width:cell.width;text:output.modelData.kind===3?Design.UiText.get(output.modelData.text):output.modelData.text;textFormat:TextEdit.PlainText;readOnly:true;selectByMouse:true;wrapMode:TextEdit.Wrap;font.family:Design.Theme.monoFont;color:Design.Theme.text;background:Rectangle {radius: Design.Theme.messageRadius;color:Design.Theme.surface}}}
                 }
             }
             TextArea {
                 visible: !!root.notebook && root.notebook.runningCell===cell.index
                 Layout.fillWidth: true;Layout.maximumHeight:240
-                text:root.notebook?root.notebook.runtimeText:"";readOnly:true;selectByMouse:true;textFormat:TextEdit.PlainText;wrapMode:TextEdit.Wrap;font.family:Design.Theme.monoFont;color:Design.Theme.text;background:Rectangle {radius:6;color:Design.Theme.surface}
+                text:root.notebook?root.notebook.runtimeText:"";readOnly:true;selectByMouse:true;textFormat:TextEdit.PlainText;wrapMode:TextEdit.Wrap;font.family:Design.Theme.monoFont;color:Design.Theme.text;background:Rectangle {radius: Design.Theme.messageRadius;color:Design.Theme.surface}
             }
             Rectangle {Layout.fillWidth:true;implicitHeight:1;color:Design.Theme.border}
         }
@@ -129,7 +129,7 @@ ColumnLayout {
                 Design.DialogAction {text:"Markdown";primary:cellEditor.kind===2;onClicked:cellEditor.kind=2}
                 Design.DialogAction {text:"Raw";primary:cellEditor.kind===3;onClicked:cellEditor.kind=3}
             }
-            ScrollView {Layout.fillWidth:true;Layout.preferredHeight:300;clip:true;TextArea {id:cellSource;objectName:"notebookCellInput";textFormat:TextEdit.PlainText;wrapMode:TextEdit.NoWrap;selectByMouse:true;font.family:Design.Theme.monoFont;color:Design.Theme.text;background:Rectangle {radius:6;color:Design.Theme.surface;border.color:Design.Theme.border}}}
+            ScrollView {Layout.fillWidth:true;Layout.preferredHeight:300;clip:true;TextArea {id:cellSource;objectName:"notebookCellInput";textFormat:TextEdit.PlainText;wrapMode:TextEdit.NoWrap;selectByMouse:true;font.family:Design.Theme.monoFont;color:Design.Theme.text;background:Rectangle {radius: Design.Theme.messageRadius;color:Design.Theme.surface;border.color:Design.Theme.border}}}
             Text {visible:!!root.notebook && !!root.notebook.error;Layout.fillWidth:true;wrapMode:Text.Wrap;text:root.notebook?Design.UiText.get(root.notebook.error):"";color:Design.Theme.warning}
             Design.WorkbenchDialogActions {Layout.fillWidth:true;primaryText:"应用修改";onCancelled:cellEditor.close();onPrimaryRequested:if(cellEditor.targetNotebook && cellEditor.targetNotebook===root.notebook && cellEditor.targetNotebook.editCell(cellEditor.cell,cellEditor.kind,cellSource.text,cellEditor.version))cellEditor.close()}
         }

@@ -52,7 +52,7 @@ Item {
                     Layout.fillWidth: true
                     text: Design.UiText.get(modelData)
                     onClicked: root.promptSelected(modelData)
-                    background: Rectangle { radius: 10; color: suggestion.hovered ? Design.Theme.hover : "transparent"; border.color: Design.Theme.border }
+                    background: Rectangle { radius: Design.Theme.messageRadius; color: suggestion.hovered ? Design.Theme.hover : "transparent"; border.color: Design.Theme.border }
                     contentItem: Text { text: suggestion.text; color: Design.Theme.secondary; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter }
                     padding: root.compact ? 6 : 12
                 }

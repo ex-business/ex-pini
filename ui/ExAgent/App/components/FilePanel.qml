@@ -161,7 +161,7 @@ Rectangle {
                 Layout.fillWidth: true; implicitHeight: 28
                 placeholderText: Design.UiText.get("筛选当前目录…"); font.pixelSize: 12; color: Design.Theme.text
                 leftPadding: 28
-                background: Rectangle { radius: 14; color: Design.Theme.background; border.color: Design.Theme.border; Design.Icon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "search"; width: 13; height: 13 } }
+                background: Rectangle { radius: Design.Theme.controlRadius; color: Design.Theme.background; border.color: Design.Theme.border; Design.Icon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "search"; width: 13; height: 13 } }
             }
             Design.IconButton { visible: !!filter.text; iconName: "close"; tooltip: Design.UiText.get("清空筛选"); onClicked: filter.clear() }
             Design.IconButton { iconName: "refresh"; tooltip: "刷新文件列表"; onClicked: root.workspace.refresh() }

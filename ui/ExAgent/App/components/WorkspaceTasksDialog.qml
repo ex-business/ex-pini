@@ -109,7 +109,7 @@ Design.WorkbenchDialog {
                     Label { width: parent.width; text: row.modelData.ws.projectTitle + "  /  " + row.modelData.ws.path; textFormat: Text.PlainText; elide: Text.ElideMiddle; font.pixelSize: 11; color: Design.Theme.secondary }
                 }
                 background: Rectangle {
-                    radius: 6
+                    radius: Design.Theme.controlRadius
                     color: row.highlighted ? Design.Theme.selected : row.hovered ? Design.Theme.hover : "transparent"
                 }
             }

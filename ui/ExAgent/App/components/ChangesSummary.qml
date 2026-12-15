@@ -18,7 +18,7 @@ Item {
         Accessible.name: "查看 " + (root.summary.fileCount || 0) + " 个变更文件"
         onClicked: changes.open()
         HoverHandler { cursorShape: Qt.PointingHandCursor }
-        background: Rectangle { radius: 17; color: Design.Theme.background; border.color: Design.Theme.border }
+        background: Rectangle { radius: Design.Theme.controlRadius; color: Design.Theme.background; border.color: Design.Theme.border }
         contentItem: RowLayout {
             id: labels
             spacing: 4

@@ -8,6 +8,11 @@ Design.ScopedConversationPane {
     required property int kind
     required property string ownerId
     planningModes: kind === 2 || kind === 3 || kind === 4
+    conversationStarters: kind === 1 && guidePrompt ? [
+        { label: Design.UiText.get("引导我配置"), prompt: guidePrompt },
+        { label: Design.UiText.get("调整分工"), prompt: Design.UiText.get("请根据现有成员和职责，先问我想调整什么，再给出分工变更方案，等我确认后再应用。") },
+        { label: Design.UiText.get("模型与技能"), prompt: Design.UiText.get("请先列出团队可用的模型和技能，再逐步引导我为员工配置，等我确认后再应用。") }
+    ] : []
     property string projectId: ""
     identityKey: ownerId ? kind + ":" + ownerId + ":" + projectId : ""
     loadContexts: () => runtime.configurationConversationContexts(kind, ownerId, projectId)

@@ -485,7 +485,7 @@ Control {
                             }
                             width: root.nodeWidth
                             height: root.nodeHeight
-                            radius: 6
+                            radius: Design.Theme.controlRadius
                             color: root.selected === modelData.id ? Design.Theme.selected : Design.Theme.background
                             border.color: root.selected === modelData.id ? Design.Theme.accent : Design.Theme.border
                             Column {
@@ -680,7 +680,7 @@ Control {
                             font.pixelSize: 13
                             background: Rectangle {
                                 color: Design.Theme.surface
-                                radius: 6
+                                radius: Design.Theme.controlRadius
                                 border.color: parent.activeFocus ? Design.Theme.accent : Design.Theme.border
                             }
                             onTextChanged: if (activeFocus && root.selected)

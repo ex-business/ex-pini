@@ -584,6 +584,7 @@ Design.WorkbenchWindow {
                 host: dock; panelId: "chat"
         Design.WorkflowLibrary {
             id:flowLibrary
+            notificationsOpen: window.notificationMode
             onTeamSetupRequested: teamWorkspace.begin("")
             onNewProjectRequested: draft => sidebar.createProject(project => {
                 flowLibrary.receiveProject(project, draft)
@@ -611,6 +612,7 @@ Design.WorkbenchWindow {
         }
         Design.RequirementConversationWorkspace {
             id:requirementWorkspace
+            notificationsOpen: window.notificationMode
             openParticipation: task => window.openRelatedParticipation(task)
             visible:window.requirementMode && !(window.notificationMode && notificationWorkspace.fullPage)
             anchors.fill:parent
@@ -650,6 +652,7 @@ Design.WorkbenchWindow {
         }
         Design.EmployeeWorkbench {
             id: teamWorkbench
+            notificationsOpen: window.notificationMode
             narrowWindow: window.width < 1132
             onLinkedProjectRequested: project => window.showProject(project, "")
             visible: window.teamMode && !window.libraryMode && !(window.notificationMode && notificationWorkspace.fullPage)
@@ -725,7 +728,7 @@ Design.WorkbenchWindow {
                         onContextClosed: focusPreparedComment()
                         readonly property var acceptance: transcript.participation
                         readonly property bool showImpact: !!acceptance.id && (acceptance.kind !== 2 || acceptance.state === 4)
-                        contextEnabled: (showImpact || sessionContext.available) && !sessionReading.reading
+                        contextEnabled: !window.notificationMode && (showImpact || sessionContext.available) && !sessionReading.reading
                         anchors.fill: parent
                         contextContent: Pane {
                             anchors.fill: parent; padding: 16

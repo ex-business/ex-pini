@@ -16,12 +16,12 @@ ColumnLayout {
     signal retryRequested()
     readonly property var options: [{project:"",title:Design.UiText.get("全部项目")}].concat(projects)
     // 过滤仅作用于当前员工已读取的记录，不切换会话身份，也不修改项目授权。
-    function reset() {filter=1; projectId=""; if(list) list.positionViewAtBeginning()}
+    function reset() {filter=0; projectId=""; if(list) list.positionViewAtBeginning()}
     onMemberIdChanged:reset()
     onScopeChanged:reset()
     onProjectsChanged:if(projectId && !projects.some(p=>p.project===projectId))projectId=""
     // 先呈现待跟进项，全部记录仍可按项目查阅。
-    property int filter: 1
+    property int filter: 0
     onFilterChanged: if(list) list.positionViewAtBeginning()
     onProjectIdChanged: if(list) list.positionViewAtBeginning()
     property string projectId: ""
@@ -84,7 +84,7 @@ ColumnLayout {
             Accessible.role:Accessible.Button
             Accessible.onPressAction:root.selected(modelData.id)
             activeFocusOnTab:true
-            background:Rectangle {radius:6;color:entry.hovered||entry.visualFocus?Design.Theme.hover:"transparent"}
+            background:Rectangle {radius: Design.Theme.controlRadius;color:entry.hovered||entry.visualFocus?Design.Theme.hover:"transparent"}
             contentItem:ColumnLayout {
                 spacing:6
                 Label {Layout.fillWidth:true;text:entry.modelData.title;textFormat:Text.PlainText;wrapMode:Text.Wrap;maximumLineCount:2;elide:Text.ElideRight;font.pixelSize:13;color:Design.Theme.text}

@@ -500,12 +500,12 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
     }
     // 配置提案仍需人工确认。文件工具限制随本次实际沙箱生成，后台调用不能继承桌面写入。
     const auto configChat = sessionExtension(session, "configuration-chat");
-    if (!configChat.isEmpty() && configChat["kind"].toInt() != 1) {
+    if (!configChat.isEmpty()) {
         if (!directory.isEmpty()) {
             effectivePrompt += planningWrite
                 ? QStringLiteral("\n本回合允许工作区写入。用户明确要求文件操作时，使用文件工具在当前工作区实际完成并核对。文件操作不等于应用项目配置。")
                 : QStringLiteral("\n本回合工作区只读。可以使用工具读取当前目录的文件，禁止修改。");
-        } else if (cwd.isEmpty() || configChat["kind"].toInt() == 4) {
+        } else if (cwd.isEmpty() || configChat["kind"].toInt() == 4 || configChat["kind"].toInt() == 1) {
             effectivePrompt += QStringLiteral("\n不要调用工具或读取文件。");
         }
         if (effectivePrompt.size() > 65536) {

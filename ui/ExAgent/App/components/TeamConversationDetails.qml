@@ -17,7 +17,7 @@ Pane {
     background:Rectangle {color:Design.Theme.sidebar}
     contentItem:ColumnLayout {
         spacing:16
-        Design.ConversationContextHeading {Layout.fillWidth:true;title:Design.UiText.get("团队成员");onCloseRequested:root.closeRequested()}
+        Design.ConversationContextHeading {Layout.fillWidth:true;title:Design.UiText.get("团队动态");onCloseRequested:root.closeRequested()}
         ScrollView {
             id:list;Layout.fillWidth:true;Layout.fillHeight:true;contentWidth:availableWidth;clip:true
             ColumnLayout {width:list.availableWidth;spacing:12
@@ -35,10 +35,17 @@ Pane {
                         background:Rectangle {radius:Design.Theme.controlRadius;color:entry.hovered||entry.visualFocus?Design.Theme.hover:"transparent";border.color:entry.visualFocus?Design.Theme.accent:"transparent"}
                         contentItem:ColumnLayout {
                             spacing:8
-                            Design.EmployeeIdentity {Layout.fillWidth:true;name:entry.modelData.name;position:entry.modelData.position}
+                            // 右侧按工作内容展示，姓名与状态作为来源，左侧保留完整人员树。
+                            Label {
+                                Layout.fillWidth:true; font.pixelSize:13
+                                text:entry.modelData.latestTitle || entry.modelData.name
+                                textFormat:Text.PlainText;elide:Text.ElideRight;color:Design.Theme.text
+                                ToolTip.visible: truncated && entry.hovered
+                                ToolTip.text: "<span>" + text.replace(/&/g,"&amp;").replace(/</g,"&lt;") + "</span>"
+                            }
                             Label {
                                 Layout.fillWidth:true
-                                text:entry.modelData.active>0?Design.UiText.get("执行中")+" · "+entry.modelData.active:entry.modelData.latestTitle || Design.UiText.get("暂无工作记录")
+                                text:[entry.modelData.latestTitle ? entry.modelData.name : "",entry.modelData.active>0?Design.UiText.get("执行中")+" · "+entry.modelData.active:entry.modelData.latestTitle ? "" : Design.UiText.get("暂无工作记录")].filter(Boolean).join(" · ")
                                 textFormat:Text.PlainText;elide:Text.ElideRight
                                 font.pixelSize:12;color:Design.Theme.secondary
                             }
@@ -71,6 +78,6 @@ Pane {
                 }
             }
         }
-        Design.DialogAction {Layout.fillWidth:true;text:Design.UiText.get("讨论团队配置");enabled:root.configurationReady;onClicked:root.configurationRequested()}
+        Design.DialogAction {Layout.fillWidth:true;text:Design.UiText.get("讨论团队配置");visible:root.configurationReady;onClicked:root.configurationRequested()}
     }
 }

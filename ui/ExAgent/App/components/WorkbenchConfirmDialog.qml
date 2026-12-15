@@ -48,7 +48,7 @@ WorkbenchDialog {
                 padding: 12
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 background: Rectangle {
-                    radius: 8
+                    radius: Design.Theme.messageRadius
                     color: panel.detailIsError ? panel.warningSurface : panel.palette.base
                     border.color: panel.detailIsError ? panel.warningBorder : panel.palette.mid
                 }

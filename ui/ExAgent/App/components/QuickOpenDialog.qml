@@ -88,7 +88,7 @@ Design.WorkbenchDialog {
                 required property int index
                 width: list.width
                 Accessible.name: modelData.title + " " + (modelData.detail || "")
-                background: Rectangle { radius: 6; color: row.index === list.currentIndex ? Design.Theme.selected : row.hovered ? Design.Theme.hover : "transparent" }
+                background: Rectangle { radius: Design.Theme.controlRadius; color: row.index === list.currentIndex ? Design.Theme.selected : row.hovered ? Design.Theme.hover : "transparent" }
                 contentItem: RowLayout {
                     ColumnLayout {
                         spacing: 2; Layout.fillWidth: true; Layout.minimumWidth: 0

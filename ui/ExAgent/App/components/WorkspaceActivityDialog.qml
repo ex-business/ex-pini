@@ -62,7 +62,7 @@ Design.WorkbenchDialog {
                 width: list.width; hoverEnabled: true
                 leftPadding: 10; rightPadding: 14
                 Accessible.name: modelData.title + " · " + statusText
-                background: Rectangle { color: row.hovered || row.visualFocus ? Design.Theme.hover : "transparent"; radius: 6 }
+                background: Rectangle { color: row.hovered || row.visualFocus ? Design.Theme.hover : "transparent"; radius: Design.Theme.controlRadius }
                 contentItem: RowLayout {
                     spacing: 12
                     ColumnLayout {

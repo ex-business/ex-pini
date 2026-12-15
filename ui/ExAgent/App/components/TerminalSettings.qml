@@ -46,12 +46,12 @@ WorkbenchDialog {
         Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("启动参数 · 每行一个，应用于新终端") }
         ScrollView {
             Layout.fillWidth: true; Layout.preferredHeight: 64
-            TextArea { id: args; textFormat: TextEdit.PlainText; wrapMode: TextEdit.NoWrap; selectByMouse: true; font.family: Design.Theme.monoFont; font.pixelSize: 12; color: root.bodyColor; background: Rectangle { color: root.fieldColor; radius: 6 } }
+            TextArea { id: args; textFormat: TextEdit.PlainText; wrapMode: TextEdit.NoWrap; selectByMouse: true; font.family: Design.Theme.monoFont; font.pixelSize: 12; color: root.bodyColor; background: Rectangle { color: root.fieldColor; radius: Design.Theme.controlRadius } }
         }
         Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("快速命令 · 每行一条，选择后填入终端") }
         ScrollView {
             Layout.fillWidth: true; Layout.preferredHeight: 100
-            TextArea { id: commands; textFormat: TextEdit.PlainText; wrapMode: TextEdit.NoWrap; selectByMouse: true; font.family: Design.Theme.monoFont; font.pixelSize: 12; color: root.bodyColor; background: Rectangle { color: root.fieldColor; radius: 6 } }
+            TextArea { id: commands; textFormat: TextEdit.PlainText; wrapMode: TextEdit.NoWrap; selectByMouse: true; font.family: Design.Theme.monoFont; font.pixelSize: 12; color: root.bodyColor; background: Rectangle { color: root.fieldColor; radius: Design.Theme.controlRadius } }
         }
         RowLayout {
             DialogSelect { id: format; model: ["Ghostty", "Warp YAML"]; Layout.fillWidth: true }

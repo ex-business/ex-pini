@@ -15,7 +15,7 @@ Object done(const QString &reason, QString *error) {
 }
 } // namespace
 void registerConversationCommands(control::Host &host, teams::TeamRuntime *r) {
-  host.addTyped("sessions.planning-access", "读取当前需求或流程会话的模式和可选工作区。0 只读，1 工作区写入。",
+  host.addTyped("sessions.planning-access", "读取当前团队、需求或流程会话的模式和可选工作区。0 只读，1 工作区写入。",
                 {{"session", "string"}}, [r](const Object &p, QString *e) {
                   auto state = r->planningAccess(p["session"].toString());
                   if (state.isEmpty()) *e = QStringLiteral("请核对当前会话和执行状态。");
@@ -42,7 +42,7 @@ void registerConversationCommands(control::Host &host, teams::TeamRuntime *r) {
                   return checked(r->selectPlanningAccess(p["session"].toString(), 1,
                       p["workspace"].toString(), p["path"].toString()), e);
                 });
-  host.addTyped("sessions.planning-readonly", "将当前需求或流程会话切回只读。",
+  host.addTyped("sessions.planning-readonly", "将当前团队、需求或流程会话切回只读。",
                 {{"session", "string"}}, [r](const Object &p, QString *e) {
                   return checked(r->selectPlanningAccess(p["session"].toString(), 0, {}, {}), e);
                 });

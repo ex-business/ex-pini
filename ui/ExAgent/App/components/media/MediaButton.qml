@@ -20,6 +20,6 @@ AbstractButton {
     ToolTip.visible: hovered && iconName.length > 0
     ToolTip.text: text
     ToolTip.delay: 500
-    background: Rectangle { radius: 7; color: control.inverted ? (control.hovered || control.down || control.activeFocus ? Design.Theme.mediaTokens.hover : "transparent") : control.down ? Design.Theme.selected : control.hovered || control.activeFocus ? Design.Theme.hover : "transparent"; border.color: control.activeFocus ? Design.Theme.secondary : "transparent" }
+    background: Rectangle { radius: Design.Theme.controlRadius; color: control.inverted ? (control.hovered || control.down || control.activeFocus ? Design.Theme.mediaTokens.hover : "transparent") : control.down ? Design.Theme.selected : control.hovered || control.activeFocus ? Design.Theme.hover : "transparent"; border.color: control.activeFocus ? Design.Theme.secondary : "transparent" }
     HoverHandler { cursorShape: Qt.PointingHandCursor; enabled: control.enabled }
 }

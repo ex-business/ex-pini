@@ -8,14 +8,14 @@ import ExAgent.App as Design
 AbstractButton {
     id: card
     property string subtitle: ""
-    implicitHeight: 64
+    implicitHeight: 62
     implicitWidth: 160
     horizontalPadding: 16
     hoverEnabled: true
     activeFocusOnTab: true
     Accessible.name: text + " · " + subtitle
     background: Rectangle {
-        radius: Design.Theme.controlRadius
+        radius: Design.Theme.messageRadius
         color: card.hovered || card.down ? Design.Theme.hover : Design.Theme.sidebar
         border.color: card.visualFocus ? Design.Theme.accent : Design.Theme.border
     }

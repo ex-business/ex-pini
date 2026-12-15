@@ -64,6 +64,6 @@ ColumnLayout {
     TextArea {
         Layout.fillWidth: true; Layout.preferredHeight: Math.min(120,implicitHeight); Layout.leftMargin: 10; Layout.rightMargin: 10
         visible: root.selectedRow>=0; text: root.selectedText; textFormat: TextEdit.PlainText; readOnly: true; selectByMouse: true; wrapMode: TextEdit.Wrap
-        color: Design.Theme.text; background: Rectangle { radius: 6; color: Design.Theme.surface }
+        color: Design.Theme.text; background: Rectangle { radius: Design.Theme.messageRadius; color: Design.Theme.surface }
     }
 }

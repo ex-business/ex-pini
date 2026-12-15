@@ -8,7 +8,7 @@ ColumnLayout {
     id: root
     property string heading
     property string description
-    spacing: 7
+    spacing: 8
     Label {
         Layout.fillWidth: true; text: root.heading; textFormat: Text.PlainText
         font.pixelSize: 18; font.weight: Font.Medium; lineHeightMode: Text.FixedHeight; lineHeight: 26; color: Design.Theme.text

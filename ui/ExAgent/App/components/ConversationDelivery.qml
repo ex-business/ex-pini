@@ -220,7 +220,7 @@ ColumnLayout {
                             Accessible.name: [enabled ? Design.UiText.get("查看成果") : "",line.title].filter(Boolean).join(" · ")
                             background: Rectangle {
                                 color: fileLink.hovered || fileLink.visualFocus ? Design.Theme.hover : "transparent"
-                                radius: 6
+                                radius: Design.Theme.controlRadius
                             }
                             contentItem: RowLayout {
                                 spacing: 8

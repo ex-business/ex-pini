@@ -12,7 +12,7 @@ ScrollView {
     contentWidth: availableWidth
     ColumnLayout {
         width: root.availableWidth
-        spacing: 14
+        spacing: 0
         Repeater {
             model: root.sections
             delegate: Rectangle {
@@ -21,6 +21,7 @@ ScrollView {
                 Layout.fillWidth: true
                 implicitHeight: Math.max(64, body.implicitHeight + 24)
                 color: "transparent"
+                Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Design.Theme.border }
                 RowLayout {
                     id: body
                     anchors.fill: parent
@@ -29,14 +30,14 @@ ScrollView {
                     spacing: 24
                     ColumnLayout {
                         Layout.fillWidth: true
-                        spacing: 6
+                        spacing: 4
                         Label {
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                             textFormat: Text.PlainText
                             text: Design.UiText.get(card.modelData.title)
                             font.pixelSize: 13
-                            font.weight: Font.DemiBold
+                            font.weight: Font.Medium
                             color: Design.Theme.text
                         }
                         Label {

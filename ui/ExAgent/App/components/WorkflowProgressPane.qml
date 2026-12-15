@@ -126,7 +126,7 @@ ColumnLayout {
                 ToolTip.delay: 600
                 onClicked: root.recordRequested(entry.modelData)
                 background: Rectangle {
-                    radius: 6
+                    radius: Design.Theme.controlRadius
                     color: entry.selected ? Design.Theme.selected : row.hovered ? Design.Theme.hover : "transparent"
                     border.color: row.visualFocus ? Design.Theme.accent : "transparent"
                 }

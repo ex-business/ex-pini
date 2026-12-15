@@ -8,7 +8,7 @@ Design.BlockRendererContent {
     readonly property var series: Design.BlockRendererRegistry.values(payloadData.series, 64)
     readonly property real maximum: Math.max(1, ...series.map(point => Math.max(0, Number(point.value) || 0)))
     implicitHeight: series.length > 0 ? 230 : pending.implicitHeight + 20
-    Rectangle { anchors.fill: parent; radius: 12; color: Design.Theme.code; border.color: Design.Theme.border }
+    Rectangle { anchors.fill: parent; radius: Design.Theme.messageRadius; color: Design.Theme.code; border.color: Design.Theme.border }
     Text { id: pending; visible: root.series.length === 0; x: 12; y: 10; width: parent.width - 24; text: root.block.text || "暂无图表数据"; wrapMode: Text.Wrap; color: Design.Theme.secondary }
     Row {
         visible: root.series.length > 0

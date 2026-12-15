@@ -100,7 +100,7 @@ Control {
         spacing: 0
         Item {
             Layout.fillWidth: true
-            Layout.preferredHeight: 80
+            Layout.preferredHeight: 64
             RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: 24
@@ -185,15 +185,15 @@ Control {
                 Layout.fillHeight: true
                 ColumnLayout {
                     anchors.fill: parent
-                    anchors.margins: root.width < 850 ? 16 : 32
+                    anchors.margins: root.width < 850 ? 16 : 24
                     // Figma 设置内容最多 944px，宽屏不再把说明与操作拉到两端。
-                    anchors.rightMargin: Math.max(root.width < 850 ? 16 : 32, parent.width - 944 - (root.width < 850 ? 16 : 32))
+                    anchors.rightMargin: Math.max(root.width < 850 ? 16 : 24, parent.width - 944 - (root.width < 850 ? 16 : 24))
                     spacing: 16
                     Label {
                         text: Design.UiText.get(root.categories[root.category])
                         color: Design.Theme.text
                         font.pixelSize: 18
-                        font.weight: Font.DemiBold
+                        font.weight: Font.Medium
                     }
                     Label {
                         Layout.fillWidth: true
@@ -276,32 +276,6 @@ Control {
                         controller: root.controller
                         onConfigureRequested: route => root.builtinConfigurationRequested(route)
                     }
-                }
-            }
-        }
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: 1
-            color: Design.Theme.border
-        }
-        Item {
-            Layout.fillWidth: true
-            Layout.preferredHeight: 72
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 24
-                anchors.rightMargin: 24
-                Label {
-                    Layout.fillWidth: true
-                    text: Design.UiText.get("显示偏好即时保存；其他配置在各模块确认后生效。")
-                    font.pixelSize: 12
-                    color: Design.Theme.secondary
-                    wrapMode: Text.Wrap
-                }
-                Design.DialogAction {
-                    text: Design.UiText.get("完成")
-                    primary: true
-                    onClicked: root.finish()
                 }
             }
         }

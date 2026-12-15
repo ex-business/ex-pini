@@ -60,7 +60,7 @@ Design.WorkbenchDialog {
                         Text {width:parent.width;text:row.modelData.label+" · "+row.modelData.statusLabel;textFormat:Text.PlainText;elide:Text.ElideMiddle;color:Design.Theme.secondary;font.pixelSize:11}
                     }
                     onClicked:{panel.selectedUrl=modelData.url;taskDetail.inspect(modelData.url);panel.page=1}
-                    background:Rectangle {radius:8;color:row.hovered?Design.Theme.hover:Design.Theme.surface}
+                    background:Rectangle {radius: Design.Theme.messageRadius;color:row.hovered?Design.Theme.hover:Design.Theme.surface}
                 }
             }
             Design.DialogAction {text:Design.UiText.get("加载更多");visible:!!catalog.next;enabled:!catalog.busy;onClicked:catalog.discover(provider.currentIndex+2,scope.text,query.text,pulls.checked,true)}

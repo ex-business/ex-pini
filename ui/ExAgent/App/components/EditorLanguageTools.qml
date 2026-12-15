@@ -70,7 +70,7 @@ RowLayout {
         x: Math.max(0, Math.min(root.editor.width - width, caret.x))
         y: Math.max(0, Math.min(root.editor.height - height, caret.y + caret.height))
         padding: 6; focus: true
-        background: Rectangle { radius: 8; color: Design.Theme.surface; border.color: Design.Theme.border }
+        background: Rectangle { radius: Design.Theme.controlRadius; color: Design.Theme.surface; border.color: Design.Theme.border }
         onOpened: { candidates.currentIndex=root.choosingSnippet && root.service ? Math.max(0,root.service.snippetChoices.indexOf(root.editor.selectedText)) : 0; candidates.forceActiveFocus() }
         onClosed: root.editor.forceActiveFocus()
         contentItem: ListView {

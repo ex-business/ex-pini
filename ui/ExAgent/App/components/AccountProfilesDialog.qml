@@ -76,7 +76,7 @@ WorkbenchDialog {
                     width: accountList.width; implicitHeight: 66
                     onClicked: { root.selectedId=modelData.id; nextModel.text=modelData.model || (modelData.kind===7?"":root.agent.model); if(modelData.kind===7)automatic.checked=false; root.feedback="" }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
-                    background: Rectangle { radius: 8; color: root.selectedId === row.modelData.id ? root.palette.button : row.hovered ? root.palette.base : "transparent"; border.color: root.selectedId === row.modelData.id ? root.palette.highlight : root.palette.mid }
+                    background: Rectangle { radius: Design.Theme.controlRadius; color: root.selectedId === row.modelData.id ? root.palette.button : row.hovered ? root.palette.base : "transparent"; border.color: root.selectedId === row.modelData.id ? root.palette.highlight : root.palette.mid }
                     contentItem: Column {
                         leftPadding: 12; rightPadding: 12; topPadding: 8; spacing: 5
                         Text { text: row.modelData.name + " · " + root.status(row.modelData.status); color: root.palette.text; font.pixelSize: 13; font.weight: Font.Medium; textFormat: Text.PlainText }

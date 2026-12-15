@@ -12,7 +12,7 @@ Rectangle {
     property string caption: ""
     readonly property bool supported: surface.supported
     function focusTerminal() { surface.forceActiveFocus() }
-    color: Design.Theme.terminalTokens.code; radius: 9
+    color: Design.Theme.terminalTokens.code; radius: Design.Theme.messageRadius
     border.color: Design.Theme.terminalTokens.border
     ColumnLayout {
         anchors.fill: parent; anchors.margins: 1; spacing: 0

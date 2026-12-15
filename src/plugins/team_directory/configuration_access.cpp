@@ -17,7 +17,10 @@ QVariantMap TeamRuntime::planningAccess(const QString &session) {
     auto *agent = chat.agent();
     const auto identity = agent->sessionExtension(session, "configuration-chat");
     const auto kind = identity["kind"].toInt();
-    if (!configuration::plannerKind(kind)) return {};
+    // 团队配置沿用任职绑定的项目权限。未绑定项目的建队助手仍在只读环境运行。
+    const bool boundTeam = kind == 1 && !configuration::isSetup(identity) &&
+                           !identity["binding"].toString().isEmpty();
+    if (!boundTeam && !configuration::plannerKind(kind)) return {};
     auto result = m_planningAccess.value(session, {{"mode", int(ReadOnly)}});
     result["session"] = session;
     QVariantList options;

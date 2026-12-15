@@ -24,6 +24,9 @@ ColumnLayout {
     property bool writable: true
     property var drafts: ({})
     readonly property string draft: drafts[scope] || ""
+    property bool chooserAvailable: false
+    property bool chooserVisible: false
+    signal toggleChooser()
     signal requested()
     function save(key, value) {
         if (!key || (drafts[key] || "") === value) return
@@ -37,15 +40,15 @@ ColumnLayout {
     Label {
         Layout.fillWidth: true
         text: root.title
-        font.pixelSize: 22
+        font.pixelSize: 18
         font.weight: Font.Medium
         color: Design.Theme.text
         wrapMode: Text.Wrap
     }
     Rectangle {
         Layout.fillWidth: true
-        implicitHeight: 152
-        radius: 12
+        implicitHeight: 128
+        radius: Design.Theme.composerRadius
         color: Design.Theme.surface
         border.color: editor.activeFocus ? Design.Theme.accent : Design.Theme.border
         ColumnLayout {
@@ -90,11 +93,17 @@ ColumnLayout {
                     textFormat: TextEdit.PlainText
                     color: Design.Theme.text
                     placeholderTextColor: Design.Theme.secondary
-                    font.pixelSize: 14
+                    font.pixelSize: Design.Theme.bodySize
                 }
             }
             RowLayout {
                 Layout.fillWidth: true
+                Design.DialogAction {
+                    visible: root.chooserAvailable && !root.naming
+                    quiet: true
+                    text: Design.UiText.get(root.chooserVisible ? "收起员工列表" : "选择数字员工")
+                    onClicked: root.toggleChooser()
+                }
                 Design.DialogInput {
                     id: nameInput
                     visible: root.naming
@@ -113,7 +122,7 @@ ColumnLayout {
                 Design.DialogAction {
                     visible: !root.naming && !!root.guide && !root.draft && root.writable
                     text: Design.UiText.get("引导我配置")
-                    Layout.maximumWidth: root.width * 0.42
+                    Layout.maximumWidth: root.width * 0.36
                     quiet: true
                     onClicked: {
                         root.save(root.scope, root.guide)

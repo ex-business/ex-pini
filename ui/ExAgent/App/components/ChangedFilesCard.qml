@@ -25,7 +25,7 @@ Rectangle {
     }
     signal fileRequested(string path)
     implicitHeight: column.implicitHeight + 20
-    radius: 13
+    radius: Design.Theme.messageRadius
     color: Design.Theme.background
     border.color: Design.Theme.border
     ColumnLayout {

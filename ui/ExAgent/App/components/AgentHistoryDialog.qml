@@ -37,7 +37,7 @@ Design.WorkbenchDialog {
                 required property var modelData
                 width: ListView.view.width; height: 58
                 Accessible.name: modelData.agent + " · " + modelData.id
-                background: Rectangle { radius: 6; color: row.hovered ? Design.Theme.hover : "transparent" }
+                background: Rectangle { radius: Design.Theme.controlRadius; color: row.hovered ? Design.Theme.hover : "transparent" }
                 contentItem: ColumnLayout {
                     Text { text: row.modelData.agent + " · " + row.modelData.id.slice(0, 8); color: Design.Theme.text }
                     Text { text: row.modelData.cwd; Layout.fillWidth: true; elide: Text.ElideMiddle; color: Design.Theme.secondary }

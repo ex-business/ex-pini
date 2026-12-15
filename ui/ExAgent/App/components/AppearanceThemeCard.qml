@@ -21,7 +21,7 @@ AbstractButton {
         Rectangle {
             width: card.availableWidth
             height: 96
-            radius: 8
+            radius: Design.Theme.controlRadius
             color: card.colors.background
             border.width: card.selected || card.visualFocus ? 2 : 1
             border.color: card.selected || card.visualFocus ? Design.Theme.accent : Design.Theme.border

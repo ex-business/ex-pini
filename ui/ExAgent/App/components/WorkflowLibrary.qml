@@ -8,6 +8,7 @@ import ExAgent.App as Design
 // 模板来自项目实际发布版本，运行历史读取摘要；本页不隐式创建项目、改写草稿或启动模型。
 Control {
     id: root
+    property bool notificationsOpen: false
     required property var controller
     signal designRequested(string project, int version)
     signal runRequested(string project, string run)
@@ -117,7 +118,7 @@ Control {
                 Design.IconButton { id: moreButton; iconName: "dots"; tooltip: Design.UiText.get("流程操作"); onClicked: workflowMenu.popup(moreButton, 0, moreButton.height) },
                 Design.IconButton { visible: root.hasConversation; iconName: "folder"; tooltip: Design.UiText.get("查看工作区"); onClicked: root.workspaceRequested() },
                 Design.IconButton {
-                    visible: !!root.projectId && root.section === 2; iconName: "sidebar"; iconSize: 20
+                    visible: !!root.projectId && root.section === 2 && !root.notificationsOpen; iconName: "sidebar"; iconSize: 20
                     tooltip: Design.UiText.get("流程上下文"); checkable: true
                     checked: conversationLayout.contextVisible; onClicked: conversationLayout.toggle()
                 },
@@ -185,6 +186,7 @@ Control {
         }
         Design.ConversationSplitView {
             id:conversationLayout
+            contextEnabled: !root.notificationsOpen
             expanded: true
             visible:root.section===2 && !!root.projectId
             Layout.fillWidth:true;Layout.fillHeight:true

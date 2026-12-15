@@ -33,7 +33,7 @@ WorkbenchDialog {
             DialogInput { id: serverPath; Layout.fillWidth: true; placeholderText: Design.UiText.get("服务器可执行文件绝对路径") }
             ScrollView {
                 Layout.fillWidth: true; Layout.preferredHeight: 86
-                TextArea { id: serverArgs; placeholderText: Design.UiText.get("启动参数，每项一行"); textFormat: TextEdit.PlainText; selectByMouse: true; color: Design.Theme.text; background: Rectangle { radius: 6; color: Design.Theme.surface; border.color: Design.Theme.border } }
+                TextArea { id: serverArgs; placeholderText: Design.UiText.get("启动参数，每项一行"); textFormat: TextEdit.PlainText; selectByMouse: true; color: Design.Theme.text; background: Rectangle { radius: Design.Theme.controlRadius; color: Design.Theme.surface; border.color: Design.Theme.border } }
             }
             Label { textFormat: Text.PlainText; Layout.fillWidth: true; visible: !!setup.service && !!setup.service.message; text: setup.service ? Design.UiText.get(setup.service.message) : ""; wrapMode: Text.Wrap; color: Design.Theme.warning }
 

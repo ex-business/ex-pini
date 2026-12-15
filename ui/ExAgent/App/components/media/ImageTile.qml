@@ -12,7 +12,7 @@ Rectangle {
     property bool compact: false
     property int count: 1
     signal activated()
-    radius: 12
+    radius: Design.Theme.messageRadius
     color: Design.Theme.code
     border.color: pointer.containsMouse || activeFocus ? Design.Theme.secondary : Design.Theme.border
     clip: true

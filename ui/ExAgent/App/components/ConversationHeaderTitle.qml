@@ -26,7 +26,7 @@ Pane {
         Design.IconButton { visible: !!root.backLabel; iconName: "back"; tooltip: root.backLabel; onClicked: root.backRequested() }
         RowLayout {
             visible: root.inlineSubtitle
-            Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 20
+            Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 16
             Label {
                 Layout.minimumWidth: 0
                 text: root.title; textFormat: Text.PlainText; elide: Text.ElideRight

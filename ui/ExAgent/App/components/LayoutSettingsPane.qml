@@ -55,7 +55,7 @@ ScrollView {
                     background: Rectangle {
                         color: option.hovered ? Design.Theme.hover : Design.Theme.surface
                         border.color: option.visualFocus ? Design.Theme.accent : Design.Theme.border
-                        radius: 6
+                        radius: Design.Theme.controlRadius
                     }
                     contentItem: Item {
                         Row {

@@ -107,7 +107,7 @@ WorkbenchDialog {
                 textFormat: TextEdit.PlainText; wrapMode: TextEdit.NoWrap
                 color: root.historyForeground; padding: 10
                 selectedTextColor: root.historySelected; selectionColor: root.historyHighlight
-                background: Rectangle { radius: 6; color: root.historyBase; border.color: root.historyBorder }
+                background: Rectangle { radius: Design.Theme.controlRadius; color: root.historyBase; border.color: root.historyBorder }
                 font.family: Qt.fontFamilies().includes("MesloLGS NF") ? "MesloLGS NF" : "Menlo"
             }
         }

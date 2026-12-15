@@ -58,7 +58,7 @@ ColumnLayout {
                 implicitHeight: Math.max(44,label.implicitHeight+18)
                 contentItem: Text {id:label;text:entry.modelData.path || ((entry.modelData.author||entry.modelData.name||"")+" · "+(entry.modelData.statusLabel||""));textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:12}
                 onClicked: root.selectedFile=index
-                background:Rectangle {radius:6;color:entry.highlighted?Design.Theme.selected:entry.hovered?Design.Theme.hover:"transparent"}
+                background:Rectangle {radius: Design.Theme.controlRadius;color:entry.highlighted?Design.Theme.selected:entry.hovered?Design.Theme.hover:"transparent"}
             }
         }
         ColumnLayout {

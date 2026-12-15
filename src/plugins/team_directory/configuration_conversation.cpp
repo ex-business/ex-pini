@@ -560,7 +560,7 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
       "positions 字段 id,name,teamId,responsibility,skills；grades 字段 id,name,positionId,adapter,model,skills,state；"
       "members 字段 id,name,teamId,positionId,gradeId。已有团队使用 records.teams 中的 id。"
       "新增职级 state 用数字 0，未指定技能用空数组。");
-  if (kind == 1) prompt += QStringLiteral("不要调用工具或读取文件。");
+  // 文件权限由派发端按本回合实际授权统一追加，配置方案仍须确认。
   if (kind == 2 && setup)
     prompt += QStringLiteral(
         "\n流程设计意图只设计草稿，项目绑定意图仍按 "

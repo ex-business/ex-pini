@@ -64,7 +64,7 @@ Item {
     Binding { target: canvas.session; property: "frameReady"; value: canvas.ready }
     Binding { target: canvas.session; property: "frameError"; value: canvas.failed }
     clip: true
-    Rectangle { anchors.fill: parent; radius: 8; color: canvas.surfaceColor }
+    Rectangle { anchors.fill: parent; radius: Design.Theme.messageRadius; color: canvas.surfaceColor }
     Image {
         id: bufferA
         visible: canvas.session.frameIndex % 2 === 0

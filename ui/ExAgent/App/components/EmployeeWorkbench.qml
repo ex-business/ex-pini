@@ -7,6 +7,7 @@ import "TeamOverview.js" as Overview
 import ExAgent.App as Design
 Control {
     id:root
+    property bool notificationsOpen: false
     required property ChatController controller
     required property NotificationCenter notificationCenter
     readonly property var runtime:controller.teamRuntime
@@ -97,6 +98,11 @@ Control {
         membersOpen=false
         // 宽窗选中员工即列出参与会话；窄窗保持正文，侧栏按需打开。
         participationOpen=!employeeLayout.compact
+        // 从团队页首次切来时等待分栏完成布局，再按真实宽度展示参与会话。
+        Qt.callLater(() => {
+            if (root.visible && root.memberId === member && root.workMode === 0 && !root.notificationsOpen)
+                root.participationOpen = !employeeLayout.compact
+        })
         employeeTree.reveal(member)
     }
     function showParticipation() {
@@ -116,7 +122,7 @@ Control {
     readonly property string teamTitle: {
         const name = (team.name || "").trim()
         if (!name) return Design.UiText.get("团队")
-        return /团队$|\bteam$/i.test(name) ? name : Design.UiText.format("%1 团队",[name])
+        return /团队|\bteam\b/i.test(name) ? name : Design.UiText.format("%1 团队",[name])
     }
     readonly property var employee:employees.find(e=>e.id===memberId) || ({})
     readonly property var record:details.task || ({})
@@ -313,7 +319,7 @@ Control {
                         + Design.UiText.get(root.workMode === 0 ? "员工主会话" : root.workMode === 1 ? "参与会话" : "员工通知")
                     actions: [
                     Design.DialogAction {
-                        visible: !teamLayout.contextVisible && root.workMode === 3 && !!teamConversation.sessionId && root.width >= 520
+                        visible: !teamLayout.contextVisible && root.workMode === 3 && !!teamConversation.sessionId && root.controller.messages.totalCount > 0 && root.width >= 520
                         quiet: true
                         text: Design.UiText.get("引导我配置")
                         enabled: teamConversation.inputReady && root.controller.projects.writable &&
@@ -321,7 +327,7 @@ Control {
                         onClicked: teamConversation.appendDraftReference(root.teamGuide)
                     },
                     Design.DialogAction {
-                        visible:root.workMode!==3
+                        visible:root.workMode!==3 && (root.workMode!==0 || !root.notificationsOpen)
                         text:Design.UiText.get(root.workMode!==0?"员工主会话":root.participationOpen && employeeLayout.contextVisible?"员工概况":"参与会话")
                         quiet:true
                         onClicked: {
@@ -347,9 +353,9 @@ Control {
                         onClicked: root.workspaceRequested()
                     },
                     Design.IconButton {
-                        visible: root.workMode === 0 || root.workMode === 3
+                        visible: !root.notificationsOpen && (root.workMode === 0 || root.workMode === 3)
                         iconName: "sidebar"; iconSize: 20
-                        tooltip: Design.UiText.get(root.workMode === 3 ? "团队成员" : root.participationOpen ? "参与会话" : "员工属性")
+                        tooltip: Design.UiText.get(root.workMode === 3 ? "团队动态" : root.participationOpen ? "参与会话" : "员工属性")
                         checkable: true
                         checked: root.workMode === 3 ? teamLayout.contextVisible : employeeLayout.contextVisible
                         onClicked: root.workMode === 3 ? teamLayout.toggle() : employeeLayout.toggle()
@@ -358,6 +364,7 @@ Control {
                 }
                 Design.ConversationSplitView {
                     id:employeeLayout
+                    contextEnabled: !root.notificationsOpen
                     expanded: true
                     property string pendingDraftFocus: ""
                     onContextClosed: {
@@ -417,6 +424,7 @@ Control {
                 }
                 Design.ConversationSplitView {
                     id:teamLayout
+                    contextEnabled: !root.notificationsOpen
                     expanded: true
                     property string pendingDraftFocus: ""
                     onContextClosed: {
@@ -429,6 +437,7 @@ Control {
                     compactThreshold:root.compact ? 1132 : 868
                     Design.ConfigurationConversationPane {
                         id:teamConversation
+                        foldRecipients: true
                         guidePrompt: root.teamGuide
                         teamSetupAvailable: true
                         onTeamRequested: root.configurationRequested(root.teamId)

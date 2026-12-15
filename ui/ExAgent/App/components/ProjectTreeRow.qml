@@ -26,7 +26,7 @@ Rectangle {
     property bool canMove
     readonly property bool group: entry.kind === ProjectNavigator.ProjectRow || entry.kind === ProjectNavigator.WorkspaceRow || entry.kind === ProjectNavigator.UnboundRow
     readonly property bool project: entry.kind === ProjectNavigator.ProjectRow
-    radius: 6
+    radius: Design.Theme.controlRadius
     color: selected ? Design.Theme.selected : hover.hovered ? Design.Theme.hover : "transparent"
     HoverHandler { id: hover }
     RowLayout {
