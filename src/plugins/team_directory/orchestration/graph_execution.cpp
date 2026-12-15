@@ -250,7 +250,14 @@ QStringList validateDraftGraph(const QJsonObject &graph) {
   return validateGraph(graph, true);
 }
 QStringList validateExecutionGraph(const QJsonObject &graph) {
-  return validateGraph(graph, false);
+  auto errors = validateGraph(graph, false);
+  if (!errors.isEmpty())
+    return errors;
+  // 草稿可先搭审批骨架；发布和启动时须有员工承接任务。
+  for (const auto &node : graph["nodes"].toArray())
+    if (node.toObject()["kind"] == int(GraphNodeKind::Employee))
+      return errors;
+  return {QStringLiteral("执行流程至少需要一个已绑定的数字员工节点。")};
 }
 
 QJsonObject graphOutput(const QString &result, QString *error) {
@@ -319,7 +326,8 @@ bool validGraphRuns(const QJsonObject &root) {
         !uuid(r["team"]) || !bounded(r["goal"], 4096) ||
         !integer(r["state"], 1, 7) || r["state"] == 3 ||
         !integer(r["version"], 1, 30) || !bounded(r["detail"], 4096, true) ||
-        !validateExecutionGraph(r["graph"].toObject()).isEmpty() ||
+        // 历史账本沿用原结构及员工标识校验，新增发布约束不能阻断整本读取。
+        !validateGraph(r["graph"].toObject(), false).isEmpty() ||
         !r["tokens"].isArray() || r["tokens"].toArray().size() > 128 ||
         !r["history"].isArray() || r["history"].toArray().size() > 512 ||
         !r["forks"].isObject() || r["forks"].toObject().size() > 128 ||
