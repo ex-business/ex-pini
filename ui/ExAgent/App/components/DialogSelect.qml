@@ -14,14 +14,32 @@ ComboBox {
     implicitHeight: Design.Theme.controlHeight
     leftPadding: 11
     rightPadding: 32
+    // 非编辑项从名称开头展示，省略只作用于绘制，保留完整值供选择和辅助功能读取。
+    ToolTip.visible: !editable && hovered && !popup.visible && caption.truncated
+    ToolTip.delay: 450
+    ToolTip.text: "<span>" + caption.text.replace(/&/g, "&amp;").replace(/</g, "&lt;") + "</span>"
     contentItem: TextField {
+        id: field
         padding: 0; background: null
         enabled: select.editable; readOnly: select.down
         selectByMouse: select.selectTextByMouse; validator: select.validator
         inputMethodHints: select.inputMethodHints
         text: select.editable ? select.editText : select.translateOptions ? Design.UiText.get(select.displayText) : select.displayText; font: select.font
-        color: select.enabled ? select.palette.active.text : select.palette.active.placeholderText
+        color: select.editable ? valueColor : "transparent"
+        readonly property color valueColor: select.enabled ? select.palette.active.text : select.palette.active.placeholderText
         verticalAlignment: Text.AlignVCenter
+        Text {
+            id: caption
+            anchors.fill: parent
+            visible: !select.editable
+            text: visible ? field.text : ""
+            font: field.font
+            color: field.valueColor
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
+            verticalAlignment: Text.AlignVCenter
+            Accessible.ignored: true
+        }
     }
     indicator: Design.Icon {
         name: "down"; color: select.palette.active.placeholderText
