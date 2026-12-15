@@ -8,7 +8,7 @@ const phases = ["流程草稿", "需求分析", "任务分解", "审核中", "�
 const taskState = { pending: 0, queued: 1, dispatching: 2, running: 3, done: 4,
                     failed: 5, cancelled: 6, unknown: 7, blocked: 8 }
 const flowState = { draft: 0, active: 1, paused: 2, cancelled: 3, done: 4, blocked: 5 }
-const decision = { pending: 0, passed: 1, rework: 2 }
+const decision = { pending: 0, passed: 1, rework: 2, missing: 3 }
 
 function index(data, project) {
     const workflows = new Map(), bindings = new Map()
@@ -69,7 +69,8 @@ function caption(task, flow, tr) {
     }
     if (task.state === s.done && (key === "validation" || key === "acceptance") && flow.id) {
         const outcome = flow.stepVerdicts?.[task.id]?.decision
-        const status = outcome === decision.passed ? "已通过" : outcome === decision.rework ? "需返工" : "待核对"
+        const status = outcome === decision.passed ? "已通过" : outcome === decision.rework ? "需返工"
+                     : outcome === decision.missing ? "验证证据不足" : "待核对"
         if (key === "validation") return join([tr("测试验证"), tr(status)])
         if (outcome !== decision.passed) return tr(status)
         if (flow.state === flowState.done) return tr("已验收")

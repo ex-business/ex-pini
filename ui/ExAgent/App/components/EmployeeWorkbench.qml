@@ -492,7 +492,7 @@ Control {
                 Design.DialogSelect {visible:root.workMode===1 && !!root.employee.id && root.conversationTasks.length>1;Layout.fillWidth:true;model:root.conversationTasks;textRole:"title";valueRole:"id";currentIndex:root.conversationTasks.findIndex(t=>t.id===root.taskId);Accessible.name:Design.UiText.get("会话内任务");onActivated:index=>{root.taskId=root.conversationTasks[index].id;root.section=0;root.openTaskConversation()}}
                 Rectangle {visible:root.workMode===1;Layout.fillWidth:true;implicitHeight:1;color:Design.Theme.border}
                 Label {visible:root.workMode===1 && !!root.employee.id && !root.tasks.length;Layout.fillWidth:true;text:Design.UiText.get("暂无工作记录");color:Design.Theme.secondary}
-                Label {visible:root.workMode===1 && !!root.record.id && root.section===0;Layout.fillWidth:true;text:(root.record.state>=4?Design.UiText.get("最近工作")+" · ":"")+Design.UiText.get(root.record.rework===1?"需返工":["待开始","排队中","正在启动","执行中","已完成","失败","已取消","结果待核对","已阻塞"][root.record.state] || "");color:[5,7,8].includes(root.record.state)?Design.Theme.danger:Design.Theme.secondary}
+                Label {visible:root.workMode===1 && !!root.record.id && root.section===0;Layout.fillWidth:true;text:(root.record.state>=4?Design.UiText.get("最近工作")+" · ":"")+Design.UiText.get(root.record.verification===3?"验证证据不足":root.record.rework===1?"需返工":["待开始","排队中","正在启动","执行中","已完成","失败","已取消","结果待核对","已阻塞"][root.record.state] || "");color:[5,7,8].includes(root.record.state)?Design.Theme.danger:Design.Theme.secondary}
                 Design.ConversationReadingArea {
                     id: employeeReading
                     visible:root.workMode===1

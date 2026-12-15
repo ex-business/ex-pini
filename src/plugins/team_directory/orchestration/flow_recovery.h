@@ -11,7 +11,8 @@ enum class FlowFault : int {
   Unknown = 3,
   Precondition = 4,
   Rework = 5,
-  Protocol = 6
+  Protocol = 6,
+  MissingEvidence = 7
 };
 enum class Recovery : int {
   None = 0,
@@ -23,6 +24,7 @@ enum class Recovery : int {
 FlowFault classifyStep(const QJsonObject &task);
 bool validCheckpoints(const QJsonObject &task, QSet<QString> &dispatches);
 QJsonObject recoveryStatus(const QJsonObject &root, const QJsonObject &flow);
+bool supplementEvidence(QJsonObject &root, QJsonObject task, QString *error);
 bool resumeSteps(QJsonObject &root, QJsonObject &flow, QString *error);
 QString recoveryInstructions(const QJsonObject &task);
 QString correctionPlan(const QJsonObject &verdict);

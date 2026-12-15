@@ -118,9 +118,15 @@ QVariantList TeamRuntime::projectVersionBoard(const QString &project) const {
             if(task["updatedAt"].toString()>updated)updated=task["updatedAt"].toString();
             const bool rejected=task["kind"]==2 && state==4 && task["reviewDecision"]==2;
             bool invalidVerification=false;
-            if(state==4 && (task["plan"].toObject()["key"]=="validation" || acceptanceRuns.contains(workflow))) {QString error;invalidVerification=orchestration::requirementVerdict(task["result"].toString(),false,&error)["decision"]!=1;}
+            int verification = 0;
+            if(state==4 && (task["plan"].toObject()["key"]=="validation" || acceptanceRuns.contains(workflow))) {
+                QString error;
+                verification = orchestration::requirementVerdict(task["result"].toString(),false,&error)["decision"].toInt();
+                invalidVerification = verification != 1;
+            }
+            row["verification"] = verification;
             // 复用汇总判定，避免已结束但未通过的任务被卡片误报为成功。
-            bool needsRework=rejected || invalidVerification;
+            bool needsRework=rejected || (invalidVerification && verification != int(orchestration::VerificationDecision::Missing));
             if(state==4 && task["plan"].toObject()["key"]=="review" && reviewThresholds.contains(workflow)) {
                 QString error;const auto verdict=orchestration::requirementVerdict(task["result"].toString(),true,&error);
                 // 需求评审可由评分协议自动返工，不一定写入人工reviewDecision。

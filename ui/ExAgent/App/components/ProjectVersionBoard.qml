@@ -24,8 +24,8 @@ ColumnLayout {
         const value=(selected.tasks || []).filter(t => t.current===1).map(t => Object.assign({},t,{
             stepLabel: t.jobOrder !== undefined || !t.jobTitle ? Design.UiText.get(t.stepTitle || t.title) : t.title,
             employee:t.member || t.role || Design.UiText.get("未分配"),
-            status:t.approval?"待审批":t.rework===1?"需返工":selected.phase===9 && t.state!==2 && t.state!==3 && t.state!==4?"已暂停":board.taskStates[t.state],
-            attention:t.approval?1:0,failed:t.rework===1 || [5,7,8].includes(t.state)?1:0,running:[2,3].includes(t.state)?1:0,gate:0
+            status:t.approval?"待审批":t.verification===3?"验证证据不足":t.rework===1?"需返工":selected.phase===9 && t.state!==2 && t.state!==3 && t.state!==4?"已暂停":board.taskStates[t.state],
+            attention:t.approval?1:0,failed:t.verification===3 || t.rework===1 || [5,7,8].includes(t.state)?1:0,running:[2,3].includes(t.state)?1:0,gate:0
         }))
         for(const gate of selected.gates || [])value.push(Object.assign({},gate,{id:"gate:"+gate.requirement+":"+gate.phase,employee:Design.UiText.get("你"),status:"待审批",attention:1,gate:1}))
         for(const ref of selected.requirements || [])if(!ref.flow)value.push({id:"setup:"+ref.id,title:ref.name,employee:Design.UiText.get("未分配"),status:"待配置",phase:1,gate:1,requirement:ref.id,revision:ref.revision})

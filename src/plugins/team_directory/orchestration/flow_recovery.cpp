@@ -26,6 +26,7 @@ FlowFault classifyStep(const QJsonObject &task) {
           requirementVerdict(task["result"].toString(), k == "review", &error);
       if (verdict.isEmpty())
         return FlowFault::Protocol;
+      if (verdict["decision"] == int(VerificationDecision::Missing)) return FlowFault::MissingEvidence;
       if (verdict["decision"] == 2 || task["reviewDecision"] == 2)
         return FlowFault::Rework;
     }
@@ -52,7 +53,7 @@ QSet<QString> current(const QJsonObject &flow) {
   return result;
 }
 bool retryable(FlowFault f) {
-  return f == FlowFault::Execution || f == FlowFault::Interrupted ||
+  return f == FlowFault::MissingEvidence || f == FlowFault::Execution || f == FlowFault::Interrupted ||
          f == FlowFault::Precondition || f == FlowFault::Protocol;
 }
 } // namespace
@@ -128,19 +129,8 @@ QJsonObject recoveryStatus(const QJsonObject &root, const QJsonObject &flow) {
                                 : Recovery::Resume;
   return {{"mode", int(mode)}, {"steps", retry}, {"dispatches", dispatches}};
 }
-bool resumeSteps(QJsonObject &root, QJsonObject &flow, QString *error) {
-  const auto status = recoveryStatus(root, flow);
-  const auto steps = status["steps"].toArray();
-  if (status["mode"] != int(Recovery::Resume)) {
-    *error = QStringLiteral("请先核对未结束的执行，或检查恢复次数。");
-    return false;
-  }
-  // 保留稳定任务、会话和依赖。仅已结束的故障更换派发标识，旧回执不得覆盖新执行。
-  auto tasks = root["tasks"].toArray();
-  for (qsizetype i = 0; i < tasks.size(); ++i) {
-    auto t = tasks[i].toObject();
-    if (!steps.contains(t["id"]))
-      continue;
+// 补证与手工恢复共用断点格式，保留原会话、派发回执和业务轮次。
+static void requeue(QJsonObject &t) {
     QJsonObject checkpoint;
     for (auto key : {"dispatch", "run", "state", "result", "updatedAt"})
       checkpoint[key] = t[key];
@@ -158,6 +148,47 @@ bool resumeSteps(QJsonObject &root, QJsonObject &flow, QString *error) {
     t.remove("receiptDigest");
     t["state"] = int(TeamTaskState::Queued);
     t["updatedAt"] = now();
+}
+
+bool supplementEvidence(QJsonObject &root, QJsonObject task, QString *error) {
+  const auto history = task["checkpoints"].toArray();
+  if (task["evidencePolicy"] != 1 || history.size() >= maxRecoveries ||
+      classifyStep(task) != FlowFault::MissingEvidence) {
+    *error = QStringLiteral("无法自动补证，请核对原任务及恢复次数。");
+    return false;
+  }
+  const auto verdict = requirementVerdict(task["result"].toString(), false, error);
+  if (verdict["need"] != int(EvidenceNeed::File)) {
+    *error = verdict["need"] == int(EvidenceNeed::Browser) ? QStringLiteral("缺少已授权的浏览器验证能力，请补充实测证据。")
+                                  : QStringLiteral("缺少额外执行授权，请核对后再恢复。");
+    return false;
+  }
+  // 按原任务的持久历史限次，重启和手工恢复均不能重置自动补证额度。
+  for (const auto &entry : history) {
+    auto prior = entry.toObject();
+    prior["plan"] = task["plan"];
+    if (classifyStep(prior) == FlowFault::MissingEvidence) {
+      *error = QStringLiteral("补验后仍缺少证据，请核对验证报告。");
+      return false;
+    }
+  }
+  requeue(task);
+  return replace(root, "tasks", task);
+}
+bool resumeSteps(QJsonObject &root, QJsonObject &flow, QString *error) {
+  const auto status = recoveryStatus(root, flow);
+  const auto steps = status["steps"].toArray();
+  if (status["mode"] != int(Recovery::Resume)) {
+    *error = QStringLiteral("请先核对未结束的执行，或检查恢复次数。");
+    return false;
+  }
+  // 保留稳定任务、会话和依赖。仅已结束的故障更换派发标识，旧回执不得覆盖新执行。
+  auto tasks = root["tasks"].toArray();
+  for (qsizetype i = 0; i < tasks.size(); ++i) {
+    auto t = tasks[i].toObject();
+    if (!steps.contains(t["id"]))
+      continue;
+    requeue(t);
     tasks[i] = t;
   }
   root["tasks"] = tasks;
@@ -169,6 +200,11 @@ QString recoveryInstructions(const QJsonObject &task) {
   const auto history = task["checkpoints"].toArray();
   if (history.isEmpty())
     return {};
+  auto prior = history.last().toObject();
+  prior["plan"] = task["plan"];
+  if (classifyStep(prior) == FlowFault::MissingEvidence)
+    return QStringLiteral("\n原任务补证。复用未变成果，只核对缺失证据，不重新开发或扩大授权。上轮记录仅供参考：\n") +
+           prior["result"].toString().left(1500);
   return QStringLiteral(
              "\n\n原任务断点恢复，第 %1 "
              "次。先只读核对本会话、工作区已有成果和验证证据，"

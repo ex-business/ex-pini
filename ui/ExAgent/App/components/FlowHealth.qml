@@ -17,7 +17,7 @@ ColumnLayout {
         return visible && flow.id ? runtime.requirementMetrics(flow.id) : {}
     }
     readonly property var notices: ["", "等待人工审批", "连续重复操作", "疑似循环操作", "长时间未见新消息", "结果待核对"]
-    readonly property var faults: ["", "执行失败", "执行中断", "结果待核对", "前置条件不满足", "需要返工", "结果格式异常"]
+    readonly property var faults: ["", "执行失败", "执行中断", "结果待核对", "前置条件不满足", "需要返工", "结果格式异常", "验证证据不足"]
     readonly property string identity: flow.id || ""
     onIdentityChanged: { expanded = false; failure = ""; recovery.close(); migration.close() }
     spacing: 6
@@ -43,8 +43,10 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: !!text
         textFormat: Text.PlainText
-        text: health.failure || Design.UiText.get(["", "保留已完成步骤，恢复不计入返工。",
-            "请先核对原执行，结果未知时不会重发。", "已达恢复上限，请核对执行环境。", "请等待在途任务结束。"][health.mode] || "")
+        // 阻塞原因来自当前需求，恢复操作前先说明具体缺口，避免盲目重试。
+        text: health.failure || [health.flow.state === 5 && health.flow.detail ? Design.UiText.get(health.flow.detail) : "",
+            Design.UiText.get(["", "保留已完成步骤，恢复不计入返工。",
+            "请先核对原执行，结果未知时不会重发。", "已达恢复上限，请核对执行环境。", "请等待在途任务结束。"][health.mode] || "")].filter(Boolean).join("\n")
         wrapMode: Text.Wrap
         color: Design.Theme.warning
         font.pixelSize: 12

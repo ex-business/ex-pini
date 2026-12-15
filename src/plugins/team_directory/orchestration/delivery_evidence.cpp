@@ -87,6 +87,8 @@ QString evidenceInstructions(const QJsonObject &root, const QJsonObject &task) {
         "\"check\":\"已执行的验证动作或已复核的证据来源\",\"observed\":\"具体观测值和范围\"}。"
         "单文件最多4MiB，合计最多8MiB，不得引用密钥或临时文件。优先选择实际实现，不能只引用计划。"
         "已有证据只在版本、文件及覆盖范围相符时复用，说明来源，不把计划当作实测。"
+        "证据不足且未发现业务缺陷时只返回 version、decision=3、summary（具体缺口）、need（数字1文件复核、2浏览器、3额外执行权限）。"
+        "整体验收确认单项缺陷时在 replan 中增加 target，填写本轮对应开发实现任务的来源 ID。"
         "decision=2 时不带 evidence，必须提供 replan 对象，包含 cause（512字）、action（1024字）、"
         "verify（512字），写清原因、局部修正方案和可复用及需重新检查的证据。禁止扩大权限或自动批准。"
         "仅列本轮开发实际申报的主成果，整体验收必须复核各项交付，文件不一致时以当前内容重新验证。"
@@ -152,15 +154,32 @@ bool matches(const QString &dir, const QString &path, QString &hash, qint64 &rem
 }
 QString verifyDelivery(const QJsonObject &root, QJsonObject &task, const QString &directory, bool capture) {
     const auto missing = QStringLiteral("缺少有效交付证据或返工方案，请按回执格式补齐。");
-    const auto changed = QStringLiteral("交付文件不可核对或摘要已变化，请复核当前文件并更新验证证据。");
+    const auto &changed = fileEvidenceIssue;
     qint64 remaining = 8 * 1024 * 1024;
     auto raw = task["result"].toString().trimmed();
     if (raw.startsWith("\x60\x60\x60json\n") && raw.endsWith("\n\x60\x60\x60")) raw = raw.mid(8, raw.size()-12);
     auto parsed = QJsonDocument::fromJson(raw.toUtf8()).object();
     auto records = parsed["evidence"].toArray();
     QString error;
-    if (parsed["decision"] == 2)
-        return requirementVerdict(raw, false, &error).contains("replan") ? QString{} : missing;
+    // 缺证只记录缺口，不生成成功摘要。缺少文件时留给人工核对，不重复派发。
+    if (parsed["decision"] == int(VerificationDecision::Missing)) {
+        if (!capture || requirementVerdict(raw, false, &error).isEmpty()) return missing;
+        if (parsed["need"] == int(EvidenceNeed::File)) {
+            const auto manifest = deliverables(root, task);
+            if (directory.isEmpty() || manifest.paths.isEmpty() || !manifest.legacy.isEmpty()) return changed;
+            for (const auto &path : manifest.paths) {
+                QString digest = QStringLiteral("host");
+                if (!validPath(path) || !matches(directory, path, digest, remaining)) return changed;
+            }
+        }
+        return {};
+    }
+    if (parsed["decision"] == 2) {
+        // 单项验证不得指定其他任务，只有整体验收可以建议定向返工。
+        const auto plan = requirementVerdict(raw, false, &error)["replan"].toObject();
+        if (plan.isEmpty() || (plan.contains("target") && task["plan"].toObject()["key"] != "acceptance")) return missing;
+        return {};
+    }
     if (directory.isEmpty() || records.isEmpty() || records.size() > maxFiles) return missing;
     auto expected = deliverables(root, task);
     const bool validation = task["plan"].toObject()["key"] == "validation";

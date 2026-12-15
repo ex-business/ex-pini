@@ -71,7 +71,7 @@ ColumnLayout {
                     elide: Text.ElideRight
                 }
                 Design.DialogAction {Layout.minimumWidth: 42;Layout.maximumWidth: 164;leftPadding:4;rightPadding:4;quiet:true;text:root.record.member || root.record.role || Design.UiText.get("未分配");enabled:!!root.record.memberId;onClicked:root.employeeRequested(root.record.memberId,root.record.project,root.taskId)}
-                Label {Layout.minimumWidth: 40;elide: Text.ElideRight;text:Design.UiText.get(root.record.approval?"待审批":root.record.rework===1?"需返工":["待开始","排队中","正在启动","执行中","已完成","失败","已取消","结果待核对","已阻塞"][root.record.state] || "");color:root.record.rework===1 || [5,7,8].includes(root.record.state)?Design.Theme.danger:root.record.approval?Design.Theme.warning:[2,3].includes(root.record.state)?Design.Theme.accent:Design.Theme.secondary}
+                Label {Layout.minimumWidth: 40;elide: Text.ElideRight;text:Design.UiText.get(root.record.approval?"待审批":root.record.verification===3?"验证证据不足":root.record.rework===1?"需返工":["待开始","排队中","正在启动","执行中","已完成","失败","已取消","结果待核对","已阻塞"][root.record.state] || "");color:root.record.rework===1 || [5,7,8].includes(root.record.state)?Design.Theme.danger:root.record.approval?Design.Theme.warning:[2,3].includes(root.record.state)?Design.Theme.accent:Design.Theme.secondary}
             }
         }
         Design.DialogAction {text:Design.UiText.get(root.record.approval?"处理审批":"查看执行");primary:root.record.approval===1;onClicked:root.executionRequested(root.record.workflow,root.taskId)}

@@ -47,8 +47,11 @@ QJsonObject requirementVerdict(const QString &source, bool scored, QString *erro
     const bool adjusted=!scored && r["decision"]==2 && r.contains("replan");
     const auto plan=r["replan"].toObject();
     const bool verified=!scored && r["decision"]==1 && validEvidence(r["evidence"]);
-    if ((adjusted && (plan.size()!=3 || !text(plan["cause"],512) || !text(plan["action"],1024) || !text(plan["verify"],512)))
-        || r.size() != ((scored || adjusted || verified) ? 4 : 3) || r["version"] != 1 || !ipc::integer(r["decision"], 1, 2) ||
+    // 仅验证阶段允许缺证回执，评分审核不能通过此分支绕过门槛。
+    const bool gap = !scored && r["decision"] == int(VerificationDecision::Missing) && ipc::integer(r["need"], int(EvidenceNeed::File), int(EvidenceNeed::Execution));
+    const bool targeted = plan.size() == 4 && uuid(plan["target"]);
+    if ((adjusted && ((!targeted && plan.size()!=3) || !text(plan["cause"],512) || !text(plan["action"],1024) || !text(plan["verify"],512)))
+        || r.size() != ((scored || adjusted || verified || gap) ? 4 : 3) || r["version"] != 1 || !ipc::integer(r["decision"], 1, gap ? int(VerificationDecision::Missing) : int(VerificationDecision::Rework)) ||
         !text(r["summary"], 4096) || (scored && !ipc::integer(r["score"], 0, 100))) {
         if (error->isEmpty())
             *error = QStringLiteral("评审或验证结果格式无效，未自动放行。");

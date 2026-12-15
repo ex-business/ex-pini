@@ -136,15 +136,19 @@ bool TeamRuntime::addRequirementDelivery(QJsonObject &targetRoot, QJsonObject &t
             *error = QStringLiteral("测试返工已达轮次上限，已保留任务及失败证据。");
             return false;
         }
-        QString feedback;
+        QString feedback, retest;
         if (!attempts.isEmpty())
             feedback = (stage(root, attempts.last().toString(), "development")["result"].toString() + "\n" +
                         stage(root, attempts.last().toString(), "validation")["result"].toString())
                            .right(4096);
         if (!attempts.isEmpty()) {
             QString parseError;
-            const auto verdict=orchestration::requirementVerdict(
+            // 整体验收的定向意见只传给本轮原任务，不写入冻结的任务定义。
+            const auto correction = job.take("acceptanceCorrection").toObject();
+            const auto verdict = !correction.isEmpty() ? correction : orchestration::requirementVerdict(
                 stage(root,attempts.last().toString(),"validation")["result"].toString(),false,&parseError);
+            const auto verify = verdict["replan"].toObject()["verify"].toString();
+            if (!verify.isEmpty()) retest = QStringLiteral("\n本轮重点复验（不得降低验收标准）：") + verify;
             const auto adjustment=orchestration::correctionPlan(verdict);
             if (!adjustment.isEmpty())
                 feedback=QStringLiteral("仅在原授权范围内按以下方案修正，复用已有成果。\n")+adjustment+
@@ -178,7 +182,7 @@ bool TeamRuntime::addRequirementDelivery(QJsonObject &targetRoot, QJsonObject &t
                                      "2需返工；未验证不能宣称通过。summary最多4096字符。仅当需返工时增加字段"
                                      " \"replan\":{\"cause\":\"失败原因，最多512字\",\"action\":\"调整后的实施步骤，最多1024字\","
                                      "\"verify\":\"可复用证据及复验步骤，最多512字\"}，不得变更范围或权限。\n任务交付要求：\n") +
-                                     job["prompt"].toString()},
+                                     job["prompt"].toString() + retest},
                       {"kind", 1},
                       {"dependencies", QJsonArray{"development"}}}}}},
             root, error);
@@ -541,6 +545,21 @@ void TeamRuntime::pumpRequirementFlows() {
                 flow["detail"] = why.left(1024);
                 return replace(root, "requirementFlows", flow);
             };
+            // 自动补证只复用原验证员工和已授权工作区，不自动新增执行能力。
+            auto supplement = [&](const QJsonObject &task) {
+                const auto binding = find(root, "bindings", task["binding"].toString());
+                LocalAssignmentContext ctx, allowed;
+                if (flow["deliveryConsent"] != 1 || task["binding"] != flow["bindings"].toArray().at(3) ||
+                    orchestration::workflowControl(root, task["workflow"].toString()) != 0 ||
+                    !validateBinding(binding, &ctx, &why) || task["executionSnapshot"] != freezeExecution(ctx.execution) ||
+                    m_host.chat.agent()->activeSession(executionSession(task, binding)) ||
+                    !context(binding["assignment"].toString(), binding["grant"].toString(),
+                             task["workspace"].toString(), "artifact.read", &allowed, &why)) {
+                    if (why.isEmpty()) why = QStringLiteral("请核对原验证员工、授权和批次状态后再补证。");
+                    return false;
+                }
+                return orchestration::supplementEvidence(root, task, &why);
+            };
             const auto currentReview = lastStage(root, flow, "review");
             // 异常和结果未知只保留证据，不以自动重试名义重放外部动作。
             QJsonArray currentWorkflows{flow["planning"].toArray().last()};
@@ -554,6 +573,12 @@ void TeamRuntime::pumpRequirementFlows() {
                     if (step["workflow"] == w && (step["state"] == 5 || step["state"] == 6 ||
                                                   step["state"] == 7 || step["state"] == 8)) {
                         if(step["state"]==7)flow["pendingDispatch"]=step["dispatch"];
+                        // 对已明确的文件核对失败给出具体缺口，避免引导用户重新开发。
+                        if (step["state"] == 5 && step["evidencePolicy"] == 1 &&
+                            step["result"].toString().section('\n', 0, 0) == orchestration::fileEvidenceIssue) {
+                            why = orchestration::fileEvidenceIssue;
+                            return block();
+                        }
                         why = step["title"].toString() + (step["state"]==7
                             ? QStringLiteral(" · 结果待核对，收到同一派发的成功回执后自动继续。")
                             : QStringLiteral(" · 执行未完成，已保留前置成果。"));
@@ -599,7 +624,11 @@ void TeamRuntime::pumpRequirementFlows() {
                             orchestration::requirementVerdict(validation["result"].toString(), false, &why);
                         if (verdict.isEmpty())
                             return block();
-                        if (!addRequirementDelivery(root, flow, QJsonArray{job}, &why))
+                        if (verdict["decision"] == int(orchestration::VerificationDecision::Missing)) {
+                            if (!supplement(validation)) return block();
+                            continue;
+                        }
+                        if (verdict["decision"] != 2 || !addRequirementDelivery(root, flow, QJsonArray{job}, &why))
                             return block();
                     }
                 }
@@ -624,6 +653,32 @@ void TeamRuntime::pumpRequirementFlows() {
                 }
                 if (finalTask["state"] == 0 && !queuePlan(root, finalTask["workflow"].toString(), error)) return false;
                 if (finalTask["state"] == 4 && !orchestration::acceptancePassed(root, flow)) {
+                    const auto verdict = orchestration::requirementVerdict(finalTask["result"].toString(), false, &why);
+                    if (verdict["decision"] == int(orchestration::VerificationDecision::Missing)) {
+                        if (!supplement(finalTask)) return block();
+                        return replace(root, "requirementFlows", flow);
+                    }
+                    // 只允许精准命中当前来源的开发任务，旧轮次、跨需求或存在下游影响的计划须人工确认。
+                    const auto target = verdict["replan"].toObject()["target"].toString();
+                    const auto jobs = flow["jobs"].toArray();
+                    if (verdict["decision"] == 2 && !target.isEmpty() && flow["deliveryConsent"] == 1 &&
+                        flow["acceptance"].toArray().size() < flow["maxRounds"].toInt() &&
+                        orchestration::workflowControl(root, finalTask["workflow"].toString()) == 0) {
+                        for (auto item : jobs) {
+                            auto job = item.toObject();
+                            const auto wf = job["attempts"].toArray().last().toString();
+                            if (stage(root, wf, "development")["id"] != target ||
+                                orchestration::workflowControl(root, wf) != 0) continue;
+                            for (const auto &other : jobs)
+                                if (other.toObject()["dependencies"].toArray().contains(job["key"])) {
+                                    why = QStringLiteral("调整涉及下游任务，请先确认影响范围。");
+                                    return block();
+                                }
+                            job["acceptanceCorrection"] = verdict;
+                            if (!addRequirementDelivery(root, flow, QJsonArray{job}, &why)) return block();
+                            return replace(root, "requirementFlows", flow);
+                        }
+                    }
                     why = QStringLiteral("整体验收未通过，请查看验收报告并将意见关联到原任务。");
                     return block();
                 }

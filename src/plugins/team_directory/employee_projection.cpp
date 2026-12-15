@@ -23,13 +23,18 @@ QString employee(const QJsonObject &task,const Index &bindings,const Index &assi
 }
 QHash<QString,int> reviewLimits(const QJsonObject &data){QHash<QString,int> limits;for(const auto &v:data["requirementFlows"].toArray()){const auto flow=v.toObject();for(const auto &w:flow["planning"].toArray())limits.insert(w.toString(),flow["minScore"].toInt());}return limits;}
 QVariantMap taskRow(const QJsonObject &task,const Index &bindings,const Index &members,const QHash<QString,int> &limits){
+    int verification = 0;
     bool rework=task["state"]==4 && task["kind"]==2 && task["reviewDecision"]==2;
     if(task["state"]==4){const auto key=task["plan"].toObject()["key"].toString();QString error;
-        if(key=="validation")rework=rework || orchestration::requirementVerdict(task["result"].toString(),false,&error)["decision"]!=1;
+        // 验证执行结束不等于验收已通过，缺证不归入员工返工。
+        if (key=="validation" || (key=="acceptance" && task["evidencePolicy"]==1)) {
+            verification = orchestration::requirementVerdict(task["result"].toString(),false,&error)["decision"].toInt();
+            rework = rework || (verification != 1 && verification != int(orchestration::VerificationDecision::Missing));
+        }
         if(key=="review" && limits.contains(task["workflow"].toString())){const auto verdict=orchestration::requirementVerdict(task["result"].toString(),true,&error);rework=rework || verdict.isEmpty() || verdict["decision"]!=1 || verdict["score"].toInt()<limits.value(task["workflow"].toString());}
     }
     const auto binding=bindings.value(task["binding"].toString());
-    return {{"rework",rework?1:0},{"id",task["id"].toString()},{"title",task["plan"].toObject()["goal"].toString().isEmpty()?task["title"].toString():task["plan"].toObject()["goal"].toString().simplified().left(80)+" · "+task["title"].toString()},{"project",task["project"].toString()},
+    return {{"verification",verification},{"rework",rework?1:0},{"id",task["id"].toString()},{"title",task["plan"].toObject()["goal"].toString().isEmpty()?task["title"].toString():task["plan"].toObject()["goal"].toString().simplified().left(80)+" · "+task["title"].toString()},{"project",task["project"].toString()},
         {"participationSource",orchestration::participationSourceDigest(task)},{"workflow",task["workflow"].toString()},{"run",task["run"].toString()},{"state",task["state"].toInt()},
         {"assignment",binding["assignment"].toString()},{"session",runtime_detail::executionSession(task, binding)},
         {"member",members.value(task["executionSnapshot"].toObject()["member"].toString())["name"].toString()},

@@ -17,7 +17,7 @@ ListView {
         required property var modelData
         width:ListView.view.width
         title:modelData.title
-        detail:(root.projects.find(p=>p.project===modelData.project)?.title || "")+" · "+Qt.formatDateTime(new Date(modelData.createdAt),"MM-dd hh:mm")+" · "+Design.UiText.get(modelData.rework===1?"需返工":["待开始","排队中","正在启动","执行中","已完成","失败","已取消","结果待核对","已阻塞"][modelData.state] || "")
+        detail:(root.projects.find(p=>p.project===modelData.project)?.title || "")+" · "+Qt.formatDateTime(new Date(modelData.createdAt),"MM-dd hh:mm")+" · "+Design.UiText.get(modelData.verification===3?"验证证据不足":modelData.rework===1?"需返工":["待开始","排队中","正在启动","执行中","已完成","失败","已取消","结果待核对","已阻塞"][modelData.state] || "")
         checked:root.selectedId===modelData.id;iconName:"history"
         onClicked:root.selected(modelData.id)
     }

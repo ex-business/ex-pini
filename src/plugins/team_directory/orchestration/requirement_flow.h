@@ -3,6 +3,9 @@
 #include <QJsonArray>
 #include <QJsonObject>
 namespace exagent::teams::orchestration {
+// 缺证只表示尚不能判定交付，必须与已确认缺陷区分。
+enum class VerificationDecision : int { Passed = 1, Rework = 2, Missing = 3 };
+enum class EvidenceNeed : int { File = 1, Browser = 2, Execution = 3 };
 enum class RequirementFlowState : int {
     Draft = 0,
     Active = 1,
