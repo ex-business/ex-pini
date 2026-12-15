@@ -1,3 +1,4 @@
+#include "project_orchestrator.h"
 #include "configuration_defaults.h"
 #include "domain/project/project_catalog.h"
 #include "employee_configuration_store.h"
@@ -112,9 +113,24 @@ QJsonObject TeamRuntime::capabilityContext(const QString &project,
   QJsonObject workflow{{"name", record["graph"].toMap()["name"].toString()},
                        {"revision", record["revision"].toInt()},
                        {"published", record["versions"].toList().size()}};
-  return {{"workflow", workflow}, {"teams", teams},
-          {"employees", people},  {"skillIds", skills},
-          {"binding", config},    {"templates", templates}};
+  QJsonObject c{{"workflow", workflow}, {"teams", teams}, {"employees", people},
+                {"skillIds", skills}, {"binding", config}, {"templates", templates}};
+  if (local) {
+    c["choices"] = orchestrator::choices(d, teams);
+    QJsonArray authorized;
+    for (const auto &v : d["bindings"].toArray()) {
+      const auto b = v.toObject();
+      if (b["projectId"] == project && b["state"] == 1 && !authorized.contains(b["teamId"]))
+        authorized.append(b["teamId"]);
+    }
+    c["authorizedTeams"] = authorized;
+    int active = 0;
+    for (const auto &w : m_host.chat.projects()->catalog.find(project)->workspaces)
+      if (m_host.chat.projects()->available(project, w.id)) ++active;
+    c["workspaceCount"] = active;
+    c["issues"] = orchestrator::gaps(c);
+  }
+  return c;
 }
 QVariantMap TeamRuntime::projectRouting(const QString &project) {
   m_directory.reload();
@@ -122,14 +138,6 @@ QVariantMap TeamRuntime::projectRouting(const QString &project) {
   if (c.isEmpty())
     return {{"error", QStringLiteral("项目或流程库不可用。")}};
   auto d = QJsonObject::fromVariantMap(m_directory.data());
-  auto choices = c["teams"].toArray();
-  for (auto v : d["teams"].toArray()) {
-    auto t = v.toObject();
-    if (t["id"] != c["binding"].toObject()["team"] &&
-        configuration::unbound(d, t["id"].toString()))
-      choices.append(QJsonObject{{"id", t["id"]}, {"name", t["name"]}});
-  }
-  c["choices"] = choices;
   QString error;
   auto store = routes::load(&error);
   QJsonArray catalog;

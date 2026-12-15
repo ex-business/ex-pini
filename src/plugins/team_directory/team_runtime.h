@@ -96,6 +96,7 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE QVariantMap workflowGraphTaskDetails(const QString &run, const QString &task);
     Q_INVOKABLE QVariantMap workflowGraphRunDetails(const QString &id) const;
     Q_INVOKABLE QVariantList workflowGraphRuns(const QString &project) const;
+    QVariantMap previewProjectBinding(const QString &project, int revision, const QJsonObject &config);
     Q_INVOKABLE QVariantMap projectRouting(const QString &project);
     Q_INVOKABLE QString shareWorkflow(const QString &project,int version,const QString &name,int revision,const QVariantMap &roles);
     Q_INVOKABLE QString bindProjectRoutes(const QString &project,int revision,const QVariantMap &config);

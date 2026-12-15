@@ -238,12 +238,14 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
   if (!error->isEmpty())
     return {};
   // 后续回合执行时允许展示已应用回执，未确认的方案仍不可应用。
-  if (receipt["state"] != int(proposal::State::Applied) && m_host.chat.agent()->activeSession(session)) {
+  // 空回执代表首次预览。以 value 读取，避免可写下标插入空字段后误入崩溃对账。
+  const bool applied = receipt.value("state") == int(proposal::State::Applied);
+  if (!applied && m_host.chat.agent()->activeSession(session)) {
     *error = QStringLiteral("仅能预览已完成的 AI 方案，执行中或非助手消息不能应用。");
     return {};
   }
   // 归档后只可读取已确认的历史回执，旧草稿不能再改团队。
-  if (historicalTeam && receipt["state"] != int(proposal::State::Applied)) {
+  if (historicalTeam && !applied) {
     *error = QStringLiteral("方案类型与当前会话不一致。");
     return {};
   }
@@ -301,14 +303,8 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
       *error = QStringLiteral("绑定已更新，请重新生成方案。");
       return {};
     }
-    // AI 只能引用已在当前项目可见的团队，或同一会话新建的未授权团队。
-    const auto team = payload["team"].toString();
-    if (!team.isEmpty() && team != current["team"].toString() &&
-        configuration::unbound(directory, team) &&
-        team != configuration::plannerTeam(session)) {
-      *error = QStringLiteral("请先在项目中手动选择此团队。");
-      return {};
-    }
+    // 上方 validate 仅接受本项目有效团队或未关联任何项目的团队。
+    // 用户确认时重新生成差异并检查目录，绑定本身不创建任职或授权。
     after = payload;
     after["revision"] = revision + 1;
     const auto label = [&](const QJsonObject &c, int intent) {

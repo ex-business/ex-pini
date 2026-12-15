@@ -96,6 +96,12 @@ void registerConversationCommands(control::Host &host, teams::TeamRuntime *r) {
                                   p["roles"].toObject().toVariantMap()),
                               e);
                 });
+  host.addTyped("flows.bind-preview", "只读预览完整绑定，比较 before 与 config。issues 为项目缺口，checks 按意图列出任职问题和匹配结果。不会启动任务。",
+                {{"project","string"},{"revision","integer"},{"config","object"}},
+                [r](const Object &p, QString *e) {
+                  return checked(r->previewProjectBinding(p["project"].toString(),
+                      p["revision"].toInt(-1), p["config"].toObject()), e);
+                });
   host.addTyped(
       "flows.bind",
       "完整替换绑定。revision 取 binding.revision，config 包含 team 和 routes "
@@ -108,10 +114,15 @@ void registerConversationCommands(control::Host &host, teams::TeamRuntime *r) {
       [r](const Object &p, QString *e) {
         if (!p["confirm"].toBool())
           return done("尚未确认绑定。", e);
-        return done(r->bindProjectRoutes(p["project"].toString(),
-                                         p["revision"].toInt(),
-                                         p["config"].toObject().toVariantMap()),
-                    e);
+        const auto project = p["project"].toString();
+        const auto revision = p["revision"].toInt(-1);
+        const auto config = p["config"].toObject();
+        auto result = done(r->bindProjectRoutes(project, revision, config.toVariantMap()), e);
+        if (!e->isEmpty()) return result;
+        // 确认已写入后再核对配置缺口，避免回读异常导致客户端重放写请求。
+        const auto verification = r->previewProjectBinding(project, revision + 1, config);
+        result["verification"] = Object::fromVariantMap(verification);
+        return result;
       });
   Object route{
       {"project", "string"}, {"requirement", "string"}, {"intent", "integer"}};

@@ -1,3 +1,4 @@
+#include "project_orchestrator.h"
 #include "project_routes.h"
 #include "configuration_defaults.h"
 #include "domain/project/project_catalog.h"
@@ -91,6 +92,37 @@ QString validate(const QJsonObject &store, const QJsonObject &d,
   return {};
 }
 } // namespace routes
+QVariantMap TeamRuntime::previewProjectBinding(const QString &project, int revision,
+                                                const QJsonObject &config) {
+  // 只读预检共用正式绑定与执行的校验，不发布、不写入，也不返回执行令牌。
+  const auto context = projectRouting(project);
+  if (context.contains("error")) return context;
+  const auto before = QJsonObject::fromVariantMap(context["binding"].toMap());
+  if (before["revision"] != revision)
+    return {{"error", QStringLiteral("绑定已变化，请重新打开。")}};
+  QString error;
+  const auto store = routes::load(&error);
+  if (error.isEmpty())
+    error = routes::validate(store, QJsonObject::fromVariantMap(m_directory.data()), project, config);
+  if (!error.isEmpty()) return {{"error", error}};
+  reload();
+  if (!m_error.isEmpty()) return {{"error", m_error}};
+  auto proposed = config;
+  proposed["revision"] = revision;
+  QJsonArray checks;
+  for (const auto &v : config["routes"].toArray()) {
+    const auto intent = v.toObject()["intent"].toInt();
+    QString issue;
+    const auto check = resolveRoute(project, proposed, intent, &issue);
+    checks.append(QJsonObject{{"intent", intent}, {"issue", issue},
+                              {"assignments", check["assignments"].toString()}});
+  }
+  auto snapshot = QJsonObject::fromVariantMap(context);
+  snapshot["binding"] = proposed;
+  return QJsonObject{{"before", before}, {"config", config}, {"checks", checks},
+                     {"issues", orchestrator::gaps(snapshot)}}.toVariantMap();
+}
+
 QString TeamRuntime::bindProjectRoutes(const QString &project, int revision,
                                        const QVariantMap &input) {
   if (!writable() || !m_host.chat.projects()->catalog.find(project) ||
@@ -119,6 +151,12 @@ QString TeamRuntime::bindProjectRoutes(const QString &project, int revision,
   projects[project] = c;
   store["projects"] = projects;
   error = routes::save(store);
+  // 持锁回读实际绑定及版本，避免把写入异常当作确认成功。失败时由调用方先对账。
+  if (error.isEmpty()) {
+    const auto persisted = routes::load(&error);
+    if (error.isEmpty() && routes::config(persisted, project) != c)
+      error = QStringLiteral("绑定已变化，请重新打开。");
+  }
   lock.unlock();
   if (error.isEmpty()) {
     emit projectRoutesChanged();

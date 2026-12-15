@@ -1,3 +1,4 @@
+#include "plugins/team_directory/project_orchestrator.h"
 #include "control_host.h"
 #include <QCoreApplication>
 #include <QDir>
@@ -9,6 +10,7 @@
 namespace exagent::control {
 namespace {
 const QMap<QString, QString> Builtins{
+    {"pini-project-orchestrator", teams::orchestrator::skill()},
     {"ex-cli", QStringLiteral("先用 control capabilities 获取当前桌面命令。projects.list、workspaces.list 和 sessions.list 返回桌面使用的对象 ID。所有写操作使用这些 ID。sessions.send 发送独立输入并继承目标会话已有权限。自动化默认关闭；支持 intervalSeconds 固定周期，或 schedule.kind=1 的五字段 cron、kind=2 的 RRULE，日历须指定 IANA timeZone，RRULE另需带偏移的 dtstart。automations.preview 返回请求ID，再用 preview-result 读取；update须携带revision。background.set enabled=1启动独立后台监督，桌面退出排空既有回合后由后台接管。用automation-background start|stop|status管理离线宿主；归档保留历史，不重放中断任务。CLI 输出 JSON，连接中断时核对对象状态后再决定是否重试。")},
     {"ex-checkpoint", QStringLiteral("先读取 workspaces.list 中的 checkpoint。checkpoint 的 state 为整数，0 待办、1 进行中、2 待审查、3 完成。使用 workspaces.checkpoint 传入 project、workspace、comment、state 和读取时的 revision，保存简短进度及下一步。版本变化时重新读取并保留仍然有效的用户说明。")}
 };

@@ -1,3 +1,4 @@
+#include "project_orchestrator.h"
 #include "configuration_defaults.h"
 #include "runtime_helpers.h"
 #include "team_runtime.h"
@@ -399,6 +400,18 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
   // 一次只提供一个可编辑团队。无任职时仅允许本会话发起的新团队，不枚举其他团队。
   auto catalog = capabilityContext(ctx.projectId, ctx.workspaceId,
                                    ctx.execution.teamId, setup);
+  // 本机规划助手只带回岗位缺口，不把执行图、授权摘要或其他会话正文送入模型。
+  if (configuration::planner(identity) && !catalog.isEmpty()) {
+    const auto config = catalog["binding"].toObject();
+    QJsonArray checks;
+    for (const auto &v : config["routes"].toArray()) {
+      QString issue;
+      const auto intent = v.toObject()["intent"].toInt();
+      resolveRoute(ctx.projectId, config, intent, &issue);
+      if (!issue.isEmpty()) checks.append(QJsonObject{{"intent", intent}, {"issue", issue}});
+    }
+    catalog["routeIssues"] = checks;
+  }
   if (kind == 4) {
     auto teamId =
         setup ? configuration::plannerTeam(session.id) : ctx.execution.teamId;
@@ -433,14 +446,24 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
         catalog["teams"] = teams;
       }
     }
+    // 只有本机项目规划者看到尚未关联的候选团队。
+    if (!configuration::planner(identity)) catalog.remove("choices");
     summary["projectContext"] = catalog;
     if (QJsonDocument(summary).toJson(QJsonDocument::Compact).size() > 64000) {
       catalog.remove("employees");
       catalog.remove("skillIds");
       catalog["partial"] = true;
       summary["projectContext"] = catalog;
-      if (QJsonDocument(summary).toJson(QJsonDocument::Compact).size() > 64000)
-        summary.remove("projectContext");
+      // 大团队优先保留绑定及完整候选集，不能靠截断列表替用户决定唯一匹配。
+      if (kind == 4 && summary.contains("team") &&
+          QJsonDocument(summary).toJson(QJsonDocument::Compact).size() > 64000) {
+        summary.remove("team");
+        summary["teamUnavailable"] = QStringLiteral("团队资料过大，请在团队页分开配置");
+      }
+      if (QJsonDocument(summary).toJson(QJsonDocument::Compact).size() > 64000) {
+        summary["projectContext"] = QJsonObject{{"binding", catalog["binding"]},
+            {"workflow", catalog["workflow"]}, {"catalogUnavailable", true}};
+      }
     }
   }
   auto serialized = QJsonDocument(summary).toJson(QJsonDocument::Compact);
@@ -493,19 +516,24 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
                 .arg(kind)
                 .arg(summary.value("revision").toInt())
                 .arg(payload);
-  if (summary.contains("projectContext")) {
+  if (configuration::planner(identity) &&
+      (!summary.contains("projectContext") ||
+       summary["projectContext"].toObject()["catalogUnavailable"].toBool())) {
+    prompt += orchestrator::skill() + QStringLiteral(
+        "\n本轮候选目录不可用，禁止输出绑定方案或猜测资源。请用户打开项目团队与流程核对。");
+  } else if (summary.contains("projectContext")) {
     prompt += QStringLiteral("\nprojectContext "
                              "是只读能力目录，不授予权限。缺岗时先建议补齐职位"
                              "和员工，单独确认任职授权。");
     if (setup && configuration::planner(identity))
-      prompt +=
+      prompt += orchestrator::skill() +
           QStringLiteral("若用户要求绑定、切换项目团队或升级流程，改用 "
                          "kind=7，revision=projectContext.binding.revision。"
                          "payload 为完整 "
                          "{\"team\":已有团队ID,\"routes\":[{\"id\":模板ID,"
                          "\"version\":数字,\"intent\":数字}]}。"
                          "保留未要求变更的绑定，默认0、修复1、审查2、新功能3，"
-                         "同一模板只能一次。只引用目录中的团队和模板。");
+                         "同一模板只能一次。团队 ID 取 choices，流程 ID 取 templates，版本使用数字。");
     if (configuration::planner(identity) && (kind == 4 || kind == 3) &&
         !catalog["binding"].toObject()["routes"].toArray().isEmpty())
       prompt += QStringLiteral(
