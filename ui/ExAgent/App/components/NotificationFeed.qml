@@ -55,12 +55,24 @@ ColumnLayout {
     onFilterChanged: { list.positionViewAtBeginning(); groups.positionViewAtBeginning() }
     onProjectIdChanged: { list.positionViewAtBeginning(); groups.positionViewAtBeginning() }
     // 不从此前缓存的分组直接跳转。点击前再次核对当前项目、会话与员工权限。
-    function openEntry(row) {
+    function openEntry(row, toggleRead = false) {
         scopeRevision++
         const current = scopedEntries.find(candidate => candidate.id === row.id)
-        if (current) visit(current)
+        if (!current) return
+        // 标记也要复核当前权限，避免列表刷新前操作已不可见的请求。
+        if (!toggleRead) visit(current)
+        else if (writable && current.read === row.read) center.mark(current.id, !current.read)
     }
     spacing: 12
+    Label {
+        Layout.fillWidth: true
+        font.pixelSize: 12
+        color: Design.Theme.secondary
+        wrapMode: Text.Wrap
+        visible: root.filter === 4 || root.grouped || !!root.memberId
+        text: Design.UiText.get(root.filter === 4 ? "已处理的请求移出待参与，仍可回到原会话查看处理记录。" :
+            root.grouped && !root.drillDown ? "按员工汇总，同一请求只计一项待办。选择员工查看原消息。" : "同一请求只显示最新提醒。打开后标为已读，仍可在「待参与」中找到。")
+    }
     // 英文和窄侧栏按文字宽度自然换行，筛选项仍保留完整的键盘焦点和点击区。
     Flow {
         Layout.fillWidth: true
@@ -125,7 +137,7 @@ ColumnLayout {
             Design.IconButton {
                 iconName:row.modelData.read?"bell":"check";enabled:root.writable
                 tooltip:Design.UiText.get(row.modelData.read?"标为未读":"标为已读")
-                onClicked:root.center.mark(row.modelData.id,!row.modelData.read)
+                onClicked:root.openEntry(row.modelData, true)
             }
         }
     }

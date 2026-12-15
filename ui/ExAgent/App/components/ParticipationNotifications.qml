@@ -15,7 +15,7 @@ Item {
             center.record(NotificationCenter.Attention,row.session,row.id,token,row.title);
             // 只有通知中心实际保留了本次记录才消耗提醒级别，关闭通知不会丢失待办。
             for(const entry of center.entries) {
-                if(entry.run===row.id && entry.session===row.session && center.matchesRequest(entry,token)) {
+                if(entry.run===row.id && entry.participationLevel !== undefined && entry.participationLevel >= row.level) {
                     runtime.acknowledgeParticipationNotice(row.id,row.level);
                     break;
                 }

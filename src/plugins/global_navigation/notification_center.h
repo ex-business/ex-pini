@@ -13,6 +13,7 @@ class NotificationCenter : public QObject {
     Q_PROPERTY(bool outcomes READ outcomes WRITE setOutcomes NOTIFY settingsChanged)
     Q_PROPERTY(bool desktop READ desktop WRITE setDesktop NOTIFY settingsChanged)
     Q_PROPERTY(bool badge READ badge WRITE setBadge NOTIFY settingsChanged)
+    Q_PROPERTY(int visibleUnread READ visibleUnread WRITE setVisibleUnread)
     Q_PROPERTY(bool managesBadge READ managesBadge WRITE setManagesBadge)
     Q_PROPERTY(bool sound READ sound WRITE setSound NOTIFY settingsChanged)
     Q_PROPERTY(bool nativeAvailable READ nativeAvailable CONSTANT)
@@ -22,8 +23,10 @@ public:
     enum Category { Attention = 1, Completed, Failed, Stopped, Interrupted };
     Q_ENUM(Category)
     explicit NotificationCenter(QObject *parent=nullptr);
-    QVariantList entries() const { return m_entries; }
+    QVariantList entries() const;
     int unread() const;
+    int visibleUnread() const { return m_visibleUnread; }
+    void setVisibleUnread(int value);
     bool attention() const { return m_attention; }
     bool outcomes() const { return m_outcomes; }
     bool desktop() const { return m_desktop; }
@@ -53,6 +56,7 @@ private:
     void append(int category, QString key, QVariantMap row);
     void save();
     void updateBadge();
+    int m_visibleUnread = 0;
     QVariantList m_entries;
     QHash<QString,int> m_terminalStates;
     QString m_error, m_desktopBody;

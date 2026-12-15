@@ -62,9 +62,11 @@ Item {
     }
     function jump(row, source, notification): bool {
         if (guard.blocked(source)) return false
-        const participation=hub.chat.teamRuntime?.openParticipationNotice(row.run || "") || ({});
+        const participation = notification && row.requestId
+            ? hub.chat.teamRuntime?.openParticipationNotice(row.requestId) || ({}) : ({})
         if(participation.error){notificationError=Design.UiText.error(participation.error);return false}
         if(participation.session){hub.revealChat();return true}
+        if (notification && row.requestId) return false
         if (row.team) {
             teams.reload()
             if (!(teams.data.teams || []).some(t => t.id===row.team)) return false
@@ -102,7 +104,8 @@ Item {
     function choose(row, source, notification) {
         if (beforeNavigate && !beforeNavigate(function() { hub.choose(row, source, notification); })) return;
         // 桌面通知、员工收件箱和全局入口都在跳转前复核，防止缓存通知绕过撤权。
-        if (notification && !visibleNotices().some(entry => entry.id === row.id)) {
+        if (notification) row = visibleNotices().find(entry => entry.id === row.id || entry.previousIds?.includes(row.id))
+        if (!row) {
             notificationError = Design.UiText.get("通知目标当前不可用")
             return
         }
@@ -117,11 +120,12 @@ Item {
     signal approvalRequested(string token)
     NotificationCenter {
         id: notices
+        visibleUnread: hub.unread
         managesBadge: hub.chat.projects.writable
         desktopBody: Design.UiText.get("打开 Pini Agent 查看活动")
         onActivated: id => {
             if (!hub.showInbox()) return
-            const entry=entries.find(r=>r.id === id)
+            const entry=hub.visibleNotices().find(r=>r.id === id || r.previousIds?.includes(id))
             if (entry) inbox.visit(entry)
         }
     }

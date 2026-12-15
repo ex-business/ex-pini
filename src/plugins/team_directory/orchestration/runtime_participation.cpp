@@ -76,6 +76,8 @@ QVariantMap TeamRuntime::employeeInboxContexts(const QVariantList &notices) {
         } else {
             using State = orchestration::ParticipationState;
             const auto state = request["state"].toInt();
+            owner.insert("requestId", id);
+            owner.insert("requestSession", session);
             owner.insert("pending", (state == int(State::Waiting) || state == int(State::Failed)) &&
                                      currentRequest(m_data, request));
             owner.insert("handled", state == int(State::Handled));

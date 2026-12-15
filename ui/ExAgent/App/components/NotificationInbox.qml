@@ -22,11 +22,12 @@ Design.WorkbenchDialog {
     standardButtons: Dialog.Close
     contentItem: ColumnLayout {
         RowLayout {
-            Design.DialogAction { text: Design.UiText.get("收件箱") + " (" + panel.center.unread + ")"; primary: !panel.settingsPage; onClicked: panel.settingsPage=false }
+            Design.DialogAction { text: Design.UiText.get("收件箱") + " (" + feed.unreadCount + ")"; primary: !panel.settingsPage; onClicked: panel.settingsPage=false }
             Design.DialogAction { text: Design.UiText.get("通知设置"); primary: panel.settingsPage; onClicked: panel.settingsPage=true }
         }
         Label { visible: panel.unavailable; text: Design.UiText.get("通知目标当前不可用"); color: Design.Theme.warning }
         Design.NotificationFeed {
+            id: feed
             visible:!panel.settingsPage;Layout.fillWidth:true;Layout.fillHeight:true
             terminalRows:panel.terminalRows
             center:panel.center;controller:panel.controller;writable:panel.writable

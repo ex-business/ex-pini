@@ -23,18 +23,24 @@ function project(entries, contexts, rows, requests, agent, center, terminalRows)
     }
     const projected = []
     for (const entry of entries) {
-        const session = sessions.get(entry.session)
+        const participation = entry.participationLevel !== undefined
         const key = entry.session + "/" + entry.run
-        const owner = contexts[key] || contexts[entry.session] || {}
+        // 人工请求须命中当前授权的精确归属，不能回退到同会话的其他员工。
+        const owner = contexts[key] || (participation ? {} : contexts[entry.session]) || {}
+        const request = participation ? decisions.get(entry.run) : null
+        if (participation && (!request || owner.requestId !== entry.run)) continue
+        const sessionId = (participation && owner.requestSession) || entry.session
+        const session = sessions.get(sessionId)
         if (owner.hidden || (entry.session && !session)) continue
         if (owner.project && session?.project !== owner.project) continue
         const projectId = owner.project || session?.project || entry.project || ""
-        const request = decisions.get(entry.run)
         // 等待用户回复与打开过消息是两个维度，过期、排队和已处理不能算作待参与。
         const pending = entry.category === 1 && (request ? !!owner.pending :
             entry.session ? approvals.has(key) && center.matchesRequest(entry, approvals.get(key)) :
             waiting.delete(entry.terminal))
         projected.push(Object.assign({}, entry, {
+            session: sessionId, requestId: request?.id || "",
+            title: request && owner.handled && request.title ? request.title : entry.title,
             employeeId: owner.member || "", employeeName: owner.name || "",
             projectId: projectId, projectTitle: projects.get(projectId) || "",
             sessionTitle: session?.title || "", pending: pending,
@@ -59,7 +65,7 @@ function group(entries) {
         }
         if (!row.read) item.unread++
         // 同一请求的多次提醒只计一个待参与事项。
-        if (row.pending) item.pending.add(row.terminal ? "terminal/" + row.terminal : row.session + "/" + row.run)
+        if (row.pending) item.pending.add(row.requestId || (row.terminal ? "terminal/" + row.terminal : row.session + "/" + row.run))
     }
     return Array.from(groups.values(), g => ({
         id: g.id, name: g.name, latest: g.latest, unread: g.unread, pending: g.pending.size

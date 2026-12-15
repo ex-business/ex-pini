@@ -87,12 +87,13 @@ function create(win, chat, settings, nav, terminal, dock, workbench, appearance,
     add("notifications.list","读取可见员工通知，最多返回 100 项。",{},()=>{
         const rows=nav.visibleNotices()
         return {total:rows.length,items:rows.slice(0,100).map(r=>({id:r.id,session:r.session,title:r.title,
-            employee:r.employeeId,read:r.read,pending:r.pending,category:r.category}))}
+            employee:r.employeeId,request:r.requestId,handled:r.handled,read:r.read,pending:r.pending,category:r.category}))}
     },true)
     add("notifications.mark","标记当前可见通知的已读状态。",{id:"string",read:"boolean"},p=>{
-        if(!nav.visibleNotices().some(row=>row.id===p.id)) return fail("通知已失效。")
-        nav.notificationCenter.mark(p.id,p.read)
-        return nav.visibleNotices().some(row=>row.id===p.id && row.read===p.read) ? done() : fail("通知状态未保存。")
+        const current=nav.visibleNotices().find(row=>row.id===p.id || row.previousIds?.includes(p.id))
+        if(!current) return fail("通知已失效。")
+        nav.notificationCenter.mark(current.id,p.read)
+        return nav.visibleNotices().some(row=>row.id===current.id && row.read===p.read) ? done() : fail("通知状态未保存。")
     })
     add("agents.status","查询当前会话的模型、执行状态与待审批数量。",{},()=>({
         session:chat.currentSessionId,model:chat.agent.model,busy:chat.agent.busy,stopping:chat.agent.stopping,
