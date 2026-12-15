@@ -90,7 +90,7 @@ ScrollView {
         if (!canNavigate(function() { root.openDelivery() })) return
         const project = controller.currentProjectId
         const data = controller.teamRuntime.data
-        const targets = Graph.deliveryTargets(data,project)
+        const targets = Graph.deliveryTargets(controller.teamRuntime.workflowGraphRuns(project))
         // 直接续接最近交付的原会话，不复制消息、不重新派发任务。
         let latest = null
         for (const task of data.tasks || []) {

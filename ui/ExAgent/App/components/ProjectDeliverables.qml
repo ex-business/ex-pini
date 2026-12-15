@@ -16,7 +16,7 @@ Design.ConversationReadingArea {
     readerWidth: 476
     reading: !!current
     function choose(item) {
-        if (item.graph !== 1) { nodeRequested(item.release,item); return }
+        if (item.release || item.graph !== 1) { nodeRequested(item.release,item); return }
         // 批次索引没有阅读授权。打开时重新检查任务、项目、员工和原始摘要。
         const result = controller.teamRuntime.workflowGraphTaskDetails(item.workflow,item.id)
         if (!result.document?.digest || result.document.id !== item.id || result.task?.project !== controller.currentProjectId || !result.task?.memberId) {
@@ -27,7 +27,7 @@ Design.ConversationReadingArea {
         failure = ""
         // 先卸载上一份文档及附件预览，防止读取新任务时保留旧内容或授权状态。
         current = null
-        current = {task:item.id,member:result.task.memberId,digest:result.document.digest,batch:item.workflow}
+        current = {task:item.id,member:result.task.memberId,digest:result.document.digest,batch:item.workflow,sourceLabel:item.sourceLabel}
     }
     function reset() {
         current = null; failure = ""; expanded = false
@@ -39,10 +39,20 @@ Design.ConversationReadingArea {
         const versions = controller.teamRuntime.projectVersionBoard(controller.currentProjectId);
         const seen = new Set();
         const next = [];
+        const people=new Map(controller.teamRuntime.employeeOverview(controller.currentProjectId,"").map(e=>[e.id,e]));
+        const runs = controller.teamRuntime.workflowGraphRuns(controller.currentProjectId)
+        const targets = Graph.deliveryTargets(runs)
+        const graphs=new Map(runs.map(r=>[r.id,r]));
+        // 版本看板也可能收录图任务。保留旧阅读与批注入口，但由可信批次统一分组。
+        const archived = new Map()
         for (const version of versions) {
             for (const task of version.tasks || []) {
                 if (task.document !== 1 || seen.has(task.id))
                     continue;
+                if (graphs.has(task.workflow)) {
+                    if (!archived.has(task.id)) archived.set(task.id,{release:version.id,phase:task.phase})
+                    continue
+                }
                 seen.add(task.id);
                 next.push(Object.assign({}, task, {
                     release: version.id,
@@ -50,31 +60,47 @@ Design.ConversationReadingArea {
                 }));
             }
         }
-        const people=new Map(controller.teamRuntime.employeeOverview(controller.currentProjectId,"").map(e=>[e.id,e]));
-        const targets = Graph.deliveryTargets(controller.teamRuntime.data,controller.currentProjectId)
-        const graphs=new Map(controller.teamRuntime.workflowGraphRuns(controller.currentProjectId).map(r=>[r.id,r]));
         // 图批次与旧交付版本的成果一起投影，原始文档仍在任务目录，点击后才读取正文。
         for(const task of controller.teamRuntime.data.tasks || []){
             if(task.project!==controller.currentProjectId || task.state!==4 || !task.result || !graphs.has(task.workflow) || seen.has(task.id))continue;
             const run=graphs.get(task.workflow);seen.add(task.id);
             const person=people.get(task.executionSnapshot?.member)
-            next.push({id:task.id,title:person?.position && task.title?.endsWith("（"+person.position+"）") ? task.title.slice(0,-person.position.length-2) : task.title,
+            const sourceLabel = Graph.batchLabel(run.id,run.requirementVersion,Design.UiText.format)
+            const section = run.requirementId ? "req:"+run.requirementId : run.sourceIssue ? "missing" : "standalone"
+            const archive = archived.get(task.id)
+            next.push({id:task.id,release:archive?.release,phase:archive?.phase,title:person?.position && task.title?.endsWith("（"+person.position+"）") ? task.title.slice(0,-person.position.length-2) : task.title,
                        requirement:targets.get(task.workflow) || "",updatedAt:task.updatedAt,workflow:task.workflow,graph:1,
                        member:person?.name || "", role:person?.position || "",
-                       versionName:Graph.headline(run.goal)+" · v"+run.version});
+                       section,sourceLabel,
+                       versionName:run.requirementName || Graph.headline(run.goal),
+                       origin:run.requirementId ? sourceLabel : Design.UiText.format("流程 v%1",[run.version])+" · "+sourceLabel});
         }
         next.sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
-        // 批次按最近交付排序，批次内按文件时间排序。并行交付交错时也只显示一次标题。
-        const groups = new Map()
+        // 同一需求的各次交付相邻显示，旧项目版本沿用原阅读入口。独立运行和来源异常排在最后。
+        const sections = new Map()
         for (const item of next) {
-            const key = item.graph === 1 ? "run:" + item.workflow : "release:" + item.release
-            if (!groups.has(key)) groups.set(key,[])
-            const group = groups.get(key)
+            const key = item.section || "release:"+item.release
+            if (!sections.has(key)) sections.set(key,new Map())
+            const batches = sections.get(key)
+            const batch = item.graph === 1 ? item.workflow : item.release
+            if (!batches.has(batch)) batches.set(batch,[])
+            const group = batches.get(batch)
             item.firstInBatch = !group.length
             group.push(item)
         }
         const grouped = []
-        groups.forEach(group => { for (const item of group) grouped.push(item) })
+        const order = [...sections.keys()].filter(k=>k !== "standalone" && k !== "missing")
+        for (const key of order.concat(["standalone","missing"])) {
+            const batches = sections.get(key)
+            if (!batches) continue
+            let first = true
+            batches.forEach(group => {
+                if (first && key === "standalone") group[0].heading = Design.UiText.get("独立运行 · 未关联需求")
+                if (first && key === "missing") group[0].heading = Design.UiText.get("需求记录不可用")
+                first = false
+                for (const item of group) grouped.push(item)
+            })
+        }
         if (current && !grouped.some(t=>t.id===current.task && t.workflow===current.batch)) current=null
         if (JSON.stringify(items)!==JSON.stringify(grouped)) items = grouped
     }
@@ -130,16 +156,31 @@ Design.ConversationReadingArea {
                 id: row
                 required property var modelData
                 width: results.width; spacing: 6
+                Label {
+                    Layout.fillWidth: true
+                    visible: !!text; topPadding: 16
+                    text: row.modelData.heading || ""
+                    font.pixelSize: 14; font.weight: Font.Medium; color: Design.Theme.text
+                }
                 // 同一批次共用一个会话入口，避免每份文件都重复显示操作。
                 RowLayout {
                     visible: row.modelData.firstInBatch
                     Layout.fillWidth: true; Layout.minimumWidth: 0
-                    Label {
-                        Layout.fillWidth: true; Layout.minimumWidth: 0
-                        topPadding: 12; bottomPadding: 12
-                        text: String(row.modelData.versionName || "").replace(/\s+/g," ")
-                        textFormat: Text.PlainText; elide: Text.ElideRight
-                        font.pixelSize: 14; font.weight: Font.Medium; color: Design.Theme.text
+                    ColumnLayout {
+                        Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
+                        Label {
+                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                            topPadding: 8
+                            text: String(row.modelData.versionName || "").replace(/\s+/g," ")
+                            textFormat: Text.PlainText; elide: Text.ElideRight
+                            font.pixelSize: 14; font.weight: Font.Medium; color: Design.Theme.text
+                        }
+                        Label {
+                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                            text: row.modelData.origin || ""; visible: !!text
+                            textFormat: Text.PlainText; wrapMode: Text.Wrap
+                            font.pixelSize: 12; color: Design.Theme.secondary
+                        }
                     }
                     Design.DialogAction {
                         visible: !!row.modelData.requirement

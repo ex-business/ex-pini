@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "WorkflowGraph.js" as Graph
 import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.App as Design
@@ -15,6 +16,7 @@ ColumnLayout {
     readonly property var runtime: controller.teamRuntime
     readonly property string identity: projectId + "/" + requirementId + "/" + revision
     property var batch: ({})
+    readonly property string sourceLabel: Graph.batchLabel(batch.id,revision,Design.UiText.format)
     property bool expanded: false
     property bool usageVisible: false
     required property string goal

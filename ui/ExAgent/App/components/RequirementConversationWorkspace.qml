@@ -99,7 +99,7 @@ Control {
             Layout.fillWidth: true
             title: root.version.name || Design.UiText.get("需求与计划")
             inlineSubtitle: true
-            subtitle: root.version.name ? Design.UiText.get(deliveryEnabled ? "团队交付" : "需求与计划") : ""
+            subtitle: root.version.name ? (deliveryEnabled ? delivery.sourceLabel : Design.UiText.get("需求与计划")) : ""
             id: heading
             deliveryEnabled: !!delivery.batch.id
             onResultsRequested: root.resultsRequested()
@@ -158,7 +158,7 @@ Control {
                     onDocumentRequested: (member,task,digest) => {
                         root.readingDocument = false
                         delivery.expanded = false
-                        root.employeeDocument = {member,task,digest,batch:delivery.batch.id}
+                        root.employeeDocument = {member,task,digest,batch:delivery.batch.id,sourceLabel:delivery.sourceLabel}
                     }
                     onFlowRequested: run => flowView.show(run)
                     onParticipationRequested: (run,token) => decision.show(run,token)

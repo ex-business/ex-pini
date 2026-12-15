@@ -50,19 +50,17 @@ function validate(graph, translate) {
     return Array.from(new Set(errors))
 }
 
-// 列表只使用目标首行，避免把完整的多段执行要求带进项目导航。
-// 仅当前需求版本可以继续原会话。历史批次保留在只读成果索引。
-function deliveryTargets(data,project) {
-    const revisions = new Map((data.requirements || []).filter(r => r.project === project && r.versions?.length)
-        .map(r => [r.id,r.versions[r.versions.length-1].revision]))
-    const targets = new Map()
-    for (const run of data.graphRuns || []) {
-        const graph = run.graph
-        if (run.project === project && graph?.requirementId && graph.requirementVersion > 0 &&
-                revisions.get(graph.requirementId) === graph.requirementVersion)
-            targets.set(run.id, graph.requirementId)
-    }
-    return targets
+// 仅当前修订允许返回需求主会话。归属由运行时核对冻结图和启动键。
+function deliveryTargets(runs) {
+    return new Map(runs.filter(r => r.requirementId && r.requirementVersion === r.latestRevision)
+        .map(r => [r.id,r.requirementId]))
+}
+
+// 短标识只用于展示，任务、文档和权限仍按完整批次 ID 读取。
+function batchLabel(id, revision, format) {
+    if (!id) return ""
+    const shortId = id.slice(0,8)
+    return revision ? format("需求 v%1 · 批次 #%2",[revision,shortId]) : format("批次 #%1",[shortId])
 }
 
 function headline(goal) {

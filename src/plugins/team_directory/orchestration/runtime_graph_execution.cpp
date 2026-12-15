@@ -132,6 +132,25 @@ QVariantList TeamRuntime::workflowGraphRuns(const QString &project) const {
     for (const auto &key : {"id", "project", "version", "goal", "state",
                             "detail", "createdAt", "updatedAt"})
       summary[key] = r[key].toVariant();
+    // 只信任启动时冻结的需求版本与幂等键。独立运行即使同名，也不继承需求归属。
+    const auto graph = r["graph"].toObject();
+    const auto requirement = graph["requirementId"].toString();
+    const int revision = graph["requirementVersion"].toInt();
+    if (!requirement.isEmpty() || graph.contains("requirementVersion")) {
+      const auto demand = find(m_data, "requirements", requirement);
+      const auto versions = demand["versions"].toArray();
+      if (!requirement.isEmpty() && demand["project"] == project &&
+          revision > 0 && revision <= versions.size() &&
+          versions[revision - 1].toObject()["revision"] == revision &&
+          r["id"] == routes::runKey(project, requirement, revision)) {
+        summary["requirementId"] = requirement;
+        summary["requirementVersion"] = revision;
+        summary["requirementName"] = versions[revision - 1].toObject()["name"].toString();
+        summary["latestRevision"] = int(versions.size());
+      } else {
+        summary["sourceIssue"] = QStringLiteral("需求记录不可用");
+      }
+    }
     rows.prepend(summary);
   }
   return rows;

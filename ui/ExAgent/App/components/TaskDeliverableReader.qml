@@ -67,6 +67,12 @@ Pane {
             color: Design.Theme.warning
             wrapMode: Text.Wrap
         }
+        Label {
+            Layout.fillWidth: true; Layout.minimumWidth: 0
+            visible: !!text && !root.preview && reader.taskId === root.entry.task
+            text: root.entry.sourceLabel || ""
+            font.pixelSize: 12; color: Design.Theme.secondary; wrapMode: Text.Wrap
+        }
         Design.EmployeeDocumentReader {
             id: reader
             Layout.fillWidth: true; Layout.fillHeight: true
