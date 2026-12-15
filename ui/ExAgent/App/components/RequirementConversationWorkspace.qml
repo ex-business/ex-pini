@@ -4,6 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.Chat
 import ExAgent.App as Design
+import "RequirementConversationPresentation.js" as Presentation
 
 Control {
     id: root
@@ -132,9 +133,38 @@ Control {
                 anchors.fill: parent
                 anchors.margins: parent.width < 560 ? 12 : 20
                 spacing: 8
+                Design.ConversationProgress {
+                    id: demandProgress
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Design.ChatPreferences.textWidth
+                    Layout.alignment: Qt.AlignHCenter
+                    // 关联栏收起时仍展示本修订进度。切换项目或撤销需求后立即清空。
+                    readonly property var details: {
+                        if (!root.visible || !root.record.id || delivery.batch.id || root.controller.previewMode) return {}
+                        const row = (root.runtime.data.requirementFlows || []).find(f =>
+                            f.requirement === root.record.id && f.revision === root.version.revision)
+                        return row ? root.runtime.requirementConversationDetails(row.id) : {}
+                    }
+                    readonly property var current: {
+                        if (!details.id) return {}
+                        const names = new Map()
+                        // 复用会话已核准的绑定，失去读取权限后立即移除姓名。
+                        for (const e of conversation.contexts)
+                            if (e.project === root.projectId && e.setup !== 1) names.set(e.binding, e.employeeName)
+                        return Presentation.progress(root.runtime.data, root.projectId, details, names, k => Design.UiText.get(k))
+                    }
+                    visible: !!details.id && root.showRelated
+                    summary: current.text || ""
+                    attention: !!current.attention
+                    action: current.decisionNeeded ? Design.UiText.get("查看详情") : ""
+                    onActionRequested: root.detailsRequested(root.projectId, root.requirementId)
+                    count: details.jobs?.length ? Design.UiText.get("已完成") + " " + details.complete + "/" + details.jobs.length : ""
+                    expanded: conversationLayout.contextVisible
+                    onToggleRequested: conversationLayout.toggle()
+                }
                 Design.ConversationDelivery {
                     id: delivery
-                    visible: !!batch.id && !inlineSummary
+                    visible: !!batch.id
                     Layout.fillWidth: true
                     Layout.maximumWidth: Design.ChatPreferences.textWidth
                     Layout.alignment: Qt.AlignHCenter
@@ -279,6 +309,7 @@ Control {
                                 }
                             }
                             Design.RequirementRelatedConversations {
+                                parentDetails: demandProgress.details
                                 openParticipation: root.openParticipation
                                 Layout.fillWidth: true
                                 runtime: root.runtime

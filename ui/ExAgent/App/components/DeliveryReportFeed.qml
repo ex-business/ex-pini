@@ -86,29 +86,6 @@ ColumnLayout {
         }
         onClicked: feed.delivery.goalRequested()
     }
-    Component {
-        id: summaryLine
-        RowLayout {
-            spacing: 4
-            Design.DialogAction {
-                quiet: true
-                text: Design.UiText.get(feed.delivery.expanded ? "收起分工" : "查看分工")
-                onClicked: feed.delivery.expanded = !feed.delivery.expanded
-            }
-            Label {
-                Layout.fillWidth: true; Layout.minimumWidth: 0
-                text: Design.UiText.format("%1 份成果 · %2 项任务",[feed.delivery.reportCount,feed.delivery.rows.length])
-                color: Design.Theme.secondary; font.pixelSize: 12; elide: Text.ElideRight
-            }
-        }
-    }
-    // 没有可读成果时仍保留分工入口；有成果时紧跟首条员工汇报。
-    Loader {
-        active: feed.delivery.inlineSummary && !feed.compact && !feed.reports.length
-        visible: active
-        Layout.leftMargin: 36; Layout.fillWidth: true
-        sourceComponent: summaryLine
-    }
     Repeater {
         model: !feed.readable ? [] : feed.compact ? feed.reports.slice(feed.reportIndex, feed.reportIndex+1) : feed.reports
         delegate: ColumnLayout {
@@ -133,8 +110,8 @@ ColumnLayout {
                 files = allowed ? (doc.outputs?.items?.length || 0) : 0
             }
             Component.onCompleted: reload()
-            // 首份文档失效时只显示批次分工，不泄露员工及文档内容。
-            visible: allowed || summary.active
+            // 文档失效时隐藏该条汇报，不泄露员工及文档内容。
+            visible: allowed
             ItemDelegate {
                 id: author
                 visible: row.allowed
@@ -171,13 +148,6 @@ ColumnLayout {
                 text: row.quote; visible: !!text; textFormat: Text.PlainText
                 font.pixelSize: 13; lineHeightMode: Text.FixedHeight; lineHeight: 22
                 color: Design.Theme.text; maximumLineCount: 2; elide: Text.ElideRight; wrapMode: Text.Wrap
-            }
-            Loader {
-                id: summary
-                active: row.index === 0 && feed.delivery.inlineSummary && !feed.compact
-                visible: active
-                Layout.leftMargin: 24; Layout.fillWidth: true
-                sourceComponent: summaryLine
             }
             ItemDelegate {
                 id: artifact

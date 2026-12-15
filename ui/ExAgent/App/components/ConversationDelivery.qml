@@ -42,8 +42,6 @@ ColumnLayout {
     signal flowRequested(string run)
     signal participationRequested(string run, string token)
     spacing: 4
-    // 只有无聊天历史且已完成的交付才随目标展示摘要。审批、异常始终固定可见。
-    readonly property bool inlineSummary: !!goal && batch.state === 4 && !gates.length && !attention && !focusTask && !failure
     visible: !!batch.id
     function name(row) {
         return batch.employees?.find(e => e.member === row.member)?.name || ""
@@ -101,35 +99,20 @@ ColumnLayout {
     Timer { id: update; interval: 150; onTriggered: root.refresh() }
     Timer { running: root.observing && root.live; interval: 2500; repeat: true; onTriggered: root.refresh() }
 
-    RowLayout {
+    Design.ConversationProgress {
         Layout.fillWidth: true
-        spacing: 8
-        Design.Icon { name: "team"; color: Design.Theme.accent; implicitWidth: 20; implicitHeight: 20 }
-        Label {
-            Layout.fillWidth: true; Layout.minimumWidth: 0
-            text: [root.phase,root.gates.length > 0 || root.focusTask || root.batch.state !== 4
-                   ? root.summary : Design.UiText.format("%1 份成果 · %2 项任务",[root.reportCount,root.rows.length])].filter(Boolean).join("  ·  ")
-            textFormat: Text.PlainText; elide: Text.ElideRight
-            font.pixelSize: 12
-            color: root.gates.length || root.attention ? Design.Theme.accent : Design.Theme.secondary
-            ToolTip.visible: hover.hovered
-            ToolTip.text: root.summary.replace(/&/g,"&amp;").replace(/</g,"&lt;")
-            HoverHandler { id: hover }
+        expanded: root.expanded
+        attention: root.gates.length > 0 || !!root.attention || root.batch.deliveryOutcome === Graph.Deferred
+        summary: [root.phase, root.gates.length || root.focusTask || root.batch.state !== 4
+                  ? root.summary : ""].filter(Boolean).join(" · ")
+        // 图中只统计实际派发，未走到的分支不能算作未完成任务。
+        count: root.rows.length ? Design.UiText.format("已完成 %1 项",[root.rows.filter(t => t.state === 4).length]) : ""
+        action: root.gates.length ? Design.UiText.get("在会话中处理") : root.attention ? Design.UiText.get("查看任务") : ""
+        onActionRequested: {
+            if (root.gates.length) root.participationRequested(root.batch.id,root.gates[0].id)
+            else if (root.attention) root.inspect(root.attention.id,false)
         }
-        Design.DialogAction {
-            visible: root.gates.length > 0 || !!root.attention
-            primary: true
-            text: Design.UiText.get(root.gates.length ? "在会话中处理" : "查看任务")
-            onClicked: {
-                if (root.gates.length) root.participationRequested(root.batch.id,root.gates[0].id)
-                else if (root.attention) root.inspect(root.attention.id,false)
-            }
-        }
-        Design.DialogAction {
-            quiet: true
-            text: Design.UiText.get(root.expanded ? "收起分工" : "查看分工")
-            onClicked: root.expanded = !root.expanded
-        }
+        onToggleRequested: root.expanded = !root.expanded
     }
     // 分工与用量只在侧栏实例化，避免把任务表和消息流叠在同一个滚动容器里。
     readonly property Component assignments: Component {

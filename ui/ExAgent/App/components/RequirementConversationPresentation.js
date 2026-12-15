@@ -145,3 +145,47 @@ function rows(data, project, requirement, revision, flow, titles, names, selecte
         add(tr("整体验收"), null, tr(flow.phase >= 6 ? phases[flow.phase] : "等待任务完成"))
     return items
 }
+
+// 只看当前需求修订和各任务最后一轮，历史故障及已被替代的验收不参与当前提示。
+function progress(data, project, flow, names, tr) {
+    const jobs = flow.jobs || []
+    const state = flow.state
+    const phase = tr(phases[flow.phase] || "需求讨论")
+    if (state === flowState.done || state === flowState.cancelled ||
+        state === flowState.paused || state === flowState.draft)
+        return { text: phase }
+    const lookup = index(data, project)
+    const stages = flow.stages || []
+    const blocked = state === flowState.blocked
+    const retry = flow.recovery?.steps || []
+    let task, title = "", note = ""
+    if (!jobs.length) {
+        task = stages.find(t => t.id && t.state !== taskState.done) || stages[2]
+        title = task?.title || phase
+    } else if (flow.deliveryConsent === 0 && !blocked) {
+        return { text: tr("待确认实施"), attention: true, decisionNeeded: true }
+    } else if (flow.complete === jobs.length) {
+        task = stages[3]
+        title = tr("整体验收")
+        if (flow.acceptanceReady && !blocked) return { text: join([title, tr("待人工确认")]), attention: true, decisionNeeded: true }
+    } else {
+        const current = jobs.map(job => {
+            const steps = lookup.workflows.get(job.attempts[job.attempts.length - 1]) || []
+            return { title: job.title, task: currentStep(steps,true) }
+        }).filter(row => row.task?.id)
+        // 同时运行时优先显示需要人介入的一项，再显示执行中和排队中的员工。
+        const focus = current.find(r => retry.includes(r.task.id) || [taskState.failed,taskState.unknown,taskState.blocked].includes(r.task.state))
+            || current.find(r => [taskState.dispatching,taskState.running].includes(r.task.state))
+            || current.find(r => r.task.state === taskState.queued)
+            || current.find(r => flow.stepVerdicts?.[r.task.id]?.decision !== decision.passed)
+        task = focus?.task
+        title = focus?.title || phase
+    }
+    if (blocked) note = flow.detail ? tr(flow.detail) : phase
+    else if (task?.id) note = caption(task, flow, tr)
+    const member = task?.project === project ? names.get(task.binding) : ""
+    const review = flow.stepVerdicts?.[task?.id]
+    const waiting = !blocked && task?.kind === 2 && task.state === taskState.done &&
+        task.reviewDecision === decision.pending && review?.decision === decision.passed && review.score >= flow.minScore
+    return { text: join([member, title, note === title ? "" : note]), attention: blocked || waiting, decisionNeeded: waiting }
+}
