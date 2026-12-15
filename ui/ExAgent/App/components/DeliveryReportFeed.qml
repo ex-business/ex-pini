@@ -8,7 +8,7 @@ import ExAgent.App as Design
 ColumnLayout {
     id: feed
     required property var delivery
-    spacing: 20
+    spacing: compact ? 16 : 30
     property bool compact: false
     readonly property var candidates: delivery.rows.filter(t => t.report === 1 && t.hasRun === 1)
         .sort((a,b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")))
@@ -62,7 +62,7 @@ ColumnLayout {
         id: goal
         visible: !!feed.delivery.goal
         Layout.alignment: Qt.AlignRight
-        Layout.maximumWidth: feed.width * 0.86
+        Layout.maximumWidth: Math.min(436,feed.width * 0.86)
         horizontalPadding: 16
         verticalPadding: 12
         Accessible.role: Accessible.Button
@@ -78,7 +78,7 @@ ColumnLayout {
             }
             maximumLineCount: 3; wrapMode: Text.Wrap; elide: Text.ElideRight
             textFormat: Text.PlainText; color: Design.Theme.text
-            font.pixelSize: 14; lineHeightMode: Text.FixedHeight; lineHeight: 23
+            font.pixelSize: 13; lineHeightMode: Text.FixedHeight; lineHeight: 22
         }
         background: Rectangle {
             radius: 12
@@ -87,17 +87,41 @@ ColumnLayout {
         }
         onClicked: feed.delivery.goalRequested()
     }
+    Component {
+        id: summaryLine
+        RowLayout {
+            spacing: 4
+            Design.DialogAction {
+                quiet: true
+                text: Design.UiText.get(feed.delivery.expanded ? "收起分工" : "查看分工")
+                onClicked: feed.delivery.expanded = !feed.delivery.expanded
+            }
+            Label {
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                text: feed.delivery.phase + "  ·  " + Design.UiText.format("%1 份成果 · %2 项任务",[feed.delivery.reportCount,feed.delivery.rows.length])
+                color: Design.Theme.secondary; font.pixelSize: 12; elide: Text.ElideRight
+            }
+        }
+    }
+    // 没有可读成果时仍保留分工入口；有成果时紧跟首条员工汇报。
+    Loader {
+        active: feed.delivery.inlineSummary && !feed.compact && !feed.reports.length
+        visible: active
+        Layout.leftMargin: 36; Layout.fillWidth: true
+        sourceComponent: summaryLine
+    }
     Repeater {
         model: !feed.readable ? [] : feed.compact ? feed.reports.slice(feed.reportIndex, feed.reportIndex+1) : feed.reports
         delegate: ColumnLayout {
             id: row
+            required property int index
             required property var modelData
             readonly property string role: feed.delivery.role(modelData)
             readonly property string employee: feed.delivery.name(modelData)
             property string quote: ""
             property int files: 0
             property bool allowed: false
-            spacing: 6
+            spacing: 10
             Layout.fillWidth: true
             // 只保存授权后的短摘录；切离项目或撤权时不得保留上一位员工的正文。
             function reload() {
@@ -110,9 +134,11 @@ ColumnLayout {
                 files = allowed ? (doc.outputs?.items?.length || 0) : 0
             }
             Component.onCompleted: reload()
-            visible: allowed
+            // 首份文档失效时只显示批次分工，不泄露员工及文档内容。
+            visible: allowed || summary.active
             ItemDelegate {
                 id: author
+                visible: row.allowed
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 implicitHeight: 30; padding: 0
@@ -120,7 +146,7 @@ ColumnLayout {
                 Accessible.name: [Design.UiText.get("打开员工会话"), row.employee, row.modelData.title].join(" · ")
                 background: Rectangle { radius: 6; color: author.hovered || author.visualFocus ? Design.Theme.hover : "transparent" }
                 contentItem: RowLayout {
-                    spacing: 9
+                    spacing: 10
                     Rectangle {
                         implicitWidth: 24; implicitHeight: 24; radius: 12
                         color: Design.Theme.selected
@@ -134,6 +160,7 @@ ColumnLayout {
                     }
                     Label {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
+                        Layout.leftMargin: 10
                         text: row.role; font.pixelSize: 12; color: Design.Theme.secondary
                         textFormat: Text.PlainText; elide: Text.ElideRight
                     }
@@ -141,36 +168,49 @@ ColumnLayout {
                 onClicked: feed.delivery.inspect(row.modelData.id,false)
             }
             Label {
-                Layout.leftMargin: 34; Layout.fillWidth: true; Layout.minimumWidth: 0
+                Layout.leftMargin: 36; Layout.fillWidth: true; Layout.minimumWidth: 0
                 text: row.quote; visible: !!text; textFormat: Text.PlainText
                 font.pixelSize: 13; lineHeightMode: Text.FixedHeight; lineHeight: 22
                 color: Design.Theme.text; maximumLineCount: 2; elide: Text.ElideRight; wrapMode: Text.Wrap
             }
+            Loader {
+                id: summary
+                active: row.index === 0 && feed.delivery.inlineSummary && !feed.compact
+                visible: active
+                Layout.leftMargin: 24; Layout.fillWidth: true
+                sourceComponent: summaryLine
+            }
             ItemDelegate {
                 id: artifact
-                Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.leftMargin: 34
-                implicitHeight: 42; horizontalPadding: 12; verticalPadding: 4
+                // 普通成果用行内入口，最后一份保留文件卡片。所有入口仍按原任务读取。
+                readonly property bool card: feed.compact || feed.delivery.selectedTask === row.modelData.id ||
+                    row.modelData.id === feed.reports[feed.reports.length-1]?.id
+                Layout.fillWidth: card; Layout.minimumWidth: 0; Layout.leftMargin: 36
+                Layout.maximumWidth: Math.max(0,feed.width - 36)
+                implicitHeight: card ? 60 : 28; horizontalPadding: card ? 12 : 0; verticalPadding: 4
                 visible: row.allowed
                 highlighted: feed.delivery.selectedTask === row.modelData.id
                 Accessible.role: Accessible.Button
                 Accessible.name: Design.UiText.get("查看成果") + " · " + row.modelData.title
                 contentItem: RowLayout {
                     spacing: 10
-                    Design.Icon { name: "file"; color: artifact.highlighted ? Design.Theme.accent : Design.Theme.secondary }
+                    Design.Icon { visible: artifact.card; name: "file"; color: artifact.highlighted ? Design.Theme.accent : Design.Theme.secondary }
                     Label {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
-                        text: feed.delivery.taskLabel(row.modelData); textFormat: Text.PlainText; elide: Text.ElideRight
-                        font.pixelSize: 13; color: Design.Theme.text
+                        text: artifact.card ? feed.delivery.taskLabel(row.modelData)
+                            : Design.UiText.format("查看%1",[feed.delivery.taskLabel(row.modelData)])
+                        textFormat: Text.PlainText; elide: Text.ElideRight
+                        font.pixelSize: 13; color: artifact.card ? Design.Theme.text : Design.Theme.accent
                     }
                     Label {
                         text: Design.UiText.format("交付文件 %1",[row.files])
-                        visible: row.files > 0 && artifact.width > 300
+                        visible: artifact.card && row.files > 0 && artifact.width > 300
                         font.pixelSize: 12; color: Design.Theme.secondary
                     }
-                    Design.Icon { name: "right" }
+                    Design.Icon { name: "right"; color: artifact.card ? Design.Theme.secondary : Design.Theme.accent }
                 }
                 background: Rectangle {
-                    radius: 8; border.color: artifact.highlighted || artifact.visualFocus ? Design.Theme.accent : Design.Theme.border
+                    radius: 8; border.color: artifact.highlighted || artifact.visualFocus ? Design.Theme.accent : artifact.card ? Design.Theme.border : "transparent"
                     color: artifact.highlighted ? Design.Theme.selected : artifact.hovered ? Design.Theme.hover : Design.Theme.background
                 }
                 onClicked: feed.delivery.inspect(row.modelData.id,true)

@@ -10,6 +10,7 @@ AbstractButton {
     property string iconName: ""
     property url assetSource: ""
     readonly property bool hasAsset: String(assetSource).length > 0
+    property bool compactCount: false
     property int badgeCount: 0
     property color badgeColor: Design.Theme.secondary
     property string shortcutLabel: ""
@@ -18,7 +19,7 @@ AbstractButton {
     implicitWidth: 192
     hoverEnabled: true
     activeFocusOnTab: true
-    Accessible.name: text
+    Accessible.name: text + (badgeCount > 0 ? " · " + badgeCount : "")
     leftPadding: 8
     rightPadding: 8
     // 整行导航立即反馈按下状态，文字与图标保持在同一像素位置。
@@ -46,14 +47,15 @@ AbstractButton {
         Text {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            text: root.text
+            // 通知直接在铃铛旁显示未读数，辅助功能仍朗读完整入口。
+            text: root.compactCount && root.badgeCount > 0 ? String(root.badgeCount) : root.text
             elide: Text.ElideRight
             font.family: Design.Theme.font
             font.pixelSize: 13
-            color: root.checked ? Design.Theme.accent : root.outlined ? Design.Theme.secondary : Design.Theme.text
+            color: root.compactCount && root.badgeCount > 0 ? root.badgeColor : root.checked ? Design.Theme.accent : root.outlined ? Design.Theme.secondary : Design.Theme.text
         }
         Text {
-            visible: !!root.shortcutLabel || root.badgeCount > 0
+            visible: !root.compactCount && (!!root.shortcutLabel || root.badgeCount > 0)
             text: root.badgeCount > 0 ? root.badgeCount : root.shortcutLabel
             font.family: Design.Theme.font
             font.pixelSize: 12

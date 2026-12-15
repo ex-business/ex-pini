@@ -9,11 +9,12 @@ Pane {
     id: root
     required property string title
     property string subtitle: ""
+    property bool inlineSubtitle: false
     property bool linked: false
     property string backLabel: ""
     property alias actions: buttons.data
     signal backRequested()
-    implicitHeight: 72
+    implicitHeight: inlineSubtitle ? 64 : 72
     padding: 16
     verticalPadding: 12
     background: Rectangle {
@@ -23,7 +24,23 @@ Pane {
     contentItem: RowLayout {
         spacing: 12
         Design.IconButton { visible: !!root.backLabel; iconName: "back"; tooltip: root.backLabel; onClicked: root.backRequested() }
+        RowLayout {
+            visible: root.inlineSubtitle
+            Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 20
+            Label {
+                Layout.minimumWidth: 0
+                text: root.title; textFormat: Text.PlainText; elide: Text.ElideRight
+                font.pixelSize: 18; font.weight: Font.Medium; color: Design.Theme.text
+            }
+            Label {
+                visible: root.width >= 620 && !!root.subtitle
+                text: root.subtitle; font.pixelSize: 12; color: Design.Theme.secondary
+                textFormat: Text.PlainText
+            }
+            Item { Layout.fillWidth: true }
+        }
         ColumnLayout {
+            visible: !root.inlineSubtitle
             Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 4
             Label {
                 Layout.fillWidth: true; visible: !!root.subtitle

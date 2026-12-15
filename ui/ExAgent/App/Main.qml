@@ -557,7 +557,7 @@ Design.WorkbenchWindow {
                 Design.Sidebar {
                     id: sidebar; anchors.fill: parent
                     beforeNavigate:action=>projectWorkbench.canNavigate(action)
-                    activeSection: window.libraryMode ? 2 : window.teamMode ? 1 : connectionsMenu.visible ? 3 : 0
+                    activeSection: connectionsMenu.visible ? 3 : window.notificationMode ? 4 : window.libraryMode ? 2 : window.teamMode ? 1 : 0
                     pendingCount: workspaceActivity.pendingCount
                     unread: navigation.unread
                     onContextRequested: (project, workspace) => window.enterProject(project, workspace)

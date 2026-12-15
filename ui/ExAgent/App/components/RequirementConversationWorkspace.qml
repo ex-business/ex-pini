@@ -95,7 +95,8 @@ Control {
         Design.ConversationPageHeader {
             Layout.fillWidth: true
             title: root.version.name || Design.UiText.get("需求与计划")
-            subtitle: root.controller.projectName
+            inlineSubtitle: true
+            subtitle: root.version.name ? Design.UiText.get("需求与计划") : ""
             workspaceEnabled: root.hasConversation
             contextEnabled: root.showRelated
             contextVisible: conversationLayout.contextVisible
@@ -122,6 +123,7 @@ Control {
                 spacing: 8
                 Design.ConversationDelivery {
                     id: delivery
+                    visible: !!batch.id && !inlineSummary
                     Layout.fillWidth: true
                     Layout.maximumWidth: Design.ChatPreferences.textWidth
                     Layout.alignment: Qt.AlignHCenter
@@ -175,6 +177,7 @@ Control {
                         contentHeight: reports.implicitHeight + 20
                         Design.DeliveryReportFeed {
                             id: reports
+                            y: 12
                             x: (view.availableWidth - width) / 2
                             width: Math.max(0,Math.min(view.availableWidth - 12, Design.ChatPreferences.textWidth))
                             delivery: root.deliverySummary

@@ -288,6 +288,7 @@ Rectangle {
         spacing: 8
         RowLayout {
             Layout.fillWidth: true
+            Layout.leftMargin: 4
             Layout.preferredHeight: 48
             spacing: 8
             Design.BrandMark {
@@ -336,13 +337,15 @@ Rectangle {
             id: connections
             Layout.fillWidth: true
             text: Design.UiText.get("连接")
-            iconName: "connections"
+            iconName: "link"
             assetSource: "../assets/figma/link.svg"
             checked: root.activeSection === 3
             onClicked: root.connectionsRequested(connections)
         }
         RowLayout {
             Layout.fillWidth: true
+            Layout.leftMargin: 8
+            Layout.rightMargin: 8
             Layout.preferredHeight: 40
             Text {
                 text: Design.UiText.get("项目")
@@ -410,6 +413,7 @@ Rectangle {
         }
         ListView {
             id: tree
+            spacing: 8
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -526,6 +530,8 @@ Rectangle {
             text: Design.UiText.get("通知")
             iconName: "bell"
             assetSource: "../assets/figma/notification.svg"
+            checked: root.activeSection === 4
+            compactCount: true
             badgeCount: root.unread
             badgeColor: Design.Theme.accent
             onClicked: root.inboxRequested()

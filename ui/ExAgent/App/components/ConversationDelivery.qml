@@ -41,6 +41,8 @@ ColumnLayout {
     signal flowRequested(string run)
     signal participationRequested(string run, string token)
     spacing: 4
+    // 只有无聊天历史且已完成的交付才随目标展示摘要。审批、异常始终固定可见。
+    readonly property bool inlineSummary: !!goal && batch.state === 4 && !gates.length && !attention && !focusTask && !failure
     visible: !!batch.id
     function name(row) {
         return batch.employees?.find(e => e.member === row.member)?.name || ""

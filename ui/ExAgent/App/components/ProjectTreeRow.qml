@@ -31,22 +31,26 @@ Rectangle {
     HoverHandler { id: hover }
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: root.entry.depth !== undefined ? 2 + root.entry.depth * 14 : root.project ? 2 : root.entry.workspace ? 17 : 10
+        anchors.leftMargin: root.project ? 4 + (root.entry.depth || 0) * 14 : root.entry.depth !== undefined ? 2 + root.entry.depth * 14 : root.project ? 2 : root.entry.workspace ? 17 : 10
         anchors.rightMargin: 4
-        spacing: 1
+        spacing: root.project ? 8 : 1
         Design.IconButton {
             visible: root.group && !root.entry.taskWorkflow
-            implicitWidth: 32; implicitHeight: 32; iconSize: root.project ? 12 : 14
-            iconName: root.collapsed ? "right" : "down"
+            // 项目文件夹同时作为展开入口，悬停和键盘聚焦时显示方向。
+            implicitWidth: root.project ? 28 : 32; implicitHeight: 32
+            iconSize: root.project ? 20 : 14
+            iconName: root.project && !hovered && !visualFocus ? (root.projectGroup ? "workspace" : "folder") : root.collapsed ? "right" : "down"
             tooltip: Design.UiText.format(root.collapsed ? "展开 %1" : "收起 %1", [root.entry.title])
             onClicked: root.toggled()
         }
         AbstractButton {
             id: label
             Layout.fillWidth: true; Layout.fillHeight: true
-            ToolTip.visible: hovered && !!ToolTip.text
+            ToolTip.visible: hovered && !!hint
             ToolTip.delay: 500
-            ToolTip.text: [
+            ToolTip.text: hint ? "<span>" + hint + "</span>" : ""
+            readonly property string hint: [
+                titleLabel.truncated ? root.entry.title : "",
                 root.entry.context || "",
                 root.entry.path || "",
                 root.entry.branch || "",
@@ -55,14 +59,15 @@ Rectangle {
                 root.entry.checkpoint?.comment ? Design.UiText.get("进度") + " · "
                     + [Design.UiText.get("待办"), Design.UiText.get("进行中"), Design.UiText.get("待审查"), Design.UiText.get("完成")][root.entry.checkpoint.state]
                     + "\n" + root.entry.checkpoint.comment : ""
-            ].filter(Boolean).join("\n")
+            ].filter(Boolean).join("\n").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br>")
             Accessible.name: root.entry.title
             HoverHandler { cursorShape: Qt.PointingHandCursor }
             onClicked: root.opened()
             contentItem: RowLayout {
                 spacing: 6
                 Item {
-                    implicitWidth: root.project ? 20 : 16
+                    visible: !root.project
+                    implicitWidth: 16
                     implicitHeight: implicitWidth
 
                     Design.Icon {
@@ -73,10 +78,12 @@ Rectangle {
                 ColumnLayout {
                     Layout.fillWidth: true; spacing: 2
                     Text {
+                        id: titleLabel
+                        textFormat: Text.PlainText
                         Layout.fillWidth: true; elide: Text.ElideRight
                         text: root.entry.kind === ProjectNavigator.UnboundRow ? Design.UiText.get(root.entry.title) : root.entry.title
-                        font.pixelSize: 13; font.weight: root.project ? Font.DemiBold : Font.Normal
-                        color: root.selected ? Design.Theme.accent : Design.Theme.text
+                        font.family: Design.Theme.font; font.pixelSize: 13; font.weight: root.project ? Font.Medium : Font.Normal
+                        color: root.selected && !root.project ? Design.Theme.accent : Design.Theme.text
                     }
                     Text { visible: !!root.entry.context; Layout.fillWidth: true; text: root.entry.context || ""; elide: Text.ElideMiddle; font.pixelSize: 12; color: Design.Theme.secondary }
                 }
@@ -85,6 +92,7 @@ Rectangle {
         Design.IconButton {
             id: actions
             visible: root.group && root.writable && root.entry.kind !== ProjectNavigator.UnboundRow
+            Layout.preferredWidth: opacity > 0 ? 32 : 1
             opacity: hover.hovered || actions.activeFocus || menu.visible ? 1 : 0
             implicitWidth: 32; implicitHeight: 32
             tooltip: root.entry.title + "操作"; iconName: "dots"
