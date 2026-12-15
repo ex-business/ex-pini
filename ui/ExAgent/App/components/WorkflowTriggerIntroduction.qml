@@ -23,20 +23,40 @@ ScrollView {
                 {title:"条件触发",detail:"阈值、观察窗口、冷却和恢复规则。"},
                 {title:"员工委派",detail:"核对发起身份、目标员工和上下文范围。"}
             ]
-            delegate:ItemDelegate {
+            delegate:Button {
                 id:entry
                 required property var modelData
                 Layout.fillWidth:true
                 implicitHeight:Math.max(64,contentItem.implicitHeight+24)
                 padding:12
+                // 整行只暴露一个操作，键盘和辅助功能与鼠标一样只追加草稿。
+                focusPolicy:Qt.StrongFocus
+                Accessible.role:Accessible.Button
                 Accessible.name:Design.UiText.get(modelData.title)
+                Accessible.description:Design.UiText.get(modelData.detail)
+                Accessible.onPressAction:if(enabled) clicked()
+                // 松开回车后再把焦点交给输入框，防止长按的重复事件发送草稿。
+                property int activationKey:0
+                onActiveFocusChanged:if(!activeFocus) activationKey=0
+                Keys.onPressed:event=>{
+                    if(event.key!==Qt.Key_Return && event.key!==Qt.Key_Enter) return
+                    event.accepted=true
+                    if(!event.isAutoRepeat) activationKey=event.key
+                }
+                Keys.onReleased:event=>{
+                    if(event.key!==Qt.Key_Return && event.key!==Qt.Key_Enter) return
+                    event.accepted=true
+                    if(event.isAutoRepeat || activationKey!==event.key) return
+                    activationKey=0
+                    if(enabled && activeFocus) clicked()
+                }
                 background:Rectangle {radius:Design.Theme.controlRadius;color:entry.hovered||entry.activeFocus?Design.Theme.sidebar:"transparent";border.width:entry.activeFocus?1:0;border.color:Design.Theme.accent}
                 contentItem:RowLayout {
                     spacing:16
                     ColumnLayout {
                         Layout.fillWidth:true;spacing:8
-                        Label {Layout.fillWidth:true;text:Design.UiText.get(entry.modelData.title);font.pixelSize:13;font.weight:Font.Medium;color:Design.Theme.text;wrapMode:Text.Wrap}
-                        Label {Layout.fillWidth:true;text:Design.UiText.get(entry.modelData.detail);font.pixelSize:12;color:Design.Theme.secondary;wrapMode:Text.Wrap}
+                        Label {Accessible.ignored:true;Layout.fillWidth:true;text:Design.UiText.get(entry.modelData.title);font.pixelSize:13;font.weight:Font.Medium;color:Design.Theme.text;wrapMode:Text.Wrap}
+                        Label {Accessible.ignored:true;Layout.fillWidth:true;text:Design.UiText.get(entry.modelData.detail);font.pixelSize:12;color:Design.Theme.secondary;wrapMode:Text.Wrap}
                     }
                     Design.Icon {name:"chevron-right";implicitWidth:16;implicitHeight:16;color:Design.Theme.secondary}
                 }
