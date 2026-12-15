@@ -11,6 +11,7 @@ Design.WorkbenchDialog {
     property var appendSuggestion: null
     property string requirementId: ""
     property string target: ""
+    signal executionStarted()
     property string demand: ""
     property var dataView: ({})
     property var selected: []
@@ -81,7 +82,9 @@ Design.WorkbenchDialog {
             :mode===1?runtime.shareWorkflow(target,sourceIndex.currentIndex,templateName.text,dataView.revision,roles)
             :runtime.runRequirementRoute(target,demand,intent.currentIndex-1,plan.stamp)
         if(error){feedback=error;failed=true;return}
-        const message=["绑定已保存，已有执行批次保持原版本。","已发布到本机流程库。请在项目绑定中选择版本。","已启动，可在流程运行历史中查看。"][mode]
+        // 执行已落盘，立即返回原会话，不要求再查找运行历史。
+        if (mode === 2) { close(); executionStarted(); return }
+        const message=["绑定已保存，已有执行批次保持原版本。","已发布到本机流程库。请在项目绑定中选择版本。"][mode]
         refresh()
         changePage(0)
         feedback=message

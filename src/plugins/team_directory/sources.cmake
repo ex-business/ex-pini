@@ -2,6 +2,7 @@
 list(APPEND EX_BUILTIN_PLUGIN_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/project_routes.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/conversation_commands.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/conversation_delivery.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/project_context.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/delivery_evidence.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/flow_recovery.cpp"

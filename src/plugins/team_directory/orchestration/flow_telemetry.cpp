@@ -99,18 +99,24 @@ QJsonObject TeamRuntime::flowTelemetry(const QJsonObject &flow) const {
   QSet<QString> workflows;
   for (auto id : ids)
     workflows.insert(id.toString());
+  return batchTelemetry(workflows, flow["jobs"].toArray(), {});
+}
+// 需求会话和旧版执行面板共用派发去重及缺失用量口径。
+QJsonObject TeamRuntime::batchTelemetry(const QSet<QString> &workflows,
+                                        const QJsonArray &jobs,
+                                        const QString &project) const {
   QHash<QString, QString> sessions, titles;
   for (auto b : m_data["bindings"].toArray())
     sessions[b.toObject()["id"].toString()] =
         b.toObject()["session"].toString();
-  for (auto j : flow["jobs"].toArray())
+  for (auto j : jobs)
     for (auto w : j.toObject()["attempts"].toArray())
       titles[w.toString()] = j.toObject()["title"].toString();
   QHash<QString, QSet<QString>> bySession;
   QJsonArray rows;
   for (auto v : m_data["tasks"].toArray()) {
     const auto t = v.toObject();
-    if (!workflows.contains(t["workflow"].toString()))
+    if ((!project.isEmpty() && t["project"] != project) || !workflows.contains(t["workflow"].toString()))
       continue;
     rows.append(t);
     auto &selected = bySession[t.value("acceptanceSession").toString(sessions.value(t["binding"].toString()))];

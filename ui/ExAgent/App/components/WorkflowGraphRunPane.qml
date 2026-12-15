@@ -7,12 +7,16 @@ import ExAgent.App as Design
 // 图运行只负责投影与操作，派发、授权和恢复全部交给团队插件。
 ColumnLayout {
     id: root
+    signal participationRequested(string run, string token)
     required property var controller
     required property var runtime
     required property string projectId
     signal executionRequested(string session)
     property var versions: []
     property var runs: []
+    property string fixedRun: ""
+    onFixedRunChanged: Qt.callLater(refresh)
+    Component.onCompleted: Qt.callLater(refresh)
     property string selectedRun: ""
     property string selectedTask: ""
     property string selectedNode: ""
@@ -66,7 +70,7 @@ ColumnLayout {
     function refresh() {
         if (!visible || !projectId)
             return;
-        const next = runtime.workflowGraphRuns(projectId);
+        const next = runtime.workflowGraphRuns(projectId).filter(r => !fixedRun || r.id === fixedRun);
         if (JSON.stringify(next) !== JSON.stringify(runs))
             runs = next;
         if (!runs.some(r => r.id === selectedRun))
@@ -149,6 +153,7 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         spacing: 12
+        visible: !root.fixedRun
         Design.DialogSelect {
             id: version
             Layout.preferredWidth: 140
@@ -174,10 +179,11 @@ ColumnLayout {
         wrapMode: Text.Wrap
         font.pixelSize: 12
         color: Design.Theme.secondary
+        visible: !root.fixedRun
         text: Design.UiText.get("每批最多64项 Agent 任务、512条节点事件；循环次数会消耗同一执行预算。")
     }
     Label {
-        visible: !root.versions.length
+        visible: !root.fixedRun && !root.versions.length
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         text: Design.UiText.get("先在设计模式校验并发布版本，再运行固定快照。")
@@ -187,6 +193,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Design.DialogSelect {
             Layout.fillWidth: true
+            enabled: !root.fixedRun
             model: root.runs.map(r => "v" + r.version + " · " + r.goal.replace(/\s+/g, " ").slice(0, 50) + " · " + root.stateLabel(r.state))
             currentIndex: root.runs.findIndex(r => r.id === root.selectedRun)
             Accessible.name: Design.UiText.get("流程运行历史")
@@ -242,17 +249,20 @@ ColumnLayout {
                 Design.DialogAction {
                     text: Design.UiText.get("在会话中处理")
                     enabled: root.record.state === 1
-                    onClicked: participationDialog.show(root.selectedRun,gate.modelData.id)
+                    onClicked: root.fixedRun ? root.participationRequested(root.fixedRun, gate.modelData.id)
+                                             : participationDialog.show(root.selectedRun, gate.modelData.id)
                 }
                 Design.DialogAction {
                     text: Design.UiText.get("拒绝")
                     enabled: root.record.state === 1
+                    visible: !root.fixedRun
                     onClicked: root.operate(5, gate.modelData.id)
                 }
                 Design.DialogAction {
                     text: Design.UiText.get("批准")
                     primary: true
                     enabled: root.record.state === 1
+                    visible: !root.fixedRun
                     onClicked: root.operate(4, gate.modelData.id)
                 }
             }
@@ -357,6 +367,8 @@ ColumnLayout {
                         required property string modelData
                         required property int index
                         text: Design.UiText.get(modelData)
+                        // 会话内仅通过成果阅读器重新核验文件，避免从旧索引直接打开。
+                        visible: !root.fixedRun || index !== 1
                         checked: root.section === index
                         onClicked: root.section = index
                     }
@@ -403,7 +415,7 @@ ColumnLayout {
                         color: Design.Theme.secondary
                     }
                     Repeater {
-                        model: root.details.files || []
+                        model: root.fixedRun ? [] : (root.details.files || [])
                         delegate: Design.DialogAction {
                             required property var modelData
                             quiet: true

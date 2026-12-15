@@ -76,6 +76,9 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE QVariantList acceptanceFiles(const QString &request);
     Q_INVOKABLE QVariantMap verifiedAcceptanceFile(const QString &request, const QVariantMap &entry);
     Q_INVOKABLE bool taskMessageAccessCurrent(int directoryRevision);
+    Q_INVOKABLE QVariantMap verifiedDeliveryFile(const QString &batch, const QString &task,
+                                               const QString &version, const QString &digest,
+                                               const QString &file, const QString &sha256);
     Q_INVOKABLE QVariantMap verifiedTaskFile(const QString &message, const QString &version,
                                             const QString &digest, const QString &file, const QString &sha256);
     Q_INVOKABLE QVariantList employeeDocumentVersions(const QString &member, const QString &task);
@@ -118,6 +121,7 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE bool requirementFlowAction(const QString &id, int operation);
     Q_INVOKABLE QVariantMap requirementConversationDetails(const QString &flowId) const;
     Q_INVOKABLE QStringList requirementPlanTitles(const QString &flowId);
+    Q_INVOKABLE QVariantMap conversationDelivery(const QString &project, const QString &requirement, int revision) const;
     Q_INVOKABLE QVariantMap requirementMetrics(const QString &id) const;
     Q_INVOKABLE QVariantMap requirementFlowDetails(const QString &id) const;
     Q_INVOKABLE QString saveRequirement(const QVariantMap &record);
@@ -161,6 +165,7 @@ class TeamRuntime final : public QObject {
     QList<QPair<QJsonObject,QString>> m_outputQueue;
     QSet<QString> m_outputSeen;
     void pumpGraphRuns();
+    QJsonObject batchTelemetry(const QSet<QString> &workflows, const QJsonArray &jobs, const QString &project) const;
     QJsonObject flowTelemetry(const QJsonObject &flow) const;
     void pumpRequirementFlows();
     bool queuePlan(QJsonObject &root,const QString &workflow,QString *error);

@@ -201,6 +201,25 @@ QVariantMap TeamRuntime::taskMessageIndex() {
     return index;
 }
 
+QVariantMap TeamRuntime::verifiedDeliveryFile(const QString &batch, const QString &task,
+                                               const QString &version, const QString &digest,
+                                               const QString &file, const QString &sha256) {
+    // 主会话没有员工消息标识。按原批次复核来源、版本授权和清单哈希，不接受外部路径。
+    const auto source = workflowGraphTaskDetails(batch, task);
+    const auto member = source.value("task").toMap().value("memberId").toString();
+    if (member.isEmpty() || source.value("document").toMap().isEmpty() ||
+        source.value("task").toMap().value("project").toString() != m_host.chat.currentProjectId())
+        return {};
+    const auto versions = employeeDocumentVersions(member, task);
+    for (const auto &entry : versions) {
+        if (entry.toMap().value("id").toString() == version &&
+            employeeTaskDetails(member, version).value("document").toMap().value("digest").toString() == digest &&
+            !digest.isEmpty())
+            return verifiedOutput(m_data, version, digest, file, sha256);
+    }
+    return {};
+}
+
 QVariantMap TeamRuntime::verifiedTaskFile(const QString &message, const QString &version,
                                          const QString &digest, const QString &file, const QString &sha256) {
     // 点击时复核原消息与所选历史版本的授权。文件路径仅从该版本的落盘清单取得。

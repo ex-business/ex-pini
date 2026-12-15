@@ -19,6 +19,7 @@ Item {
     property string memberId: ""
     property var versions: []
     property bool canQuote: false
+    property bool showQuoteAction: true
     property string readerTitle: Design.UiText.get("节点成果")
     property bool closable: false
     property bool canResize: false
@@ -218,7 +219,7 @@ Item {
     }
         RowLayout {
             Layout.fillWidth:true
-            visible: !dialog.document.readOnly
+            visible: dialog.showQuoteAction && !dialog.document.readOnly
             Label {Layout.fillWidth:true;text:Design.UiText.get("选中文字后引用到会话，不会自动发送。");color:Design.Theme.secondary;font.pixelSize:12;wrapMode:Text.Wrap}
             Design.DialogAction {text:Design.UiText.get("引用文字到会话");enabled:dialog.canQuote && (!dialog.memberId || dialog.document.canQuote===true) && !dialog.raw && !!prose.selectedText.trim();onClicked: { if (dialog.permitted()) dialog.quoteRequested(dialog.referenceText(),dialog.taskId,dialog.document.digest) }}
         }

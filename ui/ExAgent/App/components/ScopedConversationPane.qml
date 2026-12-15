@@ -21,6 +21,7 @@ ColumnLayout {
     property bool compactContextSelection: false
     property bool showPeople: false
     property bool teamSetupAvailable: false
+    property bool compactStart: false
     property bool inlinePeople: false
     readonly property bool inlineChooser: inlinePeople && inputReady && !!sessionId &&
                                           (controller.agent.account !== 0 || controller.agent.nativeAvailable)
@@ -45,7 +46,7 @@ ColumnLayout {
     // 有历史或已选任职时尊重原选择，新讨论默认使用本机助手。
     readonly property var setupContext: contexts.find(c => c.setup === 1)
     readonly property bool setup: !!setupContext && (!bindingId || bindingId === setupContext.binding)
-    readonly property bool choosing: showPeople && !sessionId && contexts.length > 0 && (!setup || contexts.length > 1)
+    readonly property bool choosing: (!compactStart || !setup || needsSelection) && showPeople && !sessionId && contexts.length > 0 && (!setup || contexts.length > 1)
     property bool planningModes: false
     function prepareAccess() {
         if (!setup || !planningModes || !visible || !controller.projects.writable) return

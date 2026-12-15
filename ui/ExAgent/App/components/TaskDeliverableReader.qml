@@ -14,6 +14,7 @@ Pane {
     required property bool canResize
     readonly property var runtime: controller.teamRuntime
     readonly property bool listing: !!entry.listing
+    property string deliveryBatch: ""
     property var preview: null
     property string fileError: ""
     signal closeRequested()
@@ -29,6 +30,9 @@ Pane {
         return listing || reader.accessCurrent()
     }
     function validate(task, digest, quoting) {
+        // 需求主会话不继承员工的转发权限，禁止跨任职直接引用。
+        if (deliveryBatch) return !quoting && visible && !controller.previewMode && reader.accessCurrent()
+            && runtime.employeeTaskDetails(entry.member,task,"").document?.digest === digest
         if (!visible || controller.previewMode || controller.currentSessionId !== entry.session
                 || !runtime.taskMessageAccessCurrent(entry.directoryRevision)) return false
         if (reader.legacyReport) return !quoting && !!reader.legacySource()
@@ -45,7 +49,9 @@ Pane {
             && runtime.canQuoteDocument(entry.task, task)))
     }
     function showFile(item) {
-        const target = listing ? runtime.verifiedAcceptanceFile(entry.request, item)
+        const target = deliveryBatch ? runtime.verifiedDeliveryFile(deliveryBatch, entry.task, reader.taskId,
+                                                               reader.document.digest, item.file, item.sha256)
+            : listing ? runtime.verifiedAcceptanceFile(entry.request, item)
             : runtime.verifiedTaskFile(entry.message, reader.taskId, reader.document.digest, item.file, item.sha256)
         fileError = target.file ? "" : Design.UiText.get("文件已变化或不可读取，请重新打开成果。")
         preview = target.file ? target : null
@@ -75,7 +81,8 @@ Pane {
             expanded: root.expanded
             showExecution: false
             showFiles: !root.entry.request
-            canQuote: root.inputReady && root.controller.projects.writable && root.controller.currentSessionId === root.entry.session
+            showQuoteAction: !root.deliveryBatch
+            canQuote: !root.deliveryBatch && root.inputReady && root.controller.projects.writable && root.controller.currentSessionId === root.entry.session
                 && !!document.digest && root.runtime.canQuoteDocument(root.entry.task, taskId)
             validateAction: (task, digest) => root.validate(task, digest, false)
             fileHandler: item => root.showFile(item)

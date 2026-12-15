@@ -595,7 +595,16 @@ Design.WorkbenchWindow {
             anchors.rightMargin: visible ? notificationWorkspace.inset : 0
             controller:window.controller
             onDesignRequested:(project,version)=>window.openLibraryFlow(project,0,version,"")
-            onRunRequested:(project,run)=>window.openLibraryFlow(project,1,0,run)
+            onRunRequested: (project,run) => {
+                // 仅当前需求版本返回主会话；历史版本与独立运行仍定位原批次。
+                const snapshot = controller.teamRuntime.workflowGraphRunDetails(run).graph
+                const demand = (controller.teamRuntime.data.requirements || []).find(r =>
+                    r.project === project && r.id === snapshot?.requirementId)
+                if (demand && demand.versions.length === snapshot.requirementVersion &&
+                        controller.teamRuntime.conversationDelivery(project,demand.id,snapshot.requirementVersion).id === run)
+                    window.showRequirementConversation(project,demand.id,true)
+                else window.openLibraryFlow(project,1,0,run)
+            }
             onFileRequested:path=>{if (window.revealFiles()) workspaceController.open(path)}
             onImageRequested:image=>imagePreview.openImage(image)
             onApprovalRequested:agentApproval.present(window.controller.agent.approval.token)
@@ -611,6 +620,11 @@ Design.WorkbenchWindow {
             onRequirementRequested: id => window.showRequirementConversation(requirementWorkspace.projectId, id)
             // 缺少员工时原地配置，关闭后仍由需求会话按原项目刷新授权。
             onTeamRequested: teamWorkspace.begin("")
+            // 审批会话已由插件打开，同步切换后只补返回来源，不能再次选择会话。
+            onDecisionOpened: (session,project,requirement,browsing) => {
+                if (session === window.controller.currentSessionId)
+                    origin.remember({project,requirement,browsing})
+            }
             onDetailsRequested:(project,requirement)=>{window.showProject(project, "");projectWorkbench.openRequirement(requirement)}
             onConversationRequested: (session, task, anchor) => window.openRelatedConversation(session, task, anchor)
             onWorkspaceRequested:window.toggleFiles()

@@ -1,0 +1,74 @@
+#include "runtime_helpers.h"
+#include "project_routes.h"
+#include "orchestration/graph_execution.h"
+#include "domain/project/project_catalog.h"
+
+namespace exagent::teams {
+using namespace runtime_detail;
+
+QVariantMap TeamRuntime::conversationDelivery(const QString &project,
+                                             const QString &requirement,
+                                             int revision) const {
+    // 与启动端共用幂等键，项目、需求版本、图快照三者不一致时不回退到其他批次。
+    if (project.isEmpty() || requirement.isEmpty() || revision < 1 ||
+        !m_host.chat.projects()->catalog.find(project))
+        return {};
+    const auto demand = find(m_data, "requirements", requirement);
+    if (demand["project"] != project || revision > demand["versions"].toArray().size())
+        return {};
+    const auto id = routes::runKey(project, requirement, revision);
+    const auto run = find(m_data, "graphRuns", id);
+    const auto graph = run["graph"].toObject();
+    if (run["project"] != project || graph["requirementId"] != requirement ||
+        graph["requirementVersion"] != revision)
+        return {};
+
+    auto summary = batchTelemetry({id}, {}, project);
+    summary["id"] = id;
+    for (auto key : {"state", "createdAt", "updatedAt", "detail"})
+        summary[key] = run[key];
+    // 完成任务仅表示已交付。只有历史中真实通过的人工节点才能显示已批准。
+    QSet<QString> approvalNodes;
+    for (auto value : graph["nodes"].toArray()) {
+        const auto node = value.toObject();
+        if (node["kind"] == int(orchestration::GraphNodeKind::Approval)) approvalNodes.insert(node["id"].toString());
+    }
+    int approved = 0;
+    for (auto value : run["history"].toArray()) {
+        const auto event = value.toObject();
+        if (approvalNodes.contains(event["node"].toString()) &&
+            event["state"] == int(orchestration::GraphRunState::Complete))
+            ++approved;
+    }
+    summary["approvedCount"] = approved;
+    QJsonArray gates;
+    for (const auto &value : run["tokens"].toArray()) {
+        const auto token = value.toObject();
+        if (run["state"] == int(orchestration::GraphRunState::Running) &&
+            token["state"] == int(orchestration::GraphTokenState::Approval))
+            gates.append(QJsonObject{{"id", token["id"]},
+                {"name", find(graph, "nodes", token["node"].toString())["name"]}});
+    }
+    summary["gates"] = gates;
+
+    // 这里只投影索引，正文、文件、原消息在点击时走原有员工授权检查。
+    QHash<QString, QJsonObject> tasks;
+    for (auto v : m_data["tasks"].toArray()) {
+        const auto t = v.toObject();
+        if (t["workflow"] == id && t["project"] == project)
+            tasks.insert(t["id"].toString(), t);
+    }
+    auto rows = summary["tasks"].toArray();
+    for (qsizetype i = 0; i < rows.size(); ++i) {
+        auto item = rows[i].toObject();
+        const auto t = tasks.value(item["id"].toString());
+        item["report"] = t["state"] == int(TeamTaskState::Complete) && !t["result"].toString().isEmpty() ? 1 : 0;
+        item["startedAt"] = t["startedAt"];
+        item["updatedAt"] = t["updatedAt"];
+        item["hasRun"] = t["run"].toString().isEmpty() ? 0 : 1;
+        rows[i] = item;
+    }
+    summary["tasks"] = rows;
+    return summary.toVariantMap();
+}
+}

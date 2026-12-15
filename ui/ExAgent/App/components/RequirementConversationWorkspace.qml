@@ -11,6 +11,7 @@ Control {
     required property ChatController controller
     Design.ProjectRoutingDialog {
         id:routing
+        onExecutionStarted: { delivery.refresh(); delivery.expanded = true }
         runtime:root.runtime
         projectId:root.projectId
         requirementId:root.requirementId
@@ -20,6 +21,26 @@ Control {
     property string requirementId:""
     property string projectId:""
     property bool readingDocument: false
+    property var employeeDocument: null
+    signal decisionOpened(string session, string project, string requirement, bool browsing)
+    function clearDelivery() {
+        employeeDocument = null
+        flowView.close()
+        decision.close()
+    }
+    onVisibleChanged: if (!visible) clearDelivery()
+    Design.ConversationFlowView {
+        id: flowView
+        controller: root.controller
+        projectId: root.projectId
+        onParticipationRequested: (run, token) => { flowView.close(); decision.show(run, token) }
+        onSessionRequested: session => { close(); root.conversationRequested(session,"",null) }
+    }
+    Design.GraphParticipationDialog {
+        id: decision
+        runtime: root.runtime
+        onConversationOpened: session => root.decisionOpened(session,root.projectId,root.requirementId,root.browsing)
+    }
     function keepProjectDraft(project, text) {
         conversation.startPane.save("4:" + project + ":" + project, text)
     }
@@ -29,7 +50,7 @@ Control {
     // 没有可关联的需求时，让对话使用全部宽度，不显示空抽屉。
     readonly property var projectRequirements: visible && !requirementId
         ? (runtime.data.requirements || []).filter(r => r.project === projectId && r.versions?.length) : []
-    readonly property bool showRelated: !readingDocument && (!!requirementId || projectRequirements.length > 0)
+    readonly property bool showRelated: !readingDocument && !employeeDocument && (!!requirementId || projectRequirements.length > 0)
     property var lastRequirement: ({})
     signal requirementRequested(string id)
     signal teamRequested()
@@ -43,12 +64,13 @@ Control {
         return candidates.length === 1 ? candidates[0].id : ""
     }
     onRequirementIdChanged: {
+        clearDelivery()
         readingDocument = false
         explanation.checked = false
         const viewport = relatedList.contentItem as Flickable
         if (viewport) viewport.contentY = viewport.originY
     }
-    onProjectIdChanged: readingDocument = false
+    onProjectIdChanged: { clearDelivery(); readingDocument = false }
     readonly property var runtime:controller.teamRuntime
     readonly property bool selecting:conversation.selecting
     readonly property var record:(runtime.data.requirements || []).find(r=>r.id===requirementId && r.project===projectId) || ({})
@@ -83,7 +105,7 @@ Control {
         }
         Design.ConversationReadingArea {
             id: readingArea
-            reading: root.readingDocument
+            reading: root.readingDocument || !!root.employeeDocument
             Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumWidth: 0
         // 阅读面板与会话各保留一个实例；展开和缩窄只调整可见区域，避免销毁草稿及批注。
         Design.ConversationSplitView {
@@ -91,17 +113,43 @@ Control {
             expanded: false
             contextEnabled: root.showRelated
             anchors.fill: parent
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: parent.width < 560 ? 12 : 20
+                spacing: 8
+                Design.ConversationDelivery {
+                    id: delivery
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Design.ChatPreferences.textWidth
+                    Layout.alignment: Qt.AlignHCenter
+                    controller: root.controller
+                    projectId: root.projectId
+                    requirementId: root.requirementId
+                    revision: root.version.revision || 0
+                    observing: root.visible && !root.controller.previewMode
+                    availableHeight: root.height
+                    onIdentityChanged: root.clearDelivery()
+                    onConversationRequested: (session,task,anchor) => root.conversationRequested(session,task,anchor)
+                    onDocumentRequested: (member,task,digest) => {
+                        root.readingDocument = false
+                        root.employeeDocument = {member,task,digest,batch:delivery.batch.id}
+                    }
+                    onFlowRequested: run => flowView.show(run)
+                    onParticipationRequested: (run,token) => decision.show(run,token)
+                }
             Design.ConfigurationConversationPane {
                 id:conversation
                 teamSetupAvailable: true
+                compactStart: !!delivery.batch.id
                 requireExplicitStart: root.browsing
                 restoreWorkspace: root.restoreWorkspace
                 onTeamRequested: root.teamRequested()
-                anchors.fill:parent;anchors.margins:24
+                Layout.fillWidth:true; Layout.fillHeight:true; Layout.minimumHeight:0; Layout.minimumWidth:0
                 controller:root.controller;kind:root.requirementId?3:4;ownerId:root.requirementId || root.projectId;projectId:root.projectId
                 onFileRequested:path=>root.fileRequested(path)
                 onImageRequested:image=>root.imageRequested(image)
                 onApprovalRequested:root.approvalRequested()
+            }
             }
             contextContent: Pane {
                 anchors.fill:parent;padding:16
@@ -191,7 +239,28 @@ Control {
                 }
             }
         }
-        reader: Design.RequirementDocumentReader {
+        reader: [
+        Loader {
+            anchors.fill: parent
+            active: !!root.employeeDocument
+            sourceComponent: Design.TaskDeliverableReader {
+                id: employeeReader
+                controller: root.controller
+                entry: root.employeeDocument || ({})
+                deliveryBatch: entry.batch || ""
+                inputReady: false
+                canResize: readingArea.canResize
+                expanded: readingArea.expanded
+                onCloseRequested: root.employeeDocument = null
+                onResizeRequested: readingArea.expanded = !readingArea.expanded
+                Timer {
+                    interval: 2000; repeat: true; running: employeeReader.visible
+                    onTriggered: if (!employeeReader.accessCurrent()) root.employeeDocument = null
+                }
+            }
+        },
+        Design.RequirementDocumentReader {
+            visible: root.readingDocument
             anchors.fill: parent
             expanded: readingArea.expanded
             canResize: readingArea.canResize
@@ -203,21 +272,21 @@ Control {
                 if (conversation.appendDraftReference(reference)) root.readingDocument = false
             }
             onCloseRequested: root.readingDocument = false
-        }
+        }]
         }
     }
     Design.ContextMenu {
         id:requirementMenu
         Design.ContextMenuItem {text:Design.UiText.get("项目团队与流程");onTriggered:routing.begin(0)}
-        Design.ContextMenuItem {text:Design.UiText.get("按流程执行");visible:!!root.record.id;onTriggered:routing.begin(2)}
+        Design.ContextMenuItem {text:Design.UiText.get("按流程执行");visible:!!root.record.id && !delivery.batch.id;onTriggered:routing.begin(2)}
         Design.ContextMenuItem {
-            visible: conversation.contexts.length > 1 && root.hasConversation
+            visible: conversation.contexts.length > 1 && (root.hasConversation || !!delivery.batch.id)
             text: Design.UiText.get("切换员工")
             onTriggered: conversation.chooseAgain()
         }
         Design.ContextMenuItem {text:Design.UiText.get("新建需求"); enabled:root.controller.projects.writable; onTriggered:root.requirementRequested("")}
         // 文档管理只保留在菜单中，阅读仍由消息内的成果入口承接。
-        Design.ContextMenuItem {text:Design.UiText.get("需求文档");visible:!!root.record.id;enabled:!!root.record.id;onTriggered:root.readingDocument=true}
+        Design.ContextMenuItem {text:Design.UiText.get("需求文档");visible:!!root.record.id;enabled:!!root.record.id;onTriggered:{root.employeeDocument=null;root.readingDocument=true}}
         Design.ContextMenuItem {text:Design.UiText.get("需求文档与任务");visible:!!root.record.id;enabled:!!root.record.id;onTriggered:root.detailsRequested(root.projectId,root.requirementId)}
     }
 

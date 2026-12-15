@@ -12,6 +12,20 @@ function create(win, chat, settings, nav, terminal, dock, workbench, appearance,
         notifications:win.notificationMode, requirement:win.requirementMode, preview:chat.previewMode
     })
     add("desktop.context", "读取当前项目、工作区、会话与面板状态。", {}, context, true)
+    // 员工执行由流程引擎管理；打开需求不会派发模型或改变审批结果。
+    add("requirements.open","在当前桌面打开项目的需求主会话，不启动执行。",
+        {project:"string",requirement:"string"}, p => {
+            if (settings.visible || chat.previewMode) return fail("当前会话不可打开此面板。")
+            const record = (chat.teamRuntime.data.requirements || []).find(r => r.project === p.project && r.id === p.requirement)
+            if (!record?.versions?.length) return fail("需求不存在或项目不匹配。")
+            win.showRequirementConversation(p.project,p.requirement,true)
+            return {requested:true,context:context()}
+        })
+    add("requirements.delivery","按项目、需求和修订读取团队执行摘要，不返回消息正文或文件。",
+        {project:"string",requirement:"string",revision:"integer"}, p => {
+            const delivery = chat.teamRuntime.conversationDelivery(p.project,p.requirement,p.revision)
+            return delivery.id ? delivery : fail("未找到对应的执行批次。")
+        },true)
     add("search.query","按快速跳转规则查找正式项目、团队、成员和会话。",{query:"string"},p=>({items:nav.queryTargets(p.query)}),true)
     add("search.scan","请求扫描当前工作区文件。",{project:"string",workspace:"string"},p=>nav.queryFiles(p,true))
     add("search.matches","查询本次文件索引，loading 结束后读取最终结果。",
