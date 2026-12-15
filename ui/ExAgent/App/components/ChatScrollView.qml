@@ -10,6 +10,8 @@ ListView {
     id: transcript
     // 边距由容器决定，切换通知或员工身份不应改变正文宽度。
     property int horizontalInset: 24
+    // 需求团队回报跟随原消息一起滚动，普通会话不创建额外内容。
+    property Component reportFeed: null
     property string speakerName: ""
     property string speakerPosition: ""
     required property ChatController controller
@@ -337,6 +339,23 @@ ListView {
         const retained = itemAtIndex(row + added)
         if (retained) contentY = retained.y + inset
         Qt.callLater(() => { transcript.loadingOlder = false })
+    }
+    // 只在有普通消息时把回报挂在尾部，不依赖旧页是否加载成功。
+    footer: reportFeed && count > 0 ? reportFooter : null
+    Component {
+        id: reportFooter
+        Item {
+            width: transcript.width
+            height: reports.height
+            Loader {
+                id: reports
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.max(0,Math.min(parent.width - 12, Design.ChatPreferences.textWidth))
+                active: transcript.visible && !!transcript.reportFeed
+                sourceComponent: transcript.reportFeed
+                height: active && item ? (item as Item).implicitHeight + 20 : 0
+            }
+        }
     }
     header: Item {
         width: transcript.width

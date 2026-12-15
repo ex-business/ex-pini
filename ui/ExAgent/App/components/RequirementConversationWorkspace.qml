@@ -18,6 +18,7 @@ Control {
         appendSuggestion: root.hasConversation && conversation.inputReady && conversation.setup
             ? text=>conversation.appendDraftReference(text) : null
     }
+    readonly property alias deliverySummary: delivery
     property string requirementId:""
     property string projectId:""
     property bool readingDocument: false
@@ -25,6 +26,7 @@ Control {
     signal decisionOpened(string session, string project, string requirement, bool browsing)
     function clearDelivery() {
         employeeDocument = null
+        if (delivery) delivery.expanded = false
         flowView.close()
         decision.close()
     }
@@ -50,7 +52,7 @@ Control {
     // 没有可关联的需求时，让对话使用全部宽度，不显示空抽屉。
     readonly property var projectRequirements: visible && !requirementId
         ? (runtime.data.requirements || []).filter(r => r.project === projectId && r.versions?.length) : []
-    readonly property bool showRelated: !readingDocument && !employeeDocument && (!!requirementId || projectRequirements.length > 0)
+    readonly property bool showRelated: !readingDocument && !employeeDocument && !delivery.expanded && (!!requirementId || projectRequirements.length > 0)
     property var lastRequirement: ({})
     signal requirementRequested(string id)
     signal teamRequested()
@@ -105,7 +107,8 @@ Control {
         }
         Design.ConversationReadingArea {
             id: readingArea
-            reading: root.readingDocument || !!root.employeeDocument
+            readerWidth: 476
+            reading: root.readingDocument || !!root.employeeDocument || delivery.expanded
             Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumWidth: 0
         // 阅读面板与会话各保留一个实例；展开和缩窄只调整可见区域，避免销毁草稿及批注。
         Design.ConversationSplitView {
@@ -127,16 +130,21 @@ Control {
                     requirementId: root.requirementId
                     revision: root.version.revision || 0
                     observing: root.visible && !root.controller.previewMode
-                    availableHeight: parent.height
+                    onExpandedChanged: if (expanded) {
+                        root.employeeDocument = null
+                        root.readingDocument = false
+                        readingArea.expanded = false
+                    }
                     selectedTask: root.employeeDocument?.task || ""
                     // 没有历史对话时展示目标摘录，不生成假消息，也不重复已显示的对话。
                     goal: root.controller.messages.totalCount === 0 && root.hasConversation
                           ? root.version.description || "" : ""
-                    onGoalRequested: { root.employeeDocument = null; root.readingDocument = true }
+                    onGoalRequested: { delivery.expanded = false; root.employeeDocument = null; root.readingDocument = true }
                     onIdentityChanged: root.clearDelivery()
                     onConversationRequested: (session,task,anchor) => root.conversationRequested(session,task,anchor)
                     onDocumentRequested: (member,task,digest) => {
                         root.readingDocument = false
+                        delivery.expanded = false
                         root.employeeDocument = {member,task,digest,batch:delivery.batch.id}
                     }
                     onFlowRequested: run => flowView.show(run)
@@ -146,6 +154,33 @@ Control {
                 id:conversation
                 teamSetupAvailable: true
                 compactStart: !!delivery.batch.id
+                reportFeed: root.hasConversation && !!delivery.batch.id ? employeeReports : null
+                Component {
+                    id: employeeReports
+                    Design.DeliveryReportFeed { delivery: root.deliverySummary; compact: true }
+                }
+                // 只有团队交付而没有聊天消息时，独立阅读视口从目标开始，避免列表自动贴尾。
+                Binding {
+                    target: conversation
+                    property: "introduction"
+                    when: !!conversation.reportFeed
+                    value: reportIntroduction
+                }
+                Component {
+                    id: reportIntroduction
+                    ScrollView {
+                        id: view
+                        clip: true
+                        contentWidth: availableWidth
+                        contentHeight: reports.implicitHeight + 20
+                        Design.DeliveryReportFeed {
+                            id: reports
+                            x: (view.availableWidth - width) / 2
+                            width: Math.max(0,Math.min(view.availableWidth - 12, Design.ChatPreferences.textWidth))
+                            delivery: root.deliverySummary
+                        }
+                    }
+                }
                 Binding {
                     target: conversation
                     property: "composerHint"
@@ -253,6 +288,11 @@ Control {
         reader: [
         Loader {
             anchors.fill: parent
+            active: delivery.expanded
+            sourceComponent: delivery.assignments
+        },
+        Loader {
+            anchors.fill: parent
             active: !!root.employeeDocument
             sourceComponent: Design.TaskDeliverableReader {
                 id: employeeReader
@@ -297,7 +337,7 @@ Control {
         }
         Design.ContextMenuItem {text:Design.UiText.get("新建需求"); enabled:root.controller.projects.writable; onTriggered:root.requirementRequested("")}
         // 文档管理只保留在菜单中，阅读仍由消息内的成果入口承接。
-        Design.ContextMenuItem {text:Design.UiText.get("需求文档");visible:!!root.record.id;enabled:!!root.record.id;onTriggered:{root.employeeDocument=null;root.readingDocument=true}}
+        Design.ContextMenuItem {text:Design.UiText.get("需求文档");visible:!!root.record.id;enabled:!!root.record.id;onTriggered:{delivery.expanded=false;root.employeeDocument=null;root.readingDocument=true}}
         Design.ContextMenuItem {text:Design.UiText.get("需求文档与任务");visible:!!root.record.id;enabled:!!root.record.id;onTriggered:root.detailsRequested(root.projectId,root.requirementId)}
     }
 

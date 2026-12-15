@@ -6,6 +6,7 @@ Item {
     id: area
     default property alias conversation: body.data
     property alias reader: dock.data
+    property int readerWidth: 424
     property bool reading: false
     property bool expanded: false
     readonly property bool canResize: width >= 1000
@@ -14,7 +15,7 @@ Item {
     data: [
         Item {
             id: body
-            width: Math.max(0, area.width - (area.reading && !area.documentOnly ? 424 : 0))
+            width: Math.max(0, area.width - (area.reading && !area.documentOnly ? area.readerWidth : 0))
             height: area.height
             enabled: !area.documentOnly
             opacity: area.documentOnly ? 0 : 1
@@ -24,7 +25,7 @@ Item {
             id: dock
             visible: area.reading
             x: area.documentOnly ? 0 : area.width - width
-            width: area.documentOnly ? area.width : 424
+            width: area.documentOnly ? area.width : area.readerWidth
             height: area.height
             clip: true
         }

@@ -12,7 +12,6 @@ ColumnLayout {
     required property string requirementId
     required property int revision
     required property bool observing
-    required property real availableHeight
     readonly property var runtime: controller.teamRuntime
     readonly property string identity: projectId + "/" + requirementId + "/" + revision
     property var batch: ({})
@@ -21,7 +20,6 @@ ColumnLayout {
     required property string goal
     required property string selectedTask
     signal goalRequested()
-    readonly property bool compact: width < 480
     readonly property int reportCount: rows.filter(t => t.report === 1).length
     readonly property string phase: Design.UiText.get(gates.length ? "待审批" :
         batch.state === 4 && batch.approvedCount > 0 ? "人工审批已通过" :
@@ -47,6 +45,16 @@ ColumnLayout {
     function name(row) {
         return batch.employees?.find(e => e.member === row.member)?.name || ""
     }
+    // 仅省略与真实职位一致的尾部标注，不改变任务归属和原始名称。
+    readonly property var people: observing && batch.id ? runtime.employeeOverview(projectId,"") : []
+    function role(row) {
+        return people.find(p => p.id === row.member)?.position || ""
+    }
+    function taskLabel(row) {
+        const suffix = "（" + role(row) + "）"
+        return suffix.length > 2 && row.title.endsWith(suffix) && row.title.length > suffix.length
+            ? row.title.slice(0,-suffix.length).trim() : row.title
+    }
     function status(row) {
         const alert = ({1:"等待工具审批",2:"重复操作",3:"重复循环",4:"长时间无响应"})[row.signal]
         return Design.UiText.get(alert || ["待确认","排队中","启动中","执行中","已完成","失败","已取消","待核对","受阻"][row.state] || "待核对")
@@ -58,7 +66,6 @@ ColumnLayout {
     }
     function reset() {
         batch = ({}); expanded = false; failure = ""
-        if (list) list.positionViewAtBeginning()
         Qt.callLater(refresh)
     }
     function inspect(task, read) {
@@ -91,55 +98,20 @@ ColumnLayout {
     Timer { id: update; interval: 150; onTriggered: root.refresh() }
     Timer { running: root.observing && root.live; interval: 2500; repeat: true; onTriggered: root.refresh() }
 
-    // 摘录只作会话背景，完整内容由已有需求阅读器承接。
-    ItemDelegate {
-        id: goalPreview
-        visible: !!root.goal && !root.expanded && root.availableHeight >= 440
-        Layout.alignment: Qt.AlignRight
-        Layout.maximumWidth: root.width * 0.86
-        Layout.bottomMargin: 16
-        padding: 12
-        Accessible.role: Accessible.Button
-        Accessible.name: Design.UiText.get("项目目标") + " · " + excerpt.text
-        contentItem: ColumnLayout {
-            spacing: 4
-            Label { text: Design.UiText.get("项目目标"); font.pixelSize: 12; color: Design.Theme.secondary }
-            Label {
-                id: excerpt
-                Layout.fillWidth: true
-                Layout.maximumWidth: Math.max(1, root.width * 0.86 - 24)
-                text: root.goal.slice(0, 300).replace(/\s+/g, " ").trim() + (root.goal.length > 300 ? "…" : "")
-                textFormat: Text.PlainText
-                maximumLineCount: 2
-                wrapMode: Text.Wrap
-                elide: Text.ElideRight
-                font.pixelSize: 13
-                color: Design.Theme.text
-            }
-        }
-        background: Rectangle {
-            radius: Design.Theme.controlRadius
-            color: goalPreview.hovered ? Design.Theme.hover : Design.Theme.sidebar
-            border.color: goalPreview.visualFocus ? Design.Theme.accent : "transparent"
-        }
-        onClicked: root.goalRequested()
-    }
     RowLayout {
         Layout.fillWidth: true
         spacing: 8
-        Rectangle {
-            implicitWidth: 28; implicitHeight: 28; radius: 14
-            color: Design.Theme.selected
-            Design.Icon { anchors.centerIn: parent; name: "team"; color: Design.Theme.accent }
-        }
-        Label {
-            text: Design.UiText.get(root.batch.state === 4 ? "团队交付" : "团队动态")
-            font.pixelSize: 14; font.weight: Font.Medium; color: Design.Theme.text
-        }
+        Design.Icon { name: "team"; color: Design.Theme.accent; implicitWidth: 20; implicitHeight: 20 }
         Label {
             Layout.fillWidth: true; Layout.minimumWidth: 0
-            text: root.phase; elide: Text.ElideRight
-            font.pixelSize: 12; color: root.gates.length || root.attention ? Design.Theme.accent : Design.Theme.secondary
+            text: [root.phase,root.gates.length > 0 || root.focusTask || root.batch.state !== 4
+                   ? root.summary : Design.UiText.format("%1 份成果 · %2 项任务",[root.reportCount,root.rows.length])].filter(Boolean).join("  ·  ")
+            textFormat: Text.PlainText; elide: Text.ElideRight
+            font.pixelSize: 12
+            color: root.gates.length || root.attention ? Design.Theme.accent : Design.Theme.secondary
+            ToolTip.visible: hover.hovered
+            ToolTip.text: root.summary.replace(/&/g,"&amp;").replace(/</g,"&lt;")
+            HoverHandler { id: hover }
         }
         Design.DialogAction {
             visible: root.gates.length > 0 || !!root.attention
@@ -150,117 +122,152 @@ ColumnLayout {
                 else if (root.attention) root.inspect(root.attention.id,false)
             }
         }
-    }
-    Label {
-        Layout.fillWidth: true; Layout.leftMargin: 36
-        text: root.summary; textFormat: Text.PlainText
-        maximumLineCount: 2; wrapMode: Text.Wrap; elide: Text.ElideRight
-        color: Design.Theme.text; font.pixelSize: 14
-    }
-    RowLayout {
-        Layout.fillWidth: true; Layout.leftMargin: 24
-        spacing: 0
         Design.DialogAction {
             quiet: true
             text: Design.UiText.get(root.expanded ? "收起分工" : "查看分工")
             onClicked: root.expanded = !root.expanded
         }
-        Design.DialogAction {
-            quiet: true
-            visible: root.expanded
-            text: Design.UiText.get(root.usageVisible ? "收起用量" : "执行与用量")
-            onClicked: root.usageVisible = !root.usageVisible
-        }
-        Design.DialogAction { quiet:true; text:Design.UiText.get("查看流程"); onClicked:root.flowRequested(root.batch.id) }
-        Item { Layout.fillWidth: true }
     }
-    ListView {
-        id: list
-        visible: root.expanded
-        Layout.fillWidth: true
-        Layout.leftMargin: root.compact ? 0 : 36
-        readonly property int rowHeight: root.compact || root.usageVisible ? 54 : 42
-        Layout.preferredHeight: Math.min(contentHeight, rowHeight * Math.max(1,Math.floor((root.availableHeight - 318) / rowHeight)))
-        clip: true
-        model: root.expanded ? root.gates.concat(root.rows) : []
-        ScrollBar.vertical: ScrollBar {}
-        delegate: RowLayout {
-            id: line
-            required property var modelData
-            readonly property bool gate: modelData.state === undefined
-            readonly property string person: gate ? "" : root.name(modelData)
-            readonly property string title: gate ? modelData.name : modelData.title
-            readonly property string stateText: gate ? Design.UiText.get("在会话中处理") : root.status(modelData)
-            readonly property string usage: !gate && root.usageVisible ? (modelData.runs && !modelData.missing ? modelData.tokens + " tokens" : Design.UiText.get("用量不完整")) : ""
-            width: list.width - 8
-            height: list.rowHeight
-            spacing: 2
-            ItemDelegate {
-                id: employee
-                Layout.fillWidth: true; Layout.minimumWidth: 0
-                Layout.preferredHeight: list.rowHeight - 2
-                enabled: line.gate || line.modelData.hasRun === 1
-                padding: 6
-                Accessible.role: Accessible.Button
-                Accessible.name: [line.person,line.title,line.stateText,line.usage].filter(Boolean).join(" · ")
-                ToolTip.visible: hovered
-                ToolTip.delay: 500
-                ToolTip.text: line.gate ? line.stateText : Design.UiText.get("打开员工会话") + " · " + line.title.replace(/&/g,"&amp;").replace(/</g,"&lt;")
-                background: Rectangle {
-                    radius: Design.Theme.controlRadius
-                    color: line.modelData.id === root.selectedTask ? Design.Theme.selected : employee.hovered ? Design.Theme.hover : "transparent"
-                    border.color: employee.visualFocus ? Design.Theme.accent : "transparent"
-                }
-                contentItem: RowLayout {
-                    spacing: 10
-                    Rectangle {
-                        implicitWidth: 26; implicitHeight: 26; radius: 13; color: Design.Theme.surface
-                        Label { anchors.centerIn: parent; text: line.person.slice(0,1); font.pixelSize: 12; color: Design.Theme.text }
-                        Design.Icon { visible: !line.person; anchors.centerIn: parent; name: line.gate ? "approval" : "agent" }
-                    }
-                    ColumnLayout {
-                        Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
-                        Label {
-                            Layout.fillWidth: true; Layout.minimumWidth: 0
-                            text: [line.person,line.title].filter(Boolean).join("   ")
-                            color: Design.Theme.text; font.pixelSize: 13; textFormat: Text.PlainText; elide: Text.ElideRight
-                        }
-                        Label {
-                            Layout.fillWidth: true; visible: root.compact || root.usageVisible
-                            text: [line.stateText,line.usage].filter(Boolean).join(" · ")
-                            color: Design.Theme.secondary; font.pixelSize: 12; elide: Text.ElideRight
-                        }
-                    }
+    // 分工与用量只在侧栏实例化，避免把任务表和消息流叠在同一个滚动容器里。
+    readonly property Component assignments: Component {
+        Pane {
+            padding: width < 400 ? 12 : 24
+            background: Rectangle {
+                color: Design.Theme.background
+                Rectangle { width: 1; height: parent.height; color: Design.Theme.border }
+            }
+            contentItem: ColumnLayout {
+                spacing: 12
+                RowLayout {
+                    Layout.fillWidth: true
                     Label {
-                        visible: !root.compact && !root.usageVisible
-                        text: line.stateText; font.pixelSize: 12
-                        color: line.gate || line.modelData.signal ? Design.Theme.accent : Design.Theme.secondary
+                        Layout.fillWidth: true; text: Design.UiText.get("团队分工")
+                        font.pixelSize: 16; font.weight: Font.Medium; color: Design.Theme.text
+                    }
+                    Design.IconButton { iconName: "close"; tooltip: Design.UiText.get("收起分工"); onClicked: root.expanded = false }
+                }
+                Label {
+                    Layout.fillWidth: true; text: root.summary; textFormat: Text.PlainText
+                    wrapMode: Text.Wrap; elide: Text.ElideRight; maximumLineCount: 3
+                    color: Design.Theme.secondary; font.pixelSize: 13
+                }
+                ListView {
+                    id: list
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true; Layout.minimumHeight: 0
+                    readonly property int rowHeight: 88
+                    clip: true
+                    model: root.gates.concat(root.rows)
+                    ScrollBar.vertical: ScrollBar {}
+                    delegate: ColumnLayout {
+                        id: line
+                        required property var modelData
+                        readonly property bool gate: modelData.state === undefined
+                        readonly property string person: gate ? "" : root.name(modelData)
+                        readonly property string title: gate ? modelData.name : modelData.title
+                        readonly property string stateText: gate ? Design.UiText.get("在会话中处理") : root.status(modelData)
+                        readonly property string usage: !gate && root.usageVisible ? (modelData.runs && !modelData.missing ? modelData.tokens + " tokens" : Design.UiText.get("用量不完整")) : ""
+                        width: list.width - 8
+                        height: list.rowHeight
+                        spacing: 2
+                        ItemDelegate {
+                            id: employee
+                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                            Layout.preferredHeight: 40
+                            enabled: line.gate || line.modelData.hasRun === 1
+                            padding: 6
+                            Accessible.role: Accessible.Button
+                            Accessible.name: [line.person,line.title,line.stateText,line.usage].filter(Boolean).join(" · ")
+                            ToolTip.visible: hovered
+                            ToolTip.delay: 500
+                            ToolTip.text: line.gate ? line.stateText : Design.UiText.get("打开员工会话") + " · " + line.title.replace(/&/g,"&amp;").replace(/</g,"&lt;")
+                            background: Rectangle {
+                                radius: Design.Theme.controlRadius
+                                color: line.modelData.id === root.selectedTask ? Design.Theme.selected : employee.hovered ? Design.Theme.hover : "transparent"
+                                border.color: employee.visualFocus ? Design.Theme.accent : "transparent"
+                            }
+                            contentItem: RowLayout {
+                                spacing: 10
+                                Rectangle {
+                                    implicitWidth: 26; implicitHeight: 26; radius: 13; color: Design.Theme.surface
+                                    Label { anchors.centerIn: parent; text: line.person.slice(0,1); font.pixelSize: 12; color: Design.Theme.text }
+                                    Design.Icon { visible: !line.person; anchors.centerIn: parent; name: line.gate ? "approval" : "agent" }
+                                }
+                                Label {
+                                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                                    text: line.gate ? line.title : [line.person,root.role(line.modelData)].filter(Boolean).join("    ") || line.title
+                                    textFormat: Text.PlainText; elide: Text.ElideRight
+                                    font.pixelSize: 13; font.weight: Font.Medium; color: Design.Theme.text
+                                }
+                                Label {
+                                    text: [line.stateText,line.usage].filter(Boolean).join(" · ")
+                                    font.pixelSize: 12
+                                    color: line.gate || line.modelData.signal ? Design.Theme.accent : Design.Theme.secondary
+                                }
+                            }
+                            onClicked: line.gate ? root.participationRequested(root.batch.id,line.modelData.id) : root.inspect(line.modelData.id,false)
+                        }
+                        ItemDelegate {
+                            id: fileLink
+                            Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.leftMargin: 34
+                            Layout.preferredHeight: 36
+                            padding: 6
+                            visible: !line.gate
+                            enabled: line.modelData.report === 1
+                            Accessible.role: Accessible.Button
+                            Accessible.name: [enabled ? Design.UiText.get("查看成果") : "",line.title].filter(Boolean).join(" · ")
+                            background: Rectangle {
+                                color: fileLink.hovered || fileLink.visualFocus ? Design.Theme.hover : "transparent"
+                                radius: 6
+                            }
+                            contentItem: RowLayout {
+                                spacing: 8
+                                Design.Icon { visible: fileLink.enabled; name: "file" }
+                                Label {
+                                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                                    text: line.gate ? "" : root.taskLabel(line.modelData)
+                                    textFormat: Text.PlainText; elide: Text.ElideRight
+                                    font.pixelSize: 13; color: fileLink.enabled ? Design.Theme.accent : Design.Theme.secondary
+                                }
+                                Design.Icon { visible: fileLink.enabled; name: "right" }
+                            }
+                            onClicked: root.inspect(line.modelData.id,true)
+                        }
+                        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
                     }
                 }
-                onClicked: line.gate ? root.participationRequested(root.batch.id,line.modelData.id) : root.inspect(line.modelData.id,false)
+                Label {
+                    visible: root.expanded && root.usageVisible
+                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                    color: Design.Theme.secondary; font.pixelSize: 12; elide: Text.ElideRight
+                    text: {
+                        const seconds = Math.round((Date.parse(root.batch.updatedAt)-Date.parse(root.batch.createdAt))/1000)
+                        const time = !root.live && seconds >= 0 ? Design.UiText.format("耗时 %1 秒",[seconds]) : ""
+                        const usage = root.batch.runs && !root.batch.missing ? root.batch.tokens + " tokens" : Design.UiText.get("用量不完整")
+                        return [time,usage].filter(Boolean).join(" · ")
+                    }
+                }
+                Label {
+                    visible: !!root.failure; text: Design.UiText.error(root.failure)
+                    Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                    color: Design.Theme.warning
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Design.DialogAction {
+                        quiet: true
+                        text: Design.UiText.get(root.usageVisible ? "收起用量" : "执行与用量")
+                        onClicked: root.usageVisible = !root.usageVisible
+                    }
+                    Item { Layout.fillWidth: true }
+                    Design.DialogAction { quiet:true; text:Design.UiText.get("查看流程"); onClicked:root.flowRequested(root.batch.id) }
+                }
             }
-            Design.DialogAction {
-                visible: line.modelData.report === 1
-                quiet: true
-                text: Design.UiText.get("查看成果")
-                onClicked: root.inspect(line.modelData.id,true)
-            }
-        }
-    }
-    Label {
-        visible: root.expanded && root.usageVisible
-        Layout.fillWidth: true; Layout.leftMargin: 36
-        color: Design.Theme.secondary; font.pixelSize: 12; elide: Text.ElideRight
-        text: {
-            const seconds = Math.round((Date.parse(root.batch.updatedAt)-Date.parse(root.batch.createdAt))/1000)
-            const time = !root.live && seconds >= 0 ? Design.UiText.format("耗时 %1 秒",[seconds]) : ""
-            const usage = root.batch.runs && !root.batch.missing ? root.batch.tokens + " tokens" : Design.UiText.get("用量不完整")
-            return [time,usage].filter(Boolean).join(" · ")
         }
     }
     Label {
         Layout.fillWidth: true
-        visible: !!root.failure
+        visible: !!root.failure && !root.expanded
         text: Design.UiText.error(root.failure)
         textFormat: Text.PlainText
         wrapMode: Text.Wrap

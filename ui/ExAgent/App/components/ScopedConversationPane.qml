@@ -112,6 +112,7 @@ ColumnLayout {
     property string readonlyDescription: Design.UiText.get("员工沟通使用只读权限；配置意见为提案，任务执行与配置变更需另行确认。")
     property string composerHint: ""
     property Component introduction: null
+    property Component reportFeed: null
     property string emptyConversationTitle: ""
     property string emptyConversationDescription: ""
     property var contexts: []
@@ -384,6 +385,7 @@ ColumnLayout {
         }
         Design.ChatScrollView {
         id: transcript
+        reportFeed: root.reportFeed
         horizontalInset: 0
         speakerName: root.speakerName
         speakerPosition: root.speakerPosition
