@@ -95,7 +95,8 @@ Control {
         memberId=member
         workMode=0
         membersOpen=false
-        participationOpen=false
+        // 宽窗选中员工即列出参与会话；窄窗保持正文，侧栏按需打开。
+        participationOpen=!employeeLayout.compact
         employeeTree.reveal(member)
     }
     function showParticipation() {
@@ -255,7 +256,7 @@ Control {
                     onConversationSelected:(member,task)=>{root.memberId=member;root.pinnedTask=task;root.loadTasks();if(root.taskId!==task || root.failure)return;root.workMode=1;root.membersOpen=false;root.openTaskConversation()}
                 }
                 Design.DialogAction {
-                    visible:root.workMode!==3 && !!root.employee.team
+                    visible:root.workMode!==3 && !!root.employee.team && root.compact
                     text:Design.UiText.get("团队主会话");quiet:true
                     onClicked:root.filterTeam(root.employee.team)
                 }
@@ -306,11 +307,13 @@ Control {
                     visible: !!root.employee.id || root.workMode === 3
                     Layout.fillWidth: true
                     subtitle: [Design.UiText.get("团队"), root.workMode === 3 ? "" : root.employee.teamName].filter(Boolean).join(" / ")
-                    title: root.workMode === 3 ? root.teamTitle : (root.employee.name || "") + " · "
+                    backLabel: root.workMode !== 3 && !!root.employee.team ? Design.UiText.get("返回团队会话") : ""
+                    onBackRequested: root.filterTeam(root.employee.team)
+                    title: root.workMode === 3 ? root.teamTitle : root.workMode === 0 ? root.employee.name || "" : (root.employee.name || "") + " · "
                         + Design.UiText.get(root.workMode === 0 ? "员工主会话" : root.workMode === 1 ? "参与会话" : "员工通知")
                     actions: [
                     Design.DialogAction {
-                        visible: root.workMode === 3 && !!teamConversation.sessionId && root.width >= 520
+                        visible: !teamLayout.contextVisible && root.workMode === 3 && !!teamConversation.sessionId && root.width >= 520
                         quiet: true
                         text: Design.UiText.get("引导我配置")
                         enabled: teamConversation.inputReady && root.controller.projects.writable &&
@@ -355,7 +358,7 @@ Control {
                 }
                 Design.ConversationSplitView {
                     id:employeeLayout
-                    expanded: false
+                    expanded: true
                     property string pendingDraftFocus: ""
                     onContextClosed: {
                         const targetSession = pendingDraftFocus
@@ -414,7 +417,7 @@ Control {
                 }
                 Design.ConversationSplitView {
                     id:teamLayout
-                    expanded: false
+                    expanded: true
                     property string pendingDraftFocus: ""
                     onContextClosed: {
                         const targetSession=pendingDraftFocus

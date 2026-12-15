@@ -81,7 +81,7 @@ ColumnLayout {
             font.pixelSize: 13; lineHeightMode: Text.FixedHeight; lineHeight: 22
         }
         background: Rectangle {
-            radius: 12
+            radius: Design.Theme.messageRadius
             color: goal.hovered ? Design.Theme.hover : Design.Theme.sidebar
             border.color: goal.visualFocus ? Design.Theme.accent : "transparent"
         }
@@ -98,7 +98,7 @@ ColumnLayout {
             }
             Label {
                 Layout.fillWidth: true; Layout.minimumWidth: 0
-                text: feed.delivery.phase + "  ·  " + Design.UiText.format("%1 份成果 · %2 项任务",[feed.delivery.reportCount,feed.delivery.rows.length])
+                text: Design.UiText.format("%1 份成果 · %2 项任务",[feed.delivery.reportCount,feed.delivery.rows.length])
                 color: Design.Theme.secondary; font.pixelSize: 12; elide: Text.ElideRight
             }
         }
@@ -144,7 +144,7 @@ ColumnLayout {
                 implicitHeight: 30; padding: 0
                 Accessible.role: Accessible.Button
                 Accessible.name: [Design.UiText.get("打开员工会话"), row.employee, row.modelData.title].join(" · ")
-                background: Rectangle { radius: 6; color: author.hovered || author.visualFocus ? Design.Theme.hover : "transparent" }
+                background: Rectangle { radius: Design.Theme.controlRadius; color: author.hovered || author.visualFocus ? Design.Theme.hover : "transparent" }
                 contentItem: RowLayout {
                     spacing: 10
                     Rectangle {
@@ -210,11 +210,59 @@ ColumnLayout {
                     Design.Icon { name: "right"; color: artifact.card ? Design.Theme.secondary : Design.Theme.accent }
                 }
                 background: Rectangle {
-                    radius: 8; border.color: artifact.highlighted || artifact.visualFocus ? Design.Theme.accent : artifact.card ? Design.Theme.border : "transparent"
+                    radius: Design.Theme.messageRadius; border.color: artifact.highlighted || artifact.visualFocus ? Design.Theme.accent : artifact.card ? Design.Theme.border : "transparent"
                     color: artifact.highlighted ? Design.Theme.selected : artifact.hovered ? Design.Theme.hover : Design.Theme.background
                 }
                 onClicked: feed.delivery.inspect(row.modelData.id,true)
             }
+        }
+    }
+    // 仅展示本批次人工节点的真实通过事件。查看记录不重复提交决定。
+    ColumnLayout {
+        id: confirmations
+        visible: feed.readable && feed.delivery.batch.approvedCount > 0 && feed.offset === 0
+            && (!feed.compact || feed.reportIndex === 0)
+        Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.leftMargin: 36
+        property bool opened: false
+        readonly property string runId: feed.delivery.batch.id || ""
+        onRunIdChanged: opened = false
+        onVisibleChanged: if (!visible) opened = false
+        readonly property var events: {
+            if (!opened || !visible) return []
+            const count = feed.delivery.batch.approvedCount
+            const run = feed.delivery.runtime.workflowGraphRunDetails(runId)
+            if (!count || run.project !== feed.delivery.projectId || run.id !== runId) return []
+            const names = new Map((run.graph?.nodes || []).filter(n=>n.kind===5).map(n=>[n.id,n.name]))
+            return (run.history || []).filter(e=>e.state===4 && names.has(e.node))
+                .map(e=>names.get(e.node) + "  ·  " + Qt.formatDateTime(new Date(e.at),"yyyy-MM-dd hh:mm:ss"))
+        }
+        RowLayout {
+            Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 12
+            Label {
+                Layout.minimumWidth: 0
+                text: Design.UiText.format("已有 %1 次审批通过",[feed.delivery.batch.approvedCount || 0]); elide: Text.ElideRight
+                font.pixelSize: 12; color: Design.Theme.secondary
+            }
+            Design.DialogAction {
+                quiet: true
+                text: Design.UiText.get(confirmations.opened ? "收起审批记录" : "查看审批记录")
+                onClicked: confirmations.opened = !confirmations.opened
+            }
+            Item { Layout.fillWidth: true }
+        }
+        Repeater {
+            model: confirmations.events
+            delegate: Label {
+                required property string modelData
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                text: modelData; textFormat: Text.PlainText; wrapMode: Text.Wrap
+                font.pixelSize: 13; color: Design.Theme.text
+            }
+        }
+        Label {
+            visible: confirmations.opened && !confirmations.events.length
+            text: Design.UiText.get("审批记录当前不可用")
+            color: Design.Theme.warning; font.pixelSize: 12
         }
     }
     RowLayout {

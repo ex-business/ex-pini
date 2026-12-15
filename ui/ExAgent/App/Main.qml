@@ -616,6 +616,10 @@ Design.WorkbenchWindow {
             anchors.fill:parent
             anchors.rightMargin: visible ? notificationWorkspace.inset : 0
             controller:window.controller
+            onResultsRequested: {
+                window.showProject(requirementWorkspace.projectId, "")
+                projectWorkbench.openSection(2)
+            }
             onBackRequested:window.showProject(requirementWorkspace.projectId, "")
             onRequirementRequested: id => window.showRequirementConversation(requirementWorkspace.projectId, id)
             // 缺少员工时原地配置，关闭后仍由需求会话按原项目刷新授权。
@@ -682,6 +686,7 @@ Design.WorkbenchWindow {
                     Design.ConversationPageHeader {
                         visible: !!window.controller.currentSessionId && !window.controller.previewMode
                         Layout.fillWidth: true
+                        inlineSubtitle: !!sessionContext.task.id && !transcript.participation.id
                         title: sessionContext.heading
                         linked: origin.available
                         subtitle: origin.available ? origin.label : window.controller.projectName

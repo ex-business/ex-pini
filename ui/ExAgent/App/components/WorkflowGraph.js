@@ -49,3 +49,44 @@ function validate(graph, translate) {
     nodes.forEach(function(n){visit(n.id)})
     return Array.from(new Set(errors))
 }
+
+// 列表只使用目标首行，避免把完整的多段执行要求带进项目导航。
+// 仅当前需求版本可以继续原会话。历史批次保留在只读成果索引。
+function deliveryTargets(data,project) {
+    const revisions = new Map((data.requirements || []).filter(r => r.project === project && r.versions?.length)
+        .map(r => [r.id,r.versions[r.versions.length-1].revision]))
+    const targets = new Map()
+    for (const run of data.graphRuns || []) {
+        const graph = run.graph
+        if (run.project === project && graph?.requirementId && graph.requirementVersion > 0 &&
+                revisions.get(graph.requirementId) === graph.requirementVersion)
+            targets.set(run.id, graph.requirementId)
+    }
+    return targets
+}
+
+function headline(goal) {
+    return String(goal || "").trim().split(/[\r\n]/,1)[0].slice(0,160)
+}
+
+// 项目概览与运行详情使用相同的令牌、人工等待和中断状态。
+function progressRecords(record, employees, translate) {
+        return (record.graph?.nodes || []).map(n => {
+            const tokens = (record.tokens || []).filter(t => t.node === n.id && t.state !== 3);
+            const events = (record.history || []).filter(e => e.node === n.id);
+            const waiting = tokens.some(t => t.state === 2), running = tokens.some(t => t.state === 1 && [1, 2, 3].includes(t.taskState)), joining = tokens.some(t => t.state === 4);
+            const task = tokens.find(t => !!t.task)?.task || [...events].reverse().find(e => !!e.task)?.task || "";
+
+            return {
+                id: n.id,
+                title: n.name,
+                employee: n.kind === 5 ? translate("由你审批") : n.kind === 1 ? employees.find(e => e.id === n.employee)?.name || translate("数字员工") : translate("流程控制"),
+                task: task,
+                state: tokens.length ? 1 : events.some(e => e.state === 4) ? 4 : 0,
+                running: running,
+                attention: waiting,
+                failed: record.state === 5 && !!tokens.length,
+                status: record.state === 5 && tokens.length ? "失败" : record.state === 7 && tokens.length ? "待核对" : record.state === 6 && tokens.length ? (running ? "正在停止" : "已取消") : waiting ? "待审批" : running ? "执行中" : joining ? "等待汇合" : tokens.length ? "等待" : events.length ? "已完成" : record.state === 4 ? "未经过" : "等待"
+            };
+        });
+    }

@@ -33,6 +33,7 @@ Control {
     onVisibleChanged: if (!visible) clearDelivery()
     Design.ConversationFlowView {
         id: flowView
+        parent: readingArea
         controller: root.controller
         projectId: root.projectId
         onParticipationRequested: (run, token) => { flowView.close(); decision.show(run, token) }
@@ -84,6 +85,7 @@ Control {
     Connections {target:root.runtime;function onChanged(){Qt.callLater(root.restoreRequirement)}}
     signal conversationRequested(string session, string task, var anchor)
     signal detailsRequested(string project,string requirement)
+    signal resultsRequested()
     signal backRequested()
     signal workspaceRequested()
     signal fileRequested(string path)
@@ -96,12 +98,20 @@ Control {
             Layout.fillWidth: true
             title: root.version.name || Design.UiText.get("需求与计划")
             inlineSubtitle: true
-            subtitle: root.version.name ? Design.UiText.get("需求与计划") : ""
+            subtitle: root.version.name ? Design.UiText.get(deliveryEnabled ? "团队交付" : "需求与计划") : ""
+            id: heading
+            deliveryEnabled: !!delivery.batch.id
+            onResultsRequested: root.resultsRequested()
+            onProgressRequested: flowView.show(delivery.batch.id)
             workspaceEnabled: root.hasConversation
             contextEnabled: root.showRelated
             contextVisible: conversationLayout.contextVisible
             actionsVisible: true
-            onBackRequested: root.backRequested()
+            backLabel: Design.UiText.get(readingArea.reading ? "返回会话" : "返回项目工作台")
+            onBackRequested: {
+                if (readingArea.reading) { root.clearDelivery(); root.readingDocument = false }
+                else root.backRequested()
+            }
             onWorkspaceRequested: root.workspaceRequested()
             onContextRequested: conversationLayout.toggle()
             onActionsRequested: anchor => requirementMenu.popup(anchor, 0, anchor.height)
@@ -331,6 +341,8 @@ Control {
     }
     Design.ContextMenu {
         id:requirementMenu
+        Design.ContextMenuItem { visible: heading.deliveryEnabled && heading.width < 600; text: Design.UiText.get("全部成果"); onTriggered: root.resultsRequested() }
+        Design.ContextMenuItem { visible: heading.deliveryEnabled && heading.width < 600; text: Design.UiText.get("流程"); onTriggered: flowView.show(delivery.batch.id) }
         Design.ContextMenuItem {text:Design.UiText.get("项目团队与流程");onTriggered:routing.begin(0)}
         Design.ContextMenuItem {text:Design.UiText.get("按流程执行");visible:!!root.record.id && !delivery.batch.id;onTriggered:routing.begin(2)}
         Design.ContextMenuItem {

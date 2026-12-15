@@ -17,6 +17,8 @@ Pane {
     property string deliveryBatch: ""
     property var preview: null
     property string fileError: ""
+    // 切换交付任务时先清除原文件预览，避免旧附件覆盖新正文。
+    onEntryChanged: { preview = null; fileError = "" }
     signal closeRequested()
     signal resizeRequested()
     signal referenceRequested(string reference)

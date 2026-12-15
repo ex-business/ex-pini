@@ -23,7 +23,7 @@ Pane {
         Label {Layout.fillWidth:true;text:root.record.graph?.name || Design.UiText.get("项目流程");textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.text}
         Label {Layout.fillWidth:true;text:Design.UiText.get("已发布版本")+" · "+(root.record.versions?.length || 0);color:Design.Theme.secondary;font.pixelSize:12;wrapMode:Text.Wrap}
         Label {Layout.fillWidth:true;text:Design.UiText.get("运行固定版本；配置变更不扩大权限，不影响原回合。");color:Design.Theme.secondary;font.pixelSize:12;wrapMode:Text.Wrap}
-        Design.DialogAction {Layout.fillWidth:true;text:Design.UiText.get("展开流程图");enabled:root.designEnabled;onClicked:root.designRequested()}
+        Design.DialogAction {visible: root.width < 250;Layout.fillWidth:true;text:Design.UiText.get("展开流程图");enabled:root.designEnabled;onClicked:root.designRequested()}
         Label {
             visible: !root.triggerEnabled
             Layout.fillWidth: true

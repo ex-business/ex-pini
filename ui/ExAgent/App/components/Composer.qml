@@ -50,7 +50,7 @@ ColumnLayout {
         id: composerSurface
         Layout.fillWidth: true
         implicitHeight: inputColumn.implicitHeight + 16
-        radius: Design.Theme.controlRadius
+        radius: Design.Theme.composerRadius
         color: Design.Theme.tokens.composer
         border.width: 1
         border.color: editor.activeFocus ? Design.Theme.accent : Design.Theme.tokens.composerBorder

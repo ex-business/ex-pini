@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "WorkflowGraph.js" as Graph
 import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.App as Design
@@ -46,26 +47,6 @@ ColumnLayout {
             // Qt 的脚本引擎不支持 flatMap，按令牌顺序汇总上游任务。
             .reduce((ids, token) => ids.concat(token.context || []), []);
         return Array.from(new Set(source));
-    }
-    function progressRecords() {
-        return (record.graph?.nodes || []).map(n => {
-            const tokens = (record.tokens || []).filter(t => t.node === n.id && t.state !== 3);
-            const events = (record.history || []).filter(e => e.node === n.id);
-            const waiting = tokens.some(t => t.state === 2), running = tokens.some(t => t.state === 1 && [1, 2, 3].includes(t.taskState)), joining = tokens.some(t => t.state === 4);
-            const task = tokens.find(t => !!t.task)?.task || [...events].reverse().find(e => !!e.task)?.task || "";
-
-            return {
-                id: n.id,
-                title: n.name,
-                employee: n.kind === 5 ? Design.UiText.get("由你审批") : n.kind === 1 ? root.employees.find(e => e.id === n.employee)?.name || Design.UiText.get("数字员工") : Design.UiText.get("流程控制"),
-                task: task,
-                state: tokens.length ? 1 : events.some(e => e.state === 4) ? 4 : 0,
-                running: running,
-                attention: waiting,
-                failed: record.state === 5 && !!tokens.length,
-                status: record.state === 5 && tokens.length ? "失败" : record.state === 7 && tokens.length ? "待核对" : record.state === 6 && tokens.length ? (running ? "正在停止" : "已取消") : waiting ? "待审批" : running ? "执行中" : joining ? "等待汇合" : tokens.length ? "等待" : events.length ? "已完成" : record.state === 4 ? "未经过" : "等待"
-            };
-        });
     }
     function refresh() {
         if (!visible || !projectId)
@@ -312,7 +293,7 @@ ColumnLayout {
             Layout.minimumWidth: 180
             Layout.fillHeight: true
             approvalHint: Design.UiText.get("等待审批时，不依赖该审批的分支可继续执行。")
-            records: root.progressRecords()
+            records: Graph.progressRecords(root.record,root.employees,s => Design.UiText.get(s))
             selectedId: root.selectedNode
             onRecordRequested: record => {
                 root.selectionPinned = true;

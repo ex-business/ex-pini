@@ -9,6 +9,7 @@ Flickable {
     required property var graph
     required property var employees
     required property string selected
+    property var progress: []
     signal inspect(string nodeId)
     readonly property int nodeWidth: 164
     readonly property int nodeHeight: 82
@@ -26,10 +27,14 @@ Flickable {
                 h: nodes.length ? maxY - minY + nodeHeight + 106 : 1, byId: byId}
     }
     property real manualZoom: 0
-    readonly property real zoom: manualZoom || Math.min(1, Math.max(0.05, Math.min(width / geometry.w, height / geometry.h)))
+    // 运行图默认保留可读字号，用户主动选择适合画布时才缩小到全图。
+    property bool fitAll: false
+    readonly property real zoom: manualZoom || (progress.length && !fitAll ? 1 : fitZoom)
+    readonly property real fitZoom: Math.min(1, Math.max(0.05, Math.min(width / geometry.w, height / geometry.h)))
     function setZoom(amount) {
         const x = (contentX + width / 2 - plane.x) / zoom
         const y = (contentY + height / 2 - plane.y) / zoom
+        fitAll = !amount
         manualZoom = amount ? Math.max(0.05, Math.min(2, amount)) : 0
         contentX = amount ? Math.min(Math.max(0, contentWidth - width), Math.max(0, plane.x + x * zoom - width / 2)) : 0
         contentY = amount ? Math.min(Math.max(0, contentHeight - height), Math.max(0, plane.y + y * zoom - height / 2)) : 0
@@ -126,7 +131,7 @@ Flickable {
                 onVisualFocusChanged: if (visualFocus) view.reveal(modelData.id)
                 background: Rectangle {
                     radius: Design.Theme.controlRadius
-                    color: tile.modelData.id === view.selected ? Design.Theme.selected : Design.Theme.background
+                    color: tile.modelData.id === view.selected ? Design.Theme.selected : Design.Theme.sidebar
                     border.color: tile.hovered || tile.visualFocus || tile.modelData.id === view.selected ? Design.Theme.accent : Design.Theme.border
                 }
                 contentItem: ColumnLayout {
@@ -143,7 +148,7 @@ Flickable {
                     }
                     Label {
                         Layout.fillWidth: true; visible: !!text; textFormat: Text.PlainText
-                        text: tile.modelData.prompt || ""; color: Design.Theme.secondary; elide: Text.ElideRight; font.pixelSize: 12
+                        text: view.progress.length ? Design.UiText.get(view.progress.find(p=>p.id===tile.modelData.id)?.status || "") : tile.modelData.prompt || ""; color: Design.Theme.secondary; elide: Text.ElideRight; font.pixelSize: 12
                     }
                 }
             }

@@ -97,7 +97,7 @@ Control {
             title: root.section === 2 ? root.graphRecord.graph?.name || Design.UiText.get("流程主会话")
                 : Design.UiText.get(root.section === 0 ? "已发布模板" : "运行历史")
             actions: [
-                Design.DialogAction {visible:!!root.projectId && root.width>=800 && (root.section!==2 || !conversationLayout.contextVisible); text:Design.UiText.get("项目绑定");onClicked:routing.begin(0)},
+                Design.DialogAction {visible:!!root.projectId && root.width>=800 && root.section!==2; text:Design.UiText.get("项目绑定");onClicked:routing.begin(0)},
                 Design.DialogSelect {
                     Layout.preferredWidth: Math.min(200, root.width * 0.26)
                     visible: root.projects.length > 0
@@ -108,7 +108,7 @@ Control {
                     onActivated: i => root.projectId = root.projects[i].project
                 },
                 Design.DialogAction {
-                    visible: !!root.projectId && root.section === 2 && !conversationLayout.contextVisible && root.width >= 600
+                    visible: !!root.projectId && root.section === 2 && root.width >= 600
                     enabled: !!root.projectId
                     quiet: true
                     text: Design.UiText.get("展开流程图")
@@ -185,7 +185,7 @@ Control {
         }
         Design.ConversationSplitView {
             id:conversationLayout
-            expanded: false
+            expanded: true
             visible:root.section===2 && !!root.projectId
             Layout.fillWidth:true;Layout.fillHeight:true
             Design.ConfigurationConversationPane {
@@ -226,7 +226,7 @@ Control {
                         required property var modelData
                         Layout.fillWidth: true
                         implicitHeight: 72
-                        title: root.section === 0 ? (modelData.graph.name || root.projects.find(p => p.project === root.projectId)?.title || Design.UiText.get("项目流程")) + " · v" + modelData.revision : modelData.goal
+                        title: root.section === 0 ? (modelData.graph.name || root.projects.find(p => p.project === root.projectId)?.title || Design.UiText.get("项目流程")) + " · v" + modelData.revision : String(modelData.goal || "").split(/\r?\n/,1)[0]
                         detail: root.section === 0 ? Design.UiText.format("%1 个节点 · 发布于 %2", [(modelData.graph.nodes || []).length, Qt.formatDateTime(new Date(modelData.createdAt), "yyyy-MM-dd hh:mm")]) : "v" + modelData.version + " · " + Qt.formatDateTime(new Date(modelData.updatedAt), "yyyy-MM-dd hh:mm")
                         iconName: root.section === 0 ? "branch" : "history"
                         badge: root.section === 0 ? Design.UiText.get("查看设计") : Design.UiText.get(({
@@ -249,9 +249,9 @@ Control {
     }
     Design.ContextMenu {
         id:workflowMenu
-        Design.ContextMenuItem {visible:root.width<800 && !!root.projectId;text:Design.UiText.get("项目绑定");onTriggered:routing.begin(0)}
+        Design.ContextMenuItem {visible:(root.width<800 || root.section===2) && !!root.projectId;text:Design.UiText.get("项目绑定");onTriggered:routing.begin(0)}
         Design.ContextMenuItem {text:Design.UiText.get("刷新流程");onTriggered:root.refresh()}
-        Design.ContextMenuItem {visible:!!root.projectId && root.section===2 && root.width<600 && !conversationLayout.contextVisible;text:Design.UiText.get("展开流程图");enabled:!!root.projectId;onTriggered:root.openOverview()}
+        Design.ContextMenuItem {visible:!!root.projectId && root.section===2 && root.width<600;text:Design.UiText.get("展开流程图");enabled:!!root.projectId;onTriggered:root.openOverview()}
         Design.ContextMenuItem {text:Design.UiText.get("流程主会话");onTriggered:root.section=2}
         Design.ContextMenuItem {text:Design.UiText.get("已发布模板");onTriggered:root.section=0}
         Design.ContextMenuItem {text:Design.UiText.get("运行历史");onTriggered:root.section=1}

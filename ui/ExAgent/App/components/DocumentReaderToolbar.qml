@@ -8,7 +8,11 @@ import ExAgent.App as Design
 GridLayout {
     id: root
     property bool inlineHeader: false
-    columns: inlineHeader && width >= 380 ? 2 : 1
+    // 工具栏按实际按钮宽度换行，长标题、历史版本和翻译不能挤掉关闭入口。
+    readonly property real toolsWidth: selector.visible ? selector.width + 8 : 0
+    readonly property real needed: toolsWidth + contentsButton.implicitWidth + notesButton.implicitWidth + 8
+        + (historical ? latestButton.implicitWidth + 8 : 0) + (canResize ? resizeButton.implicitWidth + 8 : 0)
+    columns: width >= needed + 120 + (hasOptions ? 32 : 0) + (closable ? 32 : 0) ? 2 : 1
     required property string title
     required property var versions
     required property int versionIndex
@@ -53,15 +57,15 @@ GridLayout {
             visible: root.hasOptions; iconName: "dots"; tooltip: Design.UiText.get("文档操作")
             onClicked: root.optionsRequested(this)
         }
-        Design.DialogAction {
-            visible: root.closable; quiet: true
-            text: Design.UiText.get("关闭")
+        Design.IconButton {
+            visible: root.closable; iconName: "close"
+            tooltip: Design.UiText.get("关闭")
             onClicked: root.closeRequested()
         }
     }
     Flow {
         Layout.fillWidth: root.columns === 1
-        Layout.preferredWidth: root.columns === 2 ? Math.min(280, contentsButton.implicitWidth + notesButton.implicitWidth + spacing + (selector.visible ? selector.width + spacing : 0)) : -1
+        Layout.preferredWidth: root.columns === 2 ? root.needed : -1
         spacing: 8
         Design.DialogSelect {
             id: selector
@@ -78,19 +82,22 @@ GridLayout {
         }
         Design.DialogAction {
             id: contentsButton
+            quiet: !root.contentsOpen
             text: Design.UiText.get("目录"); enabled: root.contentsEnabled
             primary: root.contentsOpen
             onClicked: root.contentsRequested()
         }
         Design.DialogAction {
             id: notesButton
+            quiet: !root.notesOpen
             text: Design.UiText.format("批注 %1", [root.noteCount])
             primary: root.notesOpen
             enabled: root.notesEnabled
             onClicked: root.notesRequested()
         }
-        Design.DialogAction { visible: root.historical; text: Design.UiText.get("返回最新版"); onClicked: root.latestRequested() }
+        Design.DialogAction { id: latestButton; visible: root.historical; text: Design.UiText.get("返回最新版"); onClicked: root.latestRequested() }
         Design.DialogAction {
+            id: resizeButton
             visible: root.canResize
             text: Design.UiText.get(root.expanded ? "收起阅读" : "展开阅读")
             onClicked: root.resizeRequested()

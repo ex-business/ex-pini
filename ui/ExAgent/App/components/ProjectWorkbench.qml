@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "WorkflowGraph.js" as Graph
 import QtQuick.Controls
 import QtQuick.Layouts
 import QtQuick.Dialogs
@@ -74,6 +75,30 @@ ScrollView {
     function openNode(release, record) {
         selectedRelease = controller.teamRuntime.projectVersionBoard(controller.currentProjectId).find(v => v.id === release) || ({});
         selectedNode = ({release:release,id:record.id,phase:record.phase,title:record.title});
+    }
+    function resumeDelivery(run,requirement) {
+        const runtime = controller.teamRuntime
+        const project = controller.currentProjectId
+        // 图可能复用需求元数据。点击时只校验这一批次的真实归属，不能串到其他交付。
+        const demand = (runtime.data.requirements || []).find(r => r.project === project && r.id === requirement)
+        const revision = demand?.versions?.length || 0
+        if (revision && run && runtime.conversationDelivery(project,requirement,revision).id === run)
+            requirementConversationRequested(requirement)
+        else openSection(2)
+    }
+    function openDelivery() {
+        if (!canNavigate(function() { root.openDelivery() })) return
+        const project = controller.currentProjectId
+        const data = controller.teamRuntime.data
+        const targets = Graph.deliveryTargets(data,project)
+        // 直接续接最近交付的原会话，不复制消息、不重新派发任务。
+        let latest = null
+        for (const task of data.tasks || []) {
+            if (task.project !== project || task.state !== 4 || !task.result || !targets.has(task.workflow)) continue
+            if (!latest || task.updatedAt > latest.updatedAt) latest = task
+        }
+        if (latest) resumeDelivery(latest.workflow, targets.get(latest.workflow))
+        else openSection(2)
     }
     function openSection(section) {
         if (!canNavigate(function() { root.openSection(section); })) return;
@@ -266,10 +291,10 @@ ScrollView {
             Design.WorkbenchTab { text: Design.UiText.get("需求"); checked: root.showRequirements && !root.showDeliverables; onClicked: root.openSection(0) }
             // 文件工作区属于成果浏览，不能同时点亮流程和成果两个页签。
             Design.WorkbenchTab { text: Design.UiText.get("流程"); checked: !root.workspaceActive && !root.showRequirements && !root.showDeliverables; onClicked: root.openSection(1) }
-            Design.WorkbenchTab { text: Design.UiText.get("成果"); checked: root.showDeliverables || root.workspaceActive; onClicked: root.openSection(2) }
+            Design.WorkbenchTab { text: Design.UiText.get("成果"); checked: root.showDeliverables || root.workspaceActive; onClicked: root.openDelivery() }
             Item { Layout.fillWidth: true }
             Design.DialogAction {
-                visible: !root.workspaceActive && !root.showRequirements && !root.showDeliverables
+                visible: root.boardActive && !runPanel.showing
                 text: Design.UiText.get("展开流程图")
                 quiet: true
                 onClicked: root.overviewRequested()
@@ -277,11 +302,13 @@ ScrollView {
         }
         Rectangle { visible: !root.gallery && !root.group && !root.nodeActive; Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
         Design.ProjectDeliverables {
+            Layout.preferredHeight: Math.max(320,root.availableHeight - 155)
+            Layout.minimumWidth: 0
             visible: root.showDeliverables && !root.gallery && !root.group && !root.nodeActive
             Layout.fillWidth: true
             controller: root.controller
+            onConversationRequested: (run,id) => root.resumeDelivery(run,id)
             onNodeRequested: (release, record) => root.openNode(release, record)
-            onGraphTaskRequested:(run,task)=>root.openExecution(run,task)
         }
         Item {
             id:workspaceCanvas
@@ -289,8 +316,29 @@ ScrollView {
             Layout.fillWidth:true
             Layout.preferredHeight:Math.max(300,root.availableHeight-150)
         }
+        Design.ProjectRunPanel {
+            id: runPanel
+            visible: root.boardActive && !root.nodeActive
+            Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.maximumWidth: 900; Layout.alignment: Qt.AlignHCenter
+            controller: root.controller
+            onExecutionRequested: (run,task) => root.openExecution(run,task)
+            onOverviewRequested: frozen.show(record.id)
+        }
+        Design.ConversationFlowView {
+            id: frozen
+            parent: root
+            controller: root.controller
+            projectId: root.controller.currentProjectId
+            onParticipationRequested: (run,token) => { close(); projectDecision.show(run,token) }
+            onSessionRequested: session => { close(); root.controller.selectSession(session) }
+        }
+        Design.GraphParticipationDialog {
+            id: projectDecision
+            runtime: root.controller.teamRuntime
+            onConversationOpened: session => root.controller.selectSession(session)
+        }
         Design.ProjectVersionBoard {
-            id: versionBoard; viewportHeight: root.availableHeight; visible: !root.workspaceActive && !root.showDeliverables && !root.gallery && !root.group && !root.showRequirements && !root.taskActive && !root.nodeActive; Layout.fillWidth: true; controller: root.controller
+            id: versionBoard; viewportHeight: root.availableHeight; visible: !runPanel.showing && !root.workspaceActive && !root.showDeliverables && !root.gallery && !root.group && !root.showRequirements && !root.taskActive && !root.nodeActive; Layout.fillWidth: true; controller: root.controller
             onEmployeeRequested: (member,project,task) => root.employeeRequested(member,project,task)
             onNodeRequested:(release,record)=>root.openNode(release,record)
             onRequirementsRequested: root.showRequirements=true

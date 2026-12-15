@@ -44,6 +44,9 @@ QtObject {
     readonly property bool motionEnabled: AppearanceRegistry.motionEnabled
     readonly property int pressDuration: motionEnabled ? metrics.pressDuration : 0
     readonly property int disclosureDuration: motionEnabled ? metrics.disclosureDuration : 0
+    // 会话内容与交互控件分层，保留主题包对控件圆角的定制。
+    readonly property int messageRadius: Math.min(8,controlRadius + 2)
+    readonly property int composerRadius: Math.min(10,controlRadius + 4)
     readonly property int controlRadius: metrics.controlRadius
     readonly property int controlHeight: metrics.controlHeight
     readonly property int bodySize: metrics.bodySize

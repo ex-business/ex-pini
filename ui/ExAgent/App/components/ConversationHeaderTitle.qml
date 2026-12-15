@@ -33,6 +33,7 @@ Pane {
                 font.pixelSize: 18; font.weight: Font.Medium; color: Design.Theme.text
             }
             Label {
+                Layout.maximumWidth: Math.max(0,root.width*0.28); elide: Text.ElideRight
                 visible: root.width >= 620 && !!root.subtitle
                 text: root.subtitle; font.pixelSize: 12; color: Design.Theme.secondary
                 textFormat: Text.PlainText

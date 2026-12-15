@@ -12,10 +12,15 @@ Design.ConversationHeaderTitle {
     property string contextLabel: Design.UiText.get("关联会话")
     property bool contextVisible: false
     property bool actionsVisible: false
+    property bool deliveryEnabled: false
+    signal resultsRequested()
+    signal progressRequested()
     signal workspaceRequested()
     signal contextRequested()
     signal actionsRequested(var anchor)
     actions: [
+        Design.DialogAction { quiet: true; visible: root.deliveryEnabled && root.width >= 600; text: Design.UiText.get("全部成果"); onClicked: root.resultsRequested() },
+        Design.DialogAction { quiet: true; visible: root.deliveryEnabled && root.width >= 600; text: Design.UiText.get("流程"); onClicked: root.progressRequested() },
         Design.IconButton { id: moreButton; visible: root.actionsVisible; iconName: "dots"; tooltip: Design.UiText.get("需求操作"); onClicked: root.actionsRequested(moreButton) },
         Design.DialogAction { visible: root.workspaceEnabled && root.width >= 700; text: Design.UiText.get("查看工作区"); enabled: root.workspaceEnabled; onClicked: root.workspaceRequested() },
         Design.IconButton { visible: root.workspaceEnabled && root.width < 700; iconName: "folder"; tooltip: Design.UiText.get("查看工作区"); enabled: root.workspaceEnabled; onClicked: root.workspaceRequested() },

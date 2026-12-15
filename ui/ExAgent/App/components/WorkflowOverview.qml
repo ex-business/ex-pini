@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "WorkflowGraph.js" as Graph
 import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.App as Design
@@ -74,10 +75,11 @@ Pane {
             Rectangle {
                 visible: !root.compact || !root.showPanel
                 Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumWidth: 0
-                radius: Design.Theme.controlRadius; color: Design.Theme.sidebar
+                radius: Design.Theme.controlRadius; color: Design.Theme.background
                 Design.WorkflowOverviewCanvas {
                     id: canvas
                     anchors.fill: parent
+                    progress: root.record.history ? Graph.progressRecords(root.record,root.employees,s=>Design.UiText.get(s)) : []
                     graph: root.graph; employees: root.employees; selected: root.selection
                     onInspect: id => root.showNode(id)
                 }
