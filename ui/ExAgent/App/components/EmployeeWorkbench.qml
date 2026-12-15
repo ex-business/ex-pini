@@ -97,11 +97,18 @@ Control {
         workMode=0
         membersOpen=false
         // 宽窗选中员工即列出参与会话；窄窗保持正文，侧栏按需打开。
-        participationOpen=!employeeLayout.compact
-        // 从团队页首次切来时等待分栏完成布局，再按真实宽度展示参与会话。
+        // 隐藏分栏首次布局时宽度可能为零，按外层工作台决定默认内容。
+        participationOpen = !root.compact
+        const scope = root.projectId
         Qt.callLater(() => {
-            if (root.visible && root.memberId === member && root.workMode === 0 && !root.notificationsOpen)
-                root.participationOpen = !employeeLayout.compact
+            // 仅响应明确的员工点击，切换项目、撤权和多任职时保留手动选择。
+            if (!employeeConversation.visible || root.memberId !== member || root.projectId !== scope ||
+                    root.workMode !== 0 || root.notificationsOpen || employeeConversation.needsSelection ||
+                    employeeConversation.sessionId || employeeConversation.failure || employeeConversation.contexts.length !== 1)
+                return
+            const only = employeeConversation.contexts[0]
+            if (only.binding && only.binding === employeeConversation.bindingId && !only.session)
+                employeeConversation.choosePerson(only.binding, true)
         })
         employeeTree.reveal(member)
     }

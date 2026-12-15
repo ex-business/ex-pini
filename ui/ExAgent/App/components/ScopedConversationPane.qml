@@ -85,7 +85,7 @@ ColumnLayout {
     }
     readonly property var selectedContext: contexts.find(c => c.binding === bindingId)
     // 只允许显式选中的任职开始新会话，项目浏览和权限轮询都不得创建空会话。
-    function choosePerson(binding) {
+    function choosePerson(binding, requireUnique = false) {
         if (!binding || !visible || !controller.projects.writable) return
         const owner = identityKey
         const current = loadContexts()
@@ -94,6 +94,11 @@ ColumnLayout {
         if (!current.some(c => c.binding === binding)) {
             chooseAgain()
             failure = Design.UiText.get("员工会话授权已失效，请重新选择有效任职。")
+            return
+        }
+        // 点击员工到打开会话之间可能新增任职，此时退回选择器，不能替用户选项目。
+        if (requireUnique && current.length !== 1) {
+            chooseAgain()
             return
         }
         needsSelection = false
