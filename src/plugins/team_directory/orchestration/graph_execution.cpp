@@ -333,10 +333,16 @@ bool validGraphRuns(const QJsonObject &root) {
         !r["forks"].isObject() || r["forks"].toObject().size() > 128 ||
         !r["bindings"].isObject() || !r["snapshots"].isObject())
       return false;
-    const QSet<QString> fields{"id",      "project",   "team",     "version",
+    QSet<QString> fields{"id",      "project",   "team",     "version",
                                "goal",    "graph",     "bindings", "snapshots",
                                "state",   "detail",    "tokens",   "forks",
                                "history", "createdAt", "updatedAt"};
+    // 老批次不含来源，补证批次必须保存完整的两个标识。业务归属另由投影校验。
+    if (r.contains("evidenceSource")) {
+      const auto source = r["evidenceSource"].toObject();
+      if (source.size() != 2 || !uuid(source["run"]) || !uuid(source["task"])) return false;
+      fields.insert("evidenceSource");
+    }
     if (r.size() != fields.size())
       return false;
     for (auto it = r.begin(); it != r.end(); ++it)

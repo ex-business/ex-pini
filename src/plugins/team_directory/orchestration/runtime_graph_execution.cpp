@@ -1,3 +1,4 @@
+#include "delivery_lineage.h"
 #include "../project_routes.h"
 #include "../runtime_helpers.h"
 #include "../team_runtime.h"
@@ -124,6 +125,7 @@ QVariantList TeamRuntime::workflowGraphRuns(const QString &project) const {
   QVariantList rows;
   if (!m_host.chat.projects()->catalog.find(project))
     return rows;
+  const auto lineage = delivery::origins(m_data,project);
   for (const auto &v : m_data["graphRuns"].toArray()) {
     const auto r = v.toObject();
     if (r["project"] != project)
@@ -132,25 +134,7 @@ QVariantList TeamRuntime::workflowGraphRuns(const QString &project) const {
     for (const auto &key : {"id", "project", "version", "goal", "state",
                             "detail", "createdAt", "updatedAt"})
       summary[key] = r[key].toVariant();
-    // 只信任启动时冻结的需求版本与幂等键。独立运行即使同名，也不继承需求归属。
-    const auto graph = r["graph"].toObject();
-    const auto requirement = graph["requirementId"].toString();
-    const int revision = graph["requirementVersion"].toInt();
-    if (!requirement.isEmpty() || graph.contains("requirementVersion")) {
-      const auto demand = find(m_data, "requirements", requirement);
-      const auto versions = demand["versions"].toArray();
-      if (!requirement.isEmpty() && demand["project"] == project &&
-          revision > 0 && revision <= versions.size() &&
-          versions[revision - 1].toObject()["revision"] == revision &&
-          r["id"] == routes::runKey(project, requirement, revision)) {
-        summary["requirementId"] = requirement;
-        summary["requirementVersion"] = revision;
-        summary["requirementName"] = versions[revision - 1].toObject()["name"].toString();
-        summary["latestRevision"] = int(versions.size());
-      } else {
-        summary["sourceIssue"] = QStringLiteral("需求记录不可用");
-      }
-    }
+    summary.insert(lineage.value(r["id"].toString()));
     rows.prepend(summary);
   }
   return rows;
@@ -170,11 +154,29 @@ QString TeamRuntime::startWorkflowGraph(const QString &project, int version,
   const auto graph = versions[version - 1].toObject()["graph"].toObject();
   return launchResolvedGraph(project, version, goal, graph, {}, {});
 }
+QString TeamRuntime::startEvidenceGraph(const QString &project, int version,
+                                        const QString &goal, const QString &run,
+                                        const QString &task) {
+  // 补证只引用索引，不转发原文。先检查当前员工成果读取权限，再在写事务内核对来源。
+  const auto saved = workflowGraph(project);
+  const auto versions = saved.value("versions").toList();
+  const auto parent = find(m_data,"graphRuns",run);
+  if (saved.contains("error") || version < 1 || version > versions.size() ||
+      !text(goal,4096) || parent["project"] != project || task.isEmpty() ||
+      workflowGraphTaskDetails(run,task).value("document").toMap().value("digest").toString().isEmpty()) {
+    m_error = QStringLiteral("成果当前不可读");
+    emit changed();
+    return {};
+  }
+  const auto graph = QJsonObject::fromVariantMap(versions.at(version-1).toMap().value("graph").toMap());
+  return launchResolvedGraph(project,version,goal,graph,parent["team"].toString(),{},
+                             {{"run",run},{"task",task}});
+}
 QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
                                          const QString &goal,
                                          const QJsonObject &graph,
                                          const QString &expectedTeam,
-                                         const QString &key) {
+                                         const QString &key, const QJsonObject &source) {
   const auto errors = orchestration::validateExecutionGraph(graph);
   if (!errors.isEmpty()) {
     m_error = errors.join('\n');
@@ -307,9 +309,18 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
                         {"history", QJsonArray{}},
                         {"createdAt", now()},
                         {"updatedAt", now()}};
+        if (!source.isEmpty()) run["evidenceSource"] = source;
         auto runs = root["graphRuns"].toArray();
         runs.append(run);
         root["graphRuns"] = runs;
+        if (!source.isEmpty()) {
+          // 写入与归属校验同一事务，拒绝过期修订、失效引用和跨项目或跨团队来源。
+          const auto origin = delivery::origins(root,project).value(id);
+          if (!origin.contains("sourceTask") || origin.contains("sourceLock")) {
+            *error = origin.value("sourceLock",QStringLiteral("需求记录不可用")).toString();
+            return false;
+          }
+        }
         root["version"] = 5;
         return true;
       }))
@@ -533,6 +544,15 @@ void TeamRuntime::pumpGraphRuns() {
         QString next;
         const int kind = n["kind"].toInt();
         if (kind == 1) {
+          // 人工等待期间可能已有新修订。派发前再次核对，不能让补证任务落到新版。
+          QVariantMap origin;
+          if (run.contains("evidenceSource")) {
+            origin = delivery::origins(root,run["project"].toString()).value(run["id"].toString());
+            if (!origin.contains("sourceTask") || origin.contains("sourceLock")) {
+              fail(run,origin.value("sourceLock",QStringLiteral("需求记录不可用")).toString());
+              break;
+            }
+          }
           int taskCount = 0;
           for (const auto &v : root["tasks"].toArray())
             if (v.toObject()["workflow"] == run["id"])
@@ -570,12 +590,12 @@ void TeamRuntime::pumpGraphRuns() {
             fail(run, QStringLiteral("批次控制记录已达上限，未创建任务。"));
             break;
           }
-          const auto requirement = graph["requirementId"].toString();
-          const auto revision = graph["requirementVersion"].toInt();
-          const bool linked =
-              !requirement.isEmpty() && revision > 0 &&
-              run["id"] == routes::runKey(run["project"].toString(),
-                                          requirement, revision);
+          const auto requirement = origin.isEmpty() ? graph["requirementId"].toString()
+                                                     : origin.value("requirementId").toString();
+          const auto revision = origin.isEmpty() ? graph["requirementVersion"].toInt()
+                                                  : origin.value("requirementVersion").toInt();
+          const bool linked = !requirement.isEmpty() && revision > 0 &&
+              (!origin.isEmpty() || run["id"] == routes::runKey(run["project"].toString(),requirement,revision));
           // 先按待办状态关联需求，再在本次事务中排队，避免已派发任务补挂归属。
           task["state"] = linked ? 0 : 1;
           auto tasks = root["tasks"].toArray();

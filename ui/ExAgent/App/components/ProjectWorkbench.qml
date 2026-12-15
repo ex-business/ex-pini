@@ -90,11 +90,13 @@ ScrollView {
         if (!canNavigate(function() { root.openDelivery() })) return
         const project = controller.currentProjectId
         const data = controller.teamRuntime.data
-        const targets = Graph.deliveryTargets(controller.teamRuntime.workflowGraphRuns(project))
+        const runs = controller.teamRuntime.workflowGraphRuns(project)
+        const targets = Graph.deliveryTargets(runs)
+        const dispatched = new Map(runs.map(r => [r.id, r.dispatchedTasks]))
         // 直接续接最近交付的原会话，不复制消息、不重新派发任务。
         let latest = null
         for (const task of data.tasks || []) {
-            if (task.project !== project || task.state !== 4 || !task.result || !targets.has(task.workflow)) continue
+            if (task.project !== project || task.state !== 4 || !task.result || !targets.has(task.workflow) || !dispatched.get(task.workflow)?.includes(task.id)) continue
             if (!latest || task.updatedAt > latest.updatedAt) latest = task
         }
         if (latest) resumeDelivery(latest.workflow, targets.get(latest.workflow))

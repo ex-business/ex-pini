@@ -52,7 +52,7 @@ function validate(graph, translate) {
 
 // 仅当前修订允许返回需求主会话。归属由运行时核对冻结图和启动键。
 function deliveryTargets(runs) {
-    return new Map(runs.filter(r => r.requirementId && r.requirementVersion === r.latestRevision)
+    return new Map(runs.filter(r => !r.sourceRun && r.requirementId && r.requirementVersion === r.latestRevision)
         .map(r => [r.id,r.requirementId]))
 }
 

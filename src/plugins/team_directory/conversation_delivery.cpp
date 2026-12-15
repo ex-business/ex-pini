@@ -23,7 +23,15 @@ QVariantMap TeamRuntime::conversationDelivery(const QString &project,
         graph["requirementVersion"] != revision)
         return {};
 
-    auto summary = batchTelemetry({id}, {}, project);
+    const auto runs = workflowGraphRuns(project);
+    QStringList dispatched;
+    for (const auto &value : runs) {
+        const auto record = value.toMap();
+        if (record.value("id").toString() == id)
+            dispatched = record.value("dispatchedTasks").toStringList();
+    }
+    const QSet<QString> allowed(dispatched.cbegin(),dispatched.cend());
+    auto summary = batchTelemetry({id}, {}, project, &allowed);
     summary["id"] = id;
     for (auto key : {"state", "createdAt", "updatedAt", "detail"})
         summary[key] = run[key];
@@ -68,6 +76,26 @@ QVariantMap TeamRuntime::conversationDelivery(const QString &project,
         item["hasRun"] = t["run"].toString().isEmpty() ? 0 : 1;
         rows[i] = item;
     }
+    // 补证独立计费和审批。这里只传最小导航数据，原批次的验收结果不被子批次覆盖。
+    // 运行态可能停在人工节点，主会话和流程图共用待审批判定。
+    QHash<QString,int> waiting;
+    for (const auto &value : m_data["graphRuns"].toArray()) {
+        const auto child = value.toObject();
+        if (child["project"] != project || child["state"] != int(orchestration::GraphRunState::Running)) continue;
+        for (const auto &token : child["tokens"].toArray())
+            if (token.toObject()["state"] == int(orchestration::GraphTokenState::Approval))
+                ++waiting[child["id"].toString()];
+    }
+    QVariantList followups;
+    for (const auto &item : runs) {
+        const auto child = item.toMap();
+        if (child.value("rootRun").toString() != id) continue;
+        QVariantMap link;
+        for (auto key : {"id","sourceRun","sourceTask","sourceTitle","state"}) link[key] = child.value(key);
+        link["approvalCount"] = waiting.value(child.value("id").toString());
+        followups.append(link);
+    }
+    summary["supplements"] = QJsonArray::fromVariantList(followups);
     summary["tasks"] = rows;
     return summary.toVariantMap();
 }

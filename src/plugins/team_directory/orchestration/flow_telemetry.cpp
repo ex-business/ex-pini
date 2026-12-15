@@ -104,7 +104,7 @@ QJsonObject TeamRuntime::flowTelemetry(const QJsonObject &flow) const {
 // 需求会话和旧版执行面板共用派发去重及缺失用量口径。
 QJsonObject TeamRuntime::batchTelemetry(const QSet<QString> &workflows,
                                         const QJsonArray &jobs,
-                                        const QString &project) const {
+                                        const QString &project, const QSet<QString> *dispatched) const {
   QHash<QString, QString> sessions, titles;
   for (auto b : m_data["bindings"].toArray())
     sessions[b.toObject()["id"].toString()] =
@@ -118,6 +118,8 @@ QJsonObject TeamRuntime::batchTelemetry(const QSet<QString> &workflows,
     const auto t = v.toObject();
     if ((!project.isEmpty() && t["project"] != project) || !workflows.contains(t["workflow"].toString()))
       continue;
+    // 图会话只汇总实际派发的任务，避免从依赖继承批次号的其他任务污染费用。
+    if (dispatched && !dispatched->contains(t["id"].toString())) continue;
     rows.append(t);
     auto &selected = bySession[t.value("acceptanceSession").toString(sessions.value(t["binding"].toString()))];
     if (!t["run"].toString().isEmpty())

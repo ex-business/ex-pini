@@ -13,6 +13,13 @@ Design.ConversationReadingArea {
     signal nodeRequested(string release, var record)
     property var current: null
     property string failure: ""
+    property string launchedRun: ""
+    Design.EvidenceRunDialog {
+        id: evidence
+        runtime: root.controller.teamRuntime
+        projectId: root.controller.currentProjectId
+        onLaunched: run => { root.failure = ""; root.launchedRun = run }
+    }
     readerWidth: 476
     reading: !!current
     function choose(item) {
@@ -30,7 +37,7 @@ Design.ConversationReadingArea {
         current = {task:item.id,member:result.task.memberId,digest:result.document.digest,batch:item.workflow,sourceLabel:item.sourceLabel}
     }
     function reset() {
-        current = null; failure = ""; expanded = false
+        current = null; failure = ""; expanded = false; launchedRun = ""
         results.positionViewAtBeginning()
     }
     function refresh() {
@@ -49,7 +56,7 @@ Design.ConversationReadingArea {
             for (const task of version.tasks || []) {
                 if (task.document !== 1 || seen.has(task.id))
                     continue;
-                if (graphs.has(task.workflow)) {
+                if (graphs.get(task.workflow)?.dispatchedTasks?.includes(task.id)) {
                     if (!archived.has(task.id)) archived.set(task.id,{release:version.id,phase:task.phase})
                     continue
                 }
@@ -62,14 +69,17 @@ Design.ConversationReadingArea {
         }
         // 图批次与旧交付版本的成果一起投影，原始文档仍在任务目录，点击后才读取正文。
         for(const task of controller.teamRuntime.data.tasks || []){
-            if(task.project!==controller.currentProjectId || task.state!==4 || !task.result || !graphs.has(task.workflow) || seen.has(task.id))continue;
+            if(task.project!==controller.currentProjectId || task.state!==4 || !task.result || !graphs.get(task.workflow)?.dispatchedTasks?.includes(task.id) || seen.has(task.id))continue;
             const run=graphs.get(task.workflow);seen.add(task.id);
             const person=people.get(task.executionSnapshot?.member)
-            const sourceLabel = Graph.batchLabel(run.id,run.requirementVersion,Design.UiText.format)
+            const batch = Graph.batchLabel(run.id,run.requirementVersion,Design.UiText.format)
+            const sourceLabel = run.sourceRun ? batch+" · "+Design.UiText.format("补证自 %1 · 批次 #%2",[run.sourceTitle,run.sourceRun.slice(0,8)]) : batch
             const section = run.requirementId ? "req:"+run.requirementId : run.sourceIssue ? "missing" : "standalone"
             const archive = archived.get(task.id)
             next.push({id:task.id,release:archive?.release,phase:archive?.phase,title:person?.position && task.title?.endsWith("（"+person.position+"）") ? task.title.slice(0,-person.position.length-2) : task.title,
-                       requirement:targets.get(task.workflow) || "",updatedAt:task.updatedAt,workflow:task.workflow,graph:1,
+                       canSupplement:!run.sourceIssue && !run.sourceLock && run.requirementVersion === run.latestRevision,
+                       returnRun:run.rootRun || run.id,
+                       requirement:targets.get(run.rootRun || task.workflow) || "",updatedAt:task.updatedAt,workflow:task.workflow,graph:1,
                        member:person?.name || "", role:person?.position || "",
                        section,sourceLabel,
                        versionName:run.requirementName || Graph.headline(run.goal),
@@ -136,6 +146,11 @@ Design.ConversationReadingArea {
             text: Design.UiText.error(root.failure); textFormat: Text.PlainText
             wrapMode: Text.Wrap; color: Design.Theme.warning
         }
+        Label {
+            Layout.fillWidth: true; visible: !!root.launchedRun
+            text: Design.UiText.format("补证已启动 · 批次 #%1",[root.launchedRun.slice(0,8)])
+            color: Design.Theme.accent; font.pixelSize: 13
+        }
         Design.WorkbenchEmptyState {
             visible: !root.items.length
             Layout.fillWidth: true; Layout.fillHeight: true
@@ -186,7 +201,7 @@ Design.ConversationReadingArea {
                         visible: !!row.modelData.requirement
                         text: Design.UiText.get("返回会话")
                         quiet: true
-                        onClicked: root.conversationRequested(row.modelData.workflow,row.modelData.requirement)
+                        onClicked: root.conversationRequested(row.modelData.returnRun,row.modelData.requirement)
                     }
                 }
                 Rectangle {
@@ -226,8 +241,15 @@ Design.ConversationReadingArea {
                                 font.pixelSize: 12; color: Design.Theme.secondary
                             }
                         }
+                        Design.DialogAction {
+                            visible: !!row.modelData.canSupplement && root.controller.teamRuntime.writable
+                            text: Design.UiText.get("补证")
+                            Accessible.name: text+" · "+row.modelData.title
+                            quiet: true
+                            onClicked: evidence.show(row.modelData)
+                        }
                         Label {
-                            visible: item.width > 390 && !!row.modelData.updatedAt
+                            visible: item.width > 460 && !!row.modelData.updatedAt
                             text: visible ? Qt.formatDateTime(new Date(row.modelData.updatedAt),"MM-dd hh:mm") : ""
                             font.pixelSize: 12; color: Design.Theme.secondary
                         }
