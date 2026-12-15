@@ -11,7 +11,7 @@ Control {
     required property ChatController controller
     Design.ProjectRoutingDialog {
         id:routing
-        onExecutionStarted: { delivery.refresh(); delivery.expanded = true }
+        onExecutionStarted: { delivery.refresh(); delivery.expanded = false }
         runtime:root.runtime
         projectId:root.projectId
         requirementId:root.requirementId
@@ -92,8 +92,8 @@ Control {
         spacing:0
         Design.ConversationPageHeader {
             Layout.fillWidth: true
-            title: Design.UiText.get("需求与计划")
-            subtitle: [root.controller.projectName, root.version.name].filter(Boolean).join(" / ")
+            title: root.version.name || Design.UiText.get("需求与计划")
+            subtitle: root.controller.projectName
             workspaceEnabled: root.hasConversation
             contextEnabled: root.showRelated
             contextVisible: conversationLayout.contextVisible
@@ -127,7 +127,12 @@ Control {
                     requirementId: root.requirementId
                     revision: root.version.revision || 0
                     observing: root.visible && !root.controller.previewMode
-                    availableHeight: root.height
+                    availableHeight: parent.height
+                    selectedTask: root.employeeDocument?.task || ""
+                    // 没有历史对话时展示目标摘录，不生成假消息，也不重复已显示的对话。
+                    goal: root.controller.messages.totalCount === 0 && root.hasConversation
+                          ? root.version.description || "" : ""
+                    onGoalRequested: { root.employeeDocument = null; root.readingDocument = true }
                     onIdentityChanged: root.clearDelivery()
                     onConversationRequested: (session,task,anchor) => root.conversationRequested(session,task,anchor)
                     onDocumentRequested: (member,task,digest) => {
@@ -141,6 +146,12 @@ Control {
                 id:conversation
                 teamSetupAvailable: true
                 compactStart: !!delivery.batch.id
+                Binding {
+                    target: conversation
+                    property: "composerHint"
+                    when: !!delivery.batch.id
+                    value: Design.UiText.get(delivery.batch.state === 4 ? "接下来，想让团队调整什么？" : "给团队补充要求…")
+                }
                 requireExplicitStart: root.browsing
                 restoreWorkspace: root.restoreWorkspace
                 onTeamRequested: root.teamRequested()

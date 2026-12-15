@@ -4,6 +4,13 @@
   "id": "en",
   "name": "English",
   "strings": {
+    "项目目标": "Project goal",
+    "团队已完成 %1 项任务，整理了 %2 份成果。": "The team completed %1 tasks and prepared %2 deliverables.",
+    "接下来，想让团队调整什么？": "What would you like the team to change?",
+    "给团队补充要求…": "Add instructions for the team…",
+    "收起用量": "Hide usage",
+    "查看分工": "View assignments",
+    "收起分工": "Hide assignments",
     "人工审批已通过": "Human approval recorded",
     "团队交付": "Team deliverables",
     "团队动态": "Team activity",
