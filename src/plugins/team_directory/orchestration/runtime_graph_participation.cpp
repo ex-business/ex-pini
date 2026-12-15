@@ -58,12 +58,12 @@ QVariantMap TeamRuntime::openGraphParticipation(const QString &id,const QString 
 void TeamRuntime::syncGraphParticipation() {
     // 等待节点主动生成通知来源，不能要求先手动打开审批才能发现待办。
     // 只有唯一可读员工时自动绑定；多员工仍由用户选择，避免隐式转交审批资料。
-    for(const auto &value:m_data["graphRuns"].toArray()) {
+    for(const auto &value:m_data.value("graphRuns").toArray()) {
         const auto run=value.toObject();if(run["state"]!=1)continue;
         for(const auto &item:run["tokens"].toArray()) {
             const auto token=item.toObject();if(token["state"]!=2)continue;
             bool exists=false;
-            for(const auto &v:m_data["participations"].toArray()) {
+            for(const auto &v:m_data.value("participations").toArray()) {
                 const auto request=v.toObject();
                 if(request["kind"]==3 && request["flow"]==run["id"] && request["task"]==token["id"]) {exists=true;break;}
             }

@@ -191,12 +191,20 @@ Design.WorkbenchWindow {
             requirement: requirementWorkspace.requirementId, browsing: requirementWorkspace.browsing }
         return origin.available ? origin.source : null
     }
-    function openRelatedParticipation(task) {
+    function openRelatedParticipation(task, preview) {
         // 打开人工验收会同步切换会话并触发 participationOpened，必须在切换前取来路。
         const from = conversationSource()
         const result = controller.teamRuntime.openHumanParticipation(task)
         if (!result.error && result.session && result.session === controller.currentSessionId)
             origin.remember(from)
+        // 切换后只展示点击时的原请求。期间用户切走或版本变化时不打开其他轮次。
+        if (preview && result.session && result.request === preview.request) Qt.callLater(() => {
+            if (controller.currentSessionId !== result.session) return
+            const ctx = controller.teamRuntime.participationContext(result.session)
+            if (ctx.id === preview.request && ctx.task === task && ctx.state !== 4 &&
+                    ctx.revision === ctx.currentRevision && (!preview.digest || ctx.reportDigest === preview.digest))
+                transcript.documentLinks.showAcceptance(ctx, preview.files)
+        })
         return result
     }
     function openRelatedConversation(session, task, anchor) {
@@ -613,7 +621,7 @@ Design.WorkbenchWindow {
         Design.RequirementConversationWorkspace {
             id:requirementWorkspace
             notificationsOpen: window.notificationMode
-            openParticipation: task => window.openRelatedParticipation(task)
+            openParticipation: (task,preview) => window.openRelatedParticipation(task,preview)
             visible:window.requirementMode && !(window.notificationMode && notificationWorkspace.fullPage)
             anchors.fill:parent
             anchors.rightMargin: visible ? notificationWorkspace.inset : 0

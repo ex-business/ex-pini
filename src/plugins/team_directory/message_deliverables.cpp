@@ -268,7 +268,7 @@ QVariantList TeamRuntime::acceptanceReportVersions(const QString &request) {
     const auto member = current["reportMember"].toString();
     if (current["id"] != request || current["kind"].toInt() != 2 || member.isEmpty()) return {};
     QMap<int, QVariantMap> rounds;
-    for (const auto &value : m_data["participations"].toArray()) {
+    for (const auto &value : m_data.value("participations").toArray()) {
         const auto candidate = value.toObject();
         if (candidate["kind"] != 2 || candidate["flow"].toString() != current["flow"].toString()
             || candidate["revision"].toInt() != current["revision"].toInt()) continue;

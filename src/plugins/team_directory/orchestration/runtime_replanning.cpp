@@ -158,7 +158,7 @@ bool TeamRuntime::requestChanges(const QString &id, const QString &feedback) {
   });
 }
 void TeamRuntime::pumpReplanning() {
-  const auto snapshot = m_data["replanning"].toArray();
+  const auto snapshot = m_data.value("replanning").toArray();
   for (qsizetype policyIndex = 0; policyIndex < snapshot.size();
        ++policyIndex) {
     auto policy = snapshot[policyIndex].toObject();

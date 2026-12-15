@@ -24,7 +24,7 @@ QVariantMap TeamRuntime::employeeNotificationContexts() const {
         // 通知必须以运行标识匹配冻结身份，不能用同会话后来接手的员工追溯归属。
         result.insert(session + "/" + task["run"].toString(), QVariantMap{{"member", member}, {"binding", binding["id"].toString()}, {"project", task["project"].toString()}});
     }
-    for(const auto &v:m_data["participations"].toArray()) {
+    for(const auto &v:m_data.value("participations").toArray()) {
         const auto request=v.toObject(),task=orchestration::participationRecord(m_data,request);
         const auto binding=bindings.value(task["binding"].toString());
         auto member=task["executionSnapshot"].toObject()["member"].toString();

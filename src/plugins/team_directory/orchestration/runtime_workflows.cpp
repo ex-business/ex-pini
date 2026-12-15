@@ -192,12 +192,12 @@ QVariantList TeamRuntime::workflows() const {
             review = 0, rework = 0;
     };
     QSet<QString> requirementWorkflows;
-    for(const auto &v:m_data["requirementFlows"].toArray())
+    for(const auto &v:m_data.value("requirementFlows").toArray())
         for(const auto &w:orchestration::requirementFlowWorkflows(v.toObject()))requirementWorkflows.insert(w.toString());
     QSet<QString> sealedWorkflows;
-    for(const auto &v:m_data["requirementFlows"].toArray()) {
+    for(const auto &v:m_data.value("requirementFlows").toArray()) {
         const auto flow=v.toObject();if(flow["state"]!=int(orchestration::RequirementFlowState::Complete))continue;
-        for(const auto &p:m_data["projectTasks"].toArray()) {const auto logical=p.toObject();
+        for(const auto &p:m_data.value("projectTasks").toArray()) {const auto logical=p.toObject();
             if(logical["requirement"]==flow["requirement"] && logical["requirementVersion"]==flow["revision"])
                 for(const auto &w:logical["workflows"].toArray())sealedWorkflows.insert(w.toString());
         }

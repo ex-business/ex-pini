@@ -114,10 +114,11 @@ QVariantList TeamRuntime::employeeDocumentVersions(const QString &member,const Q
         bool contains=false;for(const auto &id:group)if(id==task["workflow"])contains=true;
         if(contains)for(const auto &id:group)workflows.insert(id.toString());
     };
-    for(const auto &v:m_data["projectTasks"].toArray()) {
+    for(const auto &v:m_data.value("projectTasks").toArray()) {
         const auto logical=v.toObject();if(logical["project"]==task["project"])includeGroup(logical["workflows"].toArray());
     }
-    for(const auto &v:m_data["requirementFlows"].toArray()) {
+    // 旧账本可缺少需求流程。只读查询不能插入空键，否则下一次重载会误判变化并反复刷新。
+    for(const auto &v:m_data.value("requirementFlows").toArray()) {
         const auto flow=v.toObject();
         const auto requirement=runtime_detail::find(m_data,"requirements",flow["requirement"].toString());
         if(requirement["project"]!=task["project"])continue;

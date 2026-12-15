@@ -46,12 +46,12 @@ QVariantList TeamRuntime::projectVersionBoard(const QString &project) const {
     QHash<QString,QJsonObject> requirements,flows,bindings;
     QHash<QString,QJsonArray> tasks,logicalTasks;
     QHash<QString,QVariantMap> flowDetails;
-    for(const auto &v:m_data["requirements"].toArray()){const auto o=v.toObject();if(o["project"]==project)requirements.insert(o["id"].toString(),o);}
-    for(const auto &v:m_data["requirementFlows"].toArray()){const auto o=v.toObject();if(requirements.contains(o["requirement"].toString()))flows.insert(o["requirement"].toString()+":"+QString::number(o["revision"].toInt()),o);}
+    for(const auto &v:m_data.value("requirements").toArray()){const auto o=v.toObject();if(o["project"]==project)requirements.insert(o["id"].toString(),o);}
+    for(const auto &v:m_data.value("requirementFlows").toArray()){const auto o=v.toObject();if(requirements.contains(o["requirement"].toString()))flows.insert(o["requirement"].toString()+":"+QString::number(o["revision"].toInt()),o);}
     for(const auto &v:m_data["tasks"].toArray()){const auto o=v.toObject();if(o["project"]==project)tasks[o["workflow"].toString()].append(o);}
     for(const auto &v:m_data["bindings"].toArray()){const auto o=v.toObject();bindings.insert(o["id"].toString(),o);}
     for(auto i=flows.cbegin();i!=flows.cend();++i)flowDetails.insert(i.key(),requirementFlowDetails(i.value()["id"].toString()));
-    for(const auto &v:m_data["projectTasks"].toArray()){const auto o=v.toObject();if(o["project"]==project)logicalTasks[o["requirement"].toString()+":"+QString::number(o["requirementVersion"].toInt())].append(o);}
+    for(const auto &v:m_data.value("projectTasks").toArray()){const auto o=v.toObject();if(o["project"]==project)logicalTasks[o["requirement"].toString()+":"+QString::number(o["requirementVersion"].toInt())].append(o);}
     const auto config=QJsonObject::fromVariantMap(m_directory.data());QHash<QString,QString> names;
     for(const auto &collection:{"positions","members"})for(const auto &v:config[collection].toArray()){const auto o=v.toObject();names.insert(o["id"].toString(),o["name"].toString());}
     QHash<QString,QString> assignmentMembers;for(const auto &v:config["assignments"].toArray()){const auto a=v.toObject();assignmentMembers.insert(a["id"].toString(),a["memberId"].toString());}

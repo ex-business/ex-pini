@@ -131,7 +131,7 @@ QVariantList TeamRuntime::workflowGraphRuns(const QString &project) const {
     return rows;
   QHash<QString,QVariantMap> outcomes;
   const auto lineage = delivery::origins(m_data,project,&outcomes);
-  for (const auto &v : m_data["graphRuns"].toArray()) {
+  for (const auto &v : m_data.value("graphRuns").toArray()) {
     const auto r = v.toObject();
     if (r["project"] != project)
       continue;
@@ -413,7 +413,7 @@ bool TeamRuntime::applyWorkflowGraphAction(QJsonObject &root,const QString &id,i
 }
 void TeamRuntime::pumpGraphRuns() {
   bool active = false;
-  for (const auto &v : m_data["graphRuns"].toArray())
+  for (const auto &v : m_data.value("graphRuns").toArray())
     if (v.toObject()["state"] == 1) {
       active = true;
       break;

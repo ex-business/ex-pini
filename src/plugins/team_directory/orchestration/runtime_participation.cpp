@@ -60,7 +60,7 @@ QVariantMap TeamRuntime::employeeInboxContexts(const QVariantList &notices) {
     for (const auto &value : m_data["bindings"].toArray())
         bindings.insert(value.toObject()["id"].toString(), value.toObject());
     // 首次提醒指向绑定会话，打开后可能有专属会话。两类历史入口必须共享同一授权与请求版本。
-    for (const auto &value : m_data["participations"].toArray()) {
+    for (const auto &value : m_data.value("participations").toArray()) {
         const auto request = value.toObject();
         if (!runs.contains(request["id"].toString()) &&
             !wanted.contains(request["session"].toString())) continue;
@@ -118,7 +118,7 @@ QVariantMap TeamRuntime::employeeInboxContexts(const QVariantList &notices) {
 }
 
 QVariantMap TeamRuntime::humanParticipation(const QString &taskId) {
-    const auto requests=m_data["participations"].toArray();
+    const auto requests=m_data.value("participations").toArray();
     for(auto it=requests.constEnd();it!=requests.constBegin();) {
         auto request=(--it)->toObject();
         if(request["task"]!=taskId || request["kind"].toInt()>=4)continue;
@@ -134,7 +134,7 @@ QVariantMap TeamRuntime::humanParticipation(const QString &taskId) {
 }
 QVariantList TeamRuntime::pendingParticipationNotices() {
     QVariantList out;
-    for(const auto &v:m_data["participations"].toArray()) {
+    for(const auto &v:m_data.value("participations").toArray()) {
         const auto request=v.toObject();
         // 意见已排队或正在由 AI 处理时不催办；仅等待意见及处理失败的请求需要提醒。
         const int state=request["state"].toInt();
@@ -198,7 +198,7 @@ void TeamRuntime::syncHumanParticipation() {
     syncGraphParticipation();
     // 只为真实已完成阶段创建门槛请求；不把“已读”或轮询本身当作用户选择。
     QJsonArray additions;
-    for(const auto &f:m_data["requirementFlows"].toArray()) {
+    for(const auto &f:m_data.value("requirementFlows").toArray()) {
         const auto flow=f.toObject();
         if(flow["state"]==3 || flow["state"]==4)continue;
         for(const auto &v:m_data["tasks"].toArray()) {
@@ -219,7 +219,7 @@ void TeamRuntime::syncHumanParticipation() {
                 {"session",""},{"replies",QJsonArray{}},{"createdAt",stamp},{"updatedAt",stamp}};
             if (!currentRequest(m_data,request)) continue;
             // 验收报告生成后即拥有独立反馈会话，不抢焦点、不自动提交意见。创建失败仍保留通知供手动重试。
-            if (kind == 2 && m_data["participations"].toArray().size() + additions.size() < 512) {
+            if (kind == 2 && m_data.value("participations").toArray().size() + additions.size() < 512) {
                 QString error;
                 const auto binding = find(m_data, "bindings", task["binding"].toString());
                 request["session"] = participationSession(request, binding, &error);
@@ -294,7 +294,7 @@ QVariantMap TeamRuntime::openParticipationRequest(const QString &taskId,const QS
 }
 QVariantMap TeamRuntime::participationContext(const QString &session) {
     if(session.isEmpty())return {};
-    for(const auto &value:m_data["participations"].toArray()) {
+    for(const auto &value:m_data.value("participations").toArray()) {
         const auto request = value.toObject();
         if(request["session"] == session) return participationDetails(request);
     }
@@ -421,7 +421,7 @@ QVariantMap TeamRuntime::participationDetails(const QJsonObject &request) {
                     appendDelivery(attempt.toString(), job["title"].toString(), attempts.first().toString());
             }
             // 手动关联的任务也在冻结清单内，允许阅读，但不能借此扩大定向返工的范围。
-            for (const auto &value : m_data["projectTasks"].toArray()) {
+            for (const auto &value : m_data.value("projectTasks").toArray()) {
                 if (tasksByWorkflow.isEmpty()) break;
                 const auto record = value.toObject();
                 if (record["project"].toString() != ctx.projectId || record["requirement"] != flow["requirement"]
@@ -536,7 +536,7 @@ bool TeamRuntime::participationInput(const ChatSession &session,int channel,QStr
 }
 void TeamRuntime::reconcileHumanParticipation() {
     // 从已保存的原始用户消息取标签，不能用发送后的界面标签推断授权。
-    for(const auto &value:m_data["participations"].toArray()) {
+    for(const auto &value:m_data.value("participations").toArray()) {
         const auto observed=value.toObject();
         if(observed["session"].toString().isEmpty() || observed.contains("receipt"))continue;
         const auto task=orchestration::participationRecord(m_data,observed);

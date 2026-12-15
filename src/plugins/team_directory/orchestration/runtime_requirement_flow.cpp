@@ -480,7 +480,7 @@ bool TeamRuntime::applyRequirementFlowAction(QJsonObject &root,const QString &id
         return replace(root, "requirementFlows", flow);
 }
 void TeamRuntime::pumpRequirementFlows() {
-    for (const auto &v : m_data["requirementFlows"].toArray()) {
+    for (const auto &v : m_data.value("requirementFlows").toArray()) {
         const auto observed = v.toObject();
         // 只对本轮挂起的精确派发自动收取迟到回执。取消、暂停、手工关闭和其他阻塞不自动唤醒。
         if(observed["state"]==int(FlowState::Blocked) && observed.contains("pendingDispatch")) {
@@ -727,6 +727,8 @@ QVariantMap TeamRuntime::requirementConversationDetails(const QString &flowId) c
         verdict.remove("summary");
         verdicts.insert(task["id"].toString(), verdict.toVariantMap());
     }
+    // 返工更换了来源后，历史轮次仍可追溯，但不能再作为当前版本交付。
+    details["sourcesCurrent"] = orchestration::acceptanceCurrent(m_data, flow);
     details["stepVerdicts"] = verdicts;
     return details;
 }

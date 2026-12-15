@@ -150,8 +150,8 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
                       .arg(prior["id"].toString(), prior["result"].toString());
     }
     // 按任务冻结的版本提供需求上下文，修改需求不能影响正在进行的旧版本交付。
-    auto requirementSources=m_data["projectTasks"].toArray();
-    for(const auto &v:m_data["requirementFlows"].toArray()) {
+    auto requirementSources=m_data.value("projectTasks").toArray();
+    for(const auto &v:m_data.value("requirementFlows").toArray()) {
         const auto flow=v.toObject();
         auto workflows = flow["planning"].toArray();
         for (const auto &round : flow["acceptance"].toArray()) workflows.append(round.toObject()["workflow"]);
@@ -172,7 +172,7 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
         break;
     }
     // 跨交付任务的依赖不仅控制启动顺序，还显式提供已通过的成果；读取仍受任职权限约束。
-    for(const auto &v:m_data["requirementFlows"].toArray()) {
+    for(const auto &v:m_data.value("requirementFlows").toArray()) {
         const auto flow=v.toObject();QJsonObject job;
         for(const auto &j:flow["jobs"].toArray())if(j.toObject()["attempts"].toArray().contains(task["workflow"]))job=j.toObject();
         if(job.isEmpty())continue;
@@ -197,7 +197,7 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
         break;
     }
     // 验收读取固定来源，并逐项复核权限；结果变更后拒绝发送旧快照。
-    for (const auto &v : m_data["requirementFlows"].toArray()) {
+    for (const auto &v : m_data.value("requirementFlows").toArray()) {
         const auto flow = v.toObject();
         for (const auto &r : flow["acceptance"].toArray()) {
             const auto round = r.toObject();
@@ -222,7 +222,7 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
     }
     prompt+=orchestration::recoveryInstructions(task);
     if (task["plan"].toObject()["key"] == "development") {
-        for (auto v : m_data["requirementFlows"].toArray()) {
+        for (auto v : m_data.value("requirementFlows").toArray()) {
             const auto flow = v.toObject();
             if (!flow.contains("acceptance") || !orchestration::requirementFlowWorkflows(flow).contains(task["workflow"])) continue;
             prompt += QStringLiteral("\n请核对本轮实际交付及已有验证记录。最后单独一行 PINI_OUTPUT=工作区相对路径，"
@@ -385,7 +385,7 @@ void TeamRuntime::pump() {
     }
     const orchestration::WorkflowControlIndex controls(m_data);
     QSet<QString> planning;
-    for(auto f:m_data["requirementFlows"].toArray())
+    for(auto f:m_data.value("requirementFlows").toArray())
         planning.insert(f.toObject()["planning"].toArray().last().toString());
     const auto tasks = m_data["tasks"].toArray();
     for (const auto &value : tasks) {

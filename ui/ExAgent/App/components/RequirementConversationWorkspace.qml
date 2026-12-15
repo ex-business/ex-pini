@@ -193,6 +193,19 @@ Control {
                     onFlowRequested: run => flowView.show(run)
                     onParticipationRequested: (run,token) => decision.show(run,token)
                 }
+                Design.FinalDeliveryMessage {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: Design.ChatPreferences.textWidth
+                    Layout.alignment: Qt.AlignHCenter
+                    delivery: root.deliverySummary
+                    flow: demandProgress.details
+                    openParticipation: root.openParticipation
+                    onIndexRequested: files => {
+                        delivery.expanded = false
+                        root.readingDocument = false
+                        root.employeeDocument = {index:true,files,batch:delivery.batch.id}
+                    }
+                }
             Design.ConfigurationConversationPane {
                 id:conversation
                 teamSetupAvailable: true
@@ -338,7 +351,16 @@ Control {
         },
         Loader {
             anchors.fill: parent
-            active: !!root.employeeDocument
+            active: !!root.employeeDocument?.index
+            sourceComponent: Design.GraphDeliveryFiles {
+                filesOnly: !!root.employeeDocument?.files
+                delivery: root.deliverySummary
+                onCloseRequested: root.employeeDocument = null
+            }
+        },
+        Loader {
+            anchors.fill: parent
+            active: !!root.employeeDocument && !root.employeeDocument.index
             sourceComponent: Design.TaskDeliverableReader {
                 id: employeeReader
                 controller: root.controller

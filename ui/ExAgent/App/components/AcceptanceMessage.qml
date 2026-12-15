@@ -81,7 +81,7 @@ ColumnLayout {
         Layout.fillWidth: true
         text: Design.UiText.get("整体验收报告")
         enabled: !!root.request.report
-        subtitle: [Design.UiText.format("第 %1 轮", [root.request.round]), root.status].join(" · ")
+        subtitle: ["v" + root.request.revision, Design.UiText.format("第 %1 轮", [root.request.round]), root.status].join(" · ")
         onClicked: root.readingRequested(false)
     }
     Design.ConversationDocumentCard {

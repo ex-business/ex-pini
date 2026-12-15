@@ -83,7 +83,7 @@ QVariantMap TeamRuntime::conversationDelivery(const QString &project,
     // 补证独立计费和审批。这里只传最小导航数据，原批次的验收结果不被子批次覆盖。
     // 运行态可能停在人工节点，主会话和流程图共用待审批判定。
     QHash<QString,int> waiting;
-    for (const auto &value : m_data["graphRuns"].toArray()) {
+    for (const auto &value : m_data.value("graphRuns").toArray()) {
         const auto child = value.toObject();
         if (child["project"] != project || child["state"] != int(orchestration::GraphRunState::Running)) continue;
         for (const auto &token : child["tokens"].toArray())

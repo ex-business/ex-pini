@@ -47,7 +47,7 @@ QVariantList TeamRuntime::taskParticipationRequests(const QString &taskId) {
     LocalAssignmentContext ctx;QString error;
     if(task.isEmpty() || !validateBinding(binding,&ctx,&error) ||
        !context(binding["assignment"].toString(),binding["grant"].toString(),ctx.workspaceId,"conversation.read",&ctx,&error))return out;
-    for(const auto &entry:m_data["participations"].toArray()) {
+    for(const auto &entry:m_data.value("participations").toArray()) {
         auto request=entry.toObject();if(request["task"]!=taskId || !participationReadable(request,&error))continue;
         if(request["kind"].toInt()>=4 && request["state"]!=3 &&
            (request["source"]!=orchestration::participationSourceDigest(task) || (task["state"]!=3 && task["state"]!=4)))request["state"]=4;

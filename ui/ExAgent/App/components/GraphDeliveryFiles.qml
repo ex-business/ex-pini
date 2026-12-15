@@ -1,0 +1,119 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import ExAgent.App as Design
+
+// 按任务分页，不把同名文件合并。每个文件始终带着原批次、任务和内容摘要。
+Pane {
+    id: panel
+    required property var delivery
+    required property bool filesOnly
+    signal closeRequested()
+    property var items: []
+    property var preview: null
+    property string failure: ""
+    property int offset: 0
+    readonly property var reports: delivery.rows.filter(t => t.report === 1 && t.hasRun === 1)
+    padding: 16
+    background: Rectangle { color: Design.Theme.sidebar }
+    property string accessKey: ""
+    // 两个入口共用阅读区域。切换时同步清空旧列表，避免新模式误用上一份文件参数。
+    function resetIndex() {
+        preview = null
+        failure = ""
+        items = []
+        offset = 0
+        accessKey = ""
+        Qt.callLater(refresh)
+    }
+    onFilesOnlyChanged: resetIndex()
+    onReportsChanged: resetIndex()
+    function refresh(checkOnly) {
+        const d = delivery
+        if (!d.observing || d.controller.currentProjectId !== d.projectId || d.batch.state !== 4) {
+            closeRequested()
+            return
+        }
+        // 空闲时只复核当页员工的成果权限，授权集合未变化就不加载会话、正文和批注。
+        const page = reports.slice(offset,offset+5).filter(row =>
+            d.runtime.employeeDocumentVersions(row.member,row.id).some(v => v.id === row.id))
+        const key = JSON.stringify(page.map(row => row.id))
+        if (checkOnly && accessKey === key) return
+        accessKey = key
+        const list = []
+        for (const row of page) {
+            const item = d.runtime.workflowGraphTaskDetails(d.batch.id,row.id)
+            const doc = item.document
+            if (!doc?.digest || doc.id !== row.id || item.task?.memberId !== row.member ||
+                    item.task.project !== d.projectId) continue
+            if (!filesOnly) {
+                list.push({task:row.id,title:row.title,employee:d.name(row),digest:doc.digest})
+                continue
+            }
+            for (const file of doc.outputs?.items || [])
+                list.push({task:row.id,title:row.title,digest:doc.digest,file:file.file,sha256:file.sha256})
+        }
+        if (JSON.stringify(items) !== JSON.stringify(list)) {
+            preview = null
+            items = list
+        }
+    }
+    Component.onCompleted: refresh()
+    onOffsetChanged: { failure = ""; preview = null; items = []; Qt.callLater(refresh) }
+    Timer { interval: 2000; repeat: true; running: panel.visible; onTriggered: panel.refresh(true) }
+    contentItem: ColumnLayout {
+        RowLayout {
+            Layout.fillWidth: true
+            Label {
+                Layout.fillWidth: true; elide: Text.ElideRight
+                text: Design.UiText.get(panel.filesOnly ? "交付文件索引" : "任务成果") + " · " + panel.delivery.sourceLabel
+                color: Design.Theme.text; font.pixelSize: 13; font.weight: Font.Medium
+            }
+            Design.DialogAction {
+                quiet: true; text: Design.UiText.get(panel.preview ? "返回文件索引" : "关闭")
+                onClicked: if (panel.preview) panel.preview = null; else panel.closeRequested()
+            }
+        }
+        Label {
+            visible: !!text; Layout.fillWidth: true; wrapMode: Text.Wrap
+            text: panel.failure || (!panel.items.length ? Design.UiText.get(panel.filesOnly ? "此节点尚无交付文件" : "暂无交付成果") : "")
+            color: panel.failure ? Design.Theme.warning : Design.Theme.secondary
+        }
+        ListView {
+            id: files
+            visible: !panel.preview
+            Layout.fillWidth: true; Layout.fillHeight: true
+            clip: true
+            model: panel.items
+            ScrollBar.vertical: ScrollBar {}
+            delegate: Design.ConversationRelatedItem {
+                required property var modelData
+                width: files.width
+                text: panel.filesOnly ? modelData.file : modelData.title
+                caption: (panel.filesOnly ? modelData.title : modelData.employee) + " · #" + modelData.task.slice(0,8)
+                onClicked: {
+                    const f = modelData
+                    const d = panel.delivery
+                    if (!panel.filesOnly) {
+                        d.inspect(f.task,true)
+                        return
+                    }
+                    const target = d.runtime.verifiedDeliveryFile(d.batch.id,f.task,f.task,f.digest,f.file,f.sha256)
+                    panel.failure = target.file ? "" : Design.UiText.get("文件已变化或不可读取，请重新打开成果。")
+                    panel.preview = target.file ? target : null
+                }
+            }
+        }
+        RowLayout {
+            visible: !panel.preview && panel.reports.length > 5
+            Design.DialogAction { text: Design.UiText.get("上一页"); enabled: panel.offset > 0; onClicked: panel.offset -= 5 }
+            Design.DialogAction { text: Design.UiText.get("下一页"); enabled: panel.offset+5 < panel.reports.length; onClicked: panel.offset += 5 }
+        }
+        Loader {
+            Layout.fillWidth: true; Layout.fillHeight: true
+            active: !!panel.preview; visible: active
+            sourceComponent: Design.TaskFilePreview { controller: panel.delivery.controller; target: panel.preview || ({}) }
+        }
+    }
+}
