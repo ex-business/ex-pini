@@ -313,6 +313,19 @@ bool TeamRuntime::applyRequirementFlowAction(QJsonObject &root,const QString &id
             *error = QStringLiteral("已取消或完成的需求流程不能重新执行。");
             return false;
         }
+        // 详情页和 CLI 与消息卡共用版本门槛。保留旧批次历史与恢复能力，不把旧审批用于新修订。
+        if (operation == 2 || operation == 3 || operation == 4 || operation == 5) {
+            const auto demand = find(root, "requirements", flow["requirement"].toString());
+            if (demand.isEmpty() || flow["revision"].toInt() != demand["versions"].toArray().size()) {
+                *error = QStringLiteral("需求版本已变化，请重新打开后编辑。");
+                return false;
+            }
+            if ((operation == 2 && lastStage(root, flow, "review")["reviewDecision"] == 1) ||
+                (operation == 4 && flow["deliveryConsent"] == 1)) {
+                *error = QStringLiteral("当前需求流程状态不允许此操作。");
+                return false;
+            }
+        }
         // 旧版只升级本需求的验收契约，不派发、不代替放行，也不重置轮次或未知回执。
         if (operation == 9) {
             if (flow.contains("acceptance") || before == int(FlowState::Active)) {

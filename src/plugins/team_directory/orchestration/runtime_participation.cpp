@@ -10,8 +10,8 @@
 #include <QUuid>
 namespace exagent::teams {
 using namespace runtime_detail;
-namespace {
-bool currentRequest(const QJsonObject &root,const QJsonObject &request) {
+// 消息展示、意见对账与确认提交共用来源校验。
+bool TeamRuntime::currentRequest(const QJsonObject &root,const QJsonObject &request) {
     if(request["kind"].toInt()>=4) {
         const auto task=find(root,"tasks",request["task"].toString());
         return request["state"]!=3 && !task.isEmpty() && (task["state"]==3 || task["state"]==4) && task["workflow"]==request["flow"] &&
@@ -33,7 +33,6 @@ bool currentRequest(const QJsonObject &root,const QJsonObject &request) {
         return flow["jobs"].toArray().isEmpty() && !flow["planning"].toArray().isEmpty() &&
             task["workflow"]==flow["planning"].toArray().last() && task["reviewDecision"]==0;
     return orchestration::acceptanceCurrent(root,flow) && orchestration::acceptanceTask(root,flow)["id"]==task["id"];
-}
 }
 QVariantMap TeamRuntime::employeeInboxContexts(const QVariantList &notices) {
     if (notices.isEmpty()) return {};
@@ -128,7 +127,7 @@ QVariantMap TeamRuntime::humanParticipation(const QString &taskId) {
         if(!validateBinding(binding,&ctx,&error) || !context(binding["assignment"].toString(),binding["grant"].toString(),ctx.workspaceId,"conversation.read",&ctx,&error))
             return {{"error",error}};
         if(!participationReadable(request,&error))return {{"error",error}};
-        if(!currentRequest(m_data,request) && request["state"]!=3)request["state"]=4;
+        if(request["state"]!=3 && !currentRequest(m_data,request))request["state"]=4;
         return request.toVariantMap();
     }
     return {};
@@ -310,13 +309,27 @@ QVariantMap TeamRuntime::participationDetails(const QJsonObject &request) {
         if(!participationReadable(request,&error))return {};
         auto result=request.toVariantMap();
         result["directoryRevision"] = m_directory.data().value("revision").toInt();
-        if(!currentRequest(m_data,request) && request["state"]!=3)result["state"]=4;
+        if(request["state"]!=3 && !currentRequest(m_data,request))result["state"]=4;
         if (request["kind"] == 1 || request["kind"] == 2) {
             // 只投影同一需求的最新版本号，不把旧意见迁移到新版本。
             const auto flow = find(m_data, "requirementFlows", request["flow"].toString());
             const auto requirement = find(m_data, "requirements", flow["requirement"].toString());
-            if (requirement["project"] == ctx.projectId)
-                result["currentRevision"] = requirement["versions"].toArray().size();
+            // 审批依据固定在原修订，不能用当前标题替代历史内容。
+            if (requirement["project"] != ctx.projectId) return {};
+            const auto versions = requirement["versions"].toArray();
+            result["currentRevision"] = versions.size();
+            result["subject"] = versions.at(request["revision"].toInt()-1).toObject()["name"].toString();
+            if (request["kind"] == int(orchestration::ParticipationKind::Review)) {
+                if (!context(binding["assignment"].toString(),binding["grant"].toString(),ctx.workspaceId,"artifact.read",&ctx,&error))return {};
+                const auto verdict=orchestration::requirementVerdict(task["result"].toString(),true,&error);
+                result["basis"] = verdict.isEmpty() ? error : QStringLiteral("%1/100 · %2").arg(verdict["score"].toInt()).arg(verdict["summary"].toString());
+            }
+        } else if (request["kind"] == int(orchestration::ParticipationKind::Approval)) {
+            const auto run=find(m_data,"graphRuns",request["flow"].toString());
+            const auto token=request["context"].toObject()["token"].toObject();
+            const auto node=find(run["graph"].toObject(),"nodes",token["node"].toString());
+            result["subject"]=run["goal"].toString();
+            result["basis"]=node["name"].toString()+" · "+node["prompt"].toString();
         }
         if(request["kind"]==2) {
             // 验收消息流展示固定轮次的报告，成果权限独立核对，不能借会话读取权限泄露文件内容。
@@ -516,7 +529,7 @@ bool TeamRuntime::participationInput(const ChatSession &session,int channel,QStr
             : QStringLiteral("decision=0需澄清、1明确符合预期、2需要返工。");
         prompt+=QStringLiteral("本条标记为人工参与。理解用户原意，不以沉默、模糊赞同或工具输出代替授权。严格只输出JSON："
             "{\"version\":1,\"request\":\"%1\",\"decision\":0,\"summary\":\"理解、理由或需澄清的问题\"}。%2"
-            "不得声称已修改流程、已执行或已发布。宿主负责校验和应用。")
+            "不得声称已修改流程、已执行或已发布。审批和退回须另行点击确认。")
             .arg(request["id"].toString(),meaning);
     } else prompt+=QStringLiteral("本条未标记为人工参与，仅正常讨论，不输出处理决定或声称改变流程。");
     return true;
@@ -525,7 +538,7 @@ void TeamRuntime::reconcileHumanParticipation() {
     // 从已保存的原始用户消息取标签，不能用发送后的界面标签推断授权。
     for(const auto &value:m_data["participations"].toArray()) {
         const auto observed=value.toObject();
-        if(observed["session"].toString().isEmpty())continue;
+        if(observed["session"].toString().isEmpty() || observed.contains("receipt"))continue;
         const auto task=orchestration::participationRecord(m_data,observed);
         const auto binding=find(m_data,"bindings",task["binding"].toString());
         LocalAssignmentContext ctx;QString authError;
@@ -551,7 +564,7 @@ void TeamRuntime::reconcileHumanParticipation() {
                 && participationDetails(observed).isEmpty();
             commit([&](QJsonObject &root,QString *error){
                 auto request=find(root,"participations",observed["id"].toString());
-                if(request.isEmpty())return false;
+                if(request.isEmpty() || request.contains("receipt"))return false;
                 auto replies=request["replies"].toArray();
                 int index=-1;
                 for(int i=0;i<replies.size();++i)if(replies[i].toObject()["message"]==message["message"])index=i;
@@ -581,60 +594,12 @@ void TeamRuntime::reconcileHumanParticipation() {
                         } else if(request["kind"].toInt()>=4) {
                             // 通用询问只归档明确意见，不复用审批或返工动作，不改变其他任务状态。
                             request["state"]=decision==0?0:3;
-                        } else if(request["kind"]==3 && decision!=0) {
-                            // 通用图审批与回复同事务落盘，只作用于原等待令牌。
-                            auto candidate=root;
-                            if(applyWorkflowGraphAction(candidate,request["flow"].toString(),decision==1?4:5,request["task"].toString(),&failure)) {
-                                root=candidate;request["state"]=3;
-                            } else {reply["state"]=5;reply["result"]=failure;}
-                        } else if(decision==1 || (decision==2 && request["kind"]==1)) {
-                            // 回复归档与阶段放行在同一个存储事务完成，重启重放不能重复推进。
-                            // 先在副本调用既有门槛；失败不保留任何局部流程变更。
-                            auto candidate=root;
-                            if(decision==2) {
-                                auto review=find(candidate,"tasks",request["task"].toString());
-                                review["reviewFeedback"]=message["text"].toString().left(4096);
-                                review["reviewDecision"]=2;
-                                replace(candidate,"tasks",review);
-                            }
-                            const int operation=decision==2?3:request["kind"]==1?2:5;
-                            if(applyRequirementFlowAction(candidate,request["flow"].toString(),operation,&failure)) {
-                                root=candidate;request["state"]=3;
-                            } else {reply["state"]=5;reply["result"]=failure;}
-                        } else if(decision==2) {
-                            // 只退回AI从明确人工意见中识别出的原任务；空范围继续澄清。
-                            const auto targets=verdict["tasks"].toArray();
-                            if(targets.isEmpty()) {
-                                const auto suffix=QStringLiteral("\n请指出需要返工的原任务；其余已通过任务继续保留。");
-                                reply["result"]=verdict["summary"].toString().left(4096-suffix.size())+suffix;
-                                request["state"]=0;
-                            } else {
-                                auto candidate=root;
-                                auto flow=find(candidate,"requirementFlows",request["flow"].toString());
-                                QJsonArray selected;
-                                for(const auto &v:flow["jobs"].toArray()) {
-                                    auto job=v.toObject();
-                                    if(targets.contains(job["attempts"].toArray().first()))selected.append(job);
-                                }
-                                if(selected.size()!=targets.size())failure=QStringLiteral("返工范围不属于本次验收，未修改任务。");
-                                else if(addRequirementDelivery(candidate,flow,selected,&failure)) {
-                                    // 新轮次引用人工原话，保留原任务所有历史及其余已通过任务。
-                                    auto tasks=candidate["tasks"].toArray();
-                                    for(int i=0;i<tasks.size();++i) {
-                                        auto task=tasks[i].toObject();
-                                        if(!find(root,"tasks",task["id"].toString()).isEmpty() || task["plan"].toObject()["key"]!="development")continue;
-                                        const auto prompt=task["prompt"].toString()+QStringLiteral("\n整体验收人工意见（不扩大权限）：\n")+message["text"].toString().left(4096);
-                                        if(prompt.size()>8192){failure=QStringLiteral("返工意见与任务合计超过容量，未派发。");break;}
-                                        task["prompt"]=prompt;tasks[i]=task;
-                                    }
-                                    if(failure.isEmpty()) {
-                                        candidate["tasks"]=tasks;flow["state"]=1;flow["detail"]="";
-                                        replace(candidate,"requirementFlows",flow);root=candidate;request["state"]=3;
-                                    }
-                                }
-                                if(!failure.isEmpty()){reply["state"]=5;reply["result"]=failure;}
-                            }
-                        } else request["state"]=0;
+                        } else {
+                            // 模型只负责解释意见。即使回复明确同意，也必须由用户在原消息中确认。
+                            request["state"]=int(orchestration::ParticipationState::Waiting);
+                            if(request["kind"]==2 && decision==int(orchestration::ParticipationDecision::Rework))
+                                reply["targets"]=verdict["tasks"].toArray();
+                        }
                     }
                 } else if(message["state"]==5)reply["result"]=QStringLiteral("本轮处理未完成，意见已保留，流程未放行。");
                 if(index<0)replies.append(reply);else replies[index]=reply;

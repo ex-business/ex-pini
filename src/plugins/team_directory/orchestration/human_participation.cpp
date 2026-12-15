@@ -57,7 +57,15 @@ bool validParticipations(const QJsonObject &root) {
         const auto task=participationRecord(root,r);
         const bool graph=r["kind"]==3, general=r["kind"].toInt()>=4;
         const auto flow=find(root,graph?"graphRuns":"requirementFlows",r["flow"].toString());
-        if (r.size()!=((graph?16:general?15:14)+(r.contains("attention")?1:0)) || !canonicalId(r["id"]) || ids.contains(r["id"].toString()) || task.isEmpty() || (!general && flow.isEmpty()) ||
+        // 回执随原请求落盘，旧请求没有回执时不推断操作人或时间。
+        if (r.contains("receipt")) {
+            const auto receipt=r["receipt"].toObject();
+            if(general || r["state"]!=int(ParticipationState::Handled) || receipt.size()!=4 ||
+               !ipc::integer(receipt["decision"],1,2) || receipt["actor"]!="local-user" ||
+               receipt["at"]!=r["updatedAt"] || !receipt["message"].isString() ||
+               receipt["message"].toString()!=r["replies"].toArray().at(r["replies"].toArray().size()-1).toObject()["message"].toString())return false;
+        }
+        if (r.size()!=(r.contains("receipt")?1:0)+((graph?16:general?15:14)+(r.contains("attention")?1:0)) || !canonicalId(r["id"]) || ids.contains(r["id"].toString()) || task.isEmpty() || (!general && flow.isEmpty()) ||
             r["revision"] != (general?QJsonValue(1):flow[graph?"version":"revision"]) || !boundedText(r["source"],64) || !hash.match(r["source"].toString()).hasMatch() ||
             !ipc::integer(r["kind"],1,5) || !ipc::integer(r["policy"],1,2) || !ipc::integer(r["state"],0,5) ||
             !boundedText(r["title"],120) || !boundedText(r["question"],4096) || !boundedText(r["session"],128,true) ||
@@ -98,7 +106,16 @@ bool validParticipations(const QJsonObject &root) {
         QSet<QString> messages;
         for(const auto &entry:r["replies"].toArray()) {
             const auto reply=entry.toObject();
-            if(reply.size()!=7 || !canonicalId(reply["message"]) || messages.contains(reply["message"].toString()) ||
+            if(reply.contains("targets")) {
+                if(r["kind"]!=int(ParticipationKind::Acceptance) || reply["decision"]!=int(ParticipationDecision::Rework) ||
+                   !reply["targets"].isArray() || reply["targets"].toArray().size()>12)return false;
+                QSet<QString> targets;
+                for(const auto &target:reply["targets"].toArray()){
+                    if(!canonicalId(target) || targets.contains(target.toString()))return false;
+                    targets.insert(target.toString());
+                }
+            }
+            if(reply.size()!=7+(reply.contains("targets")?1:0) || !canonicalId(reply["message"]) || messages.contains(reply["message"].toString()) ||
                 !boundedText(reply["text"],8192) || !ipc::integer(reply["state"],0,5) ||
                 !ipc::integer(reply["decision"],0,2) || !boundedText(reply["result"],4096,true) ||
                 !boundedText(reply["run"],128,true) || (!reply["run"].toString().isEmpty() && !canonicalId(reply["run"])) ||

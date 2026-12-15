@@ -37,6 +37,7 @@ list(APPEND EX_BUILTIN_PLUGIN_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/trigger_ingress.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/trigger_ingress.h"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/runtime_participation.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/orchestration/runtime_participation_decision.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/runtime_graph_participation.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/runtime_requirement_acceptance.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/project_requirement.h"

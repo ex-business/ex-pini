@@ -57,6 +57,8 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE bool prepareParticipationChoice(const QString &session, const QString &request, int option);
     Q_INVOKABLE QVariantMap humanParticipation(const QString &task);
     Q_INVOKABLE QVariantMap openHumanParticipation(const QString &task);
+    Q_INVOKABLE bool confirmParticipation(const QString &session, const QString &request, const QString &source,
+                                           int revision, const QString &message, int decision);
     Q_INVOKABLE QVariantMap participationContext(const QString &session);
     Q_INVOKABLE QVariantMap participationTag(const QString &session) const;
     Q_INVOKABLE bool clearParticipationTag(const QString &session);
@@ -170,6 +172,7 @@ class TeamRuntime final : public QObject {
     QJsonObject flowTelemetry(const QJsonObject &flow) const;
     void pumpRequirementFlows();
     bool queuePlan(QJsonObject &root,const QString &workflow,QString *error);
+    static bool currentRequest(const QJsonObject &root, const QJsonObject &request);
     void syncHumanParticipation();
     QString participationSession(const QJsonObject &request, const QJsonObject &binding, QString *error);
     void syncGraphParticipation();

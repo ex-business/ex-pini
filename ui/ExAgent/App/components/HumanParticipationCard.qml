@@ -90,7 +90,103 @@ Pane {
         // 成功答复已在原聊天正文中展示，员工列表和异常提示仍保留处理结果。
         Label { Layout.fillWidth: true; visible: root.showResult; text: root.latestReply.result || ""; color: Design.Theme.text; font.pixelSize: 13; wrapMode: Text.Wrap; textFormat: Text.PlainText }
         Design.DialogAction {visible:!root.compactTiming && root.canSchedule;quiet:true;text:Design.UiText.get("等待与提醒");onClicked:timing.open()}
-        Design.DialogAction { visible: root.actionable; text: Design.UiText.get("在会话中参与"); onClicked: root.participateRequested() }
+        Label {
+            Layout.fillWidth: true
+            visible: !!root.sessionId && !root.general && !!text
+            text: [root.request.subject,root.request.basis].filter(Boolean).join(" · ")
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            font.pixelSize: 13
+            color: Design.Theme.text
+        }
+        // 保留原输入框与草稿，只有第二次显式确认能提交冻结的审批对象。
+        ColumnLayout {
+            id: decisionBar
+            visible: !!root.sessionId && !root.general && (!!receipt || [0,5].includes(root.request.state))
+            Layout.fillWidth: true
+            spacing: 6
+            property var pending: null
+            property string failure: ""
+            readonly property var receipt: root.request.receipt
+            readonly property bool graph: root.request.kind === 3
+            readonly property var targets: root.latestReply.targets || []
+            readonly property bool rework: !graph && root.latestReply.state === 3 && root.latestReply.decision === 2
+            readonly property string scope: targets.map(id => {
+                const item = (root.request.deliveries || []).find(d => d.id === id)
+                return (item?.title || "") + " #" + id.slice(0,8)
+            }).join("、")
+            readonly property string key: [root.sessionId,root.request.id,root.request.revision,root.request.source,
+                root.request.state,root.latestReply.message].join("/")
+            onKeyChanged: { pending = null; failure = "" }
+            function choose(value) {
+                failure = ""
+                pending = { key, value, session: root.sessionId, id: root.request.id, source: root.request.source,
+                            revision: root.request.revision, message: root.latestReply.message || "" }
+            }
+            function submit() {
+                const p = pending
+                pending = null
+                if (!p || p.key !== key) return
+                if (!root.runtime.confirmParticipation(p.session,p.id,p.source,p.revision,p.message,p.value))
+                    failure = Design.UiText.error(root.runtime.error || "审批事项已变化或不可处理，请重新核对。")
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                textFormat: Text.PlainText
+                color: decisionBar.failure ? Design.Theme.danger : Design.Theme.text
+                font.pixelSize: 13
+                text: {
+                    const d = decisionBar
+                    if (d.receipt) return [Design.UiText.get(d.receipt.decision === 1 ? "已批准" : d.graph ? "已拒绝并停止" : "已退回修改"),
+                        Design.UiText.get("本机用户"), Qt.formatDateTime(new Date(d.receipt.at),"yyyy-MM-dd hh:mm:ss"),
+                        d.receipt.decision === 2 ? d.scope : ""].filter(Boolean).join(" · ")
+                    if (d.failure) return d.failure
+                    if (d.pending?.value === 1) return Design.UiText.get(d.graph ? "批准后继续此节点。" :
+                        root.request.kind === 1 ? "通过后生成任务，实施仍需确认。" : "批准后完成需求验收，不会发布。")
+                    if (d.pending?.value === 2) return d.graph ? Design.UiText.get("拒绝将停止整个流程及其他分支。") :
+                        [Design.UiText.get("退回修改"), d.scope || root.request.title, root.latestReply.text].join(" · ")
+                    if (d.rework && root.request.kind === 2 && !d.targets.length)
+                        return Design.UiText.get("请指出需要返工的原任务；其余已通过任务继续保留。")
+                    return Design.UiText.get("回复仅提供意见，批准或退回需单独确认。")
+                }
+            }
+            Flow {
+                Layout.fillWidth: true
+                visible: !decisionBar.receipt
+                enabled: !!root.runtime && root.runtime.writable
+                spacing: 8
+                Design.DialogAction {
+                    visible: !decisionBar.pending && root.actionable
+                    text: Design.UiText.get("提出修改")
+                    onClicked: root.participateRequested()
+                }
+                Design.DialogAction {
+                    visible: !decisionBar.pending && (decisionBar.graph || (decisionBar.rework &&
+                        (root.request.kind === 1 || decisionBar.targets.length > 0)))
+                    text: Design.UiText.get(decisionBar.graph ? "拒绝并停止" : "退回修改")
+                    onClicked: decisionBar.choose(2)
+                }
+                Design.DialogAction {
+                    visible: !decisionBar.pending
+                    primary: true
+                    text: Design.UiText.get(decisionBar.graph ? "批准继续" : root.request.kind === 1 ? "通过评审" : "批准交付")
+                    onClicked: decisionBar.choose(1)
+                }
+                Design.DialogAction {
+                    visible: !!decisionBar.pending
+                    text: Design.UiText.get("取消")
+                    onClicked: decisionBar.pending = null
+                }
+                Design.DialogAction {
+                    visible: !!decisionBar.pending
+                    primary: true
+                    text: Design.UiText.get(decisionBar.pending?.value === 1 ? "确认批准" : decisionBar.graph ? "确认停止" : "确认退回")
+                    onClicked: decisionBar.submit()
+                }
+            }
+        }
+        Design.DialogAction { visible: root.actionable && (root.general || !root.sessionId); text: Design.UiText.get("在会话中参与"); onClicked: root.participateRequested() }
     }
     Design.ParticipationTimingDialog {id:timing;runtime:root.runtime;request:root.request}
 }
