@@ -8,6 +8,15 @@ ComboBox {
     // 翻译只影响显示文本，保持模型索引和未保存的选择。
     property bool translateOptions: false
     Accessible.name: translateOptions ? Design.UiText.get(displayText) : displayText
+    // macOS 自绘下拉框需要显式提供按下动作，只展开选项，不直接改值。
+    Accessible.onPressAction: {
+        if (!select.enabled || !select.visible || !select.count) return
+        if (select.popup.visible) select.popup.close()
+        else {
+            select.forceActiveFocus(Qt.OtherFocusReason)
+            select.popup.open()
+        }
+    }
     // 自绘下拉项不跟随系统失焦配色，保持四套主题中的选中态可辨认。
     readonly property color selectionSurface: Qt.tint(palette.active.window, Qt.rgba(palette.active.highlight.r, palette.active.highlight.g, palette.active.highlight.b, 0.14))
     readonly property color selectionText: Design.Theme.readableForeground(selectionSurface, palette.active.highlight, palette.active.windowText)
@@ -62,10 +71,17 @@ ComboBox {
     }
     delegate: ItemDelegate {
         id: option
+        // 复用标准点击路径，让 ComboBox 统一处理选中、关闭及 activated 信号。
+        Accessible.role: Accessible.Button
+        Accessible.name: option.text
+        Accessible.selectable: true
+        Accessible.selected: select.currentIndex === option.index
+        Accessible.onPressAction: if (select.popup.visible && option.enabled && option.visible) option.click()
         required property int index
         width: select.width - 8; height: Math.max(30, Design.Theme.controlHeight - 4)
         text: select.translateOptions ? Design.UiText.get(select.textAt(index)) : select.textAt(index); highlighted: select.highlightedIndex === index
         contentItem: Text {
+            Accessible.ignored: true
             text: option.text; textFormat: Text.PlainText; font: select.font
             color: option.highlighted ? select.selectionText : select.palette.active.text; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter
         }
