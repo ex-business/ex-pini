@@ -70,11 +70,9 @@ ColumnLayout {
         contentItem: Label {
             id: original
             text: {
-                // 目标只展示开头一句，原始范围与限制可点开需求文档核对。
+                // 展示连续的目标摘要，换行和省略由真实可用宽度决定；点击仍读取原文。
                 const goalText = feed.delivery.goal.trim()
-                const end = goalText.search(/[。！？\n]|[.!?]\s/)
-                const limit = end >= 0 ? Math.min(180,end+1) : 180
-                return goalText.slice(0,limit).trim() + (goalText.length > limit ? "…" : "")
+                return goalText.length > 512 ? goalText.slice(0,512) + "…" : goalText
             }
             maximumLineCount: 3; wrapMode: Text.Wrap; elide: Text.ElideRight
             textFormat: Text.PlainText; color: Design.Theme.text

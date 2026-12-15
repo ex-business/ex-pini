@@ -9,10 +9,16 @@ GridLayout {
     id: root
     property bool inlineHeader: false
     // 工具栏按实际按钮宽度换行，长标题、历史版本和翻译不能挤掉关闭入口。
-    readonly property real toolsWidth: selector.visible ? selector.width + 8 : 0
+    // 单一版本只显示版本号，多版本才占用下拉框空间。预留标题与实际图标宽度。
+    // 当前版本失效时保留选择器，允许显式切回仍有权限的版本。
+    readonly property bool singleVersion: !inlineHeader && versions.length === 1 && versionIndex === 0
+    readonly property bool selectable: versions.length > 1 || (versions.length === 1 && versionIndex !== 0)
+    readonly property real toolsWidth: selectable ? selector.width + 8 : 0
+    readonly property real headerWidth: 88 + (singleVersion ? revision.implicitWidth + 4 : 0)
+        + (copyButton.implicitWidth + 4) * (1 + Number(hasOptions) + Number(closable))
     readonly property real needed: toolsWidth + contentsButton.implicitWidth + notesButton.implicitWidth + 8
         + (historical ? latestButton.implicitWidth + 8 : 0) + (canResize ? resizeButton.implicitWidth + 8 : 0)
-    columns: width >= needed + 120 + (hasOptions ? 32 : 0) + (closable ? 32 : 0) ? 2 : 1
+    columns: width >= needed + headerWidth + columnSpacing ? 2 : 1
     required property string title
     required property var versions
     required property int versionIndex
@@ -48,7 +54,16 @@ GridLayout {
             font.pixelSize: 14; font.weight: Font.Medium
             textFormat: Text.PlainText; elide: Text.ElideRight
         }
+        Label {
+            id: revision
+            visible: root.singleVersion
+            text: root.singleVersion ? "v" + root.versions[0].revision : ""
+            Accessible.name: root.versionLabel + " " + text
+            font.pixelSize: 12
+            color: Design.Theme.secondary
+        }
         Design.IconButton {
+            id: copyButton
             iconName: "copy"; tooltip: Design.UiText.get("复制文档")
             enabled: root.copyEnabled
             onClicked: root.copyRequested()
@@ -69,7 +84,7 @@ GridLayout {
         spacing: 8
         Design.DialogSelect {
             id: selector
-            visible: root.versions.length > (root.inlineHeader ? 1 : 0)
+            visible: root.selectable
             width: 72
             model: root.versions.map(v => "v" + v.revision)
             currentIndex: root.versionIndex
@@ -96,10 +111,11 @@ GridLayout {
             onClicked: root.notesRequested()
         }
         Design.DialogAction { id: latestButton; visible: root.historical; text: Design.UiText.get("返回最新版"); onClicked: root.latestRequested() }
-        Design.DialogAction {
+        Design.IconButton {
             id: resizeButton
             visible: root.canResize
-            text: Design.UiText.get(root.expanded ? "收起阅读" : "展开阅读")
+            iconName: root.expanded ? "collapse" : "expand"
+            tooltip: Design.UiText.get(root.expanded ? "收起阅读" : "展开阅读")
             onClicked: root.resizeRequested()
         }
     }
