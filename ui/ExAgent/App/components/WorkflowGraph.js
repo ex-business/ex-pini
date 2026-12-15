@@ -67,6 +67,36 @@ function headline(goal) {
     return String(goal || "").trim().split(/[\r\n]/,1)[0].slice(0,160)
 }
 
+// 历史裁定仅从宿主读取，运行完成和普通放行均不能替代验收。
+var Accepted = 1, Deferred = 2
+function runLabel(run) {
+    if (run.state === 4) {
+        if (run.deliveryOutcome === Accepted) return "已验收"
+        if (run.deliveryOutcome === Deferred) return "暂缓交付"
+        return "运行已结束"
+    }
+    return ({1:"执行中",2:"已暂停",5:"失败",6:"已取消",7:"待核对"})[run.state] || ""
+}
+function outcomeColor(run, theme) {
+    if (run.deliveryOutcome === Deferred) return theme.warning
+    if (run.deliveryOutcome === Accepted) return theme.dark ? "#65c8aa" : "#12765e"
+    return theme.secondary
+}
+function runDetail(run,translate) {
+    if (run.state !== 4 || !run.deliveryOutcome) return ""
+    return [translate("运行已结束"),run.deliveryDecision === 3 ? translate("验证证据不足") :
+        run.deliveryDecision === 2 ? translate("需要返工") : ""].filter(Boolean).join(" · ")
+}
+// 先保留需要处理的运行，再按冻结版本展示已验收批次。其他历史保持原有时间顺序。
+function runPriority(run) {
+    if ([1,2,7].includes(run.state)) return 0
+    return run.deliveryOutcome === Accepted ? 1 : 2
+}
+function compareRuns(a,b) {
+    return runPriority(a)-runPriority(b) || (runPriority(a) === 1 ? b.version-a.version : 0)
+        || String(b.updatedAt).localeCompare(String(a.updatedAt))
+}
+
 // 项目概览与运行详情使用相同的令牌、人工等待和中断状态。
 function progressRecords(record, employees, translate) {
         return (record.graph?.nodes || []).map(n => {
@@ -84,7 +114,7 @@ function progressRecords(record, employees, translate) {
                 running: running,
                 attention: waiting,
                 failed: record.state === 5 && !!tokens.length,
-                status: record.state === 5 && tokens.length ? "失败" : record.state === 7 && tokens.length ? "待核对" : record.state === 6 && tokens.length ? (running ? "正在停止" : "已取消") : waiting ? "待审批" : running ? "执行中" : joining ? "等待汇合" : tokens.length ? "等待" : events.length ? "已完成" : record.state === 4 ? "未经过" : "等待"
+                status: record.deliveryGate === n.id ? "已确认" : record.state === 5 && tokens.length ? "失败" : record.state === 7 && tokens.length ? "待核对" : record.state === 6 && tokens.length ? (running ? "正在停止" : "已取消") : waiting ? "待审批" : running ? "执行中" : joining ? "等待汇合" : tokens.length ? "等待" : events.length ? "已完成" : record.state === 4 ? "未经过" : "等待"
             };
         });
     }

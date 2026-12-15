@@ -26,7 +26,7 @@ ColumnLayout {
     }
     function refresh() {
         if (!visible || !project || !runtime) return
-        const next = runtime.workflowGraphRuns(project).sort((a,b) => String(b.updatedAt).localeCompare(String(a.updatedAt)))
+        const next = runtime.workflowGraphRuns(project).sort(Graph.compareRuns)
         if (JSON.stringify(next) !== JSON.stringify(runs)) runs = next
         if (!next.length) { record = ({}); return }
         const members = runtime.employeeOverview(project,"")
@@ -58,7 +58,7 @@ ColumnLayout {
         visible: panel.showing && panel.runs.length > 1
         Layout.fillWidth: true
         Accessible.name: Design.UiText.get("选择运行批次")
-        model: panel.runs.map(r => Graph.headline(r.goal) + " · v" + r.version + " · " + Qt.formatDateTime(new Date(r.createdAt),"yyyy-MM-dd hh:mm:ss"))
+        model: panel.runs.map(r => "v" + r.version + " · " + Design.UiText.get(Graph.runLabel(r)) + " · " + Graph.headline(r.goal) + " · " + Qt.formatDateTime(new Date(r.createdAt),"yyyy-MM-dd hh:mm:ss"))
         currentIndex: panel.runs.findIndex(r => r.id === panel.record.id)
         onActivated: i => { if (panel.runs[i]) panel.selectRun(panel.runs[i].id) }
     }
@@ -67,8 +67,10 @@ ColumnLayout {
         Layout.fillWidth: true; Layout.minimumWidth: 0
         implicitHeight: 80
         title: Graph.headline(panel.record.goal) || panel.record.graph?.name || Design.UiText.get("流程运行")
-        detail: "v" + (panel.record.version || "") + "   ·   " + (panel.record.updatedAt ? Qt.formatDateTime(new Date(panel.record.updatedAt),"yyyy-MM-dd hh:mm") : "")
-        badge: Design.UiText.get(({1:"执行中",2:"已暂停",4:"已完成",5:"失败",6:"已取消",7:"待核对"})[panel.record.state] || "")
+        detail: [Design.UiText.format("流程 v%1",[panel.record.version || ""]),Graph.runDetail(panel.record,Design.UiText.get),
+            panel.record.updatedAt ? Qt.formatDateTime(new Date(panel.record.updatedAt),"yyyy-MM-dd hh:mm") : ""].filter(Boolean).join(" · ")
+        badge: Design.UiText.get(Graph.runLabel(panel.record))
+        badgeColor: Graph.outcomeColor(panel.record,Design.Theme)
         iconName: "branch"
         onClicked: panel.executionRequested(panel.record.id,"")
     }

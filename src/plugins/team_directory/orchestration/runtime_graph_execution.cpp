@@ -117,7 +117,11 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
     tokens[i] = t;
   }
   run["tokens"] = tokens;
-  return run.toVariantMap();
+  QHash<QString,QVariantMap> outcomes;
+  delivery::origins(m_data,run["project"].toString(),&outcomes,run);
+  auto details = run.toVariantMap();
+  details.insert(outcomes.value(id));
+  return details;
 }
 QVariantList TeamRuntime::workflowGraphRuns(const QString &project) const {
   // 列表只传摘要；只有选中的批次读取图、令牌与历史，避免所有图随每次流式更新重新进入
@@ -125,7 +129,8 @@ QVariantList TeamRuntime::workflowGraphRuns(const QString &project) const {
   QVariantList rows;
   if (!m_host.chat.projects()->catalog.find(project))
     return rows;
-  const auto lineage = delivery::origins(m_data,project);
+  QHash<QString,QVariantMap> outcomes;
+  const auto lineage = delivery::origins(m_data,project,&outcomes);
   for (const auto &v : m_data["graphRuns"].toArray()) {
     const auto r = v.toObject();
     if (r["project"] != project)
@@ -135,6 +140,7 @@ QVariantList TeamRuntime::workflowGraphRuns(const QString &project) const {
                             "detail", "createdAt", "updatedAt"})
       summary[key] = r[key].toVariant();
     summary.insert(lineage.value(r["id"].toString()));
+    summary.insert(outcomes.value(r["id"].toString()));
     rows.prepend(summary);
   }
   return rows;

@@ -24,11 +24,15 @@ QVariantMap TeamRuntime::conversationDelivery(const QString &project,
         return {};
 
     const auto runs = workflowGraphRuns(project);
+    QVariantMap outcome;
     QStringList dispatched;
     for (const auto &value : runs) {
         const auto record = value.toMap();
-        if (record.value("id").toString() == id)
+        if (record.value("id").toString() == id) {
             dispatched = record.value("dispatchedTasks").toStringList();
+            for (auto it = record.cbegin(); it != record.cend(); ++it)
+                if (it.key().startsWith("delivery")) outcome.insert(it.key(),it.value());
+        }
     }
     const QSet<QString> allowed(dispatched.cbegin(),dispatched.cend());
     auto summary = batchTelemetry({id}, {}, project, &allowed);
@@ -91,12 +95,14 @@ QVariantMap TeamRuntime::conversationDelivery(const QString &project,
         const auto child = item.toMap();
         if (child.value("rootRun").toString() != id) continue;
         QVariantMap link;
-        for (auto key : {"id","sourceRun","sourceTask","sourceTitle","state"}) link[key] = child.value(key);
+        for (auto key : {"id","sourceRun","sourceTask","sourceTitle","state","deliveryOutcome"}) link[key] = child.value(key);
         link["approvalCount"] = waiting.value(child.value("id").toString());
         followups.append(link);
     }
     summary["supplements"] = QJsonArray::fromVariantList(followups);
     summary["tasks"] = rows;
-    return summary.toVariantMap();
+    auto result = summary.toVariantMap();
+    result.insert(outcome);
+    return result;
 }
 }

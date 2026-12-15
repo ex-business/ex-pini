@@ -73,7 +73,7 @@ Design.ConversationReadingArea {
             const run=graphs.get(task.workflow);seen.add(task.id);
             const person=people.get(task.executionSnapshot?.member)
             const batch = Graph.batchLabel(run.id,run.requirementVersion,Design.UiText.format)
-            const sourceLabel = run.sourceRun ? batch+" · "+Design.UiText.format("补证自 %1 · 批次 #%2",[run.sourceTitle,run.sourceRun.slice(0,8)]) : batch
+            const sourceLabel = (run.deliveryOutcome ? Design.UiText.get(Graph.runLabel(run))+" · " : "") + (run.sourceRun ? batch+" · "+Design.UiText.format("补证自 %1 · 批次 #%2",[run.sourceTitle,run.sourceRun.slice(0,8)]) : batch)
             const section = run.requirementId ? "req:"+run.requirementId : run.sourceIssue ? "missing" : "standalone"
             const archive = archived.get(task.id)
             next.push({id:task.id,release:archive?.release,phase:archive?.phase,title:person?.position && task.title?.endsWith("（"+person.position+"）") ? task.title.slice(0,-person.position.length-2) : task.title,
@@ -104,7 +104,11 @@ Design.ConversationReadingArea {
             const batches = sections.get(key)
             if (!batches) continue
             let first = true
-            batches.forEach(group => {
+            // 仅在同一分组内优先展示已验收批次，保留原任务与补证归属。
+            const ordered = [...batches.values()]
+            if (key === "standalone" || key.startsWith("req:"))
+                ordered.sort((a,b) => Graph.compareRuns(graphs.get(a[0].workflow),graphs.get(b[0].workflow)))
+            ordered.forEach(group => {
                 if (first && key === "standalone") group[0].heading = Design.UiText.get("独立运行 · 未关联需求")
                 if (first && key === "missing") group[0].heading = Design.UiText.get("需求记录不可用")
                 first = false

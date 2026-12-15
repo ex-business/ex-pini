@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
+import "WorkflowGraph.js" as Graph
 import QtQuick.Layouts
 import ExAgent.App as Design
 
@@ -271,7 +272,7 @@ ColumnLayout {
             quiet: true
             text: Design.UiText.format("查看补证 · %1 · 批次 #%2 · %3",[
                 modelData.sourceTitle.slice(0,24), modelData.id.slice(0,8),
-                Design.UiText.get(modelData.approvalCount > 0 ? "待审批" : ({1:"执行中",2:"已暂停",4:"已完成",5:"失败",6:"已取消",7:"待核对"})[modelData.state] || "待核对")])
+                Design.UiText.get(modelData.approvalCount > 0 ? "待审批" : Graph.runLabel(modelData))])
             onClicked: feed.delivery.flowRequested(modelData.id)
         }
     }

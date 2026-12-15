@@ -86,16 +86,6 @@ ColumnLayout {
         failure = runtime.workflowGraphAction(selectedRun, operation, token || "") ? "" : runtime.error;
         refresh();
     }
-    function stateLabel(state) {
-        return Design.UiText.get(({
-                1: "执行中",
-                2: "已暂停",
-                4: "已完成",
-                5: "失败",
-                6: "已取消",
-                7: "待核对"
-            })[state] || "尚未启动");
-    }
     function inspect(id) {
         selectedRun = id;
         showRunMessages = true;
@@ -175,7 +165,7 @@ ColumnLayout {
         Design.DialogSelect {
             Layout.fillWidth: true
             enabled: !root.fixedRun
-            model: root.runs.map(r => "v" + r.version + " · " + r.goal.replace(/\s+/g, " ").slice(0, 50) + " · " + root.stateLabel(r.state))
+            model: root.runs.map(r => "v" + r.version + " · " + r.goal.replace(/\s+/g, " ").slice(0, 50) + " · " + Design.UiText.get(Graph.runLabel(r)))
             currentIndex: root.runs.findIndex(r => r.id === root.selectedRun)
             Accessible.name: Design.UiText.get("流程运行历史")
             onActivated: i => root.inspect(root.runs[i].id)
@@ -200,7 +190,9 @@ ColumnLayout {
         visible: !!root.failure || !!root.record.detail
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        text: root.failure || root.record.detail || ""
+        text: root.failure || (root.record.state === 4 ?
+            [Graph.runDetail(root.record,Design.UiText.get),Design.UiText.get(Graph.runLabel(root.record))].filter(Boolean).join(" · ") :
+            root.record.detail || "")
         color: root.failure || root.record.state === 5 ? Design.Theme.danger : Design.Theme.secondary
     }
     Repeater {

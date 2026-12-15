@@ -24,8 +24,7 @@ ColumnLayout {
     signal goalRequested()
     readonly property int reportCount: rows.filter(t => t.report === 1).length
     readonly property string phase: Design.UiText.get(gates.length ? "待审批" :
-        batch.state === 4 && batch.approvedCount > 0 ? "人工审批已通过" :
-        ({1:"执行中",2:"已暂停",4:"已完成",5:"失败",6:"已取消",7:"待核对"})[batch.state] || "")
+        Graph.runLabel(batch))
     readonly property string summary: gates.length ? gates[0].name :
         batch.state === 4 ? Design.UiText.format("团队已完成 %1 项任务，整理了 %2 份成果。",[rows.length,reportCount]) :
         focusTask ? [name(focusTask),focusTask.title,status(focusTask)].filter(Boolean).join(" · ") :

@@ -1,4 +1,5 @@
 #pragma once
+#include "delivery_outcome.h"
 #include "../runtime_helpers.h"
 #include "../project_routes.h"
 #include "project_requirement.h"
@@ -6,18 +7,36 @@
 
 namespace exagent::teams::delivery {
 // 批次按创建顺序追加，只接受指向更早批次的边。异常来源不回退到当前修订或独立运行。
-inline QHash<QString, QVariantMap> origins(const QJsonObject &root, const QString &project) {
+inline QHash<QString, QVariantMap> origins(const QJsonObject &root, const QString &project,
+        QHash<QString,QVariantMap> *outcomes = nullptr, const QJsonObject &target = {}) {
+    // 详情仅回溯目标的补证链。列表和派发校验沿用原有全项目索引。
+    QSet<QString> chain;
+    if (!target.isEmpty()) {
+        chain.insert(target["id"].toString());
+        auto parent = target["evidenceSource"].toObject()["run"].toString();
+        if (!parent.isEmpty()) {
+            const auto history = root["graphRuns"].toArray();
+            for (qsizetype i = history.size(); i > 0 && !parent.isEmpty(); --i) {
+                const auto item = history.at(i-1).toObject();
+                if (item["project"] != project || item["id"] != parent) continue;
+                chain.insert(parent);
+                parent = item["evidenceSource"].toObject()["run"].toString();
+            }
+        }
+    }
     QHash<QString,QJsonObject> tasks, runs;
     QHash<QString,QVariantMap> result;
     for (const auto &v : root["tasks"].toArray()) {
         const auto task = v.toObject();
-        if (task["project"] == project) tasks.insert(task["id"].toString(), task);
+        if (task["project"] == project && (chain.isEmpty() || chain.contains(task["workflow"].toString())))
+            tasks.insert(task["id"].toString(), task);
     }
     const QVariantMap missing{{"sourceIssue",QStringLiteral("需求记录不可用")}};
     for (const auto &v : root["graphRuns"].toArray()) {
         const auto run = v.toObject();
         if (run["project"] != project) continue;
         const auto id = run["id"].toString();
+        if (!chain.isEmpty() && !chain.contains(id)) continue;
         const auto graph = run["graph"].toObject();
         // 普通任务也可能从依赖继承 workflow，只有员工节点派发事件和任职快照均吻合才认领。
         QSet<QString> nodes;
@@ -80,6 +99,8 @@ inline QHash<QString, QVariantMap> origins(const QJsonObject &root, const QStrin
             } else info = missing;
         }
         info["dispatchedTasks"] = dispatched;
+        if (outcomes && (target.isEmpty() || target["id"] == id))
+            outcomes->insert(id,outcome(run,tasks,info));
         runs.insert(id,run);
         result.insert(id,info);
     }

@@ -9,6 +9,7 @@ AbstractButton {
     property string title
     property string detail
     property string iconName: "folder"
+    property color badgeColor: Design.Theme.secondary
     property string badge
     hoverEnabled: true
     implicitHeight: 66
@@ -22,7 +23,7 @@ AbstractButton {
             Text { textFormat: Text.PlainText; text: root.title; Layout.fillWidth: true; elide: Text.ElideRight; color: Design.Theme.text; font.pixelSize: 13; font.weight: Font.Medium }
             Text { textFormat: Text.PlainText; visible: !!root.detail; text: root.detail; Layout.fillWidth: true; elide: Text.ElideMiddle; color: Design.Theme.secondary; font.pixelSize: 12 }
         }
-        Text { textFormat: Text.PlainText; visible: !!root.badge; text: root.badge; color: Design.Theme.secondary; font.pixelSize: 12 }
+        Text { textFormat: Text.PlainText; visible: !!root.badge; text: root.badge; color: root.badgeColor; font.pixelSize: 12 }
         Design.Icon { name: "right"; color: Design.Theme.secondary; implicitWidth: 14; implicitHeight: 14 }
     }
 }

@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.Chat
+import "WorkflowGraph.js" as Graph
 import ExAgent.App as Design
 
 // 模板来自项目实际发布版本，运行历史读取摘要；本页不隐式创建项目、改写草稿或启动模型。
@@ -229,16 +230,10 @@ Control {
                         Layout.fillWidth: true
                         implicitHeight: 72
                         title: root.section === 0 ? (modelData.graph.name || root.projects.find(p => p.project === root.projectId)?.title || Design.UiText.get("项目流程")) + " · v" + modelData.revision : String(modelData.goal || "").split(/\r?\n/,1)[0]
-                        detail: root.section === 0 ? Design.UiText.format("%1 个节点 · 发布于 %2", [(modelData.graph.nodes || []).length, Qt.formatDateTime(new Date(modelData.createdAt), "yyyy-MM-dd hh:mm")]) : "v" + modelData.version + " · " + Qt.formatDateTime(new Date(modelData.updatedAt), "yyyy-MM-dd hh:mm")
+                        detail: root.section === 0 ? Design.UiText.format("%1 个节点 · 发布于 %2", [(modelData.graph.nodes || []).length, Qt.formatDateTime(new Date(modelData.createdAt), "yyyy-MM-dd hh:mm")]) : [Design.UiText.format("流程 v%1",[modelData.version]),Graph.runDetail(modelData,Design.UiText.get)].filter(Boolean).join(" · ") + " · " + Qt.formatDateTime(new Date(modelData.updatedAt), "yyyy-MM-dd hh:mm")
                         iconName: root.section === 0 ? "branch" : "history"
-                        badge: root.section === 0 ? Design.UiText.get("查看设计") : Design.UiText.get(({
-                                1: "执行中",
-                                2: "已暂停",
-                                4: "已完成",
-                                5: "失败",
-                                6: "已取消",
-                                7: "待核对"
-                            })[modelData.state] || "")
+                        badge: root.section === 0 ? Design.UiText.get("查看设计") : Design.UiText.get(Graph.runLabel(modelData))
+                        badgeColor: root.section === 0 ? Design.Theme.secondary : Graph.outcomeColor(modelData,Design.Theme)
                         onClicked: root.section === 0 ? root.designRequested(root.projectId, modelData.revision) : root.runRequested(root.projectId, modelData.id)
                     }
                 }
