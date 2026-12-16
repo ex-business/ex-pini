@@ -122,6 +122,8 @@ ColumnLayout {
     property string readonlyDescription: Design.UiText.get("员工沟通使用只读权限；配置意见为提案，任务执行与配置变更需另行确认。")
     property string composerHint: ""
     property Component introduction: null
+    property Component conversationDetail: null
+    signal detailSubmitted()
     property Component reportFeed: null
     property string emptyConversationTitle: ""
     property string emptyConversationDescription: ""
@@ -372,7 +374,7 @@ ColumnLayout {
             ? Design.UiText.get("在团队中绑定此项目，并检查员工的项目权限、工作区和账号。") : root.unavailableDescription
     }
     ColumnLayout {
-        visible:!!root.sessionId && root.controller.currentSessionId===root.sessionId && root.controller.messages.totalCount===0 && !!root.emptyConversationTitle
+        visible:!root.conversationDetail && !!root.sessionId && root.controller.currentSessionId===root.sessionId && root.controller.messages.totalCount===0 && !!root.emptyConversationTitle
         Layout.fillWidth:true;spacing:12
         Layout.maximumWidth: root.conversationStarters.length ? 760 : Infinity
         Layout.alignment: Qt.AlignHCenter
@@ -409,8 +411,15 @@ ColumnLayout {
             if (root.appendDraftReference(start.draft)) start.save(key, "")
         }
     }
+    // 只替换阅读区，切换配置不重建会话、输入框或覆盖未发送内容。
+    Loader {
+        Layout.fillWidth:true; Layout.fillHeight:true; Layout.minimumHeight:0
+        active: !!root.conversationDetail && !!root.sessionId && !root.choosing
+        visible: active
+        sourceComponent: root.conversationDetail
+    }
     Design.MessageReadingArea {
-        visible: !!root.sessionId && !root.choosing
+        visible: !root.conversationDetail && !!root.sessionId && !root.choosing
         Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:0
         links: transcript.documentLinks
         inputReady: root.inputReady
@@ -465,7 +474,11 @@ ColumnLayout {
         controller: root.controller
         // 本地回显不经过 Agent 输入策略，员工会话不能降级为本地模拟回复。
         enabled:root.inputReady && (root.controller.agent.account!==0 || root.controller.agent.nativeAvailable)
-        onSubmitted: transcript.revealLatest()
+        onSubmitted: {
+            // 在策略页追问时回到原消息流，继续展示用户消息和模型回复。
+            if (root.conversationDetail) root.detailSubmitted()
+            transcript.revealLatest()
+        }
         onApprovalRequested:root.approvalRequested()
     }
 }

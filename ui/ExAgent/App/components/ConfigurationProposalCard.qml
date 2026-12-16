@@ -31,7 +31,7 @@ Pane {
         if (preview.kind === 6) return Trigger.summary(allRows)
         if (preview.kind !== 2) return allRows
         // 首次设计优先展示每个节点的名称、类型及实际分配，完整差异保留所有属性和连接。
-        if (initialFlow) return allRows.filter(row => row.field === "流程名称" ||
+        if (initialFlow) return allRows.filter(row => ["流程名称","提醒时间（秒）","升级时间（秒）"].includes(row.field) ||
             row.field.endsWith(" · kind") || (row.field.endsWith(" · employee") && row.after && row.after !== "—"))
         const rows = allRows.filter(row => !["x", "y"].includes(row.field.split(" · ").pop()))
         return rows.length ? rows : allRows
@@ -69,7 +69,7 @@ Pane {
     }
     function fieldTitle(value){
         if (preview.kind === 6 && value === "kind") return Design.UiText.get("触发来源")
-        const names={name:"名称",description:"需求说明",acceptance:"验收标准",responsibility:"职责",skills:"技能",adapter:"执行方式",model:"模型",state:"状态",connection:"来源连接",routeMode:"会话路由",aggregationMs:"聚合窗口（毫秒）",capacity:"并行容量",schedule:"时间规则",condition:"条件规则",flowVersion:"固定流程版本",teamId:"团队",positionId:"职位",gradeId:"职级",organizationId:"组织",kind:"节点类型",employee:"数字员工",limit:"循环上限",prompt:"任务说明",join:"汇合节点",x:"水平位置",y:"垂直位置"}
+        const names={resultOutlet:"结果出口",name:"名称",description:"需求说明",acceptance:"验收标准",responsibility:"职责",skills:"技能",adapter:"执行方式",model:"模型",state:"状态",connection:"来源连接",routeMode:"会话路由",aggregationMs:"聚合窗口（毫秒）",capacity:"并行容量",schedule:"时间规则",condition:"条件规则",flowVersion:"固定流程版本",teamId:"团队",positionId:"职位",gradeId:"职级",organizationId:"组织",kind:"节点类型",employee:"数字员工",limit:"循环上限",prompt:"任务说明",join:"汇合节点",x:"水平位置",y:"垂直位置"}
         return value.split(" · ").map(v=>Design.UiText.get(names[v] || v)).join(" · ")
     }
     onFormattedChanged:if(messageId)controller.messages.setProposalPresentation(messageId,formatted)

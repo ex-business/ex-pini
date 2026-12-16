@@ -1,9 +1,10 @@
 .pragma library
 
 // 触发器与流程节点共用字段名，枚举却不同。只转换展示值，确认仍使用原始方案。
-const fields = ["kind", "state", "connection", "routeMode", "flowVersion",
+const fields = ["kind", "state", "resultOutlet", "connection", "routeMode", "flowVersion",
                 "schedule", "condition", "aggregationMs", "capacity", "name"]
 const choices = {
+    resultOutlet: ["", "仅本地保留", "来源查询全文", "来源查询前 280 字符"],
     kind: ["", "人工发起", "消息触发", "定时触发", "系统事件", "条件触发", "员工委派"],
     state: ["草稿，尚未启用", "已启用", "已暂停"],
     routeMode: ["", "每个目标新建会话", "按同一对象续接"]

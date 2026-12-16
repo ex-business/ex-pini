@@ -59,12 +59,15 @@ bool TriggerRouter::authorize(const QJsonObject &t,QString *error) {
     return true;
 }
 bool TriggerRouter::save(const QVariantMap &record,int expected) {
-    const auto proposed=QJsonObject::fromVariantMap(record);
+    auto proposed=QJsonObject::fromVariantMap(record);
     if(!TriggerStore::validTrigger(proposed,&m_error) || !authorize(proposed,&m_error)){emit changed();return false;}
     return write([&](QJsonObject &root,QString *error){
         const auto old=find(root,"triggers",proposed["id"].toString());
         if((old.isEmpty()?0:old["revision"].toInt())!=expected || proposed["revision"].toInt()!=expected+1){*error=QStringLiteral("触发配置已变化，请重新读取后确认。");return false;}
         if(!old.isEmpty() && (old["project"]!=proposed["project"] || old["connection"]!=proposed["connection"] || old["binding"]!=proposed["binding"] || old["kind"]!=proposed["kind"])) { *error=QStringLiteral("项目、来源或任职变化请新建触发器，原路由与历史保留。");return false; }
+        // 旧客户端没有出口字段，更新其他属性不能恢复已关闭的来源读取。
+        if(old.contains("resultOutlet") && !proposed.contains("resultOutlet"))
+            proposed["resultOutlet"]=old["resultOutlet"];
         if(!old.isEmpty())return replace(root,"triggers",proposed);
         // 草稿边界属于业务协议，CLI与消息确认必须一致，不能从其他入口直接启用。
         if(proposed["state"]!=0){*error=QStringLiteral("新触发器必须先保存草稿，再单独确认启用。");return false;}
@@ -137,7 +140,15 @@ QVariantMap TriggerRouter::sourceStatus(const QString &id,const QString &externa
     const auto event=find(m_data,"events",stable(id+":"+externalId));
     if(event.isEmpty())return {{"error",QStringLiteral("来源事件尚未接收。")}};
     if(!resultReadable(event,&error))return {{"error",error}};
-    return {{"id",event["id"].toString()},{"state",event["state"].toInt()},{"result",event["result"].toString()},{"updatedAt",event["updatedAt"].toString()}};
+    // 仅签名来源可查询。历史事件沿用接收时的出口，旧记录保持原有完整查询契约。
+    const auto outlet=ResultOutlet(event["snapshot"].toObject().value("resultOutlet").toInt(int(ResultOutlet::Source)));
+    QString result=event["result"].toString();
+    if(outlet==ResultOutlet::Local) result.clear();
+    if(outlet==ResultOutlet::Excerpt && result.size()>280) {
+        result.truncate(result.at(279).isHighSurrogate()?279:280);
+        result+=QStringLiteral("…");
+    }
+    return {{"id",event["id"].toString()},{"state",event["state"].toInt()},{"result",result},{"updatedAt",event["updatedAt"].toString()}};
 }
 bool TriggerRouter::resolve(const QString &id,const QString &object) {
     if(object.trimmed().isEmpty() || object.size()>256 || object.contains(QChar::Null)){m_error=QStringLiteral("请指定可靠的业务对象标识。");emit changed();return false;}

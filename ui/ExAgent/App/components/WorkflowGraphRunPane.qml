@@ -320,6 +320,12 @@ ColumnLayout {
                     color: Design.Theme.secondary
                 }
             }
+            Design.WorkflowDecision {
+                Layout.fillWidth: true
+                record: root.record
+                event: [...(root.record.history || [])].reverse().find(e => e.node === root.selectedNode
+                        && (!root.selectedTask || !e.task || e.task === root.selectedTask)) || ({})
+            }
             Design.DialogSelect {
                 visible: root.nodeTasks.length > 1
                 Layout.fillWidth: true

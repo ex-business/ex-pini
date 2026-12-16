@@ -38,12 +38,16 @@ QJsonArray appendUnique(QJsonArray values, const QJsonArray &extra) {
       values.append(v);
   return values;
 }
-void history(QJsonObject &run, const QJsonObject &t, int state) {
+void history(QJsonObject &run, const QJsonObject &t, int state, const QString &target = {}) {
   auto rows = run["history"].toArray();
-  rows.append(QJsonObject{{"node", t["node"]},
+  QJsonObject event{{"node", t["node"]},
                           {"state", state},
                           {"task", t["task"]},
-                          {"at", now()}});
+                          {"at", now()}};
+  // 循环和并行不能用相邻事件反推分支。只记录目标，显示时查批次快照，不复制任务正文。
+  if (!target.isEmpty())
+    event["target"] = target;
+  rows.append(event);
   run["history"] = rows;
 }
 void fail(QJsonObject &run, const QString &why, int state = 5) {
@@ -693,7 +697,7 @@ void TeamRuntime::pumpGraphRuns() {
           }
           if (next.isEmpty())
             next = fallback;
-          history(run, t, 4);
+          history(run, t, 4, next);
         } else if (kind == 4) {
           auto loops = t["loops"].toObject();
           const int count = loops[n["id"].toString()].toInt();
@@ -706,7 +710,7 @@ void TeamRuntime::pumpGraphRuns() {
           for (const auto &v : links)
             if (v.toObject()["label"] == label)
               next = v.toObject()["to"].toString();
-          history(run, t, 4);
+          history(run, t, 4, next);
         } else if (kind == 3) {
           if (tokens.size() + links.size() > 128 || forks.size() >= 128 ||
               frames.size() >= 16) {

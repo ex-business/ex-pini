@@ -441,7 +441,8 @@ bool validGraphRuns(const QJsonObject &root) {
     }
     for (const auto &event : r["history"].toArray()) {
       const auto e = event.toObject();
-      if (!nodes.contains(e["node"].toString()) || !integer(e["state"], 0, 7) ||
+      if ((e.contains("target") && !nodes.contains(e["target"].toString())) ||
+          !nodes.contains(e["node"].toString()) || !integer(e["state"], 0, 7) ||
           !bounded(e["at"], 64) || !bounded(e["task"], 128, true))
         return false;
     }

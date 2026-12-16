@@ -584,7 +584,12 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
         "ID。循环节点只有 body 和 done 两路，循环体必须回到循环节点。"
         "仅确认保存草稿，不发布、不执行。若请求配置触发器，仅说明需切换到已授权"
         "员工，不生成触发器。");
+  if (kind == 2) prompt+=QStringLiteral(
+      "\n需要配置审批时限时，graph 可携带 approvalTiming 对象，remindSeconds 为60到604800的整数，"
+      "escalateSeconds 为120到1209600的整数且大于提醒时间。升级不等于批准；不更改时保留原设置。");
   if (kind == 2 && !setup) prompt+=QStringLiteral(
+      "消息触发器可额外传 payload.resultOutlet：1仅本地保留结果、2签名来源查询全文、3签名来源查询前280字符。"
+      "未明确要求不要扩大查询范围。查询不代表主动投递，禁止指定任意回调地址。"
       "\n配置启动方式、来源或路由时，不生成 pini-config；改为唯一一个 pini-trigger 围栏块。员工委派kind=6的connection必须是已授权的来源任职ID，不凭昵称推断。"
       "JSON 为 {\"schema\":1,\"id\":\"现有触发ID；新建留空\",\"revision\":当前触发修订或新建0,\"payload\":{"
       "\"name\":\"名称\",\"kind\":1,\"state\":0,\"connection\":\"已授权来源标识\",\"routeMode\":2,"

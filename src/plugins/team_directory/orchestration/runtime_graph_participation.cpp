@@ -104,6 +104,14 @@ QString TeamRuntime::ensureGraphParticipation(const QString &id,const QString &t
             {"source",source},{"context",snapshot},{"binding",bindingId},{"kind",3},{"policy",2},{"state",0},
             {"title",QStringLiteral("流程审批意见")},{"question",QStringLiteral("请在聊天中说明是否继续及具体意见；只有此节点的后续分支等待，其他分支继续执行。明确拒绝并停止将结束整个流程，修改建议先讨论澄清。")},
             {"session",""},{"replies",QJsonArray{}},{"createdAt",stamp},{"updatedAt",stamp}});
+        // 只在首次创建审批请求时读取批次固定的时限，保留后续单独调整的提醒。
+        auto timing=current["graph"].toObject()["approvalTiming"].toObject();
+        if(!timing.isEmpty()) {
+            auto request=rows.last().toObject();
+            timing["deliveredLevel"]=-1;
+            request["attention"]=timing;
+            rows[rows.size()-1]=request;
+        }
         root["participations"]=rows;root["version"]=5;return true;
     }))return {};
     return requestId;

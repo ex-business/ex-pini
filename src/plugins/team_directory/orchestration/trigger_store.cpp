@@ -26,7 +26,10 @@ bool keys(const QJsonObject &v,const QStringList &names) {
 }
 TriggerStore::TriggerStore(QString directory):m_directory(std::move(directory)){}
 bool TriggerStore::validTrigger(const QJsonObject &r,QString *error) {
-    if(!keys(r,{"id","project","binding","name","kind","state","revision","connection","routeMode","aggregationMs","capacity","schedule","condition","flowVersion","createdAt","updatedAt"}) ||
+    auto fields=r;
+    const auto outlet=fields.take("resultOutlet");
+    if((!outlet.isUndefined() && (r["kind"]!=int(TriggerKind::Message) || !ipc::integer(outlet,1,3))) ||
+       !keys(fields,{"id","project","binding","name","kind","state","revision","connection","routeMode","aggregationMs","capacity","schedule","condition","flowVersion","createdAt","updatedAt"}) ||
         !id(r["id"]) || !text(r["project"],128) || !id(r["binding"]) || !text(r["name"],120) ||
         !ipc::integer(r["kind"],1,6) || !ipc::integer(r["state"],0,2) || !ipc::integer(r["revision"],1,1000000000) ||
         !text(r["connection"],128) || !ipc::integer(r["routeMode"],1,2) || !ipc::integer(r["aggregationMs"],0,5000) ||

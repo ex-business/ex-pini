@@ -39,7 +39,9 @@ QVariantMap TriggerRouter::preview(const QString &session,const QString &message
     if(input.keys()!=QStringList({"id","payload","revision","schema"}) || input["schema"]!=1 || !ipc::integer(input["revision"],0,999999999) || !input["id"].isString() || !input["payload"].isObject())return failure(QStringLiteral("触发方案字段无效。"));
     auto payload=input["payload"].toObject();
     const QStringList keys{"aggregationMs","capacity","condition","connection","flowVersion","kind","name","routeMode","schedule","state"};
-    if(payload.keys()!=keys)return failure(QStringLiteral("触发规则字段不完整或存在未知字段。"));
+    auto base=payload;
+    base.remove("resultOutlet");
+    if(base.keys()!=keys)return failure(QStringLiteral("触发规则字段不完整或存在未知字段。"));
     reload();if(!m_error.isEmpty())return failure(m_error);
     const auto id=input["id"].toString().isEmpty()?QUuid::createUuidV5(QUuid("ed563c33-4253-4a48-bdb5-91f46a8427e6"),(session+":"+message).toUtf8()).toString(QUuid::WithoutBraces):input["id"].toString();
     const auto old=find(m_data,"triggers",id);const int expected=input["revision"].toInt();
@@ -55,7 +57,13 @@ QVariantMap TriggerRouter::preview(const QString &session,const QString &message
     if(!applied && (old.isEmpty()?0:old["revision"].toInt())!=expected)return failure(QStringLiteral("触发配置已变化，请重新生成方案。"));
     QVariantList rows;
     const auto shown=[](const QJsonValue &v){return v.isObject()?QString::fromUtf8(QJsonDocument(v.toObject()).toJson(QJsonDocument::Compact)):v.isString()?v.toString():v.isUndefined()?QStringLiteral("—"):QString::number(v.toInt());};
-    for(auto it=payload.begin();it!=payload.end();++it)if(old[it.key()]!=it.value() || applied)rows.append(QVariantMap{{"field",it.key()},{"before",shown(old[it.key()])},{"after",shown(it.value())}});
+    for(auto it=payload.begin();it!=payload.end();++it)if(old[it.key()]!=it.value() || applied)rows.append(QVariantMap{{"field",it.key()},{"before",it.key()=="resultOutlet" && !old.isEmpty() && !old.contains("resultOutlet") ? QString::number(int(ResultOutlet::Source)) : shown(old[it.key()])},{"after",shown(it.value())}});
+    // 兼容旧规则缺省的全文查询，同时让预览和回执都显示真实可读范围。
+    if(record["kind"]==int(TriggerKind::Message) && !payload.contains("resultOutlet")) {
+        const auto effective=old.value("resultOutlet").toInt(int(ResultOutlet::Source));
+        rows.append(QVariantMap{{"field","resultOutlet"},{"before",old.isEmpty()?QStringLiteral("—"):QString::number(effective)},
+                                {"after",QString::number(effective)}});
+    }
     const auto token=digest({{"session",session},{"message",message},{"content",content},{"before",old}});
     if(m_proposals.size()>=64)m_proposals.clear();
     m_proposals.insert(token,{{"session",session},{"message",message},{"record",record},{"revision",expected}});
@@ -69,6 +77,24 @@ QVariantMap TriggerRouter::apply(const QString &token) {
     if(fresh.contains("error") || fresh["token"]!=token)return {{"error",fresh.value("error",QStringLiteral("配置或方案已变化，请重新预览。"))}};
     const auto plan=m_proposals.value(token);
     if(!save(plan["record"].toObject().toVariantMap(),plan["revision"].toInt()))return {{"error",m_error}};
+    return {{"ok",true}};
+}
+QVariantMap TriggerRouter::configureOutlet(const QString &session,const QString &id,int revision,int outlet,bool apply) {
+    // 预览和确认均重新校验当前会话归属；只允许改出口，不在此启用监听、切换连接或重放事件。
+    QString error;
+    const auto scope=proposalContext(session,&error);
+    if(scope.isEmpty())return {{"error",error}};
+    reload();
+    if(!m_error.isEmpty())return {{"error",m_error}};
+    auto record=find(m_data,"triggers",id);
+    if(record.isEmpty() || record["binding"]!=scope["binding"] || record["project"]!=scope["project"]
+       || record["revision"]!=revision || record["kind"]!=int(TriggerKind::Message))
+        return {{"error",QStringLiteral("触发配置已变化，请重新读取后确认。")}};
+    record["resultOutlet"]=outlet;
+    record["revision"]=revision+1;
+    record["updatedAt"]=now();
+    if(!TriggerStore::validTrigger(record,&error) || !authorize(record,&error))return {{"error",error}};
+    if(apply && !save(record.toVariantMap(),revision))return {{"error",m_error}};
     return {{"ok",true}};
 }
 QVariantMap TriggerRouter::overview(const QString &session) {
@@ -108,7 +134,7 @@ QVariantMap TriggerRouter::overview(const QString &session) {
         event["takeover"]=route.value("state").toInt(0);
         events.append(event.toVariantMap());
     }
-    return {{"triggers",triggers},{"events",events}};
+    return {{"project",scope["project"].toString()},{"triggers",triggers},{"events",events}};
 }
 QVariantMap TriggerRouter::openRoute(const QString &session,const QString &id) {
     QString error;const auto scope=proposalContext(session,&error);

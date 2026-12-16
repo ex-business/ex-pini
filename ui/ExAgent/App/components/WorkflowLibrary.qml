@@ -21,6 +21,9 @@ Control {
     property string projectId: ""
     property int section: 2
     readonly property bool hasConversation: section === 2 && !!flowChat.sessionId && flowChat.sessionId === controller.currentSessionId
+    property int settingsPage: 0
+    readonly property bool settingsAvailable: hasConversation && !flowChat.setup && flowChat.inputReady
+    onSettingsAvailableChanged: if (!settingsAvailable) settingsPage = 0
     property var graphRecord: ({})
     property var versions: []
     property var runs: []
@@ -96,6 +99,7 @@ Control {
             runs = next;
     }
     onProjectIdChanged: {
+        settingsPage = 0
         // 新项目刷新完成前不可使用上一项目的版本、历史或只读视图。
         overview.active = false
         graphRecord = ({})
@@ -104,7 +108,7 @@ Control {
         failure = ""
         scheduleRefresh()
     }
-    onVisibleChanged: if (visible) scheduleRefresh()
+    onVisibleChanged: { if (visible) scheduleRefresh(); else settingsPage = 0 }
     Connections {
         target: root.controller.teamRuntime
         function onChanged() {
@@ -136,6 +140,11 @@ Control {
                     quiet: true
                     text: Design.UiText.get("查看流程图")
                     onClicked: root.openOverview()
+                },
+                Design.DialogAction {
+                    visible: root.settingsAvailable && !root.settingsPage && root.width >= 800
+                    quiet: true; text: Design.UiText.get("配置总览")
+                    onClicked: root.settingsPage = 1
                 },
                 Design.IconButton { id: moreButton; iconName: "dots"; tooltip: Design.UiText.get("流程操作"); onClicked: workflowMenu.popup(moreButton, 0, moreButton.height) },
                 Design.IconButton { visible: root.hasConversation; iconName: "folder"; tooltip: Design.UiText.get("查看工作区"); onClicked: root.workspaceRequested() },
@@ -214,6 +223,29 @@ Control {
             Layout.fillWidth:true;Layout.fillHeight:true
             Design.ConfigurationConversationPane {
                 id: flowChat
+                onSessionIdChanged: root.settingsPage = 0
+                onDetailSubmitted: root.settingsPage = 0
+                conversationDetail: !root.settingsAvailable || !root.settingsPage ? null
+                                    : root.settingsPage === 3 ? decisions : settings
+                Component {
+                    id: decisions
+                    Design.WorkflowDecisionHistory {
+                        runtime: root.controller.teamRuntime
+                        runs: root.runs
+                        project: root.projectId
+                        onClosed: root.settingsPage = 0
+                        onRunRequested: run => root.runRequested(root.projectId, run)
+                    }
+                }
+                Component {
+                    id: settings
+                    Design.WorkflowSettings {
+                        controller: root.controller; session: flowChat.sessionId; project: root.projectId
+                        page: root.settingsPage
+                        onPageRequested: page => root.settingsPage = page
+                        onSaved: root.refresh()
+                    }
+                }
                 teamSetupAvailable: true
                 onTeamRequested: root.teamSetupRequested()
                 anchors.fill:parent;anchors.margins:24
@@ -267,6 +299,9 @@ Control {
     }
     Design.ContextMenu {
         id:workflowMenu
+        Design.ContextMenuItem {visible:root.settingsAvailable;text:Design.UiText.get("执行影响");onTriggered:root.settingsPage=3}
+        Design.ContextMenuItem {visible:root.settingsAvailable;text:Design.UiText.get("交互策略");onTriggered:root.settingsPage=1}
+        Design.ContextMenuItem {visible:root.settingsAvailable;text:Design.UiText.get("输出与回复");onTriggered:root.settingsPage=2}
         Design.ContextMenuItem {visible:(root.width<800 || root.section===2) && !!root.projectId;text:Design.UiText.get("项目绑定");onTriggered:routing.begin(0)}
         Design.ContextMenuItem {text:Design.UiText.get("刷新流程");onTriggered:root.refresh()}
         Design.ContextMenuItem {visible:!!root.projectId && root.section===2 && root.width<600;text:Design.UiText.get("展开流程图");enabled:!!root.projectId;onTriggered:root.openOverview()}

@@ -23,6 +23,7 @@ public:
     Q_INVOKABLE QVariantMap preview(const QString &session,const QString &message);
     Q_INVOKABLE QVariantMap apply(const QString &token);
     QVariantMap sourceStatus(const QString &trigger,const QString &event);
+    Q_INVOKABLE QVariantMap configureOutlet(const QString &session,const QString &id,int revision,int outlet,bool apply);
     Q_INVOKABLE QVariantMap overview(const QString &session);
     Q_INVOKABLE QVariantMap openRoute(const QString &session,const QString &route);
     Q_INVOKABLE bool acknowledge(const QString &event,const QString &note);

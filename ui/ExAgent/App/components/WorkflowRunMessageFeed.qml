@@ -8,6 +8,7 @@ import ExAgent.App as Design
 ListView {
     id: root
     required property var record
+    property bool taskLinks: true
     signal taskRequested(string runId, string task)
     readonly property var nodes: {
         const index = Object.create(null)
@@ -67,17 +68,23 @@ ListView {
             Label {
                 Layout.fillWidth: true
                 // 历史事件描述发生过的动作，不能把早先的派发误报成仍在运行。
-                text: Design.UiText.get(({1:"已创建任务", 2:"等待人工审批", 4:"已完成", 5:"失败"})[entry.stateCode] || "执行记录")
+                text: Design.UiText.get(({1:"已创建任务", 2:"已发起人工审批", 4:"已完成", 5:"失败"})[entry.stateCode] || "执行记录")
                 font.pixelSize: 13
                 color: entry.stateCode === 5 ? Design.Theme.danger : Design.Theme.secondary
                 wrapMode: Text.Wrap
             }
             Design.DialogAction {
-                visible: entry.hasTask
+                visible: root.taskLinks && entry.hasTask
                 quiet: true
                 text: Design.UiText.get("查看原任务与成果")
                 onClicked: root.taskRequested(root.record.id, entry.modelData.task)
             }
+        }
+        Design.WorkflowDecision {
+            Layout.fillWidth: true
+            Layout.leftMargin: 28
+            record: root.record
+            event: entry.modelData
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
     }

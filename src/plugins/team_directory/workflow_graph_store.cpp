@@ -19,6 +19,15 @@ bool validGraph(const QJsonValue &value) {
   if (!value.isObject())
     return false;
   const auto graph = value.toObject();
+  // 提醒与升级沿用人工参与协议的秒数范围，不改变审批条件。
+  if (graph.contains("approvalTiming")) {
+    const auto timing = graph["approvalTiming"].toObject();
+    const int reminder = timing["remindSeconds"].toInt(-1);
+    const int escalation = timing["escalateSeconds"].toInt(-1);
+    if (timing.size() != 2 || reminder < 60 || reminder > 604800 ||
+        escalation < 120 || escalation > 1209600 || escalation <= reminder)
+      return false;
+  }
   if (!graph["nodes"].isArray() || !graph["edges"].isArray())
     return false;
   const auto nodes = graph["nodes"].toArray(), edges = graph["edges"].toArray();

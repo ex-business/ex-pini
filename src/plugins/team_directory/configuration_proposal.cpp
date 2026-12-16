@@ -397,7 +397,11 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
       *error = QStringLiteral("流程方案格式无效或版本已变化。");
       return {};
     }
-    const auto graph = payload["graph"].toObject();
+    auto graph = payload["graph"].toObject();
+    // 未提及时沿用旧策略；显式修改按秒展示差异，边界统一由流程存储校验。
+    const auto timing = current["graph"].toObject().value("approvalTiming");
+    if (!graph.contains("approvalTiming") && !timing.isUndefined())
+      graph["approvalTiming"] = timing;
     const auto issues = flowDraft ? orchestration::validateDraftGraph(graph)
                                   : validateWorkflowGraph(graph.toVariantMap());
     if (!issues.isEmpty()) {
@@ -442,6 +446,11 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
     difference(rows, QStringLiteral("流程名称"),
                current["graph"].toObject()["name"], graph["name"]);
     const auto oldGraph = current["graph"].toObject();
+    const auto nextTiming = graph.value("approvalTiming").toObject();
+    difference(rows, QStringLiteral("提醒时间（秒）"),
+               timing.toObject().value("remindSeconds"), nextTiming.value("remindSeconds"));
+    difference(rows, QStringLiteral("升级时间（秒）"),
+               timing.toObject().value("escalateSeconds"), nextTiming.value("escalateSeconds"));
     QSet<QString> nodeIds;
     for (const auto &v : oldGraph["nodes"].toArray())
       nodeIds.insert(v.toObject()["id"].toString());
