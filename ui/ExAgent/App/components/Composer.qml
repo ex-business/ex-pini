@@ -87,6 +87,9 @@ ColumnLayout {
             }
             ScrollView {
                 id: inputScroll
+                // 换行宽度由外层决定，避免草稿文本反向撑开滚动区。
+                Layout.preferredWidth: 0
+                contentWidth: availableWidth
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(240, Math.max(28, editor.implicitHeight))
                 clip: true
@@ -94,6 +97,7 @@ ColumnLayout {
                 TextArea {
                     readOnly: !root.controller.projects.writable
                     id: editor
+                    implicitWidth: 0
                     function clearSelection() { deselect() }
                     onActiveFocusChanged: if (activeFocus) SelectionCoordinator.activate(null)
                     objectName: "chatComposer"

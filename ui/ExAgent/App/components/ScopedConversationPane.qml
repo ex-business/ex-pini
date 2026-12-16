@@ -119,7 +119,7 @@ ColumnLayout {
     property string heading: Design.UiText.get("员工主会话")
     property string emptyDescription: Design.UiText.get("选择任职上下文后打开会话。消息与草稿独立保存，任务执行记录在参与会话中查看。")
     property string unavailableDescription: Design.UiText.get("请先在团队配置中绑定项目、工作区和账号。已有任务记录仍可在参与会话中查看。")
-    property string readonlyDescription: Design.UiText.get("员工沟通使用只读权限；配置意见为提案，任务执行与配置变更需另行确认。")
+    property string readonlyDescription: Design.UiText.get("只读会话 · 执行任务和更改配置需另行确认")
     property string composerHint: ""
     property Component introduction: null
     property Component conversationDetail: null
@@ -387,9 +387,9 @@ ColumnLayout {
     ColumnLayout {
         visible:!root.conversationDetail && !!root.sessionId && root.controller.currentSessionId===root.sessionId && root.controller.messages.totalCount===0 && !!root.emptyConversationTitle
         Layout.fillWidth:true;spacing:12
-        Layout.maximumWidth: root.conversationStarters.length ? 760 : Infinity
+        Layout.maximumWidth: Design.ChatPreferences.textWidth
         Layout.alignment: Qt.AlignHCenter
-        Design.InterfaceLabel {Layout.fillWidth:true;text:root.emptyConversationTitle;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:18;font.weight:Font.Medium}
+        Design.InterfaceLabel {Layout.fillWidth:true;text:root.emptyConversationTitle;textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:18;font.weight:Font.Medium}
         Design.InterfaceLabel {visible:!!root.emptyConversationDescription;Layout.fillWidth:true;text:root.emptyConversationDescription;wrapMode:Text.Wrap;color:Design.Theme.secondary;font.pixelSize:13}
         Design.InterfaceLabel {visible:!!root.emptyConversationDescription;Layout.fillWidth:true;text:Design.UiText.get("先聊目标，不用先画流程");color:Design.Theme.secondary;font.pixelSize:13}
         // 引导只追加到当前草稿，保留原文，由用户检查并主动发送。
@@ -425,6 +425,9 @@ ColumnLayout {
     // 只替换阅读区，切换配置不重建会话、输入框或覆盖未发送内容。
     Loader {
         Layout.fillWidth:true; Layout.fillHeight:true; Layout.minimumHeight:0
+        // 详情、引导和输入框共用用户选择的阅读宽度，侧栏不参与正文排版。
+        Layout.maximumWidth: Design.ChatPreferences.textWidth
+        Layout.alignment: Qt.AlignHCenter
         active: !!root.conversationDetail && !!root.sessionId && !root.choosing
         visible: active
         sourceComponent: root.conversationDetail
@@ -463,6 +466,8 @@ ColumnLayout {
     Design.InterfaceLabel {
         visible: transcript.visible && !!root.readonlyDescription
         Layout.fillWidth: true
+        Layout.maximumWidth: Design.ChatPreferences.textWidth
+        Layout.alignment: Qt.AlignHCenter
         text: root.readonlyDescription
         color: Design.Theme.secondary
         font.pixelSize: 12

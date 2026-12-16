@@ -293,10 +293,10 @@ Control {
                         id: statusScroll
                         contentWidth:availableWidth;clip:true
                         ColumnLayout {
-                            width:statusScroll.availableWidth-12;spacing:12
+                            width:Math.max(0, statusScroll.availableWidth-8);spacing:16
                             RowLayout {
                                 Layout.fillWidth:true
-                                Design.InterfaceLabel {Layout.fillWidth:true;text:Design.UiText.get("来源与投递");font.pixelSize:14;color:Design.Theme.text}
+                                Design.InterfaceLabel {Layout.fillWidth:true;text:Design.UiText.get("来源与投递");font.pixelSize:16;font.weight:Font.Medium;color:Design.Theme.text}
                                 Design.DialogAction {quiet:true;text:Design.UiText.get("返回会话");onClicked:root.settingsPage=0}
                             }
                             Design.WorkflowTriggerSummary {
