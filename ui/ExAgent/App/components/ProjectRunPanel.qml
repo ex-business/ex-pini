@@ -71,7 +71,7 @@ ColumnLayout {
             panel.record.updatedAt ? Qt.formatDateTime(new Date(panel.record.updatedAt),"yyyy-MM-dd hh:mm") : ""].filter(Boolean).join(" · ")
         badge: Design.UiText.get(Graph.runLabel(panel.record))
         badgeColor: Graph.outcomeColor(panel.record,Design.Theme)
-        iconName: "branch"
+        iconName: "workflow"
         onClicked: panel.executionRequested(panel.record.id,"")
     }
     RowLayout {

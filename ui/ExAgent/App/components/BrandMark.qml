@@ -8,10 +8,9 @@ Item {
     implicitHeight: 48
     Accessible.name: "Pini Agent"
     Image {
-        x: root.navigationMark ? root.width * 0.1051 : 0
-        y: root.navigationMark ? root.height * 0.105 : 0
-        width: root.navigationMark ? root.width * 0.8276 : root.width
-        height: root.navigationMark ? root.height * 0.7778 : root.height
+        anchors.fill: parent
+        // 导航 SVG 已含安全边距，按高清尺寸栅格化，避免二次缩放和小数偏移。
+        sourceSize: root.navigationMark ? Qt.size(Math.round(width * 2), Math.round(height * 2)) : Qt.size(-1, -1)
         source: root.navigationMark ? "../assets/figma/logo.svg" : "../assets/pini.png"
         fillMode: Image.PreserveAspectFit
         mipmap: true

@@ -8,8 +8,6 @@ import ExAgent.App as Design
 AbstractButton {
     id: root
     property string iconName: ""
-    property url assetSource: ""
-    readonly property bool hasAsset: String(assetSource).length > 0
     property bool compactCount: false
     property int badgeCount: 0
     property color badgeColor: Design.Theme.secondary
@@ -20,7 +18,7 @@ AbstractButton {
     hoverEnabled: true
     activeFocusOnTab: true
     Accessible.name: text + (badgeCount > 0 ? " · " + badgeCount : "")
-    readonly property bool primaryLink: ["team", "branch", "link"].includes(iconName)
+    readonly property bool primaryLink: ["team", "workflow", "link"].includes(iconName)
     leftPadding: outlined ? 10 : primaryLink ? 9 : 8
     rightPadding: outlined ? 10 : 8
     // 整行导航立即反馈按下状态，文字与图标保持在同一像素位置。
@@ -35,14 +33,15 @@ AbstractButton {
     contentItem: RowLayout {
         spacing: root.outlined ? 10 : root.primaryLink ? 9 : 12
         Item {
-            visible: !!root.iconName || root.hasAsset
+            visible: !!root.iconName
             Layout.preferredWidth: root.outlined ? 16 : root.primaryLink ? 18 : 20
             Layout.preferredHeight: Layout.preferredWidth
 
             Design.Icon {
                 anchors.fill: parent
                 name: root.iconName
-                color: root.checked ? Design.Theme.accent : Design.Theme.secondary
+                navigation: true
+                color: Design.Theme.navigationInk(name, root.checked)
             }
         }
         Text {

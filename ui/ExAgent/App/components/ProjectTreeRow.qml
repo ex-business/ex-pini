@@ -38,6 +38,8 @@ Rectangle {
             visible: root.group && !root.entry.taskWorkflow && !root.entry.conversationLeaf
             // 项目文件夹同时作为展开入口，悬停和键盘聚焦时显示方向。
             implicitWidth: root.project ? 28 : 32; implicitHeight: 32
+            iconSource: iconName !== "folder" ? "" : root.collapsed ? "../assets/figma/folder.svg" : "../assets/figma/folder-open.svg"
+            iconColor: Design.Theme.navigationInk(iconName, root.selected)
             iconSize: root.project ? 20 : 14
             iconName: root.project && !hovered && !visualFocus ? (root.projectGroup ? "workspace" : "folder") : root.collapsed ? "right" : "down"
             tooltip: Design.UiText.format(root.collapsed ? "展开 %1" : "收起 %1", [root.entry.title])
@@ -73,7 +75,9 @@ Rectangle {
 
                     Design.Icon {
                         anchors.fill: parent
-                        name: root.entry.conversationLeaf ? "chat" : root.entry.requirementId ? "file" : root.projectGroup ? "workspace" : root.entry.kind === ProjectNavigator.UnboundRow ? "files" : root.project ? "folder" : root.group ? "branch" : "chat"
+                        navigation: true
+                        color: Design.Theme.navigationInk(name, root.selected)
+                        name: root.entry.requirementId ? "file" : root.entry.conversationLeaf ? (root.entry.iconName || "chat") : root.projectGroup ? "workspace" : root.entry.kind === ProjectNavigator.UnboundRow ? "files" : root.project ? "folder" : root.group ? "branch" : "chat"
                     }
                 }
                 ColumnLayout {

@@ -303,7 +303,6 @@ Rectangle {
             Layout.fillWidth: true
             text: Design.UiText.get("搜索")
             iconName: "search"
-            assetSource: "../assets/figma/search.svg"
             outlined: true
             shortcutLabel: Qt.platform.os === "osx" ? "⌘ K" : "Ctrl K"
             onClicked: root.jumpRequested()
@@ -315,7 +314,6 @@ Rectangle {
             Layout.fillWidth: true
             text: Design.UiText.get("团队")
             iconName: "team"
-            assetSource: "../assets/figma/team.svg"
             checked: root.activeSection === 1
             badgeCount: root.pendingCount
             onClicked: root.teamRequested()
@@ -323,8 +321,7 @@ Rectangle {
         Design.SidebarNavigationItem {
             Layout.fillWidth: true
             text: Design.UiText.get("流程")
-            iconName: "branch"
-            assetSource: "../assets/figma/branch.svg"
+            iconName: "workflow"
             checked: root.activeSection === 2
             onClicked: root.templatesRequested()
         }
@@ -333,7 +330,6 @@ Rectangle {
             Layout.fillWidth: true
             text: Design.UiText.get("连接")
             iconName: "link"
-            assetSource: "../assets/figma/link.svg"
             checked: root.activeSection === 3
             onClicked: root.connectionsRequested(connections)
         }
@@ -554,7 +550,6 @@ Rectangle {
             Layout.fillWidth: true
             text: Design.UiText.get("通知")
             iconName: "bell"
-            assetSource: "../assets/figma/notification.svg"
             checked: root.activeSection === 4
             compactCount: true
             badgeCount: root.unread
@@ -566,7 +561,6 @@ Rectangle {
             Layout.fillWidth: true
             text: Design.UiText.get("设置")
             iconName: "settings"
-            assetSource: "../assets/figma/settings.svg"
             onClicked: root.settingsRequested(settings)
         }
     }

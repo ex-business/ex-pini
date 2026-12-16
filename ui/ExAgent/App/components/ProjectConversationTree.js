@@ -21,13 +21,13 @@ function rows(data, project, requirements, groups, depth, kind, tr) {
         const flow = flows.get(req.id + "/" + req.revision)
         const entries = jobs.get(req.id) || []
         const children = []
-        function step(task, title) {
+        function step(task, title, iconName) {
             if (!task?.id || !task.run || !task.executionSnapshot?.member || !lookup.bindings.has(task.binding)) return
             children.push(row(title, "step/" + task.id, {
-                depth: depth + 1, parentNavigationKey: req.id, stepId: task.id, taskWorkflow: task.workflow
+                iconName, depth: depth + 1, parentNavigationKey: req.id, stepId: task.id, taskWorkflow: task.workflow
             }))
         }
-        step(Presentation.stage(lookup, flow?.planning?.slice(-1)[0], "review"), tr("审核会话"))
+        step(Presentation.stage(lookup, flow?.planning?.slice(-1)[0], "review"), tr("审核会话"), "review")
         for (const group of entries) {
             const before = children.length
             // 同一交付任务的开发与测试可能在不同员工会话中，跳转时固定到具体回合。
@@ -40,7 +40,11 @@ function rows(data, project, requirements, groups, depth, kind, tr) {
                     : key === "development" ? tr("开发会话") : task.role || task.title || group.title
                 const prefix = group.requirementVersion && group.requirementVersion !== req.revision
                     ? "v" + group.requirementVersion + " · " : ""
-                step(task, prefix + label + (label !== group.title ? " · " + group.title : ""))
+                // 使用任务阶段与岗位标识图形，不解析会话标题，也不影响路由。
+                const iconName = key === "validation" ? "testing"
+                    : /^(UI|UX|界面设计|视觉设计|产品设计)/i.test(task.role || "") ? "design"
+                    : key === "development" ? "code" : "chat"
+                step(task, prefix + label + (label !== group.title ? " · " + group.title : ""), iconName)
             }
             // 旧记录缺少冻结身份时保留执行详情，不用当前任职推断历史员工。
             if (children.length === before || group.tasks.some(t => t.run && !t.executionSnapshot?.member))
@@ -55,7 +59,7 @@ function rows(data, project, requirements, groups, depth, kind, tr) {
         const final = Presentation.stage(lookup, flow?.acceptance?.slice(-1)[0]?.workflow, "acceptance")
         if (final?.id && final.run && lookup.bindings.has(final.binding))
             result.push(row(requirements.length === 1 ? tr("整体验收会话") : tr("整体验收") + " · " + req.name,
-                "step/" + final.id, { stepId: final.id, taskWorkflow: final.workflow, acceptance: true }))
+                "step/" + final.id, { stepId: final.id, taskWorkflow: final.workflow, iconName: "acceptance", acceptance: true }))
     }
     return result
 }

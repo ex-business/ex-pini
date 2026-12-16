@@ -80,7 +80,7 @@ ColumnLayout {
                 background:Rectangle {radius:Design.Theme.controlRadius;color:Design.Theme.selected}
                 contentItem:RowLayout {
                     spacing:8
-                    Image {source:Design.Theme.dark?"../assets/figma/human-participation-dark.svg":"../assets/figma/human-participation.svg";Layout.preferredWidth:20;Layout.preferredHeight:20;fillMode:Image.PreserveAspectFit}
+                    Design.Icon { name: "participation"; color: Design.Theme.accent; Layout.preferredWidth: 20; Layout.preferredHeight: 20 }
                     Label { text: Presentation.tag(root.participation, key => Design.UiText.get(key)); color: root.participationBlocked ? Design.Theme.warning : Design.Theme.accent; Layout.minimumWidth: 0; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText }
                     Design.DialogAction { quiet: true; text: Design.UiText.get("取消标记"); onClicked: { if (root.controller.teamRuntime.clearParticipationTag(root.controller.currentSessionId)) editor.forceActiveFocus() } }
                 }

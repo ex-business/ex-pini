@@ -30,7 +30,7 @@ Pane {
         spacing: 8
         RowLayout {
             spacing: 8
-            Image {source:Design.Theme.dark?"../assets/figma/human-participation-dark.svg":"../assets/figma/human-participation.svg";Layout.preferredWidth:20;Layout.preferredHeight:20;fillMode:Image.PreserveAspectFit}
+            Design.Icon { name: "participation"; color: Design.Theme.accent; Layout.preferredWidth: 20; Layout.preferredHeight: 20 }
             Design.InterfaceLabel { Layout.fillWidth: true; text: Presentation.kind(root.request, key => Design.UiText.get(key)) + " · " + Design.UiText.get(root.request.title || ""); color: Design.Theme.accent; font.pixelSize: 13; font.weight: Font.Medium; wrapMode: Text.Wrap; textFormat: Text.PlainText }
             // 验收报告卡已有等待状态，提醒操作与标题同行，给窄窗的多行意见留出空间。
             Design.DialogAction {

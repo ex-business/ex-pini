@@ -21,7 +21,7 @@ Rectangle {
     color: Design.Theme.tokens.rail
     ColumnLayout {
         anchors.fill: parent; anchors.topMargin: 10; anchors.bottomMargin: 10; spacing: 4
-        Design.BrandMark { Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: 34; Layout.preferredHeight: 34; Layout.bottomMargin: 8 }
+        Design.BrandMark { navigationMark: true; Layout.alignment: Qt.AlignHCenter; Layout.preferredWidth: 34; Layout.preferredHeight: 34; Layout.bottomMargin: 8 }
         Design.NavigationRailButton { Layout.alignment: Qt.AlignHCenter; compact: root.compact; caption: Design.UiText.get("项目"); iconName: "folder"; hint: Design.UiText.get("项目工作台"); checked: root.activeSection === 0; onClicked: root.projectRequested() }
         Design.NavigationRailButton { Layout.alignment: Qt.AlignHCenter; compact: root.compact; caption: Design.UiText.get("搜索"); iconName: "search"; hint: Design.UiText.get("快速跳转项目资源"); onClicked: root.jumpRequested() }
         Design.NavigationRailButton { id: agents; Layout.alignment: Qt.AlignHCenter; compact: root.compact; caption: Design.UiText.get("团队"); iconName: "team"; hint: Design.UiText.get("团队工作台"); badgeCount: root.pendingCount; checked: root.activeSection === 1; onClicked: root.teamRequested() }

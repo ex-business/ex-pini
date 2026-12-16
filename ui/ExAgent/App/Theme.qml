@@ -4,6 +4,12 @@ import ExAgent.Chat
 
 QtObject {
     readonly property bool dark: AppearanceRegistry.dark
+    // 仅项目目录保留低饱和蓝色，当前会话沿用主题强调色。
+    function navigationInk(key, selected) {
+        if (selected) return accent
+        if (key === "folder") return dark ? "#93ADD6" : "#5F7EB5"
+        return Qt.tint(secondary, Qt.alpha(text, 0.24))
+    }
     readonly property var metrics: AppearanceRegistry.metrics
     readonly property var typography: AppearanceRegistry.typography
     readonly property var tokens: AppearanceRegistry.colors
