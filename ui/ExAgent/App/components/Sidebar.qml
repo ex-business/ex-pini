@@ -66,7 +66,20 @@ Rectangle {
     readonly property var resources: controller.resourceConversations
     // 同一次导航投影复用同一份运行数据，避免需求与任务分别读取不同修订。
     readonly property var runtime: controller.teamRuntime
-    readonly property var rows: {
+    // sessionChanged 也会触发 workspaceChanged，先按实际 ID 去重，避免同项目切换反复重建整棵树。
+    readonly property string treeProject: controller.currentProjectId
+    readonly property string treeWorkspace: controller.currentWorkspaceId
+    // 任务分组只依赖项目、账本和任职。折叠、输入搜索词和切换同项目会话复用同一份投影。
+    readonly property var conversationIndex: {
+        const project = root.treeProject
+        if (resourceMode || !project) return { groups: [], entries: [] }
+        const snapshot = root.runtime?.data || {}
+        const groups = Tasks.build(snapshot, taskDirectory.data, project)
+        const entries = Conversations.rows(snapshot, project, Tasks.requirements(snapshot, project),
+            groups, 0, ProjectNavigator.WorkspaceRow, key => Design.UiText.get(key))
+        return { groups, entries }
+    }
+    readonly property var projectRows: {
         const sleeping = new Set(sleepingWorkspaces);
         const source = controller.projects.rows;
         const exampleProjects = new Set(source.filter(row => row.sample).map(row => row.project));
@@ -79,25 +92,22 @@ Rectangle {
                 title: row.title + " · 有休眠终端"
             }) : row);
         if (!resourceMode) {
-            const snapshot = root.runtime?.data || {}
-            const grouped = Tasks.build(snapshot, taskDirectory.data, controller.currentProjectId);
+            const grouped = conversationIndex.groups
             const projected = [];
             for (const row of all) {
                 // 有团队任务时，普通目录留在项目概览，避免把目录名误认为任务名。
-                if (grouped.length && row.project === controller.currentProjectId && row.kind === ProjectNavigator.WorkspaceRow && !row.launch?.name)
+                if (grouped.length && row.project === root.treeProject && row.kind === ProjectNavigator.WorkspaceRow && !row.launch?.name)
                     continue;
                 projected.push(row);
-                if (row.kind !== ProjectNavigator.ProjectRow || row.project !== controller.currentProjectId)
+                if (row.kind !== ProjectNavigator.ProjectRow || row.project !== root.treeProject)
                     continue;
-                const requirements = Tasks.requirements(snapshot, row.project);
-                const entries = Conversations.rows(snapshot, row.project, requirements,
-                    grouped, (row.depth || 0) + 1, ProjectNavigator.WorkspaceRow, key => Design.UiText.get(key))
+                const offset = (row.depth || 0) + 1
                 // 只读时保留已有需求与历史会话，仅省略可发起新会话的项目入口。
-                for (const entry of entries) {
+                for (const entry of conversationIndex.entries) {
                     if (entry.projectHome && (row.project === "inbox" || row.organizationKind === 2 || !controller.projects.writable)) continue
-                    projected.push(entry)
+                    projected.push(Object.assign({}, entry, {depth: offset + entry.depth}))
                 }
-                for (const task of grouped.filter(g => !g.requirement && (!Tasks.historical(g) || !!searchInput.text.trim())))
+                for (const task of grouped.filter(g => !g.requirement))
                     projected.push({
                         kind: ProjectNavigator.WorkspaceRow,
                         project: row.project,
@@ -105,6 +115,7 @@ Rectangle {
                         title: task.title,
                         depth: (row.depth || 0) + 1,
                         navigationKey: task.id,
+                        historyOnly: Tasks.historical(task),
                         taskWorkflow: task.id,
                         taskWorkspace: task.tasks[0]?.workspace || ""
                     });
@@ -127,6 +138,10 @@ Rectangle {
                     title: item.title
                 });
         }
+        return all
+    }
+    readonly property var rows: {
+        const all = projectRows
         const query = searchInput.text.trim().toLocaleLowerCase();
         const archived = new Set(all.filter(item => item.kind === ProjectNavigator.WorkspaceRow && item.state > 0).map(item => item.workspace));
         const matches = new Set();
@@ -146,9 +161,10 @@ Rectangle {
                 }
             }
         return all.filter(item => {
+            if (!query && item.historyOnly) return false
             if (query)
                 return (item.title + " " + (item.searchTitle || "")).toLocaleLowerCase().includes(query) || (item.kind === ProjectNavigator.ProjectRow && matches.has(item.project)) || (item.kind === ProjectNavigator.WorkspaceRow && (matches.has(item.workspace) || matches.has(item.navigationKey))) || (item.kind === ProjectNavigator.UnboundRow && matches.has(item.navigationKey));
-            if (!resourceMode && item.kind !== ProjectNavigator.ProjectRow && item.project !== controller.currentProjectId)
+            if (!resourceMode && item.kind !== ProjectNavigator.ProjectRow && item.project !== root.treeProject)
                 return false;
             if (item.parentGroup && folded[item.parentGroup])
                 return false;
@@ -156,7 +172,7 @@ Rectangle {
                 return false;
             if (item.parentNavigationKey && (folded[item.parentNavigationKey] || closed.has(item.parentNavigationKey)))
                 return false;
-            if (archived.has(item.workspace) && item.workspace !== controller.currentWorkspaceId)
+            if (archived.has(item.workspace) && item.workspace !== root.treeWorkspace)
                 return false;
             if (item.kind !== ProjectNavigator.ProjectRow && folded[item.project] !== false)
                 return false;

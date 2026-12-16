@@ -16,7 +16,7 @@ ColumnLayout {
     readonly property string identity: request.id || ""
     readonly property string status: Presentation.status(request, key => Design.UiText.get(key))
     onIdentityChanged: if (summary) summary.checked = false
-    spacing: 12
+    spacing: 8
 
     Design.EmployeeIdentity {
         Layout.fillWidth: true
@@ -35,8 +35,8 @@ ColumnLayout {
     AbstractButton {
         id: summary
         Layout.fillWidth: true
-        implicitHeight: 56
-        horizontalPadding: 12
+        implicitHeight: names.visible && width < 400 ? 54 : 40
+        horizontalPadding: 0
         checkable: true
         activeFocusOnTab: true
         hoverEnabled: true
@@ -49,13 +49,19 @@ ColumnLayout {
         }
         contentItem: RowLayout {
             spacing: 8
-            Design.Icon { name: "right"; rotation: summary.checked ? 90 : 0; implicitWidth: 14; implicitHeight: 14 }
-            ColumnLayout {
+            Design.Icon {
+                name: "right"; rotation: summary.checked ? 90 : 0
+                Behavior on rotation { NumberAnimation { duration: Design.Theme.disclosureDuration; easing.type: Easing.OutCubic } }
+            }
+            GridLayout {
                 Layout.fillWidth: true
-                spacing: 4
+                columns: summary.width < 400 ? 1 : 2
+                rowSpacing: 2
+                columnSpacing: 12
                 Design.InterfaceLabel { text: summary.text; color: Design.Theme.text; font.pixelSize: 13; font.weight: Font.Medium }
                 Design.InterfaceLabel {
                     id: names
+                    visible: !!text
                     Layout.fillWidth: true
                     text: root.deliveries.map(item => item.title).join(" · ")
                     textFormat: Text.PlainText
@@ -81,11 +87,12 @@ ColumnLayout {
         Layout.fillWidth: true
         text: Design.UiText.get("整体验收报告")
         enabled: !!root.request.report
-        subtitle: ["v" + root.request.revision, Design.UiText.format("第 %1 轮", [root.request.round]), root.status].join(" · ")
+        subtitle: ["v" + root.request.revision, Design.UiText.format("第 %1 轮", [root.request.round]), root.request.state === 4 ? "" : root.status].filter(Boolean).join(" · ")
         onClicked: root.readingRequested(false)
     }
     Design.ConversationDocumentCard {
         Layout.fillWidth: true
+        iconName: "folder"
         text: Design.UiText.get("交付文件索引")
         subtitle: Design.UiText.get("文件、来源会话与固定版本")
         onClicked: root.readingRequested(true)

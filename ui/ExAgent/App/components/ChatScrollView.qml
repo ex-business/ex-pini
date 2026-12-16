@@ -8,6 +8,25 @@ import ExAgent.App as Design
 
 ListView {
     id: transcript
+    // 仅在会话身份变化时轻淡入。保留首帧可读性，流式更新、权限刷新均不重播。
+    property string displayedSession: ""
+    Connections {
+        target: transcript.controller
+        function onSessionChanged() {
+            const session = transcript.controller.currentSessionId
+            if (session === transcript.displayedSession) return
+            transcript.displayedSession = session
+            reveal.stop()
+            if (session && transcript.visible && Design.Theme.motionEnabled) reveal.start()
+        }
+    }
+    OpacityAnimator {
+        id: reveal
+        target: transcript
+        from: 0.84; to: 1
+        duration: Design.Theme.motionEnabled ? 120 : 0
+        easing.type: Easing.OutCubic
+    }
     // 边距由容器决定，切换通知或员工身份不应改变正文宽度。
     property int horizontalInset: 24
     // 需求团队回报跟随原消息一起滚动，普通会话不创建额外内容。
@@ -67,7 +86,7 @@ ListView {
         monitoredParticipation = linked ? session : ""
         controller.messages.setParticipationRequest(participation.id || "")
     }
-    Component.onCompleted: refreshParticipationPresentation()
+    Component.onCompleted: { displayedSession = controller.currentSessionId; refreshParticipationPresentation() }
     onParticipationChanged: if (controller && participation) refreshParticipationPresentation()
     Connections {
         target: transcript.controller.messages
@@ -365,7 +384,7 @@ ListView {
             readonly property var context: transcript.participation
             readonly property bool acceptanceMessage: !transcript.showAcceptanceContext && context.kind === 2
             visible: !transcript.controller.messages.hasOlder && !!context.id
-            width: Math.max(0,Math.min(parent.width-48,!transcript.showAcceptanceContext && context.id ? 904 : Design.ChatPreferences.textWidth))
+            width: Math.max(0,Math.min(parent.width-48,Design.ChatPreferences.textWidth))
             anchors.horizontalCenter: parent.horizontalCenter
             spacing:12
             Loader {

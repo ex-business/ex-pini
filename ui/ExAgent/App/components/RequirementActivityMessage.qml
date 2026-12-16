@@ -38,7 +38,20 @@ AbstractButton {
     }
     contentItem: RowLayout {
         spacing: 10
-        Design.Icon { name: "file"; implicitWidth: 18; implicitHeight: 18; Layout.alignment: Qt.AlignTop }
+        // 需求行进入会话，与打开附件的文件图标区分。
+        Rectangle {
+            Layout.alignment: Qt.AlignTop
+            Layout.preferredWidth: 24
+            Layout.preferredHeight: 24
+            Layout.topMargin: -1
+            radius: 7
+            color: Design.Theme.selected
+            Design.Icon {
+                anchors.centerIn: parent
+                name: "chat"
+                color: Design.Theme.accent
+            }
+        }
         ColumnLayout {
             Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
             RowLayout {

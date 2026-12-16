@@ -7,8 +7,9 @@ import ExAgent.App as Design
 // 消息中的文档入口统一尺寸、焦点和截断提示。
 AbstractButton {
     id: card
+    property string iconName: "file"
     property string subtitle: ""
-    implicitHeight: 62
+    implicitHeight: 56
     implicitWidth: 160
     horizontalPadding: 16
     hoverEnabled: true
@@ -17,11 +18,11 @@ AbstractButton {
     background: Rectangle {
         radius: Design.Theme.messageRadius
         color: card.hovered || card.down ? Design.Theme.hover : Design.Theme.sidebar
-        border.color: card.visualFocus ? Design.Theme.accent : Design.Theme.border
+        border.color: card.visualFocus ? Design.Theme.accent : "transparent"
     }
     contentItem: RowLayout {
         spacing: 12
-        Design.Icon { name: "file" }
+        Design.Icon { name: card.iconName; implicitWidth: 18; implicitHeight: 18 }
         ColumnLayout {
             spacing: 4
             Layout.fillWidth: true

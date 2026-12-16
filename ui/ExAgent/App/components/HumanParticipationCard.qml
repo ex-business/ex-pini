@@ -22,16 +22,30 @@ Pane {
         || (request.kind === 2 && request.state === 0 && latestReply.decision === 2))
     readonly property bool stale: request.state === 4
     readonly property bool general: request.kind >= 4
-    padding: root.general ? 0 : 10
+    // 失效请求只能回看，不再用待办颜色或直接指令引导用户操作。
+    readonly property bool archivedPrompt: stale && !!sessionId
+    readonly property string promptKey: request.id || ""
+    padding: archivedPrompt ? 14 : root.general ? 0 : 10
     implicitHeight: body.implicitHeight + topPadding + bottomPadding
-    background: Rectangle { radius: Design.Theme.controlRadius; color: root.general || !root.actionable ? "transparent" : Qt.alpha(Design.Theme.accent, 0.07) }
+    background: Rectangle { radius: Design.Theme.controlRadius; color: root.archivedPrompt ? Design.Theme.sidebar : root.general || !root.actionable ? "transparent" : Qt.alpha(Design.Theme.accent, 0.07) }
     contentItem: ColumnLayout {
         id: body
         spacing: 8
         RowLayout {
             spacing: 8
-            Design.Icon { name: "participation"; color: Design.Theme.accent; Layout.preferredWidth: 20; Layout.preferredHeight: 20 }
-            Design.InterfaceLabel { Layout.fillWidth: true; text: Presentation.kind(root.request, key => Design.UiText.get(key)) + " · " + Design.UiText.get(root.request.title || ""); color: Design.Theme.accent; font.pixelSize: 13; font.weight: Font.Medium; wrapMode: Text.Wrap; textFormat: Text.PlainText }
+            Design.Icon { name: root.archivedPrompt ? "history" : "participation"; color: root.archivedPrompt ? Design.Theme.secondary : Design.Theme.accent; Layout.preferredWidth: 20; Layout.preferredHeight: 20 }
+            Design.InterfaceLabel { Layout.fillWidth: true; text: (root.archivedPrompt && root.request.title ? "" : Presentation.kind(root.request, key => Design.UiText.get(key)) + " · ") + Design.UiText.get(root.request.title || ""); color: root.archivedPrompt ? Design.Theme.text : Design.Theme.accent; font.pixelSize: 13; font.weight: Font.Medium; wrapMode: Text.Wrap; textFormat: Text.PlainText }
+            Design.DialogAction {
+                id: original
+                visible: root.archivedPrompt && !!root.request.question
+                quiet: true
+                checkable: true
+                text: Design.UiText.get(checked ? "收起" : "查看原文")
+                Connections {
+                    target: root
+                    function onPromptKeyChanged() { original.checked = false }
+                }
+            }
             // 验收报告卡已有等待状态，提醒操作与标题同行，给窄窗的多行意见留出空间。
             Design.DialogAction {
                 visible: root.compactTiming && root.canSchedule
@@ -48,12 +62,12 @@ Pane {
             color: root.stale ? Design.Theme.warning : Design.Theme.secondary
             font.pixelSize: 12; wrapMode: Text.Wrap
         }
-        Design.InterfaceLabel { Layout.fillWidth: true; text: Design.UiText.get(root.request.question || ""); color: Design.Theme.text; font.pixelSize: 13; wrapMode: Text.Wrap; textFormat: Text.PlainText }
+        Design.InterfaceLabel { Layout.fillWidth: true; visible: !root.archivedPrompt || original.checked; text: Design.UiText.get(root.request.question || ""); color: Design.Theme.text; font.pixelSize: 13; wrapMode: Text.Wrap; textFormat: Text.PlainText }
         Design.InterfaceLabel { Layout.fillWidth:true; visible:root.stale ? !root.showResult : root.general && [0,5].includes(root.request.state); text:Design.UiText.get(root.stale ? "旧意见已保留，未应用到当前版本。" : root.request.kind === 5 && !!root.sessionId && [0,5].includes(root.request.state) ? "选择只填入草稿，也可以直接输入意见。" : "此询问不阻断其他工作，答复只关联本事项。"); color:Design.Theme.secondary;font.pixelSize:12;wrapMode:Text.Wrap }
         Flow {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            visible: root.request.kind === 5 && !!root.sessionId
+            visible: root.request.kind === 5 && !!root.sessionId && (!root.archivedPrompt || original.checked)
             spacing: 8
             // 候选不是默认决策，采用同等强调的按钮，窄栏按可用宽度换行。
             Repeater {
@@ -96,8 +110,8 @@ Pane {
             text: [root.request.subject,root.request.basis].filter(Boolean).join(" · ")
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
-            font.pixelSize: 13
-            color: Design.Theme.text
+            font.pixelSize: root.archivedPrompt ? 12 : 13
+            color: root.archivedPrompt ? Design.Theme.secondary : Design.Theme.text
         }
         // 保留原输入框与草稿，只有第二次显式确认能提交冻结的审批对象。
         ColumnLayout {

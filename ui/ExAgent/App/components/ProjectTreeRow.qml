@@ -28,6 +28,11 @@ Rectangle {
     readonly property bool project: entry.kind === ProjectNavigator.ProjectRow
     radius: Design.Theme.controlRadius
     color: selected ? Design.Theme.selected : hover.hovered ? Design.Theme.hover : "transparent"
+    // 仅过渡底色，不改变布局和点击区域。
+    Behavior on color {
+        enabled: Design.Theme.motionEnabled && root.visible
+        ColorAnimation { duration: 90; easing.type: Easing.OutQuad }
+    }
     HoverHandler { id: hover }
     RowLayout {
         anchors.fill: parent
