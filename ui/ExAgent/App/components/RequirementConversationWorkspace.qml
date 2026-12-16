@@ -115,7 +115,7 @@ Control {
         spacing:0
         Design.ConversationPageHeader {
             Layout.fillWidth: true
-            title: root.version.name || Design.UiText.get("需求与计划")
+            title: projectHome ? Design.UiText.get("项目主会话") : root.version.name || Design.UiText.get("需求与计划")
             // 项目首页保留两层归属，具体需求与交付仍沿用原有标题。
             readonly property bool projectHome: root.browsing && !root.requirementId
             inlineSubtitle: !projectHome

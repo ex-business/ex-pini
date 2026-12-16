@@ -4,6 +4,13 @@
   "id": "en",
   "name": "English",
   "strings": {
+    "%1会话": "%1 conversation",
+    "流程设计会话": "Workflow design conversation",
+    "整体验收会话": "Acceptance conversation",
+    "测试会话": "Testing conversation",
+    "开发会话": "Development conversation",
+    "审核会话": "Review conversation",
+    "项目主会话": "Project conversation",
     "等待重试": "Retry pending",
     "投递失败": "Delivery failed",
     "只读会话 · 执行任务和更改配置需另行确认": "Read-only chat · Tasks and configuration changes require confirmation",

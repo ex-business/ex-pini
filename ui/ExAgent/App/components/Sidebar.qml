@@ -6,12 +6,18 @@ import QtQuick.Layouts
 import ExAgent.App as Design
 import ExAgent.Chat
 import "ProjectTaskPresentation.js" as Tasks
+import "ProjectConversationTree.js" as Conversations
 
 Rectangle {
     id: root
     required property ChatController controller
     signal contextRequested(string project, string workspace)
     signal sessionRequested(string session)
+    signal homeRequested(string project)
+    signal stepRequested(string project, string workflow, string task, bool acceptance)
+    property string selectedStep: ""
+    property string navigationError: ""
+    onActiveSectionChanged: navigationError = ""
     signal chatCreated()
     property bool inRequirement: false
     signal collapseRequested
@@ -41,6 +47,7 @@ Rectangle {
     Connections {
         target: root.controller
         function onWorkspaceChanged() {
+            root.navigationError = "";
             taskDirectory.reload();
         }
     }
@@ -57,6 +64,8 @@ Rectangle {
         }
     }
     readonly property var resources: controller.resourceConversations
+    // 同一次导航投影复用同一份运行数据，避免需求与任务分别读取不同修订。
+    readonly property var runtime: controller.teamRuntime
     readonly property var rows: {
         const sleeping = new Set(sleepingWorkspaces);
         const source = controller.projects.rows;
@@ -70,7 +79,8 @@ Rectangle {
                 title: row.title + " · 有休眠终端"
             }) : row);
         if (!resourceMode) {
-            const grouped = Tasks.build(controller.teamRuntime ? controller.teamRuntime.data : ({}), taskDirectory.data, controller.currentProjectId);
+            const snapshot = root.runtime?.data || {}
+            const grouped = Tasks.build(snapshot, taskDirectory.data, controller.currentProjectId);
             const projected = [];
             for (const row of all) {
                 // 有团队任务时，普通目录留在项目概览，避免把目录名误认为任务名。
@@ -79,29 +89,13 @@ Rectangle {
                 projected.push(row);
                 if (row.kind !== ProjectNavigator.ProjectRow || row.project !== controller.currentProjectId)
                     continue;
-                const requirements = Tasks.requirements(controller.teamRuntime ? controller.teamRuntime.data : ({}), row.project);
-                for (const requirement of requirements) {
-                    projected.push({
-                        kind: ProjectNavigator.WorkspaceRow,
-                        project: row.project,
-                        workspace: "",
-                        title: requirement.name,
-                        depth: (row.depth || 0) + 1,
-                        navigationKey: requirement.id,
-                        requirementId: requirement.id
-                    });
-                    for (const task of grouped.filter(g => g.requirement === requirement.id))
-                        projected.push({
-                            kind: ProjectNavigator.WorkspaceRow,
-                            project: row.project,
-                            workspace: "",
-                            title: task.title,
-                            depth: (row.depth || 0) + 2,
-                            navigationKey: task.id,
-                            parentNavigationKey: requirement.id,
-                            taskWorkflow: task.id,
-                            taskWorkspace: task.tasks[0]?.workspace || ""
-                        });
+                const requirements = Tasks.requirements(snapshot, row.project);
+                const entries = Conversations.rows(snapshot, row.project, requirements,
+                    grouped, (row.depth || 0) + 1, ProjectNavigator.WorkspaceRow, key => Design.UiText.get(key))
+                // 只读时保留已有需求与历史会话，仅省略可发起新会话的项目入口。
+                for (const entry of entries) {
+                    if (entry.projectHome && (row.project === "inbox" || row.organizationKind === 2 || !controller.projects.writable)) continue
+                    projected.push(entry)
                 }
                 for (const task of grouped.filter(g => !g.requirement && (!Tasks.historical(g) || !!searchInput.text.trim())))
                     projected.push({
@@ -136,9 +130,10 @@ Rectangle {
         const query = searchInput.text.trim().toLocaleLowerCase();
         const archived = new Set(all.filter(item => item.kind === ProjectNavigator.WorkspaceRow && item.state > 0).map(item => item.workspace));
         const matches = new Set();
+        const closed = new Set(all.filter(r => r.requirementId && (folded[r.navigationKey] ?? r.initiallyClosed)).map(r => r.navigationKey));
         if (query)
             for (const item of all) {
-                if (item.title.toLocaleLowerCase().includes(query)) {
+                if ((item.title + " " + (item.searchTitle || "")).toLocaleLowerCase().includes(query)) {
                     matches.add(item.project);
                     if (item.parentGroup)
                         matches.add(item.parentGroup);
@@ -152,14 +147,14 @@ Rectangle {
             }
         return all.filter(item => {
             if (query)
-                return item.title.toLocaleLowerCase().includes(query) || (item.kind === ProjectNavigator.ProjectRow && matches.has(item.project)) || (item.kind === ProjectNavigator.WorkspaceRow && (matches.has(item.workspace) || matches.has(item.navigationKey))) || (item.kind === ProjectNavigator.UnboundRow && matches.has(item.navigationKey));
+                return (item.title + " " + (item.searchTitle || "")).toLocaleLowerCase().includes(query) || (item.kind === ProjectNavigator.ProjectRow && matches.has(item.project)) || (item.kind === ProjectNavigator.WorkspaceRow && (matches.has(item.workspace) || matches.has(item.navigationKey))) || (item.kind === ProjectNavigator.UnboundRow && matches.has(item.navigationKey));
             if (!resourceMode && item.kind !== ProjectNavigator.ProjectRow && item.project !== controller.currentProjectId)
                 return false;
             if (item.parentGroup && folded[item.parentGroup])
                 return false;
             if (item.roleSession && folded[item.parentNavigationKey] !== false)
                 return false;
-            if (item.parentNavigationKey && folded[item.parentNavigationKey])
+            if (item.parentNavigationKey && (folded[item.parentNavigationKey] || closed.has(item.parentNavigationKey)))
                 return false;
             if (archived.has(item.workspace) && item.workspace !== controller.currentWorkspaceId)
                 return false;
@@ -170,7 +165,7 @@ Rectangle {
     }
     function toggle(key: string) {
         const next = Object.assign({}, folded);
-        const initiallyCollapsed = rows.some(row => row.taskWorkflow === key || row.kind === ProjectNavigator.ProjectRow && row.project === key);
+        const initiallyCollapsed = rows.some(row => (row.initiallyClosed && row.navigationKey === key) || row.taskWorkflow === key || row.kind === ProjectNavigator.ProjectRow && row.project === key);
         next[key] = !(next[key] === undefined ? initiallyCollapsed : next[key]);
         folded = next;
     }
@@ -411,9 +406,16 @@ Rectangle {
                 onClicked: root.navigationMode = 2
             }
         }
+        Design.InterfaceLabel {
+            Layout.fillWidth: true
+            visible: !!root.navigationError
+            text: Design.UiText.error(root.navigationError)
+            wrapMode: Text.Wrap
+            color: Design.Theme.warning
+        }
         ListView {
             id: tree
-            spacing: 8
+            spacing: 2
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
@@ -437,28 +439,51 @@ Rectangle {
                 required property var modelData
                 entry: modelData
                 width: tree.width
-                height: 36
+                height: entry.conversationLeaf || entry.requirementId ? 34 : 40
                 readonly property string key: entry.navigationKey || entry.workspace || entry.project
                 readonly property bool library: entry.project === "@resources"
-                writable: !library && !entry.taskWorkflow && !entry.requirementId && root.controller.projects.writable
-                collapsed: entry.taskWorkflow || entry.kind === ProjectNavigator.ProjectRow ? root.folded[key] !== false : !!root.folded[key]
+                writable: !entry.conversationLeaf && !library && !entry.taskWorkflow && !entry.requirementId && root.controller.projects.writable
+                collapsed: entry.taskWorkflow || entry.kind === ProjectNavigator.ProjectRow ? root.folded[key] !== false : (root.folded[key] ?? !!entry.initiallyClosed)
                 canMove: !root.controller.previewMode && entry.project === root.controller.currentProjectId && entry.workspace !== root.controller.currentWorkspaceId
-                selected: root.activeSection !== 0 ? false : root.inRequirement
-                          ? (entry.project === root.controller.currentProjectId &&
-                             (root.requirementSelection && root.folded[entry.project] === false
-                              ? entry.requirementId === root.requirementSelection : entry.kind === ProjectNavigator.ProjectRow))
-                          : root.controller.previewMode ? !!entry.resource && entry.resource === root.controller.currentResourceId : entry.requirementId ? entry.requirementId === root.requirementSelection && !root.workflowSelection && !root.controller.currentSessionId : entry.taskWorkflow ? entry.taskWorkflow === root.workflowSelection && !root.controller.currentSessionId : entry.session ? entry.session === root.controller.currentSessionId : entry.project === root.controller.currentProjectId && (root.controller.currentWorkspaceId ? entry.kind === ProjectNavigator.WorkspaceRow && entry.workspace === root.controller.currentWorkspaceId : entry.kind === ProjectNavigator.ProjectRow)
-                onToggled: root.toggle(key)
+                selected: {
+                    if (root.activeSection !== 0) return false
+                    if (root.controller.previewMode) return !!entry.resource && entry.resource === root.controller.currentResourceId
+                    if (entry.project !== root.controller.currentProjectId) return false
+                    if (root.inRequirement) {
+                        if (root.folded[entry.project] !== false) return entry.kind === ProjectNavigator.ProjectRow
+                        return root.requirementSelection ? entry.requirementId === root.requirementSelection : !!entry.projectHome
+                    }
+                    if (entry.stepId) return !!root.controller.currentSessionId && entry.stepId === root.selectedStep
+                    if (entry.requirementId) return entry.requirementId === root.requirementSelection && !root.workflowSelection && !root.controller.currentSessionId
+                    if (entry.taskWorkflow) return entry.taskWorkflow === root.workflowSelection && !root.controller.currentSessionId
+                    if (entry.session) return entry.session === root.controller.currentSessionId
+                    if (root.selectedStep && root.controller.currentSessionId) return entry.kind === ProjectNavigator.ProjectRow && root.folded[entry.project] !== false
+                    return root.controller.currentWorkspaceId ? entry.kind === ProjectNavigator.WorkspaceRow && entry.workspace === root.controller.currentWorkspaceId : entry.kind === ProjectNavigator.ProjectRow
+                }
+                onToggled: {
+                    root.navigationError = ""
+                    if (entry.kind === ProjectNavigator.ProjectRow && !root.resourceMode && !projectGroup &&
+                            entry.project !== root.controller.currentProjectId && entry.project !== "inbox") {
+                        const project = entry.project
+                        root.navigate(() => {
+                            root.contextRequested(project, "")
+                            if (root.controller.currentProjectId === project && root.folded[project] !== false) root.toggle(project)
+                        })
+                        return
+                    }
+                    root.toggle(key)
+                }
                 onOpened: {
+                    root.navigationError = ""
+                    if (entry.projectHome) { root.homeRequested(entry.project); return }
+                    if (entry.stepId) { root.stepRequested(entry.project, entry.taskWorkflow, entry.stepId, !!entry.acceptance); return }
                     if (entry.requirementId) {
-                        if (collapsed)
-                            root.toggle(key);
-                        root.requirementRequested(entry.project, entry.requirementId);
+                        const project = entry.project, requirement = entry.requirementId
+                        if (collapsed) root.toggle(key)
+                        root.requirementRequested(project, requirement)
                         return;
                     }
                     if (entry.taskWorkflow) {
-                        if (collapsed)
-                            root.toggle(key);
                         const workspace = root.controller.projects.rows.find(r => r.kind === ProjectNavigator.WorkspaceRow && r.project === entry.project && r.workspace === entry.taskWorkspace && r.state === 0);
                         root.workflowRequested(entry.project, entry.taskWorkflow, workspace ? workspace.workspace : "");
                         return;

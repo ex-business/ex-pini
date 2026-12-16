@@ -581,6 +581,20 @@ Design.WorkbenchWindow {
                     pendingCount: workspaceActivity.pendingCount
                     unread: navigation.unread
                     onContextRequested: (project, workspace) => window.enterProject(project, workspace)
+                    selectedStep: transcriptContainer.acceptance.kind === 2 ? transcriptContainer.acceptance.task || "" : sessionContext.task.id || ""
+                    onHomeRequested: project => window.showRequirementConversation(project, "", true)
+                    onStepRequested: (project, workflow, task, acceptance) => navigate(() => {
+                        if (project !== window.controller.currentProjectId) return
+                        // 验收必须回到原人工请求。权限失效时不降级为普通员工会话。
+                        const runtime = window.controller.teamRuntime
+                        const request = acceptance ? runtime.humanParticipation(task) : {}
+                        if (request.error) { navigationError = request.error; return }
+                        const target = request.id ? window.openRelatedParticipation(task)
+                                                  : TaskNavigation.resolve(runtime, project, workflow, task)
+                        navigationError = target.error || (target.session ? "" : "原会话当前不可用")
+                        if (!navigationError && !request.id)
+                            window.openRelatedConversation(target.session, target.task, target.anchor)
+                    })
                     onSessionRequested: session => window.selectSessionSafely(session)
                     onChatCreated: window.revealConversation()
                     onJumpRequested: navigation.begin(false)

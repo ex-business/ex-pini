@@ -35,7 +35,7 @@ Rectangle {
         anchors.rightMargin: 4
         spacing: root.project ? 8 : 1
         Design.IconButton {
-            visible: root.group && !root.entry.taskWorkflow
+            visible: root.group && !root.entry.taskWorkflow && !root.entry.conversationLeaf
             // 项目文件夹同时作为展开入口，悬停和键盘聚焦时显示方向。
             implicitWidth: root.project ? 28 : 32; implicitHeight: 32
             iconSize: root.project ? 20 : 14
@@ -51,6 +51,7 @@ Rectangle {
             ToolTip.text: hint ? "<span>" + hint + "</span>" : ""
             readonly property string hint: [
                 titleLabel.truncated ? root.entry.title : "",
+                root.entry.searchTitle || "",
                 root.entry.context || "",
                 root.entry.path || "",
                 root.entry.branch || "",
@@ -66,13 +67,13 @@ Rectangle {
             contentItem: RowLayout {
                 spacing: 6
                 Item {
-                    visible: !root.project
+                    visible: !root.project && !(root.entry.requirementId && !root.entry.conversationLeaf)
                     implicitWidth: 16
                     implicitHeight: implicitWidth
 
                     Design.Icon {
                         anchors.fill: parent
-                        name: root.entry.requirementId ? "file" : root.projectGroup ? "workspace" : root.entry.kind === ProjectNavigator.UnboundRow ? "files" : root.project ? "folder" : root.group ? "branch" : "chat"
+                        name: root.entry.conversationLeaf ? "chat" : root.entry.requirementId ? "file" : root.projectGroup ? "workspace" : root.entry.kind === ProjectNavigator.UnboundRow ? "files" : root.project ? "folder" : root.group ? "branch" : "chat"
                     }
                 }
                 ColumnLayout {
