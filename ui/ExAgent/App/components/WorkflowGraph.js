@@ -128,11 +128,35 @@ function progressRecords(record, employees, translate) {
         });
     }
 
-// 仅将单列流程横向展示，多列分支保留设计器坐标，不改草稿及运行快照。
-function overviewNodes(nodes, width) {
-    if (nodes.length < 2 || !nodes.every(n => n.x === nodes[0].x)) return nodes
+// 只读总览只整理单列节点之间的留白，分支保留设计器坐标，绝不修改执行快照。
+function overviewColumn(nodes) {
+    if (!nodes.length || !nodes.every(n => n.x === nodes[0].x)) return null
     const order = nodes.map(n => n.y).sort((a,b) => a-b)
-    if (new Set(order).size !== nodes.length) return nodes
+    if (new Set(order).size !== nodes.length) return null
     const indices = new Map(order.map((y,i) => [y,i]))
-    return nodes.map(n => Object.assign({}, n, {x: indices.get(n.y) * (width + 48), y: 0}))
+    return nodes.map(n => Object.assign({}, n, {x: 0, y: indices.get(n.y) * 144}))
+}
+
+// 将同侧互相覆盖的连线分轨。只在布局改变时计算，滚动重绘复用轨道。
+function overviewRails(edges, byId) {
+    const tracks = []
+    let margin = 48
+    for (const reverse of [true, false]) {
+        const spans = []
+        edges.forEach((edge, index) => {
+            const a = byId.get(edge.from), b = byId.get(edge.to)
+            if (!a || !b || (reverse ? b.y >= a.y : b.y - a.y <= 144)) return
+            spans.push({index, top:Math.min(a.y,b.y), bottom:Math.max(a.y,b.y)})
+        })
+        spans.sort((a,b) => a.top-b.top)
+        const ends = []
+        for (const span of spans) {
+            let lane = ends.findIndex(end => end < span.top)
+            if (lane < 0) lane = ends.length
+            ends[lane] = span.bottom
+            tracks[span.index] = 32 + lane * 24
+            margin = Math.max(margin, tracks[span.index] + 24)
+        }
+    }
+    return {tracks,margin}
 }

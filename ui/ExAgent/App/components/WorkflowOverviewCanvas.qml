@@ -12,9 +12,11 @@ Flickable {
     required property string selected
     property var progress: []
     signal inspect(string nodeId)
-    readonly property int nodeWidth: 164
-    readonly property int nodeHeight: 82
-    readonly property var nodes: Graph.overviewNodes(graph.nodes || [], nodeWidth)
+    readonly property var columnNodes: Graph.overviewColumn(graph.nodes || [])
+    readonly property bool singleColumn: !!columnNodes
+    readonly property int nodeWidth: singleColumn ? Math.min(424, Math.max(240, width - 96)) : 164
+    readonly property int nodeHeight: singleColumn ? 90 : 82
+    readonly property var nodes: columnNodes || graph.nodes || []
     readonly property var geometry: {
         // 只平移视图原点，不把缩放、选中或布局写回流程草稿。
         let minX = Infinity, minY = Infinity, maxX = 0, maxY = 0
@@ -24,13 +26,15 @@ Flickable {
             maxX = Math.max(maxX, n.x); maxY = Math.max(maxY, n.y)
             byId.set(n.id, n)
         }
-        return {x: minX - 48, y: minY - 42, w: nodes.length ? maxX - minX + nodeWidth + 96 : 1,
+        const rails = singleColumn ? Graph.overviewRails(graph.edges || [], byId) : {margin:48}
+        return {x: minX - rails.margin, y: minY - 42, tracks: rails.tracks,
+                w: nodes.length ? maxX - minX + nodeWidth + 2 * rails.margin : 1,
                 h: nodes.length ? maxY - minY + nodeHeight + 106 : 1, byId: byId}
     }
     property real manualZoom: 0
     // 运行图默认保留可读字号，用户主动选择适合画布时才缩小到全图。
     property bool fitAll: false
-    readonly property real zoom: manualZoom || (progress.length && !fitAll ? 1 : fitZoom)
+    readonly property real zoom: manualZoom || ((singleColumn || progress.length) && !fitAll ? 1 : fitZoom)
     readonly property real fitZoom: Math.min(1, Math.max(0.05, Math.min(width / geometry.w, height / geometry.h)))
     function setZoom(amount) {
         const x = (contentX + width / 2 - plane.x) / zoom
@@ -75,11 +79,40 @@ Flickable {
             ctx.scale(view.zoom, view.zoom)
             const bounds = view.geometry
             const w = view.nodeWidth, h = view.nodeHeight
-            for (const edge of view.graph.edges || []) {
+            const edges = view.graph.edges || []
+            for (let i = 0; i < edges.length; ++i) {
+                const edge = edges[i]
                 const from = bounds.byId.get(edge.from), to = bounds.byId.get(edge.to)
                 if (!from || !to) continue
                 const ax = from.x - bounds.x, ay = from.y - bounds.y
                 const bx = to.x - bounds.x, by = to.y - bounds.y
+                // 同列回退及跨级跳转绕开中间节点，避免连线覆盖节点文字。
+                if (bounds.tracks && bounds.tracks[i]) {
+                    const reverseLink = by < ay
+                    const port = ax + (reverseLink ? 0 : w)
+                    const rail = port + (reverseLink ? -1 : 1) * bounds.tracks[i]
+                    const start = ay + h/2, end = by + h/2
+                    ctx.strokeStyle = reverseLink ? warning : stroke
+                    ctx.lineWidth = 1.2
+                    ctx.setLineDash(reverseLink ? [5,4] : [])
+                    ctx.beginPath(); ctx.moveTo(port,start); ctx.lineTo(rail,start)
+                    ctx.lineTo(rail,end); ctx.lineTo(port,end); ctx.stroke()
+                    ctx.setLineDash([])
+                    const tip = port + (reverseLink ? -6 : 6)
+                    ctx.beginPath(); ctx.moveTo(tip,end-4); ctx.lineTo(port,end); ctx.lineTo(tip,end+4); ctx.stroke()
+                    if (edge.label) {
+                        ctx.fillStyle = ctx.strokeStyle; ctx.font = "12px sans-serif"
+                        // 文字沿轨道排列，不缩小字形，完整条件仍可在详情中读取。
+                        ctx.save()
+                        ctx.translate(rail, (start+end)/2)
+                        ctx.rotate(-Math.PI/2)
+                        ctx.textAlign = "center"
+                        const chars = Array.from(edge.label)
+                        ctx.fillText(chars.length > 8 ? chars.slice(0,7).join("") + "…" : edge.label, 0, -5)
+                        ctx.restore()
+                    }
+                    continue
+                }
                 const horizontal = Math.abs(bx-ax) >= w + 16
                 const reverse = horizontal ? bx < ax : by < ay
                 const dx = horizontal ? (reverse ? -1 : 1) : 0
@@ -113,7 +146,7 @@ Flickable {
         id: plane
         width: view.geometry.w; height: view.geometry.h
         x: (view.contentWidth - width * view.zoom) / 2
-        y: (view.contentHeight - height * view.zoom) / 2
+        y: view.singleColumn ? 0 : (view.contentHeight - height * view.zoom) / 2
         scale: view.zoom; transformOrigin: Item.TopLeft
         Repeater {
             model: view.nodes
@@ -125,6 +158,7 @@ Flickable {
                 y: modelData.y - view.geometry.y
                 width: view.nodeWidth; height: view.nodeHeight
                 padding: 12
+                horizontalPadding: view.singleColumn ? 20 : 12
                 activeFocusOnTab: true
                 Accessible.name: modelData.name
                 Accessible.role: Accessible.Button
@@ -133,24 +167,34 @@ Flickable {
                 onVisualFocusChanged: if (visualFocus) view.reveal(modelData.id)
                 background: Rectangle {
                     radius: Design.Theme.controlRadius
-                    color: tile.modelData.id === view.selected ? Design.Theme.selected : Design.Theme.sidebar
+                    color: tile.modelData.id === view.selected ? Design.Theme.selected : view.singleColumn ? Design.Theme.background : Design.Theme.sidebar
                     border.color: tile.hovered || tile.visualFocus || tile.modelData.id === view.selected ? Design.Theme.accent : Design.Theme.border
                 }
-                contentItem: ColumnLayout {
-                    spacing: 4
-                    Label {
-                        Layout.fillWidth: true; text: tile.modelData.name; textFormat: Text.PlainText
-                        font.pixelSize: 13; font.weight: Font.Medium; elide: Text.ElideRight; color: Design.Theme.text
+                contentItem: RowLayout {
+                    spacing: 12
+                    ColumnLayout {
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                        spacing: 4
+                        Design.InterfaceLabel {
+                            Layout.fillWidth: true; text: tile.modelData.name; textFormat: Text.PlainText
+                            font.pixelSize: view.singleColumn ? 14 : 13; font.weight: Font.Medium; elide: Text.ElideRight; color: Design.Theme.text
+                        }
+                        Design.InterfaceLabel {
+                            Layout.fillWidth: true; textFormat: Text.PlainText; font.pixelSize: 12
+                            text: tile.modelData.kind === 1 ? view.employees.find(e => e.id === tile.modelData.employee)?.name || Design.UiText.get("未配置员工")
+                                : Design.UiText.get(["","","条件分支","并行","循环","人工审批","结束"][tile.modelData.kind] || "节点")
+                            color: Design.Theme.secondary; elide: Text.ElideRight
+                        }
+                        Design.InterfaceLabel {
+                            Layout.fillWidth: true; visible: !!text && !view.singleColumn; textFormat: Text.PlainText
+                            text: view.progress.length ? Design.UiText.get(tile.step?.status || "") : tile.modelData.prompt || ""; color: Graph.progressColor(tile.step, Design.Theme); elide: Text.ElideRight; font.pixelSize: 12
+                        }
                     }
-                    Label {
-                        Layout.fillWidth: true; textFormat: Text.PlainText; font.pixelSize: 12
-                        text: tile.modelData.kind === 1 ? view.employees.find(e => e.id === tile.modelData.employee)?.name || Design.UiText.get("未配置员工")
-                            : Design.UiText.get(["","","条件分支","并行","循环","人工审批","结束"][tile.modelData.kind] || "节点")
-                        color: Design.Theme.secondary; elide: Text.ElideRight
-                    }
-                    Label {
-                        Layout.fillWidth: true; visible: !!text; textFormat: Text.PlainText
-                        text: view.progress.length ? Design.UiText.get(tile.step?.status || "") : tile.modelData.prompt || ""; color: Graph.progressColor(tile.step, Design.Theme); elide: Text.ElideRight; font.pixelSize: 12
+                    Design.InterfaceLabel {
+                        visible: view.singleColumn && !!text
+                        text: Design.UiText.get(tile.step?.status || "")
+                        font.pixelSize: 13
+                        color: Graph.progressColor(tile.step, Design.Theme)
                     }
                 }
             }

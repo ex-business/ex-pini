@@ -48,7 +48,7 @@ Pane {
             }
         }
         RowLayout {
-            Layout.leftMargin: 16; Layout.rightMargin: 16
+            Layout.leftMargin: root.compact ? 16 : 24; Layout.rightMargin: root.compact ? 16 : 24
             Layout.fillWidth: true
             Caption {
                 text: root.nodes.length ? Design.UiText.get("选择节点查看详情，虚线表示反向连线。") :
@@ -65,8 +65,8 @@ Pane {
                 onClicked: root.runRequested(root.runs[0].id)
             }
         }
-        ColumnLayout {
-            Layout.leftMargin: 16; Layout.rightMargin: 16
+        RowLayout {
+            Layout.leftMargin: 0; Layout.rightMargin: 0
             Layout.fillHeight: true; Layout.fillWidth: true
             spacing: 12
             Rectangle {
@@ -81,55 +81,60 @@ Pane {
                     onInspect: id => root.showNode(id)
                 }
             }
-            ColumnLayout {
+            // 宽窗保留节点图与详情并排，窄窗沿用单主体和返回路径。
+            Pane {
                 visible: root.showPanel
-                Layout.fillHeight: root.compact; Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(root.height * 0.32, 200)
-                spacing: 12
-                Design.ConversationContextHeading {
-                    Layout.fillWidth: true
-                    title: Design.UiText.get(root.listing ? "节点列表" : "节点详情")
-                    onCloseRequested: root.dismiss()
-                }
-                ListView {
-                    id: list
-                    visible: root.listing
-                    Layout.fillWidth: true; Layout.fillHeight: true
-                    clip: true
-                    model: root.nodes
-                    ScrollBar.vertical: ScrollBar {}
-                    delegate: Design.DialogAction {
-                        required property var modelData
-                        width: list.width - 10; quiet: true
-                        text: modelData.name
-                        onClicked: root.showNode(modelData.id)
+                Layout.fillHeight: true; Layout.fillWidth: root.compact
+                Layout.preferredWidth: 264; Layout.minimumWidth: 0
+                padding: 16
+                background: Rectangle { color: Design.Theme.sidebar }
+                contentItem: ColumnLayout {
+                    spacing: 16
+                    Design.ConversationContextHeading {
+                        Layout.fillWidth: true
+                        title: Design.UiText.get(root.listing ? "节点列表" : "节点详情")
+                        onCloseRequested: root.dismiss()
                     }
-                }
-                ScrollView {
-                    id: detail
-                    visible: !!root.node; clip: true
-                    Layout.fillWidth: true; Layout.fillHeight: true
-                    contentWidth: availableWidth
-                    ColumnLayout {
-                        width: detail.availableWidth; spacing: 12
-                        Caption { text: root.node?.name || ""; color: Design.Theme.text; font.pixelSize: 13; font.weight: Font.Medium }
-                        Caption { text: Design.UiText.get(["","数字员工","条件分支","并行","循环","人工审批","结束"][root.node?.kind || 0] || "节点") }
-                        Caption {
-                            visible: root.node?.kind === 1
-                            text: root.employees.find(e => e.id === root.node?.employee)?.name || Design.UiText.get("未配置员工")
-                            color: Design.Theme.text; font.pixelSize: 13
+                    ListView {
+                        id: list
+                        visible: root.listing
+                        Layout.fillWidth: true; Layout.fillHeight: true
+                        clip: true
+                        model: root.nodes
+                        ScrollBar.vertical: ScrollBar {}
+                        delegate: Design.DialogAction {
+                            required property var modelData
+                            width: list.width - 10; quiet: true
+                            text: modelData.name
+                            onClicked: root.showNode(modelData.id)
                         }
-                        Caption { visible: !!text; text: root.node?.prompt || ""; font.pixelSize: 13; color: Design.Theme.text }
-                        Caption { visible: root.node?.kind === 4; text: Design.UiText.get("循环上限") + " · " + root.node?.limit }
-                        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
-                        Caption { text: Design.UiText.get("连线与条件") }
-                        Repeater {
-                            model: (root.graph.edges || []).filter(e => e.from === root.selection || e.to === root.selection)
-                            delegate: Caption {
-                                required property var modelData
-                                text: (root.nodes.find(n => n.id === modelData.from)?.name || modelData.from) + " → " +
-                                      (root.nodes.find(n => n.id === modelData.to)?.name || modelData.to) +
-                                      (modelData.label ? " · " + modelData.label : "")
+                    }
+                    ScrollView {
+                        id: detail
+                        visible: !!root.node; clip: true
+                        Layout.fillWidth: true; Layout.fillHeight: true
+                        contentWidth: availableWidth
+                        ColumnLayout {
+                            width: detail.availableWidth; spacing: 12
+                            Caption { text: root.node?.name || ""; color: Design.Theme.text; font.pixelSize: 13; font.weight: Font.Medium }
+                            Caption { text: Design.UiText.get(["","数字员工","条件分支","并行","循环","人工审批","结束"][root.node?.kind || 0] || "节点") }
+                            Caption {
+                                visible: root.node?.kind === 1
+                                text: root.employees.find(e => e.id === root.node?.employee)?.name || Design.UiText.get("未配置员工")
+                                color: Design.Theme.text; font.pixelSize: 13
+                            }
+                            Caption { visible: !!text; text: root.node?.prompt || ""; font.pixelSize: 13; color: Design.Theme.text }
+                            Caption { visible: root.node?.kind === 4; text: Design.UiText.get("循环上限") + " · " + root.node?.limit }
+                            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
+                            Caption { text: Design.UiText.get("连线与条件") }
+                            Repeater {
+                                model: (root.graph.edges || []).filter(e => e.from === root.selection || e.to === root.selection)
+                                delegate: Caption {
+                                    required property var modelData
+                                    text: (root.nodes.find(n => n.id === modelData.from)?.name || modelData.from) + " → " +
+                                          (root.nodes.find(n => n.id === modelData.to)?.name || modelData.to) +
+                                          (modelData.label ? " · " + modelData.label : "")
+                                }
                             }
                         }
                     }
