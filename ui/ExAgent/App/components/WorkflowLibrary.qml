@@ -57,9 +57,20 @@ Control {
         projectId = projects.some(p => p.project === target) ? target : projects[0]?.project || ""
         section = 2
         overview.active = false
-        refresh();
+        scheduleRefresh()
+    }
+    // 切换归属和显示面板可发生在同一事件内，合并刷新且只读取最终选中的项目。
+    property bool refreshPending: false
+    function scheduleRefresh() {
+        if (!visible || refreshPending) return
+        refreshPending = true
+        Qt.callLater(flushRefresh)
+    }
+    function flushRefresh() {
+        if (refreshPending) refresh()
     }
     function refresh() {
+        refreshPending = false
         if (!visible)
             return;
         if (!projectId) {
@@ -70,9 +81,11 @@ Control {
             return;
         }
         const graph = controller.teamRuntime.workflowGraph(projectId);
-        graphRecord = graph;
+        if (JSON.stringify(graphRecord) !== JSON.stringify(graph)) {
+            graphRecord = graph
+            versions = graph.versions || []
+        }
         failure = graph.error || "";
-        versions = graph.versions || [];
         refreshRuns();
     }
     function refreshRuns() {
@@ -82,12 +95,20 @@ Control {
         if (JSON.stringify(next) !== JSON.stringify(runs))
             runs = next;
     }
-    onProjectIdChanged: refresh()
-    onVisibleChanged: if (visible) refresh()
+    onProjectIdChanged: {
+        // 新项目刷新完成前不可使用上一项目的版本、历史或只读视图。
+        overview.active = false
+        graphRecord = ({})
+        runs = []
+        versions = []
+        failure = ""
+        scheduleRefresh()
+    }
+    onVisibleChanged: if (visible) scheduleRefresh()
     Connections {
         target: root.controller.teamRuntime
         function onChanged() {
-            root.refresh();
+            root.scheduleRefresh()
         }
     }
     contentItem: ColumnLayout {
@@ -113,7 +134,7 @@ Control {
                     visible: !!root.projectId && root.section === 2 && root.width >= 600
                     enabled: !!root.projectId
                     quiet: true
-                    text: Design.UiText.get("展开流程图")
+                    text: Design.UiText.get("查看流程图")
                     onClicked: root.openOverview()
                 },
                 Design.IconButton { id: moreButton; iconName: "dots"; tooltip: Design.UiText.get("流程操作"); onClicked: workflowMenu.popup(moreButton, 0, moreButton.height) },

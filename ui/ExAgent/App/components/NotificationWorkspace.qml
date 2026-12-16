@@ -15,7 +15,7 @@ Pane {
     signal visit(var entry)
     signal backRequested()
     // 宽屏作为伴随侧栏，窄屏独占聊天区，原会话实例保持挂载。
-    readonly property bool fullPage: parent.width < 840
+    readonly property bool fullPage: parent.width < 1024
     readonly property real inset: visible && !fullPage ? width : 0
     width: fullPage ? parent.width : 344
     padding: 16

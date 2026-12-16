@@ -101,7 +101,7 @@ ColumnLayout {
                 Design.DialogAction {
                     visible: root.chooserAvailable && !root.naming
                     quiet: true
-                    text: Design.UiText.get(root.chooserVisible ? "收起员工列表" : "选择数字员工")
+                    text: Design.UiText.get(root.chooserVisible ? "收起员工列表" : "选择接收人")
                     onClicked: root.toggleChooser()
                 }
                 Design.DialogInput {

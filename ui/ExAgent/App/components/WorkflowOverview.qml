@@ -29,7 +29,7 @@ Pane {
         else backRequested()
     }
     Shortcut { sequence: "Escape"; enabled: root.visible; onActivated: root.dismiss() }
-    padding: 16
+    padding: 0
     background: Rectangle { color: Design.Theme.background }
     component Caption: Label {
         Layout.fillWidth: true; Layout.minimumWidth: 0
@@ -38,21 +38,17 @@ Pane {
     }
     contentItem: ColumnLayout {
         spacing: 12
-        RowLayout {
+        Design.ConversationHeaderTitle {
             Layout.fillWidth: true
-            ColumnLayout {
-                Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 4
-                Caption { text: Design.UiText.get("流程") + "  /  " + Design.UiText.get("只读") + "  ·  v" + (root.record.revision || 0) }
-                Caption {
-                    text: (root.graph.name || Design.UiText.get("项目流程")) + " · " + Design.UiText.get("全流程")
-                    font.pixelSize: 18; font.weight: Font.Medium; color: Design.Theme.text
-                    maximumLineCount: 1; elide: Text.ElideRight
-                }
+            subtitle: Design.UiText.get("流程") + "  /  " + Design.UiText.get("只读") + "  ·  v" + (root.record.revision || 0)
+            title: (root.graph.name ? root.graph.name + " · " : "") + Design.UiText.get("流程总览")
+            actions: Design.DialogAction {
+                text: Design.UiText.get("返回会话")
+                onClicked: root.backRequested()
             }
-            Design.DialogAction { quiet: true; text: Design.UiText.get("返回会话"); onClicked: root.backRequested() }
         }
-        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
         RowLayout {
+            Layout.leftMargin: 16; Layout.rightMargin: 16
             Layout.fillWidth: true
             Caption {
                 text: root.nodes.length ? Design.UiText.get("选择节点查看详情，虚线表示反向连线。") :
@@ -70,6 +66,7 @@ Pane {
             }
         }
         RowLayout {
+            Layout.leftMargin: 16; Layout.rightMargin: 16
             Layout.fillHeight: true; Layout.fillWidth: true
             spacing: 12
             Rectangle {

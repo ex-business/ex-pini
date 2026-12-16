@@ -344,12 +344,12 @@ Control {
                     },
                     Design.DialogAction {
                         visible:root.compact && root.width>=580
-                        text:Design.UiText.get("选择数字员工")
+                        text:Design.UiText.get("查看员工")
                         onClicked:root.membersOpen=true
                     },
                     Design.IconButton {
                         visible:root.compact && root.width<580
-                        iconName:"team";tooltip:Design.UiText.get("选择数字员工")
+                        iconName:"team";tooltip:Design.UiText.get("查看员工")
                         onClicked:root.membersOpen=true
                     },
                     Design.IconButton {visible:root.workMode!==3;iconName:"bell";tooltip:Design.UiText.get("员工通知");onClicked:root.workMode=2},

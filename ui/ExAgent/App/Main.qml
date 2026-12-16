@@ -409,7 +409,8 @@ Design.WorkbenchWindow {
         id: titleBar
         windowHandle: window
         workspace: workspaceController
-        sessionTitle: window.diagnosticLabel ? window.diagnosticLabel + " · " + window.controller.sessionTitle : [window.controller.projectName, window.controller.workspacePath.split("/").pop(), window.controller.currentSessionId || window.controller.previewMode ? window.controller.sessionTitle : Design.UiText.get("项目工作台")].filter(Boolean).join("  ›  ")
+        // 切换面板时控制器仍保留原会话，窗口标题不沿用后台会话的名称。
+        sessionTitle: "Pini Agent"
         navigationWidth: window.compactRail ? 64 : navSlot.visible ? navSlot.width : 0
         filesWidth: !dock.customized && fileSlot.visible ? fileSlot.width + 7 : 0
         conversationVisible: !!window.controller.currentSessionId || window.controller.previewMode
@@ -622,7 +623,8 @@ Design.WorkbenchWindow {
             id:requirementWorkspace
             notificationsOpen: window.notificationMode
             openParticipation: (task,preview) => window.openRelatedParticipation(task,preview)
-            visible:window.requirementMode && !(window.notificationMode && notificationWorkspace.fullPage)
+            pageActive: window.requirementMode
+            visible: pageActive && !(window.notificationMode && notificationWorkspace.fullPage)
             anchors.fill:parent
             anchors.rightMargin: visible ? notificationWorkspace.inset : 0
             controller:window.controller
@@ -690,7 +692,12 @@ Design.WorkbenchWindow {
         }
                 ColumnLayout {
                     id: sessionColumn
-                    visible: !window.requirementMode && !window.teamMode && !window.libraryMode && !(window.notificationMode && notificationWorkspace.fullPage)
+                    // 验收报告属于原会话。通知覆盖时冻结交互，保留阅读器和权限轮询。
+                    readonly property bool covered: window.notificationMode && notificationWorkspace.fullPage
+                    visible: !window.requirementMode && !window.teamMode && !window.libraryMode
+                    enabled: !covered
+                    opacity: covered ? 0 : 1
+                    onCoveredChanged: if (!covered && visible && sessionReading) sessionReading.checkAccess()
                     anchors.fill: parent
                     anchors.rightMargin: visible ? notificationWorkspace.inset : 0
                     spacing: 0

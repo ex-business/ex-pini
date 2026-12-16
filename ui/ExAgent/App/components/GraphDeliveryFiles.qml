@@ -29,7 +29,11 @@ Pane {
     }
     onFilesOnlyChanged: resetIndex()
     onReportsChanged: resetIndex()
+    // 全屏通知遮挡时暂停读取，返回前同步核对索引和预览，避免展示撤权前的快照。
+    readonly property bool activeReader: visible && !!delivery && delivery.observing
+    onActiveReaderChanged: if (activeReader) refresh(false)
     function refresh(checkOnly) {
+        if (!activeReader) return
         const d = delivery
         if (!d.observing || d.controller.currentProjectId !== d.projectId || d.batch.state !== 4) {
             closeRequested()
@@ -59,9 +63,9 @@ Pane {
             items = list
         }
     }
-    Component.onCompleted: refresh()
+    Component.onCompleted: if (activeReader && !accessKey) refresh(false)
     onOffsetChanged: { failure = ""; preview = null; items = []; Qt.callLater(refresh) }
-    Timer { interval: 2000; repeat: true; running: panel.visible; onTriggered: panel.refresh(true) }
+    Timer { interval: 2000; repeat: true; running: panel.activeReader; onTriggered: panel.refresh(true) }
     contentItem: ColumnLayout {
         RowLayout {
             Layout.fillWidth: true

@@ -337,7 +337,9 @@ ColumnLayout {
         writable: root.controller.projects.writable
         title: root.emptyConversationTitle || root.heading
         hint: root.composerHint || Design.UiText.get("描述你想完成的目标…")
-        note: root.setup ? root.setupContext.model + " · " + Design.UiText.get("中等推理") : Design.UiText.get("临时草稿仅在本窗口保留，暂未发送。")
+        note: root.setup ? root.setupContext.model + " · " + Design.UiText.get("中等推理")
+            : root.choosing ? Design.UiText.get("选择接收人后，在会话中确认发送。")
+            : Design.UiText.get("临时草稿仅在本窗口保留，暂未发送。")
         action: root.setup ? Design.UiText.get("发送") : root.choosing ? "" : Design.UiText.get("配置项目团队")
         sendMode: root.setup
         accessEnabled: root.planningModes && root.setup

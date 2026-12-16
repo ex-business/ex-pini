@@ -32,7 +32,10 @@ Control {
         flowView.close()
         decision.close()
     }
-    onVisibleChanged: if (!visible) clearDelivery()
+    // 全屏通知只暂时遮住阅读区。真正离开需求（包括从通知跳走）才释放交付内容。
+    required property bool pageActive
+    onPageActiveChanged: if (!pageActive) clearDelivery()
+    onVisibleChanged: if (visible && delivery && (delivery.expanded || employeeDocument)) delivery.refresh()
     Design.ConversationFlowView {
         id: flowView
         parent: readingArea
@@ -363,6 +366,9 @@ Control {
             active: !!root.employeeDocument && !root.employeeDocument.index
             sourceComponent: Design.TaskDeliverableReader {
                 id: employeeReader
+                // 覆盖期间轮询暂停，返回时先重新核实当前任务的读取权限。
+                onVisibleChanged: if (visible && root.employeeDocument && !root.employeeDocument.index && !accessCurrent())
+                    root.employeeDocument = null
                 controller: root.controller
                 entry: root.employeeDocument || ({})
                 deliveryBatch: entry.batch || ""

@@ -60,12 +60,14 @@ Design.ConversationReadingArea {
         interval: 2000
         repeat: true
         running: area.reading && area.visible
-        // 不同工作树可能单独失效。即使权限目录未变，也要复核历史版本与验收的冻结来源。
-        onTriggered: {
-            const reader = viewer.item as Design.TaskDeliverableReader
-            if (!area.current() || !area.controller.teamRuntime.taskMessageAccessCurrent(area.opened.directoryRevision)
-                    || !reader || !reader.accessCurrent()) area.closeReader(false)
-        }
+        onTriggered: area.checkAccess()
+    }
+    // 从通知返回时立即复核，不能等下一次定时器再隐藏被撤权的内容。
+    function checkAccess() {
+        if (!opened) return
+        const reader = viewer.item as Design.TaskDeliverableReader
+        if (!current() || !controller.teamRuntime.taskMessageAccessCurrent(opened.directoryRevision)
+                || !reader || !reader.accessCurrent()) closeReader(false)
     }
     reader: Loader {
         id: viewer
