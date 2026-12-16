@@ -108,9 +108,9 @@ function geometry(tree, hidden, width, height, editing, sizes, defaultRail) {
         const minA = hor ? node.a.mw : node.a.mh, minB = hor ? node.b.mw : node.b.mh
         const scale = Math.min(1,total/(minA+minB))
         const low = Math.round(minA*scale), high = Math.max(low,total-Math.round(minB*scale))
-        // 默认导航在会话和项目间保持相同宽度，用户拖动后仍按存储比例分配。
-        const rail = defaultRail && node.horizontal && node.a.tabs?.length === 1 && node.a.active === "navigation"
-        const first = Math.max(low,Math.min(high,rail ? defaultRail : Math.round(total*node.fraction)))
+        // 区分导航与普通分栏，旧比例仍可通过拖动或双击切换为固定宽度。
+        const rail = node.horizontal && node.a.tabs?.length === 1 && node.a.active === "navigation"
+        const first = Math.max(low,Math.min(high,rail && defaultRail ? defaultRail : Math.round(total*node.fraction)))
         result.handles.push({path:node.path,rail:!!rail,hor,total,low,high,origin:hor?x:y,
                              x:hor?x+first:x,y:hor?y:y+first,w:hor?gap:w,h:hor?h:gap})
         visit(node.a,x,y,hor?first:w,hor?h:first)

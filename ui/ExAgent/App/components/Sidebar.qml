@@ -289,7 +289,7 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             Layout.leftMargin: 4
-            Layout.preferredHeight: 40
+            Layout.preferredHeight: 36
             spacing: 8
             Design.BrandMark {
                 navigationMark: true
@@ -298,7 +298,7 @@ Rectangle {
             }
             Text {
                 text: "Pini Agent"
-                font.pixelSize: 18
+                font.pixelSize: 16
                 font.weight: Font.Medium
                 color: Design.Theme.text
                 Layout.fillWidth: true
@@ -314,7 +314,7 @@ Rectangle {
             onClicked: root.jumpRequested()
         }
         Item {
-            Layout.preferredHeight: 8
+            Layout.preferredHeight: 1
         }
         Design.SidebarNavigationItem {
             Layout.fillWidth: true

@@ -19,12 +19,20 @@ Item {
     property bool customized: false
     property bool railAdjusted: false
     property int defaultRail: 0
+    property int railPixels: 0
+    // 未记录像素值的旧布局继续按比例恢复，直到用户主动调整导航。
+    readonly property int preferredRail: customized || arranging ? 0 : railAdjusted ? railPixels : defaultRail
+    function restoreRail(saved) {
+        railAdjusted = !!saved && saved.railAdjusted !== false
+        railPixels = railAdjusted && Number.isSafeInteger(saved.railPixels)
+                     && saved.railPixels > 0 && saved.railPixels <= 32768 ? saved.railPixels : 0
+    }
     property string scopeKey: ""
     property string recoveryNotice: ""
     property string dragging: ""
     property var destination: null
     property int fileVisibilityIntent: 0 // 旧版布局缺少此字段时保持自动策略。
-    readonly property var positions: Tree.geometry(tree, hidden.concat(arranging ? [] : suppressed),width,height,arranging,minimumSizes, !customized && !railAdjusted && !arranging ? defaultRail : 0)
+    readonly property var positions: Tree.geometry(tree, hidden.concat(arranging ? [] : suppressed),width,height,arranging,minimumSizes, preferredRail)
     PanelMoveDialog {
         id: moveDialog
         titles: layoutHost.titles
@@ -37,7 +45,7 @@ Item {
 
     function store() {
         if (!tree || !scopeKey || inherited) return
-        prefs.setValue(scopeKey,JSON.stringify({version:1,tree,hidden,customized,railAdjusted,fileVisibilityIntent}))
+        prefs.setValue(scopeKey,JSON.stringify({version:1,tree,hidden,customized,railAdjusted,railPixels,fileVisibilityIntent}))
         prefs.sync()
     }
     function restore(key: string) {
@@ -75,7 +83,7 @@ Item {
         fileVisibilityIntent = valid && [0,1,2].includes(saved.fileVisibilityIntent) ? saved.fileVisibilityIntent : 0
         customized = valid && saved.customized === true
         // 老布局未记录拖动标记，保留原比例，重置后再使用标准导航宽度。
-        railAdjusted = !!valid && saved.railAdjusted !== false
+        restoreRail(valid ? saved : null)
         hidden = valid ? saved.hidden : initialHidden.slice()
         tree = valid ? saved.tree : makeDefault(false)
     }
@@ -107,7 +115,7 @@ Item {
     }
     function saveGlobalDefault() {
         if (!validSaved({version:1,tree,hidden})) return
-        prefs.setValue("global-default",JSON.stringify({version:1,tree,hidden,customized,railAdjusted,fileVisibilityIntent})); prefs.sync()
+        prefs.setValue("global-default",JSON.stringify({version:1,tree,hidden,customized,railAdjusted,railPixels,fileVisibilityIntent})); prefs.sync()
         recoveryNotice = Design.UiText.get("已保存全局默认；已有工作区覆盖保持优先。")
     }
     function inheritDefault() {
@@ -127,7 +135,7 @@ Item {
         fileVisibilityIntent = valid && [0,1,2].includes(saved.fileVisibilityIntent) ? saved.fileVisibilityIntent : 0
         customized = valid && saved.customized === true
         // 老布局未记录拖动标记，保留原比例，重置后再使用标准导航宽度。
-        railAdjusted = !!valid && saved.railAdjusted !== false
+        restoreRail(valid ? saved : null)
         hidden = valid ? saved.hidden : initialHidden.slice()
         tree = valid ? saved.tree : makeDefault(true)
     }
@@ -135,7 +143,7 @@ Item {
         inherited = false
         dragging = ""; destination = null
         fileVisibilityIntent = 0
-        railAdjusted = false; customized = false; hidden = Object.keys(optionalTabs); tree = makeDefault(true)
+        restoreRail(null); customized = false; hidden = Object.keys(optionalTabs); tree = makeDefault(true)
         store()
     }
     function showPanel(id: string) {
@@ -285,7 +293,20 @@ Item {
                     if (!pressed) return
                     const info = divider.info, p = mapToItem(layoutHost,event.x,event.y)
                     const size = Math.max(info.low,Math.min(info.high,(info.hor?p.x:p.y)-info.origin-offset))
-                    if (info.total > 0) { layoutHost.inherited = false; if (info.rail) layoutHost.railAdjusted = true; layoutHost.tree = Tree.resize(layoutHost.tree,info.path,size/info.total) }
+                    if (info.total <= 0) return
+                    layoutHost.inherited = false
+                    if (info.rail && !layoutHost.customized) {
+                        layoutHost.railPixels = Math.round(size)
+                        layoutHost.railAdjusted = true
+                    }
+                    layoutHost.tree = Tree.resize(layoutHost.tree,info.path,size/info.total)
+                }
+                onDoubleClicked: {
+                    // 只重置导航，不改变文件区、会话或其他停靠面板。
+                    if (!divider.info.rail || layoutHost.customized || layoutHost.arranging) return
+                    layoutHost.inherited = false
+                    layoutHost.restoreRail(null)
+                    layoutHost.store()
                 }
                 onReleased: layoutHost.store()
             }

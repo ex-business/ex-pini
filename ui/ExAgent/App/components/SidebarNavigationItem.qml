@@ -15,33 +15,34 @@ AbstractButton {
     property color badgeColor: Design.Theme.secondary
     property string shortcutLabel: ""
     property bool outlined: false
-    implicitHeight: 36
+    implicitHeight: outlined ? 34 : 36
     implicitWidth: 192
     hoverEnabled: true
     activeFocusOnTab: true
     Accessible.name: text + (badgeCount > 0 ? " · " + badgeCount : "")
-    leftPadding: 8
-    rightPadding: 8
+    readonly property bool primaryLink: ["team", "branch", "link"].includes(iconName)
+    leftPadding: outlined ? 10 : primaryLink ? 9 : 8
+    rightPadding: outlined ? 10 : 8
     // 整行导航立即反馈按下状态，文字与图标保持在同一像素位置。
     HoverHandler {
         cursorShape: Qt.PointingHandCursor
     }
     background: Rectangle {
-        radius: Design.Theme.controlRadius
-        color: root.checked || root.down ? Design.Theme.selected : root.hovered ? Design.Theme.hover : root.outlined ? Design.Theme.background : "transparent"
-        border.color: root.visualFocus ? Design.Theme.accent : root.outlined ? Design.Theme.border : "transparent"
+        radius: root.outlined ? 6 : Design.Theme.controlRadius
+        color: root.checked || root.down ? Design.Theme.selected : root.hovered ? Design.Theme.hover : root.outlined ? Qt.tint(Design.Theme.sidebar, Qt.alpha(Design.Theme.secondary, Design.Theme.dark ? 0.12 : 0.065)) : "transparent"
+        border.color: root.visualFocus ? Design.Theme.accent : "transparent"
     }
     contentItem: RowLayout {
-        spacing: root.outlined ? 8 : 12
+        spacing: root.outlined ? 10 : root.primaryLink ? 9 : 12
         Item {
             visible: !!root.iconName || root.hasAsset
-            Layout.preferredWidth: root.outlined ? 16 : 20
+            Layout.preferredWidth: root.outlined ? 16 : root.primaryLink ? 18 : 20
             Layout.preferredHeight: Layout.preferredWidth
 
             Design.Icon {
                 anchors.fill: parent
                 name: root.iconName
-                color: root.checked && !root.hasAsset ? Design.Theme.accent : Design.Theme.secondary
+                color: root.checked ? Design.Theme.accent : Design.Theme.secondary
             }
         }
         Text {
