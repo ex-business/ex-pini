@@ -45,6 +45,8 @@ ColumnLayout {
     }
     RowLayout {
         visible: !!pane.selected.id || pane.requirements.length > 0
+        Layout.maximumWidth: pane.selected.id ? Infinity : Design.ChatPreferences.textWidth
+        Layout.alignment: Qt.AlignHCenter
         Layout.fillWidth: true
         Design.DialogAction { visible: !!pane.selected.id; quiet: true; text: Design.UiText.get("项目需求"); onClicked: pane.selectedRequirement = "" }
         Label { Layout.fillWidth: true; textFormat: Text.PlainText; text: pane.selected.name || Design.UiText.get("项目需求"); color: Design.Theme.text; font.bold: true; font.pixelSize: 15; elide: Text.ElideRight }
@@ -62,10 +64,13 @@ ColumnLayout {
     }
     Repeater {
         model: pane.selected.id ? [] : pane.requirements
-        delegate: Design.ProjectEntryCard {
+        delegate: Design.RequirementActivityMessage {
             required property var modelData
-            Layout.fillWidth: true; title: modelData.name; iconName: "file"
-            detail: "v" + modelData.revision + " · " + Design.UiText.get(modelData.flowState >= 0 ? ["流程草稿","执行中","已暂停","已取消","已完成","已阻塞"][modelData.flowState] : ["草稿","待审核","已确认","已验收"][modelData.state]) + " · " + pane.tasks.filter(t => t.requirement === modelData.id && t.requirementVersion === modelData.revision).length + " " + Design.UiText.get("任务")
+            Layout.fillWidth: true
+            Layout.maximumWidth: Design.ChatPreferences.textWidth
+            Layout.alignment: Qt.AlignHCenter
+            entry: modelData
+            taskCount: pane.tasks.filter(t => t.requirement === modelData.id && t.requirementVersion === modelData.revision).length
             onClicked: pane.conversationRequested(modelData.id)
         }
     }
@@ -101,12 +106,12 @@ ColumnLayout {
         Design.DialogAction { visible: pane.shown.revision === pane.selected.revision; quiet: true; text: Design.UiText.get("手动补充任务"); enabled: !pane.sealed && !!pane.controller.teamRuntime && pane.controller.teamRuntime.writable; onClicked: pane.createTaskRequested(pane.selected.id) }
         Design.DialogAction { visible: pane.legacy.some(t => !!t.logicalId); text: Design.UiText.get("关联已有任务"); enabled: !pane.sealed; onClicked: attach.open() }
     }
-    Label { visible: !pane.selected.id && !!pane.legacy.length; text: Design.UiText.get("未关联需求的历史任务"); color: Design.Theme.secondary }
+    Label { Layout.maximumWidth: Design.ChatPreferences.textWidth; Layout.alignment: Qt.AlignHCenter; visible: !pane.selected.id && !!pane.legacy.length; text: Design.UiText.get("未关联需求的历史任务"); color: Design.Theme.secondary }
     Repeater {
         model: pane.selected.id ? [] : pane.legacy
         delegate: Design.ProjectEntryCard {
             required property var modelData
-            Layout.fillWidth: true; title: modelData.title; iconName: "branch"
+            Layout.fillWidth: true; Layout.maximumWidth: Design.ChatPreferences.textWidth; Layout.alignment: Qt.AlignHCenter; title: modelData.title; iconName: "branch"
             detail: Design.UiText.get("保留原任务与执行记录")
             onClicked: pane.taskRequested(modelData.id)
         }

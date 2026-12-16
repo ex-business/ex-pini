@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "ProjectTaskPresentation.js" as Tasks
 import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.Chat
@@ -61,6 +62,9 @@ Control {
     readonly property bool showRelated: !notificationsOpen && !readingDocument && !employeeDocument && !delivery.expanded && (!!requirementId || projectRequirements.length > 0)
     property var lastRequirement: ({})
     signal requirementRequested(string id)
+    signal activityRequested(string id)
+    signal projectHomeRequested()
+    property bool fromActivity: false
     signal teamRequested()
     function rememberTarget() {
         if (projectId) lastRequirement = Object.assign({}, lastRequirement, {[projectId]: requirementId})
@@ -122,9 +126,12 @@ Control {
             contextEnabled: root.showRelated
             contextVisible: conversationLayout.contextVisible && !root.assignmentsVisible
             actionsVisible: true
-            backLabel: Design.UiText.get(readingArea.reading ? "返回会话" : "返回项目工作台")
+            projectIndexEnabled: root.browsing && !readingArea.reading
+            onProjectIndexRequested: root.backRequested()
+            backLabel: readingArea.reading || root.fromActivity ? Design.UiText.get("返回会话") : root.browsing ? "" : Design.UiText.get("返回项目工作台")
             onBackRequested: {
                 if (readingArea.reading) { root.clearDelivery(); root.readingDocument = false }
+                else if (root.fromActivity) root.projectHomeRequested()
                 else root.backRequested()
             }
             onWorkspaceRequested: root.workspaceRequested()
@@ -223,19 +230,50 @@ Control {
             Design.ConfigurationConversationPane {
                 id:conversation
                 teamSetupAvailable: true
+                foldRecipients: showActivity
+                startHistory: showActivity ? activity : null
                 compactStart: !!delivery.batch.id
+                // 仅在无消息的项目会话展示需求版本，回复后由原消息流接替。
+                readonly property bool showActivity: root.browsing && !root.requirementId && root.projectRequirements.length > 0 && !delivery.batch.id
+                Binding {
+                    target: conversation
+                    property: "emptyConversationTitle"
+                    when: conversation.showActivity
+                    value: ""
+                }
+                Binding {
+                    target: conversation
+                    property: "introduction"
+                    when: conversation.showActivity || !!conversation.reportFeed
+                    value: conversation.reportFeed ? reportIntroduction : activity
+                }
+                Component {
+                    id: activity
+                    Item {
+                        ListView {
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: Math.min(parent.width, Design.ChatPreferences.textWidth)
+                            height: parent.height
+                            clip: true
+                            spacing: 6
+                            model: conversation.showActivity ? Tasks.requirements(root.runtime.data, root.projectId)
+                                .sort((a,b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)) : []
+                            delegate: Design.RequirementActivityMessage {
+                                required property var modelData
+                                width: ListView.view.width
+                                entry: modelData
+                                onClicked: root.activityRequested(modelData.id)
+                            }
+                            ScrollBar.vertical: ScrollBar {}
+                        }
+                    }
+                }
                 reportFeed: root.hasConversation && !!delivery.batch.id ? employeeReports : null
                 Component {
                     id: employeeReports
                     Design.DeliveryReportFeed { delivery: root.deliverySummary; compact: true }
                 }
                 // 只有团队交付而没有聊天消息时，独立阅读视口从目标开始，避免列表自动贴尾。
-                Binding {
-                    target: conversation
-                    property: "introduction"
-                    when: !!conversation.reportFeed
-                    value: reportIntroduction
-                }
                 Component {
                     id: reportIntroduction
                     ScrollView {
@@ -413,6 +451,7 @@ Control {
     }
     Design.ContextMenu {
         id:requirementMenu
+        Design.ContextMenuItem { visible: heading.projectIndexEnabled && heading.width < 760; text: Design.UiText.get("项目需求"); onTriggered: root.backRequested() }
         Design.ContextMenuItem { visible: heading.deliveryEnabled && heading.width < 600; text: Design.UiText.get("全部成果"); onTriggered: root.resultsRequested() }
         Design.ContextMenuItem { visible: heading.deliveryEnabled && heading.width < 600; text: Design.UiText.get("流程"); onTriggered: flowView.show(delivery.batch.id) }
         Design.ContextMenuItem {text:Design.UiText.get("项目团队与流程");onTriggered:routing.begin(0)}

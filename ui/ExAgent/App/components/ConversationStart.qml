@@ -36,9 +36,10 @@ ColumnLayout {
         drafts = next
     }
     spacing: 16
-    Item { Layout.fillHeight: true; Layout.preferredHeight: 80 }
+    Item { visible: !!root.title; Layout.fillHeight: true; Layout.preferredHeight: 80 }
     Label {
         Layout.fillWidth: true
+        visible: !!root.title
         text: root.title
         font.pixelSize: 18
         font.weight: Font.Medium
@@ -169,5 +170,5 @@ ColumnLayout {
             }
         }
     }
-    Item { Layout.fillHeight: true; Layout.preferredHeight: 180 }
+    Item { visible: !!root.title; Layout.fillHeight: true; Layout.preferredHeight: 180 }
 }

@@ -323,6 +323,17 @@ ColumnLayout {
     property string guidePrompt: ""
     property var conversationStarters: []
     property alias startPane: start
+    // 尚无会话时也可阅读项目动态；选择员工、撤权或出现真实会话时立即让出阅读区。
+    property Component startHistory: null
+    Loader {
+        id: history
+        active: root.visible && !root.sessionId && root.setup && !root.showChoices && !!root.startHistory
+        visible: active
+        Layout.fillWidth: true
+        Layout.fillHeight: true
+        Layout.minimumHeight: 0
+        sourceComponent: root.startHistory
+    }
     Design.ConversationStart {
         id: start
         guide: root.guidePrompt
@@ -333,11 +344,11 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.maximumWidth: Design.ChatPreferences.textWidth
         Layout.alignment: Qt.AlignHCenter
-        Layout.fillHeight: !root.showChoices
-        Layout.preferredHeight: root.showChoices ? 192 : -1
+        Layout.fillHeight: !root.showChoices && !history.active
+        Layout.preferredHeight: history.active ? 160 : root.showChoices ? 192 : -1
         scope: root.identityKey
         writable: root.controller.projects.writable
-        title: root.emptyConversationTitle || root.heading
+        title: history.active ? "" : root.emptyConversationTitle || root.heading
         hint: root.composerHint || Design.UiText.get("描述你想完成的目标…")
         note: root.setup ? root.setupContext.model + " · " + Design.UiText.get("中等推理")
             : root.choosing ? Design.UiText.get("选择接收人后，在会话中确认发送。")

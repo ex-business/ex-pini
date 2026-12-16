@@ -89,9 +89,10 @@ Design.WorkbenchWindow {
     function restoreProjectConversation() {
         // 启动只接管尚未选择会话的普通项目。预览、外部唤起和已选择的界面均保留原入口。
         const project = controller.currentProjectId
-        if (!canEnterConversation(project) || controller.previewMode || controller.currentSessionId ||
+        if (!projectWorkbench.defaultLanding || !canEnterConversation(project) || controller.previewMode || controller.currentSessionId ||
                 requirementMode || teamMode || libraryMode || notificationMode || !projectWorkbench.visible) return
         requirementWorkspace.restoreWorkspace = controller.currentWorkspaceId || ""
+        requirementWorkspace.fromActivity = false
         requirementWorkspace.browsing = true
         requirementWorkspace.projectId = project
         requirementWorkspace.requirementId = requirementWorkspace.resumeTarget(project)
@@ -99,12 +100,13 @@ Design.WorkbenchWindow {
         requirementContext = currentContext()
         requirementMode = true
     }
-    function showRequirementConversation(project,requirement, browsing = false) {
-        if(!projectWorkbench.canNavigate(function(){window.showRequirementConversation(project,requirement,browsing)}))return;
+    function showRequirementConversation(project,requirement, browsing = false, fromActivity = false) {
+        if(!projectWorkbench.canNavigate(function(){window.showRequirementConversation(project,requirement,browsing,fromActivity)}))return;
         window.revealConversation();
         controller.openProject(project, "");
         if (controller.currentProjectId !== project) return
         requirementWorkspace.restoreWorkspace = null
+        requirementWorkspace.fromActivity = fromActivity
         requirementWorkspace.browsing = browsing
         requirementWorkspace.projectId=project;
         requirementWorkspace.requirementId=requirement;
@@ -172,7 +174,15 @@ Design.WorkbenchWindow {
         dock.showPanel("navigation")
         teamWorkbench.begin()
     }
-    function showProject(project, workspace) { if(!projectWorkbench.canNavigate(function(){window.showProject(project,workspace)}))return; teamMode = false; controller.openProject(project, workspace || ""); dock.showPanel("navigation"); projectWorkbench.showOverview(); window.revealConversation() }
+    function showProject(project, workspace) {
+        if (!projectWorkbench.canNavigate(() => window.showProject(project, workspace))) return
+        teamMode = false
+        controller.openProject(project, workspace || "")
+        dock.showPanel("navigation")
+        projectWorkbench.indexRequested = true
+        projectWorkbench.showOverview()
+        window.revealConversation()
+    }
     function openProjectRequirement(project, requirement) { showRequirementConversation(project,requirement); }
     function openProjectExecution(project, workflow, workspace, task) {
         if (!projectWorkbench.canNavigate(function(){ window.openProjectExecution(project, workflow, workspace, task); })) return;
@@ -638,6 +648,9 @@ Design.WorkbenchWindow {
                 projectWorkbench.openSection(2)
             }
             onBackRequested:window.showProject(requirementWorkspace.projectId, "")
+            // 从动态打开的需求保留项目主会话来路，历史索引打开的需求仍返回索引。
+            onActivityRequested: id => window.showRequirementConversation(requirementWorkspace.projectId, id, false, true)
+            onProjectHomeRequested: window.showRequirementConversation(requirementWorkspace.projectId, "", true)
             onRequirementRequested: id => window.showRequirementConversation(requirementWorkspace.projectId, id)
             // 缺少员工时原地配置，关闭后仍由需求会话按原项目刷新授权。
             onTeamRequested: teamWorkspace.begin("")
@@ -671,7 +684,7 @@ Design.WorkbenchWindow {
             transform: Design.EntranceMotion { targetItem: teamWorkbench }
             notificationsOpen: window.notificationMode
             narrowWindow: window.width < 1132
-            onLinkedProjectRequested: project => window.showProject(project, "")
+            onLinkedProjectRequested: project => window.enterProject(project, "")
             visible: window.teamMode && !window.libraryMode && !(window.notificationMode && notificationWorkspace.fullPage)
             anchors.fill: parent
             anchors.rightMargin: visible ? notificationWorkspace.inset : 0
@@ -833,6 +846,17 @@ Design.WorkbenchWindow {
                                 }
                                 Design.ProjectWorkbench {
                                     id: projectWorkbench
+                                    // 工作区数据可能在窗口创建后才就绪。只接管普通项目的默认落点，保留显式历史和详情。
+                                    readonly property bool defaultLanding: visible && !indexRequested && showRequirements
+                                        && !showDeliverables && !taskActive && !workspaceActive && !nodeActive
+                                        && window.canEnterConversation(window.controller.currentProjectId)
+                                    onDefaultLandingChanged: if (defaultLanding && window.layoutReady) Qt.callLater(window.restoreProjectConversation)
+                                    onProjectChatRequested: {
+                                        const project = window.controller.currentProjectId
+                                        if (window.canEnterConversation(project))
+                                            window.showRequirementConversation(project, requirementWorkspace.resumeTarget(project), true)
+                                        else openSection(0)
+                                    }
                                     transform: Design.EntranceMotion { targetItem: projectWorkbench }
                                     onStartRequested: draft => sidebar.createProject(project => {
                                         // 新建成功才交接，取消或失败保留原文，绝不自动发给模型。

@@ -102,12 +102,16 @@ ScrollView {
         if (latest) resumeDelivery(latest.workflow, targets.get(latest.workflow))
         else openSection(2)
     }
+    signal projectChatRequested()
+    // 历史索引仅从显式入口打开，流程和成果返回需求时恢复原会话。
+    property bool indexRequested: false
     function openSection(section) {
         if (!canNavigate(function() { root.openSection(section); })) return;
         workspaceActive = false;
         selectedNode = ({});
         taskPane.selectedWorkflow = "";
         taskPane.selectedRequirement = "";
+        indexRequested = false
         showRequirements = section === 0;
         showDeliverables = section === 2;
     }
@@ -202,7 +206,7 @@ ScrollView {
     property bool showConversations: false
     property int conversationLimit: 30
     onConversationsChanged: conversationLimit = 30
-    Connections { target: root.controller; function onWorkspaceChanged() { root.showConversations = false; root.selectedNode=({}); root.showDeliverables=false; projectSearch.clear() } }
+    Connections { target: root.controller; function onWorkspaceChanged() { root.indexRequested = false; root.showConversations = false; root.selectedNode=({}); root.showDeliverables=false; projectSearch.clear() } }
     function addWorkspace() {
         if (root.group) folders.present(root.controller.currentProjectId)
         else { folder.projectId = root.controller.currentProjectId; folder.open() }
@@ -290,7 +294,7 @@ ScrollView {
             visible: !root.gallery && !root.group && !root.nodeActive
             Layout.fillWidth: true
             spacing: 24
-            Design.WorkbenchTab { text: Design.UiText.get("需求"); checked: root.showRequirements && !root.showDeliverables; onClicked: root.openSection(0) }
+            Design.WorkbenchTab { text: Design.UiText.get("需求"); checked: root.showRequirements && !root.showDeliverables; onClicked: root.projectChatRequested() }
             // 文件工作区属于成果浏览，不能同时点亮流程和成果两个页签。
             Design.WorkbenchTab { text: Design.UiText.get("流程"); checked: !root.workspaceActive && !root.showRequirements && !root.showDeliverables; onClicked: root.openSection(1) }
             Design.WorkbenchTab { text: Design.UiText.get("成果"); checked: root.showDeliverables || root.workspaceActive; onClicked: root.openDelivery() }
@@ -343,7 +347,7 @@ ScrollView {
             id: versionBoard; viewportHeight: root.availableHeight; visible: !runPanel.showing && !root.workspaceActive && !root.showDeliverables && !root.gallery && !root.group && !root.showRequirements && !root.taskActive && !root.nodeActive; Layout.fillWidth: true; controller: root.controller
             onEmployeeRequested: (member,project,task) => root.employeeRequested(member,project,task)
             onNodeRequested:(release,record)=>root.openNode(release,record)
-            onRequirementsRequested: root.showRequirements=true
+            onRequirementsRequested: { root.indexRequested = true; root.showRequirements=true }
             onRequirementRequested: (requirement,revision) => root.openRequirement(requirement,revision)
             onExecutionRequested: (workflow,task) => root.openExecution(workflow,task)
         }
