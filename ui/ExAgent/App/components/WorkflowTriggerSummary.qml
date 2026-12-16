@@ -62,6 +62,7 @@ ColumnLayout {
             Layout.fillWidth:true;spacing:4
             Label {Layout.fillWidth:true;text:event.modelData.externalId;textFormat:Text.PlainText;elide:Text.ElideMiddle;font.pixelSize:12;color:Design.Theme.text}
             Label {Layout.fillWidth:true;text:Design.UiText.get(["排队中","派发中","执行中","已完成","待核对","已结束","待定位","观察中"][event.modelData.state]);font.pixelSize:12;color:event.modelData.state===4||event.modelData.state===6?Design.Theme.warning:Design.Theme.secondary}
+            Label {visible:!!event.modelData.delivery;Layout.fillWidth:true;text:event.modelData.delivery?.detail || "";textFormat:Text.PlainText;wrapMode:Text.Wrap;font.pixelSize:12;color:Design.Theme.secondary}
             Label {visible:event.modelData.takeover===1;Layout.fillWidth:true;text:Design.UiText.get("人工接管中，新消息暂不自动派发。");wrapMode:Text.Wrap;font.pixelSize:12;color:Design.Theme.accent}
             Label {visible:!!event.modelData.result;Layout.fillWidth:true;text:event.modelData.result;textFormat:Text.PlainText;wrapMode:Text.Wrap;maximumLineCount:3;elide:Text.ElideRight;font.pixelSize:12;color:Design.Theme.secondary}
             Design.DialogAction {visible:event.modelData.state===6;quiet:true;text:Design.UiText.get("定位消息");onClicked:eventAction.show(event.modelData,1)}

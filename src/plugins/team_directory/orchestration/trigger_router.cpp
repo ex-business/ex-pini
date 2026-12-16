@@ -21,6 +21,15 @@ QString routeId(const QJsonObject &trigger,const QJsonObject &event) {
 TriggerRouter::TriggerRouter(TeamRuntime &runtime,control::Host &host):QObject(&runtime),m_runtime(runtime),m_host(host),m_store(rootPath()+"/triggers") {
     host.chat.agent()->registerInputPolicy("trigger-route",this,[this](const ChatSession &s,int channel,QString &prompt,QString *error){return input(s,channel,prompt,error);});
     host.add("teams.triggers",{},[this](const QJsonObject &,QString *error){reload();*error=m_error;return m_data;});
+    host.add("teams.trigger-targets",{"trigger"},[this](const QJsonObject &p,QString *error){
+        reload();
+        const auto source=find(m_data,"triggers",p["trigger"].toString());
+        if(source["kind"]!=int(TriggerKind::Message) || !authorize(source,error)){
+            if(error->isEmpty())*error=QStringLiteral("触发来源不存在。");
+            return QJsonObject{};
+        }
+        return QJsonObject{{"targets",QJsonArray::fromVariantList(deliveryTargets(source))}};
+    });
     host.add("teams.trigger-save",{"record","revision"},[this](const QJsonObject &p,QString *error){
         if(!ipc::integer(p["revision"],0,1000000000) || !save(p["record"].toObject().toVariantMap(),p["revision"].toInt()))*error=m_error.isEmpty()?QStringLiteral("触发配置修订无效。"):m_error;
         return QJsonObject{{"ok",error->isEmpty()}};
@@ -61,6 +70,18 @@ bool TriggerRouter::authorize(const QJsonObject &t,QString *error) {
 bool TriggerRouter::save(const QVariantMap &record,int expected) {
     auto proposed=QJsonObject::fromVariantMap(record);
     if(!TriggerStore::validTrigger(proposed,&m_error) || !authorize(proposed,&m_error)){emit changed();return false;}
+    reload();
+    const auto previous=find(m_data,"triggers",proposed["id"].toString());
+    const auto destination=proposed.value("deliveryTarget").toString(previous["deliveryTarget"].toString());
+    // 暂停入口始终可用；恢复或更换出口时不能沿用失效的目标。
+    if(!destination.isEmpty() && proposed["state"]!=2) {
+        bool valid=false;
+        for(const auto &choice:deliveryTargets(proposed)){
+            if(choice.toMap()["key"].toString()!=destination)continue;
+            valid=!(choice.toMap().contains("channel") && proposed.value("resultOutlet").toInt(previous["resultOutlet"].toInt(2))==1);
+        }
+        if(!valid){m_error=QStringLiteral("投递目标已变化或未授权，请重新读取。");emit changed();return false;}
+    }
     return write([&](QJsonObject &root,QString *error){
         const auto old=find(root,"triggers",proposed["id"].toString());
         if((old.isEmpty()?0:old["revision"].toInt())!=expected || proposed["revision"].toInt()!=expected+1){*error=QStringLiteral("触发配置已变化，请重新读取后确认。");return false;}
@@ -68,6 +89,8 @@ bool TriggerRouter::save(const QVariantMap &record,int expected) {
         // 旧客户端没有出口字段，更新其他属性不能恢复已关闭的来源读取。
         if(old.contains("resultOutlet") && !proposed.contains("resultOutlet"))
             proposed["resultOutlet"]=old["resultOutlet"];
+        for(const auto key:{"document","deliveryTarget"})
+            if(old.contains(key) && !proposed.contains(key))proposed[key]=old[key];
         if(!old.isEmpty())return replace(root,"triggers",proposed);
         // 草稿边界属于业务协议，CLI与消息确认必须一致，不能从其他入口直接启用。
         if(proposed["state"]!=0){*error=QStringLiteral("新触发器必须先保存草稿，再单独确认启用。");return false;}
@@ -270,7 +293,25 @@ void TriggerRouter::pump() {
                     if(!m_host.chat.publishTriggerMessage(route["session"].toString(),e["run"].toString(),e["result"].toString(),4,&error))continue;
                 }
             }
-            write([&](QJsonObject &root,QString *){return replace(root,"events",e);});return;
+            // 先持久化投递占位。异常退出后保留待核对，绝不推测外部写入失败并重发。
+            const bool send=e["state"]==3 && (t["document"]==1 || !t["deliveryTarget"].toString().isEmpty());
+            if(send)e["delivery"]=QJsonObject{{"state",int(DeliveryState::Unconfirmed)},{"detail",QStringLiteral("投递未确认，请核对原运行。")}};
+            if(write([&](QJsonObject &root,QString *){
+                if(find(root,"events",e["id"].toString())["state"]!=2)return false;
+                if(!send)return replace(root,"events",e);
+                // 聚合消息共享一次运行。整组原子占位，仅首条事件负责外部副作用。
+                auto events=root["events"].toArray();
+                for(int i=0;i<events.size();++i){
+                    auto item=events[i].toObject();
+                    if(item["trigger"]!=e["trigger"] || item["route"]!=e["route"] || item["run"]!=e["run"])continue;
+                    if(item["state"]!=2 || item["snapshot"]!=t)return false;
+                    for(const auto k:{"state","result","delivery","updatedAt"})item[k]=e[k];
+                    events[i]=item;
+                }
+                root["events"]=events;
+                return true;
+            }) && send)deliver(e);
+            return;
         }
         if(e["state"]!=0 || find(m_data,"triggers",e["trigger"].toString())["state"]!=1)continue;
         if(!authorize(t,&error))continue;

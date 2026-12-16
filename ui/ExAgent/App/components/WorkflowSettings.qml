@@ -18,6 +18,19 @@ ScrollView {
     property var graph: ({})
     property var sources: []
     property int outlet: 0
+    property bool documentEnabled: false
+    property string destination: ""
+    property var history: []
+    readonly property var targets: trigger?.deliveryTargets || []
+    readonly property var chosen: targets.find(t => t.key === destination)
+    readonly property var latest: history.find(e => e.trigger === trigger?.id && e.delivery)
+
+    function targetTitle(t) {
+        if (!t) return Design.UiText.get(destination ? "目标已失效" : "不额外投递")
+        const kind = t.channel ? (t.channel === 1 ? "回复来源" : "外部动作")
+                               : (t.version ? "下游流程" : "内部任务")
+        return Design.UiText.get(kind) + " · " + t.name + (t.version ? " · v" + t.version : "")
+    }
     property string feedback: ""
     property string preview: ""
     readonly property var trigger: sources[source.currentIndex]
@@ -27,6 +40,8 @@ ScrollView {
     function resetPreview() { preview = ""; feedback = "" }
     function selectSource() {
         resetPreview()
+        destination = trigger?.deliveryTarget || ""
+        documentEnabled = trigger?.document === 1
         outlet = trigger?.resultOutlet || 2
     }
     function load() {
@@ -38,6 +53,7 @@ ScrollView {
         // 重新读取或保存后按 ID 保持来源，不能将回执挂到第一个触发器上。
         const previous = trigger?.id
         const current = router.overview(session)
+        history = current.events || []
         sources = (current.triggers || []).filter(t => t.kind === 2 && t.project === project)
         source.currentIndex = sources.length ? Math.max(0,sources.findIndex(t => t.id === previous)) : -1
         selectSource()
@@ -79,11 +95,12 @@ ScrollView {
             }
         } else {
             if (!trigger) return
-            const result = router.configureOutlet(session,trigger.id,trigger.revision,outlet,apply)
+            const result = router.configureOutlet(session,trigger.id,trigger.revision,outlet,documentEnabled ? 1 : 0,destination,apply)
             if (!result.ok) {feedback = result.error; preview = ""; return}
             if (!apply) {
                 preview = trigger.name + " · v" + trigger.revision + "\n"
                         + outletLabel(trigger.resultOutlet || 2) + " → " + outletLabel(outlet)
+                        + "\n" + (documentEnabled ? Design.UiText.get("生成文档") + " · " : "") + targetTitle(chosen)
                         + "\n" + Design.UiText.get("只影响新事件，不启动监听，不重发历史结果。")
                 return
             }
@@ -156,6 +173,34 @@ ScrollView {
                     }
                 }
             }
+            Copy {visible:!!root.trigger;text:Design.UiText.get("出口选择");font.weight:Font.Medium;color:Design.Theme.text}
+            Design.DialogAction {
+                visible:!!root.trigger
+                primary:root.documentEnabled
+                text:(root.documentEnabled ? "✓ " : "") + Design.UiText.get("生成文档")
+                onClicked:{root.resetPreview();root.documentEnabled=!root.documentEnabled}
+            }
+            Flow {
+                visible:!!root.trigger; Layout.fillWidth:true; Layout.preferredHeight:implicitHeight; spacing:8
+                Design.DialogAction {
+                    primary:!root.destination
+                    text:Design.UiText.get("不额外投递")
+                    onClicked:{root.resetPreview();root.destination=""}
+                }
+                Repeater {
+                    model:root.targets
+                    delegate:Design.DialogAction {
+                        required property var modelData
+                        width:Math.min(implicitWidth,root.availableWidth - 16)
+                        text:root.targetTitle(modelData)
+                        primary:root.destination===modelData.key
+                        onClicked:{root.resetPreview();root.destination=modelData.key}
+                    }
+                }
+            }
+            Copy {visible:!!root.trigger && !root.targets.length;text:Design.UiText.get("内部任务和下游流程需启用委派入口，回复来源和外部动作需预先授权目标。")}
+            Copy {visible:!!root.destination && !root.chosen;text:Design.UiText.get("目标已失效");color:Design.Theme.warning}
+            Copy {visible:!!root.latest;text:Design.UiText.get("最近投递") + " · " + (root.latest?.externalId || "") + "\n" + (root.latest?.delivery.detail || "")}
             Copy {text:Design.UiText.get("失败与幂等");font.weight:Font.Medium;color:Design.Theme.text}
             Copy {text:Design.UiText.get("失败保留原运行与原因。相同来源事件不重复执行，结果未知时先人工核对。")}
         }

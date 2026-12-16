@@ -245,6 +245,7 @@
 {"teams.trigger-resolve", "event:string object:string"},
 {"teams.trigger-save", "record:object revision:integer"},
 {"teams.trigger-takeover", "route:string state:integer"},
+{"teams.trigger-targets", "trigger:string"},
 {"teams.triggers", ""},
 {"teams.version-annotate", "record:object"},
 {"teams.version-board", "project:string"},

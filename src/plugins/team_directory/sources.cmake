@@ -33,6 +33,7 @@ list(APPEND EX_BUILTIN_PLUGIN_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/trigger_store.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/trigger_router.h"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/trigger_router.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/orchestration/trigger_delivery.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/trigger_proposal.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/trigger_ingress.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/trigger_ingress.h"

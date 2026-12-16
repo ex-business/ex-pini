@@ -28,7 +28,10 @@ TriggerStore::TriggerStore(QString directory):m_directory(std::move(directory)){
 bool TriggerStore::validTrigger(const QJsonObject &r,QString *error) {
     auto fields=r;
     const auto outlet=fields.take("resultOutlet");
-    if((!outlet.isUndefined() && (r["kind"]!=int(TriggerKind::Message) || !ipc::integer(outlet,1,3))) ||
+    const auto document=fields.take("document"), target=fields.take("deliveryTarget");
+    if((!document.isUndefined() && (r["kind"]!=2 || !ipc::integer(document,0,1))) ||
+       (!target.isUndefined() && (r["kind"]!=2 || !text(target,64,true))) ||
+       (!outlet.isUndefined() && (r["kind"]!=int(TriggerKind::Message) || !ipc::integer(outlet,1,3))) ||
        !keys(fields,{"id","project","binding","name","kind","state","revision","connection","routeMode","aggregationMs","capacity","schedule","condition","flowVersion","createdAt","updatedAt"}) ||
         !id(r["id"]) || !text(r["project"],128) || !id(r["binding"]) || !text(r["name"],120) ||
         !ipc::integer(r["kind"],1,6) || !ipc::integer(r["state"],0,2) || !ipc::integer(r["revision"],1,1000000000) ||
@@ -77,7 +80,13 @@ bool TriggerStore::valid(const QJsonObject &root) {
     for(const auto &v:root["events"].toArray()) {
         const auto e=v.toObject();
         QString error;
-        if(!keys(e,{"id","trigger","externalId","object","prompt","fingerprint","snapshot","state","route","run","result","observation","receivedAt","updatedAt"}) ||
+        auto fields=e;
+        const auto delivery=fields.take("delivery");
+        if(!delivery.isUndefined()) {
+            const auto d=delivery.toObject();
+            if(e["state"]!=3 || !keys(d,{"state","detail"}) || !ipc::integer(d["state"],1,5) || !text(d["detail"],1024))return false;
+        }
+        if(!keys(fields,{"id","trigger","externalId","object","prompt","fingerprint","snapshot","state","route","run","result","observation","receivedAt","updatedAt"}) ||
             !triggers.contains(e["trigger"].toString()) || !text(e["externalId"],128) || !text(e["object"],256,true) ||
             !text(e["prompt"],8192) || !text(e["fingerprint"],64) || !validTrigger(e["snapshot"].toObject(),&error) ||
             e["snapshot"].toObject()["id"]!=e["trigger"] || !ipc::integer(e["state"],0,7) ||

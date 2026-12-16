@@ -47,6 +47,10 @@ QVariantMap TriggerRouter::preview(const QString &session,const QString &message
     const auto old=find(m_data,"triggers",id);const int expected=input["revision"].toInt();
     if(old.isEmpty() && payload["state"]!=0)return failure(QStringLiteral("新触发器必须先保存草稿，再单独确认启用。"));
     if(!old.isEmpty() && (old["project"]!=scope["project"] || old["binding"]!=scope["binding"]))return failure(QStringLiteral("方案不能修改其他上下文的触发器。"));
+    // 已配置主动投递时，改变查询范围也会改变回调正文，需从展示目标的出口预览确认。
+    if(!old["deliveryTarget"].toString().isEmpty() && payload.contains("resultOutlet")
+       && payload["resultOutlet"]!=old.value("resultOutlet").toInt(2))
+        return failure(QStringLiteral("请在输出与回复中核对投递目标后修改范围。"));
     QJsonObject record=payload;
     record["id"]=id;record["project"]=scope["project"];record["binding"]=scope["binding"];
     record["revision"]=expected+1;record["createdAt"]=old.isEmpty()?QJsonValue(now()):old["createdAt"];record["updatedAt"]=now();
@@ -79,7 +83,7 @@ QVariantMap TriggerRouter::apply(const QString &token) {
     if(!save(plan["record"].toObject().toVariantMap(),plan["revision"].toInt()))return {{"error",m_error}};
     return {{"ok",true}};
 }
-QVariantMap TriggerRouter::configureOutlet(const QString &session,const QString &id,int revision,int outlet,bool apply) {
+QVariantMap TriggerRouter::configureOutlet(const QString &session,const QString &id,int revision,int outlet,int document,const QString &target,bool apply) {
     // 预览和确认均重新校验当前会话归属；只允许改出口，不在此启用监听、切换连接或重放事件。
     QString error;
     const auto scope=proposalContext(session,&error);
@@ -91,6 +95,17 @@ QVariantMap TriggerRouter::configureOutlet(const QString &session,const QString 
        || record["revision"]!=revision || record["kind"]!=int(TriggerKind::Message))
         return {{"error",QStringLiteral("触发配置已变化，请重新读取后确认。")}};
     record["resultOutlet"]=outlet;
+    record["document"]=document;
+    record["deliveryTarget"]=target;
+    if(!target.isEmpty()) {
+        bool found=false;
+        for(const auto &choice:deliveryTargets(record))
+            if(choice.toMap()["key"].toString()==target){
+                if(choice.toMap().contains("channel") && outlet==1)return {{"error",QStringLiteral("仅本地保留，不能外发。")}};
+                found=true;
+            }
+        if(!found)return {{"error",QStringLiteral("投递目标已变化或未授权，请重新读取。")}};
+    }
     record["revision"]=revision+1;
     record["updatedAt"]=now();
     if(!TriggerStore::validTrigger(record,&error) || !authorize(record,&error))return {{"error",error}};
@@ -106,6 +121,7 @@ QVariantMap TriggerRouter::overview(const QString &session) {
         const auto t=v.toObject();if(t["project"]!=scope["project"] || t["binding"]!=scope["binding"])continue;
         auto display=t.toVariantMap();
         if(t["kind"]==int(TriggerKind::Message)) {
+            display["deliveryTargets"]=deliveryTargets(t);
             const auto listener=m_ingress?m_ingress->status():QJsonObject{};
             // 仅为当前授权触发器显示连接状态，其他项目的监听地址不跨上下文暴露。
             display["listener"]=listener.value("trigger")==t["id"]?listener.toVariantMap():QVariantMap{{"state",0}};
