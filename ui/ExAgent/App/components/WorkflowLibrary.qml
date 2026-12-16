@@ -141,7 +141,17 @@ Control {
         failure = ""
         scheduleRefresh()
     }
-    onVisibleChanged: { if (visible) scheduleRefresh(); else { settingsPage = 0; runView.close(); participation.close() } }
+    onVisibleChanged: {
+        if (visible) {
+            scheduleRefresh()
+            return
+        }
+        // 菜单挂在窗口浮层，离开流程时须关闭，避免旧项目操作覆盖新会话。
+        workflowMenu.close()
+        settingsPage = 0
+        runView.close()
+        participation.close()
+    }
     Connections {
         target: root.controller.teamRuntime
         function onChanged() {
