@@ -69,9 +69,9 @@ ColumnLayout {
         font.pixelSize: 12
         color: Design.Theme.secondary
         wrapMode: Text.Wrap
-        visible: root.filter === 4 || root.grouped || !!root.memberId
+        visible: root.filter === 4 || root.drillDown || !!root.memberId
         text: Design.UiText.get(root.filter === 4 ? "已处理的请求移出待参与，仍可回到原会话查看处理记录。" :
-            root.grouped && !root.drillDown ? "按员工汇总，同一请求只计一项待办。选择员工查看原消息。" : "同一请求只显示最新提醒。打开后标为已读，仍可在「待参与」中找到。")
+            "同一请求只显示最新提醒。打开后标为已读，仍可在「待参与」中找到。")
     }
     // 英文和窄侧栏按文字宽度自然换行，筛选项仍保留完整的键盘焦点和点击区。
     Flow {

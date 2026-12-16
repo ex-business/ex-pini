@@ -65,7 +65,7 @@ Pane {
                 onClicked: root.runRequested(root.runs[0].id)
             }
         }
-        RowLayout {
+        ColumnLayout {
             Layout.leftMargin: 16; Layout.rightMargin: 16
             Layout.fillHeight: true; Layout.fillWidth: true
             spacing: 12
@@ -83,8 +83,8 @@ Pane {
             }
             ColumnLayout {
                 visible: root.showPanel
-                Layout.fillHeight: true; Layout.fillWidth: root.compact
-                Layout.preferredWidth: 260
+                Layout.fillHeight: root.compact; Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(root.height * 0.32, 200)
                 spacing: 12
                 Design.ConversationContextHeading {
                     Layout.fillWidth: true

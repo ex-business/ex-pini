@@ -56,6 +56,8 @@ QtObject {
     readonly property color surface: tokens.surface
     readonly property color hover: tokens.hover
     readonly property color border: tokens.border
+    // 结构分隔弱于输入边框，保持焦点和选中态的主题色。
+    readonly property color divider: Qt.tint(surface, Qt.rgba(border.r, border.g, border.b, 0.62))
     readonly property color text: tokens.text
     readonly property color secondary: tokens.secondary
     readonly property color muted: tokens.muted

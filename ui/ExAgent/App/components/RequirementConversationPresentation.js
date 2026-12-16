@@ -106,13 +106,13 @@ function mainCaption(flow, revision, tr) {
     return join([phase, count ? flow.complete + "/" + count : "", "v" + revision])
 }
 
-function rows(data, project, requirement, revision, flow, titles, names, selected, expanded, tr) {
+function rows(data, project, requirement, revision, flow, titles, names, selected, expanded, tr, assignments) {
     const lookup = index(data, project)
     const items = []
     function add(title, task, state, current) {
         const binding = lookup.bindings.get(task?.binding)
         const name = names.get(task?.executionSnapshot?.member)
-        items.push({ title, subtitle: join([state, name]), current: !!current,
+        items.push({ title, person: name, status: state, subtitle: join([state, name]), current: !!current,
                      task: task?.id || "", workflow: task?.workflow || "", emphasized: needsAttention(task, flow),
                      acceptance: task?.plan?.key === "acceptance", linked: !!binding && !!task?.run })
     }
@@ -134,6 +134,12 @@ function rows(data, project, requirement, revision, flow, titles, names, selecte
         const steps = lookup.workflows.get(record.current) || []
         // 手工关联的独立任务不继承需求编排的暂停或放行状态。
         const owned = (flow.jobs || []).some(job => job.attempts?.includes(record.current))
+        // 分工按本轮实际执行人展示各环节。原关联列表仍只定位当前步骤。
+        if (assignments && steps.length) {
+            for (const step of steps)
+                add(record.name, step, caption(step, owned ? flow : {}, tr), step.id === selected)
+            continue
+        }
         const task = currentStep(steps, owned)
         const summary = task.id ? caption(task, owned ? flow : {}, tr) : tr("原会话当前不可用")
         add(record.name, task, summary, steps.some(t => t.id === selected))

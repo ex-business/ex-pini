@@ -75,7 +75,7 @@ function resize(tree,path,fraction) {
     node.fraction = Math.max(0.01,Math.min(0.99,fraction))
     return next
 }
-function geometry(tree, hidden, width, height, editing, sizes) {
+function geometry(tree, hidden, width, height, editing, sizes, defaultRail) {
     const result = {panels:{},groups:[],handles:[]}
     const gap = 7
     function measure(node,path) {
@@ -108,8 +108,10 @@ function geometry(tree, hidden, width, height, editing, sizes) {
         const minA = hor ? node.a.mw : node.a.mh, minB = hor ? node.b.mw : node.b.mh
         const scale = Math.min(1,total/(minA+minB))
         const low = Math.round(minA*scale), high = Math.max(low,total-Math.round(minB*scale))
-        const first = Math.max(low,Math.min(high,Math.round(total*node.fraction)))
-        result.handles.push({path:node.path,hor,total,low,high,origin:hor?x:y,
+        // 默认导航在会话和项目间保持相同宽度，用户拖动后仍按存储比例分配。
+        const rail = defaultRail && node.horizontal && node.a.tabs?.length === 1 && node.a.active === "navigation"
+        const first = Math.max(low,Math.min(high,rail ? defaultRail : Math.round(total*node.fraction)))
+        result.handles.push({path:node.path,rail:!!rail,hor,total,low,high,origin:hor?x:y,
                              x:hor?x+first:x,y:hor?y:y+first,w:hor?gap:w,h:hor?h:gap})
         visit(node.a,x,y,hor?first:w,hor?h:first)
         visit(node.b,hor?x+first+gap:x,hor?y:y+first+gap,hor?total-first:w,hor?h:total-first)

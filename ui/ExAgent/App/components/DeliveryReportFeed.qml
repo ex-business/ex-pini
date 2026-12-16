@@ -126,7 +126,7 @@ ColumnLayout {
                     Rectangle {
                         implicitWidth: 24; implicitHeight: 24; radius: 12
                         color: Design.Theme.selected
-                        Label { anchors.centerIn: parent; text: row.employee.slice(0,1) || "AI"; font.pixelSize: 12; color: Design.Theme.accent }
+                        Design.DefaultAvatar { anchors.fill: parent; identity: row.employee || "AI" }
                     }
                     Label { text: "AI"; font.pixelSize: 12; color: Design.Theme.accent }
                     Label {

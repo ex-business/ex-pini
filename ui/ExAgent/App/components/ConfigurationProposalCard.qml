@@ -17,7 +17,10 @@ Pane {
     readonly property bool applied: preview.state === 1
     readonly property bool triggerReceipt: applied && preview.kind === 6
     readonly property bool initialFlow: preview.draftOnly === true && preview.revision === 0
-    readonly property bool hidePrevious: triggerReceipt || initialFlow
+    // 新建触发器没有原值。只在确认前使用摘要，修改已有规则始终保留原值对照。
+    readonly property bool triggerSummary: preview.kind === 6 && preview.state === 0 &&
+        preview.revision === 0 && !expanded && allRows.every(row => row.before === "—")
+    readonly property bool hidePrevious: triggerReceipt || initialFlow || triggerSummary
     readonly property bool compact: availableWidth < 560
     readonly property string previousTitle: Design.UiText.get(applied ? "变更前" : "当前值")
     readonly property string proposedTitle: Design.UiText.get(triggerReceipt ? "已保存值" : applied ? "变更后" : "拟修改值")
@@ -36,7 +39,8 @@ Pane {
         const rows = allRows.filter(row => !["x", "y"].includes(row.field.split(" · ").pop()))
         return rows.length ? rows : allRows
     }
-    readonly property int collapsedLimit: 8
+    // 生效后只保留作用域及版本回执，完整字段仍可展开核查。
+    readonly property int collapsedLimit: applied ? 0 : preview.kind === 6 ? 7 : 8
     property bool expanded: false
     property bool showSource: false
     readonly property bool hasProposal:Object.keys(preview).length>0
@@ -106,6 +110,12 @@ Pane {
     onSessionIdChanged: resetMessage()
     onMessageIdChanged: resetMessage()
     Component.onCompleted:refresh()
+    // 路由独立保存时不一定触发团队刷新。合并来源事件，及时撤下过期确认入口。
+    Connections {
+        target: root.runtime?.triggers ?? null
+        enabled: root.preview.kind === 6 && root.preview.state === 0
+        function onChanged() { if (!refreshTimer.running) refreshTimer.start() }
+    }
     Connections {target:root.controller.teamRuntime;function onChanged(){if (!refreshTimer.running) refreshTimer.start()}}
     Connections {
         target: root.controller.agent
@@ -220,7 +230,7 @@ Pane {
         }
         FieldCell { visible: !!text; Layout.fillWidth: true; text: root.summary }
         Repeater {
-            model: (root.preview.nodeContext || []).slice(0,root.expanded ? undefined : 1)
+            model: root.applied && !root.expanded ? [] : (root.preview.nodeContext || []).slice(0,root.expanded ? undefined : 1)
             delegate: Label {
                 required property var modelData
                 Layout.fillWidth:true
@@ -239,25 +249,72 @@ Pane {
             }
         }
         Design.DialogAction {
-            visible:(root.preview.nodeContext || []).length>1
+            visible:!root.applied && (root.preview.nodeContext || []).length>1
             quiet:true;text:Design.UiText.get(root.expanded ? "收起节点属性" : "全部节点属性")
             onClicked:root.expanded=!root.expanded
         }
         RowLayout {
-            visible: !root.compact && differences.count > 0
+            visible: !root.compact && differences.count > 0 && !root.triggerSummary
             Layout.fillWidth: true
             spacing: 16
             FieldCell { text: Design.UiText.get("字段") }
             FieldCell { visible: !root.hidePrevious; Layout.fillWidth: true; Layout.preferredWidth: 1; text: root.previousTitle }
             FieldCell { Layout.fillWidth: true; Layout.preferredWidth: 1; text: root.proposedTitle }
         }
+        GridLayout {
+            Layout.fillWidth: true
+            visible: root.triggerSummary
+            columns: 1
+            rowSpacing: 8
+            columnSpacing: 16
+            // 名称在范围栏显示，其他字段全部可查，包括授权、版本和结果读取范围。
+            Repeater {
+                model: root.triggerSummary ? root.mainRows.filter(r => r.field !== "name") : []
+                delegate: GridLayout {
+                    columns: root.availableWidth < 410 ? 1 : 2
+                    columnSpacing: 12
+                    id: triggerField
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.preferredWidth: 1
+                    Layout.alignment: Qt.AlignTop
+                    rowSpacing: 5
+                    Label {
+                        Layout.preferredWidth: root.availableWidth < 410 ? root.availableWidth : 150
+                        Layout.minimumWidth: 0
+                        text: root.fieldTitle(triggerField.modelData.field)
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: Design.Theme.secondary
+                        font.pixelSize: 12
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: root.displayedValue(triggerField.modelData, "after")
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: Design.Theme.text
+                        font.pixelSize: 13
+                    }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        Layout.columnSpan: triggerField.columns
+                        implicitHeight: 1
+                        color: Design.Theme.divider
+                    }
+                }
+            }
+        }
         Repeater {
             id: differences
-            model: root.expanded ? root.allRows : root.mainRows.slice(0, root.collapsedLimit)
+            model: root.triggerSummary ? [] : root.expanded ? root.allRows : root.mainRows.slice(0, root.collapsedLimit)
             delegate: DifferenceRow {}
         }
         Design.DialogAction {
             visible: {
+                if (root.applied && (root.preview.nodeContext || []).length) return true
                 if (root.expanded && differences.count) return true
                 if (root.allRows.length > differences.count ||
                         (root.preview.kind === 6 && root.allRows.length > 0) || (root.preview.kind === 2 && root.allRows.some(row => row.field === "连线与条件"))) return true

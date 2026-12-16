@@ -77,6 +77,15 @@ function runLabel(run) {
     }
     return ({1:"执行中",2:"已暂停",5:"失败",6:"已取消",7:"待核对"})[run.state] || ""
 }
+// 批次和总览共用同一投影，失败、人工等待优先于一般运行状态。
+function progressColor(step, theme) {
+    if (!step) return theme.secondary
+    if (step.failed) return theme.danger
+    if (step.attention) return theme.warning
+    if (step.running) return theme.accent
+    if (step.state === 4) return theme.dark ? "#65c8aa" : "#12765e"
+    return theme.secondary
+}
 function outcomeColor(run, theme) {
     if (run.deliveryOutcome === Deferred) return theme.warning
     if (run.deliveryOutcome === Accepted) return theme.dark ? "#65c8aa" : "#12765e"
@@ -118,3 +127,12 @@ function progressRecords(record, employees, translate) {
             };
         });
     }
+
+// 仅将单列流程横向展示，多列分支保留设计器坐标，不改草稿及运行快照。
+function overviewNodes(nodes, width) {
+    if (nodes.length < 2 || !nodes.every(n => n.x === nodes[0].x)) return nodes
+    const order = nodes.map(n => n.y).sort((a,b) => a-b)
+    if (new Set(order).size !== nodes.length) return nodes
+    const indices = new Map(order.map((y,i) => [y,i]))
+    return nodes.map(n => Object.assign({}, n, {x: indices.get(n.y) * (width + 48), y: 0}))
+}

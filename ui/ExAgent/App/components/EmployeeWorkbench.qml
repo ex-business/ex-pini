@@ -99,6 +99,8 @@ Control {
         // 宽窗选中员工即列出参与会话；窄窗保持正文，侧栏按需打开。
         // 隐藏分栏首次布局时宽度可能为零，按外层工作台决定默认内容。
         participationOpen = !root.compact
+        // 前一员工收起侧栏后，显式选择另一员工仍应显示其参与记录。
+        if (participationOpen && !employeeLayout.compact) employeeLayout.expanded = true
         const scope = root.projectId
         Qt.callLater(() => {
             // 仅响应明确的员工点击，切换项目、撤权和多任职时保留手动选择。

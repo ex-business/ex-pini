@@ -1,4 +1,5 @@
 .pragma library
+.import "VerdictPresentation.js" as Verdict
 // 未知 JSON 只调整字符串外的空白，不把数值转换为 JS Number，保留大整数及指数原文。
 function literalJson(source) {
     if(source.length>65536)return source;
@@ -25,14 +26,19 @@ function format(source, tr) {
     try { value = JSON.parse(source); } catch (error) { return source; }
     if (!value || typeof value !== "object" || Array.isArray(value)) return source;
     const keys = Object.keys(value);
+    if (value.version === 1 && value.decision === 3 && typeof value.summary === "string"
+            && [1,2,3].includes(value.need) && keys.length === 4)
+        return ["## " + tr("待补证"), value.summary, "## " + tr("复核要求"), Verdict.need(value.need,tr)].join("\n\n");
     if (value.version === 1 && typeof value.summary === "string"
             && [1,2].includes(value.decision)
-            && keys.every(k => ["version","decision","score","summary"].includes(k))
+            && keys.every(k => ["version","decision","score","summary","evidence","replan"].includes(k))
             && (!keys.includes("score") || Number.isInteger(value.score) && value.score >= 0 && value.score <= 100)) {
         const sections = ["## " + tr("结论"), tr(value.decision === 1 ? "通过" : "需返工")];
         if (typeof value.score === "number") sections.push("**" + tr("评分") + "：" + value.score + " / 100**");
         sections.push("## " + tr("正文"), value.summary);
-        return sections.join("\n\n");
+        const details = Verdict.sections(value, tr);
+        if (details === null) return "```json\n" + literalJson(source) + "\n```";
+        return sections.concat(details).join("\n\n");
     }
     if (value.version === 1 && Array.isArray(value.tasks)
             && value.tasks.length >= 1 && value.tasks.length <= 12
@@ -64,8 +70,11 @@ function generatedLabel(source, selection, tr) {
                         tr("前置任务") + "：" + (task.dependencies.length ? task.dependencies.join(", ") : tr("无")))
         })
         labels.push(tr("任务标识"), tr("前置任务"))
+    } else if (value.decision === 3 && [1,2,3].includes(value.need)) {
+        labels.push(tr("待补证"),tr("复核要求"),Verdict.need(value.need,tr))
     } else if (typeof value.summary === "string" && [1,2].includes(value.decision)) {
         if (value.summary.includes(text)) return false
+        labels.push(tr("验收证据"),tr("核对项"),tr("实际结果"),tr("返工原因"),tr("修正方案"),tr("复核要求"),tr("关联任务"),"SHA-256")
         labels.push(tr("正文"), tr("结论"), tr(value.decision === 1 ? "通过" : "需返工"))
         if (Number.isInteger(value.score)) labels.push(tr("评分") + "：" + value.score + " / 100")
     }

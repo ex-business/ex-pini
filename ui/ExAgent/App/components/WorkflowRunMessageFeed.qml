@@ -8,6 +8,15 @@ import ExAgent.App as Design
 ListView {
     id: root
     required property var record
+    property var employees: []
+    // 只从当前项目的可见员工目录读取名称，旧节点无法定位员工时仍显示阶段。
+    readonly property var actors: {
+        const names = new Map(employees.map(e => [e.id, e.name]))
+        const result = Object.create(null)
+        for (const node of record.graph?.nodes || [])
+            if (node.kind === 1 && names.has(node.employee)) result[node.id] = names.get(node.employee)
+        return result
+    }
     property bool taskLinks: true
     signal taskRequested(string runId, string task)
     readonly property var nodes: {
@@ -19,7 +28,7 @@ ListView {
     model: record.history || []
     clip: true
     reuseItems: true
-    spacing: 8
+    spacing: 16
     ScrollBar.vertical: ScrollBar {}
     Label {
         anchors.centerIn: parent
@@ -31,6 +40,7 @@ ListView {
     delegate: ColumnLayout {
         id: entry
         required property var modelData
+        readonly property string actor: root.actors[modelData.node] || ""
         readonly property int stateCode: modelData.state
         readonly property bool hasTask: !!modelData.task
         width: ListView.view.width - 16
@@ -38,7 +48,16 @@ ListView {
         RowLayout {
             Layout.fillWidth: true
             spacing: 12
+            Design.EmployeeIdentity {
+                visible: !!entry.actor
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                name: entry.actor
+                position: root.nodes[entry.modelData.node] || ""
+                inlineRole: true
+            }
             Design.Icon {
+                visible: !entry.actor
                 name: entry.stateCode === 5 ? "close" : entry.stateCode === 4 ? "check"
                       : entry.stateCode === 2 ? "clock" : "activity"
                 implicitWidth: 16
@@ -48,6 +67,7 @@ ListView {
             Label {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
+                visible: !entry.actor
                 text: root.nodes[entry.modelData.node] || Design.UiText.get("流程控制")
                 textFormat: Text.PlainText
                 font.pixelSize: 13
@@ -63,7 +83,7 @@ ListView {
         }
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: 28
+            Layout.leftMargin: entry.actor ? 32 : 28
             spacing: 8
             Label {
                 Layout.fillWidth: true
@@ -82,7 +102,7 @@ ListView {
         }
         Design.WorkflowDecision {
             Layout.fillWidth: true
-            Layout.leftMargin: 28
+            Layout.leftMargin: entry.actor ? 32 : 28
             record: root.record
             event: entry.modelData
         }

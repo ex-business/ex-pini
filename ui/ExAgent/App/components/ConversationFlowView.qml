@@ -11,6 +11,19 @@ Popup {
     required property var controller
     required property string projectId
     property var snapshot: ({})
+    property var directory: []
+    property bool readingDirectory: false
+    // 浏览期间任职可能被撤销，两个视图共享同一份当前可见目录。
+    function reloadDirectory() {
+        if (readingDirectory) return
+        readingDirectory = true
+        try {
+            const next = controller.teamRuntime.employeeOverview(projectId, "")
+            if (JSON.stringify(next) !== JSON.stringify(directory)) directory = next
+        } finally {
+            readingDirectory = false
+        }
+    }
     property bool inspecting: false
     signal sessionRequested(string session)
     // 与原工作区同尺寸显示冻结流程图，不重建底层会话，也不进入编辑器。
@@ -19,9 +32,12 @@ Popup {
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
     background: Rectangle { color: Design.Theme.background }
     onProjectIdChanged: if (visible) close()
-    function show(id) {
+    property string selectedNode: ""
+    function show(id, selected) {
         const record = controller.teamRuntime.workflowGraphRunDetails(id)
         if (!record.id || record.project !== projectId) return
+        selectedNode = (record.graph?.nodes || []).some(n => n.id === selected) ? selected : ""
+        reloadDirectory()
         snapshot = record
         inspecting = false
         open()
@@ -30,8 +46,15 @@ Popup {
     Connections {
         target: root.controller.teamRuntime
         function onChanged() {
-            if (root.visible && !refresh.running) refresh.start()
+            if (root.visible && !root.readingDirectory && !refresh.running) refresh.start()
         }
+    }
+    // 其他窗口可独立更新团队，静止批次不会发运行事件。仅在打开时复核目录。
+    Timer {
+        interval: 5000
+        repeat: true
+        running: root.visible && !!root.snapshot.id
+        onTriggered: if (!refresh.running) root.reloadDirectory()
     }
     Timer {
         id: refresh
@@ -40,10 +63,11 @@ Popup {
             if (!root.visible || !root.snapshot.id) return
             const next = root.controller.teamRuntime.workflowGraphRunDetails(root.snapshot.id)
             if (next.project !== root.projectId || next.id !== root.snapshot.id) { root.close(); return }
+            root.reloadDirectory()
             if (JSON.stringify(next)!==JSON.stringify(root.snapshot)) root.snapshot = next
         }
     }
-    onClosed: snapshot = ({})
+    onClosed: { refresh.stop(); snapshot = ({}); directory = [] }
     contentItem: Loader {
         active: root.visible && !!root.snapshot.id
         sourceComponent: root.inspecting ? execution : overview
@@ -52,24 +76,34 @@ Popup {
         id: overview
         Design.WorkflowOverview {
             record: Object.assign({},root.snapshot,{revision:root.snapshot.version})
-            employees: root.controller.teamRuntime.employeeOverview(root.projectId,"")
+            employees: root.directory
             runs: [root.snapshot]
             onBackRequested: root.close()
-            onRunRequested: root.inspecting = true
+            Component.onCompleted: if (root.selectedNode) showNode(root.selectedNode)
+            onRunRequested: { root.selectedNode = selection; root.inspecting = true }
         }
     }
     Component {
         id: execution
         ColumnLayout {
-            Design.DialogAction { text: Design.UiText.get("返回会话"); onClicked: root.close() }
+            // 运行消息与对话使用相近行宽，查看节点详情时为进度列留出空间。
+            readonly property real inset: Math.max(0, (width - (historyPane.showRunMessages ? 800 : 1120)) / 2)
+            RowLayout {
+                Layout.leftMargin: parent.inset
+                Design.DialogAction { text: Design.UiText.get("返回流程图"); onClicked: root.inspecting = false }
+                Design.DialogAction { text: Design.UiText.get("返回会话"); onClicked: root.close() }
+            }
             Design.WorkflowGraphRunPane {
+                id: historyPane
+                Layout.leftMargin: parent.inset
+                Layout.rightMargin: parent.inset
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 controller: root.controller
                 runtime: root.controller.teamRuntime
                 projectId: root.projectId
                 fixedRun: root.snapshot.id || ""
-                employees: root.controller.teamRuntime.employeeOverview(root.projectId,"")
+                employees: root.directory
                 onParticipationRequested: (run, token) => root.participationRequested(run, token)
                 onExecutionRequested: session => root.sessionRequested(session)
             }

@@ -17,12 +17,14 @@ Item {
     property bool arranging: false
     property bool inherited: false
     property bool customized: false
+    property bool railAdjusted: false
+    property int defaultRail: 0
     property string scopeKey: ""
     property string recoveryNotice: ""
     property string dragging: ""
     property var destination: null
     property int fileVisibilityIntent: 0 // 旧版布局缺少此字段时保持自动策略。
-    readonly property var positions: Tree.geometry(tree, hidden.concat(arranging ? [] : suppressed),width,height,arranging,minimumSizes)
+    readonly property var positions: Tree.geometry(tree, hidden.concat(arranging ? [] : suppressed),width,height,arranging,minimumSizes, !customized && !railAdjusted && !arranging ? defaultRail : 0)
     PanelMoveDialog {
         id: moveDialog
         titles: layoutHost.titles
@@ -35,7 +37,7 @@ Item {
 
     function store() {
         if (!tree || !scopeKey || inherited) return
-        prefs.setValue(scopeKey,JSON.stringify({version:1,tree,hidden,customized,fileVisibilityIntent}))
+        prefs.setValue(scopeKey,JSON.stringify({version:1,tree,hidden,customized,railAdjusted,fileVisibilityIntent}))
         prefs.sync()
     }
     function restore(key: string) {
@@ -72,6 +74,8 @@ Item {
         dragging = ""; destination = null; arranging = false
         fileVisibilityIntent = valid && [0,1,2].includes(saved.fileVisibilityIntent) ? saved.fileVisibilityIntent : 0
         customized = valid && saved.customized === true
+        // 老布局未记录拖动标记，保留原比例，重置后再使用标准导航宽度。
+        railAdjusted = !!valid && saved.railAdjusted !== false
         hidden = valid ? saved.hidden : initialHidden.slice()
         tree = valid ? saved.tree : makeDefault(false)
     }
@@ -103,7 +107,7 @@ Item {
     }
     function saveGlobalDefault() {
         if (!validSaved({version:1,tree,hidden})) return
-        prefs.setValue("global-default",JSON.stringify({version:1,tree,hidden,customized,fileVisibilityIntent})); prefs.sync()
+        prefs.setValue("global-default",JSON.stringify({version:1,tree,hidden,customized,railAdjusted,fileVisibilityIntent})); prefs.sync()
         recoveryNotice = Design.UiText.get("已保存全局默认；已有工作区覆盖保持优先。")
     }
     function inheritDefault() {
@@ -122,6 +126,8 @@ Item {
         const valid = validSaved(saved) && Tree.validate(saved.tree,Object.keys(titles))
         fileVisibilityIntent = valid && [0,1,2].includes(saved.fileVisibilityIntent) ? saved.fileVisibilityIntent : 0
         customized = valid && saved.customized === true
+        // 老布局未记录拖动标记，保留原比例，重置后再使用标准导航宽度。
+        railAdjusted = !!valid && saved.railAdjusted !== false
         hidden = valid ? saved.hidden : initialHidden.slice()
         tree = valid ? saved.tree : makeDefault(true)
     }
@@ -129,7 +135,7 @@ Item {
         inherited = false
         dragging = ""; destination = null
         fileVisibilityIntent = 0
-        customized = false; hidden = Object.keys(optionalTabs); tree = makeDefault(true)
+        railAdjusted = false; customized = false; hidden = Object.keys(optionalTabs); tree = makeDefault(true)
         store()
     }
     function showPanel(id: string) {
@@ -265,7 +271,7 @@ Item {
             color: grip.pressed ? Design.Theme.selected : grip.containsMouse ? Design.Theme.hover : "transparent"
             Rectangle {
                 anchors.centerIn: parent; width: divider.info.hor ? 1 : parent.width
-                height: divider.info.hor ? parent.height : 1; color: Design.Theme.border
+                height: divider.info.hor ? parent.height : 1; color: Design.Theme.divider
             }
             MouseArea {
                 id: grip
@@ -279,7 +285,7 @@ Item {
                     if (!pressed) return
                     const info = divider.info, p = mapToItem(layoutHost,event.x,event.y)
                     const size = Math.max(info.low,Math.min(info.high,(info.hor?p.x:p.y)-info.origin-offset))
-                    if (info.total > 0) { layoutHost.inherited = false; layoutHost.tree = Tree.resize(layoutHost.tree,info.path,size/info.total) }
+                    if (info.total > 0) { layoutHost.inherited = false; if (info.rail) layoutHost.railAdjusted = true; layoutHost.tree = Tree.resize(layoutHost.tree,info.path,size/info.total) }
                 }
                 onReleased: layoutHost.store()
             }

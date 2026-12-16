@@ -17,7 +17,7 @@ RowLayout {
         Layout.preferredHeight: 24
         radius: 12
         color: Design.Theme.selected
-        Label { anchors.centerIn: parent; text: Array.from(root.name)[0] || ""; color: Design.Theme.accent; font.pixelSize: 12 }
+        Design.DefaultAvatar { anchors.fill: parent; identity: root.name; personal: root.user }
     }
     Label { visible: !root.user; text: "AI"; color: Design.Theme.accent; font.pixelSize: 12 }
     Label {

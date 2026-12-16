@@ -543,6 +543,7 @@ Design.WorkbenchWindow {
         }
         Design.DockSurface {
             id: dock
+            defaultRail: 224
             Layout.fillWidth: true; Layout.fillHeight: true
             titles: ({"navigation":"项目","chat":Design.UiText.get("项目工作台"),"files":"文件","browser":Design.UiText.get("工作区浏览器")})
             minimumSizes: ({"navigation":[200,120],"chat":[360,240],"files":[260,160],"browser":[290,160]})
@@ -592,7 +593,9 @@ Design.WorkbenchWindow {
             Design.DockPanel {
                 host: dock; panelId: "chat"
         Design.WorkflowLibrary {
-            id:flowLibrary
+            id: flowLibrary
+            transform: Design.EntranceMotion { targetItem: flowLibrary }
+            onSessionRequested: session => window.selectSessionSafely(session)
             onOriginalTaskOpened: task=>{window.revealConversation();sessionContext.selectTask(task)}
             notificationsOpen: window.notificationMode
             onTeamSetupRequested: teamWorkspace.begin("")
@@ -621,7 +624,8 @@ Design.WorkbenchWindow {
             onApprovalRequested:agentApproval.present(window.controller.agent.approval.token)
         }
         Design.RequirementConversationWorkspace {
-            id:requirementWorkspace
+            id: requirementWorkspace
+            transform: Design.EntranceMotion { targetItem: requirementWorkspace }
             notificationsOpen: window.notificationMode
             openParticipation: (task,preview) => window.openRelatedParticipation(task,preview)
             pageActive: window.requirementMode
@@ -651,6 +655,7 @@ Design.WorkbenchWindow {
         }
         Design.NotificationWorkspace {
             id: notificationWorkspace
+            transform: Design.EntranceMotion { targetItem: notificationWorkspace; horizontal: true }
             anchors.top: parent.top
             anchors.bottom: parent.bottom
             anchors.right: parent.right
@@ -663,6 +668,7 @@ Design.WorkbenchWindow {
         }
         Design.EmployeeWorkbench {
             id: teamWorkbench
+            transform: Design.EntranceMotion { targetItem: teamWorkbench }
             notificationsOpen: window.notificationMode
             narrowWindow: window.width < 1132
             onLinkedProjectRequested: project => window.showProject(project, "")
@@ -827,6 +833,7 @@ Design.WorkbenchWindow {
                                 }
                                 Design.ProjectWorkbench {
                                     id: projectWorkbench
+                                    transform: Design.EntranceMotion { targetItem: projectWorkbench }
                                     onStartRequested: draft => sidebar.createProject(project => {
                                         // 新建成功才交接，取消或失败保留原文，绝不自动发给模型。
                                         requirementWorkspace.keepProjectDraft(project, draft)

@@ -9,6 +9,7 @@ Pane {
     id: root
     required property string title
     property string subtitle: ""
+    property Component breadcrumb: null
     property bool inlineSubtitle: false
     property bool linked: false
     property string backLabel: ""
@@ -19,7 +20,7 @@ Pane {
     verticalPadding: 12
     background: Rectangle {
         color: Design.Theme.background
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Design.Theme.border }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Design.Theme.divider }
     }
     contentItem: RowLayout {
         spacing: 12
@@ -43,8 +44,17 @@ Pane {
         ColumnLayout {
             visible: !root.inlineSubtitle
             Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 4
+            // 选择归属时复用标题区，给右侧保留固定的操作位置。
+            Loader {
+                active: !!root.breadcrumb
+                visible: active
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                Layout.preferredHeight: 22
+                sourceComponent: root.breadcrumb
+            }
             Label {
-                Layout.fillWidth: true; visible: !!root.subtitle
+                Layout.fillWidth: true; visible: !root.breadcrumb && !!root.subtitle
                 text: root.subtitle; textFormat: Text.PlainText; elide: Text.ElideRight
                 font.pixelSize: 12; lineHeightMode: Text.FixedHeight; lineHeight: 18
                 color: root.linked ? Design.Theme.accent : Design.Theme.secondary

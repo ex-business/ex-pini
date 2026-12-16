@@ -162,9 +162,22 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
+        // 固定批次只显示该快照的摘要，不提供无法使用的批次选择器。
+        Label {
+            visible: !!root.fixedRun
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            text: root.record.id ? [Graph.headline(root.record.goal || ""), "v" + root.record.version,
+                                    Design.UiText.get(Graph.runLabel(root.record))].filter(Boolean).join(" · ") : ""
+            textFormat: Text.PlainText
+            font.pixelSize: 14
+            font.weight: Font.Medium
+            color: Design.Theme.text
+            elide: Text.ElideRight
+        }
         Design.DialogSelect {
             Layout.fillWidth: true
-            enabled: !root.fixedRun
+            visible: !root.fixedRun
             model: root.runs.map(r => "v" + r.version + " · " + r.goal.replace(/\s+/g, " ").slice(0, 50) + " · " + Design.UiText.get(Graph.runLabel(r)))
             currentIndex: root.runs.findIndex(r => r.id === root.selectedRun)
             Accessible.name: Design.UiText.get("流程运行历史")
@@ -264,6 +277,7 @@ ColumnLayout {
     }
     Design.WorkflowRunMessageFeed {
         id: runMessages
+        employees: root.employees
         visible: root.showRunMessages
         Layout.fillWidth: true
         Layout.fillHeight: true

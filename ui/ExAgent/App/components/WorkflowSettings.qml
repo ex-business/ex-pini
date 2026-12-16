@@ -15,6 +15,8 @@ ScrollView {
     readonly property var runtime: controller.teamRuntime
     readonly property var router: runtime.triggers
     readonly property bool policy: page === 1
+    // 默认先看本次流程快照，展开编辑后才允许预览时限；切换流程清除编辑态。
+    property bool editingTiming: false
     property var graph: ({})
     property var sources: []
     property int outlet: 0
@@ -45,6 +47,7 @@ ScrollView {
         outlet = trigger?.resultOutlet || 2
     }
     function load() {
+        editingTiming = false
         resetPreview()
         graph = runtime.workflowGraph(project)
         const timing = graph.graph?.approvalTiming
@@ -118,24 +121,37 @@ ScrollView {
         id: column
         width: root.availableWidth - 8
         spacing: 16
-        Flow {
+        // 其他设置统一从流程操作菜单进入，避免正文重复一排导航按钮。
+        RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: implicitHeight
             spacing: 8
-            Design.DialogAction { text:Design.UiText.get("交互策略");primary:root.policy;onClicked:root.pageRequested(1) }
-            Design.DialogAction { text:Design.UiText.get("输出与回复");primary:!root.policy;onClicked:root.pageRequested(2) }
-            Design.DialogAction { text:Design.UiText.get("运行消息");onClicked:root.pageRequested(4) }
-            Design.DialogAction { text:Design.UiText.get("来源与投递");onClicked:root.pageRequested(5) }
-            Design.DialogAction { text:Design.UiText.get("执行影响");onClicked:root.pageRequested(3) }
-            Design.DialogAction { text:Design.UiText.get("返回会话");quiet:true;onClicked:root.pageRequested(0) }
+            Copy {
+                text: Design.UiText.get("流程助手") + " · " + Design.UiText.get(root.policy ? "交互策略" : "输出与回复")
+                color: Design.Theme.text
+                font.weight: Font.Medium
+            }
+            Design.DialogAction { text: Design.UiText.get("返回会话"); quiet: true; onClicked: root.pageRequested(0) }
         }
-        Copy { text: Design.UiText.get("流程助手"); color: Design.Theme.text; font.weight: Font.Medium }
         ColumnLayout {
             Layout.fillWidth: true; visible: root.policy; spacing: 12
             Copy { text: Design.UiText.get("按已发布的连线自动继续。普通询问不阻断执行，必要审批只等待依赖分支。") }
             Copy { text: Design.UiText.get("超时与升级"); color:Design.Theme.text; font.weight:Font.Medium }
             Copy { text: Design.UiText.get("从审批请求创建时计时。提醒后升级通知，未回复不代表批准。") }
+            Copy {
+                visible: !!root.graph.graph && !root.editingTiming
+                color: Design.Theme.text
+                text: Design.UiText.format("提醒 %1 秒 · 升级 %2 秒", [remind.text, escalate.text])
+            }
+            Design.DialogAction {
+                visible: !!root.graph.graph && !root.editingTiming && root.runtime.writable
+                text: Design.UiText.get("调整提醒与升级时间")
+                onClicked: {
+                    root.editingTiming = true
+                    remind.forceActiveFocus()
+                }
+            }
             GridLayout {
+                visible: root.editingTiming
                 Layout.fillWidth: true; columns: width < 380 ? 1 : 2; columnSpacing:12;rowSpacing:8
                 Label {text:Design.UiText.get("提醒时间（秒）");color:Design.Theme.text;font.pixelSize:13}
                 Design.DialogInput {
@@ -210,6 +226,7 @@ ScrollView {
         Copy {visible:!!text;text:Design.UiText.error(root.feedback);color:Design.Theme.accent}
         RowLayout {
             Design.DialogAction {
+                visible: !root.policy || root.editingTiming
                 enabled: root.runtime.writable && (root.policy ? !!root.graph.graph : !!root.trigger)
                 text:Design.UiText.get(!root.preview ? "校验并预览" : root.policy ? "确认保存草稿" : "确认保存出口")
                 primary:true

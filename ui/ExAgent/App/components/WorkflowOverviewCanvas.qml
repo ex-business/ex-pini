@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "WorkflowGraph.js" as Graph
 import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.App as Design
@@ -13,7 +14,7 @@ Flickable {
     signal inspect(string nodeId)
     readonly property int nodeWidth: 164
     readonly property int nodeHeight: 82
-    readonly property var nodes: graph.nodes || []
+    readonly property var nodes: Graph.overviewNodes(graph.nodes || [], nodeWidth)
     readonly property var geometry: {
         // 只平移视图原点，不把缩放、选中或布局写回流程草稿。
         let minX = Infinity, minY = Infinity, maxX = 0, maxY = 0
@@ -118,6 +119,7 @@ Flickable {
             model: view.nodes
             delegate: ItemDelegate {
                 id: tile
+                readonly property var step: view.progress.find(p => p.id === tile.modelData.id)
                 required property var modelData
                 x: modelData.x - view.geometry.x
                 y: modelData.y - view.geometry.y
@@ -148,7 +150,7 @@ Flickable {
                     }
                     Label {
                         Layout.fillWidth: true; visible: !!text; textFormat: Text.PlainText
-                        text: view.progress.length ? Design.UiText.get(view.progress.find(p=>p.id===tile.modelData.id)?.status || "") : tile.modelData.prompt || ""; color: Design.Theme.secondary; elide: Text.ElideRight; font.pixelSize: 12
+                        text: view.progress.length ? Design.UiText.get(tile.step?.status || "") : tile.modelData.prompt || ""; color: Graph.progressColor(tile.step, Design.Theme); elide: Text.ElideRight; font.pixelSize: 12
                     }
                 }
             }

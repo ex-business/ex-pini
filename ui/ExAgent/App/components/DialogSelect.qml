@@ -7,6 +7,8 @@ ComboBox {
     id: select
     // 翻译只影响显示文本，保持模型索引和未保存的选择。
     property bool translateOptions: false
+    property color captionColor: palette.active.text
+    property real popupWidth: width
     Accessible.name: translateOptions ? Design.UiText.get(displayText) : displayText
     // macOS 自绘下拉框需要显式提供按下动作，只展开选项，不直接改值。
     Accessible.onPressAction: {
@@ -35,7 +37,7 @@ ComboBox {
         inputMethodHints: select.inputMethodHints
         text: select.editable ? select.editText : select.translateOptions ? Design.UiText.get(select.displayText) : select.displayText; font: select.font
         color: select.editable ? valueColor : "transparent"
-        readonly property color valueColor: select.enabled ? select.palette.active.text : select.palette.active.placeholderText
+        readonly property color valueColor: select.enabled ? select.captionColor : select.palette.active.placeholderText
         verticalAlignment: Text.AlignVCenter
         Text {
             id: caption
@@ -59,7 +61,7 @@ ComboBox {
         border.color: select.visualFocus || select.popup.visible ? select.palette.active.highlight : select.palette.active.mid
     }
     popup: Popup {
-        y: select.height + 4; width: select.width; padding: 4
+        y: select.height + 4; width: select.popupWidth; padding: 4
         implicitHeight: Math.min(contentView.contentHeight + 8, 200)
         background: Rectangle { radius: Design.Theme.controlRadius; color: select.palette.active.window; border.color: select.palette.active.mid }
         contentItem: ListView {
@@ -78,7 +80,7 @@ ComboBox {
         Accessible.selected: select.currentIndex === option.index
         Accessible.onPressAction: if (select.popup.visible && option.enabled && option.visible) option.click()
         required property int index
-        width: select.width - 8; height: Math.max(30, Design.Theme.controlHeight - 4)
+        width: select.popupWidth - 8; height: Math.max(30, Design.Theme.controlHeight - 4)
         text: select.translateOptions ? Design.UiText.get(select.textAt(index)) : select.textAt(index); highlighted: select.highlightedIndex === index
         contentItem: Text {
             Accessible.ignored: true

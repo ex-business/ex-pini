@@ -39,10 +39,8 @@ ListView {
                 Layout.alignment: Qt.AlignTop
                 implicitWidth: 24; implicitHeight: 24; radius: 12
                 color: Design.Theme.selected
-                Label {
-                    anchors.centerIn: parent; text: Array.from(group.title)[0] || ""
-                    font.pixelSize: 12; color: Design.Theme.accent; textFormat: Text.PlainText
-                }
+                Design.DefaultAvatar { anchors.fill: parent; visible: !!group.modelData.name; identity: group.title }
+                Design.Icon { anchors.centerIn: parent; visible: !group.modelData.name; name: "workspace" }
                 Rectangle {
                     anchors.right: parent.right
                     visible: group.modelData.unread > 0

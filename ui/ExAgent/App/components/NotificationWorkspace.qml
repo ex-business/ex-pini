@@ -21,7 +21,7 @@ Pane {
     padding: 16
     background: Rectangle {
         color: Design.Theme.sidebar
-        Rectangle { width: 1; height: parent.height; color: Design.Theme.border }
+        Rectangle { width: 1; height: parent.height; color: Design.Theme.divider }
     }
     function begin() {
         feed.showGroups()

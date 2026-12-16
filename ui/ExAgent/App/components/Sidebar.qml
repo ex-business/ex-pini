@@ -289,7 +289,7 @@ Rectangle {
         RowLayout {
             Layout.fillWidth: true
             Layout.leftMargin: 4
-            Layout.preferredHeight: 48
+            Layout.preferredHeight: 40
             spacing: 8
             Design.BrandMark {
                 navigationMark: true

@@ -90,6 +90,7 @@ ColumnLayout {
                 required property var modelData
                 required property int index
                 readonly property bool stacked: width < 520
+                readonly property color statusColor: Graph.progressColor(modelData, Design.Theme)
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 implicitHeight: 66; padding: 8
                 Accessible.role: Accessible.Button
@@ -102,15 +103,15 @@ ColumnLayout {
                 contentItem: RowLayout {
                     spacing: 16
                     Rectangle {
-                        implicitWidth: 20; implicitHeight: 20; radius: 10; color: step.modelData.state ? Design.Theme.selected : Design.Theme.sidebar
-                        Label { anchors.centerIn: parent; text: step.modelData.state===4 ? "✓" : step.index+1; font.pixelSize: 12; color: Design.Theme.accent }
+                        implicitWidth: 20; implicitHeight: 20; radius: 10; color: Qt.alpha(step.statusColor, 0.1)
+                        Label { anchors.centerIn: parent; text: step.modelData.state===4 ? "✓" : step.index+1; font.pixelSize: 12; color: step.statusColor }
                     }
                     GridLayout {
                         Layout.fillWidth: true; Layout.minimumWidth: 0; columns: step.stacked ? 1 : 2
                         Label { Layout.fillWidth:true; Layout.minimumWidth:0; Layout.preferredWidth:180; text:step.modelData.title; textFormat:Text.PlainText; elide:Text.ElideRight; font.pixelSize:13; font.weight:Font.Medium; color:Design.Theme.text }
                         Label { Layout.fillWidth:true; Layout.minimumWidth:0; Layout.preferredWidth:320; text:step.modelData.employee; textFormat:Text.PlainText; elide:Text.ElideRight; font.pixelSize:13; color:Design.Theme.secondary }
                     }
-                    Label { text: Design.UiText.get(step.modelData.status); font.pixelSize:12; color: step.modelData.failed ? Design.Theme.danger : step.modelData.attention ? Design.Theme.warning : Design.Theme.secondary }
+                    Label { text: Design.UiText.get(step.modelData.status); font.pixelSize:12; color: step.statusColor }
                     Design.Icon { name: "right" }
                 }
             }

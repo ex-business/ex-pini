@@ -18,6 +18,13 @@ ColumnLayout {
     signal sessionRequested(string session,string task)
     property var record: ({})
     spacing: 12
+    // 下拉选择和上下文跳转共用入口，批次切换时一并清除旧提示和阅读位置。
+    function selectRun(runId) {
+        failure = ""
+        selected = runId
+        refresh()
+        feed.positionViewAtBeginning()
+    }
     function refresh() {
         // 新运行插入列表头时保持当前批次，切项目时不沿用任何旧快照。
         if (!runs.some(r => r.id === selected && r.project === project))
@@ -38,7 +45,7 @@ ColumnLayout {
         Accessible.name: Design.UiText.get("运行历史")
         model: root.runs.map(r => "v" + r.version + " · " + r.goal.split("\n")[0] + " · " + Qt.formatDateTime(new Date(r.createdAt),"MM-dd hh:mm"))
         currentIndex: root.runs.findIndex(r => r.id === root.selected)
-        onActivated: i => {root.failure="";root.selected=root.runs[i].id;root.refresh();feed.positionViewAtBeginning()}
+        onActivated: i => root.selectRun(root.runs[i].id)
     }
     Label {
         Layout.fillWidth:true;wrapMode:Text.Wrap;color:Design.Theme.secondary;font.pixelSize:12

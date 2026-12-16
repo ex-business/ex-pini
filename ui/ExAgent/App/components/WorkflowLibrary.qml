@@ -11,6 +11,7 @@ Control {
     id: root
     property bool notificationsOpen: false
     required property var controller
+    signal sessionRequested(string session)
     signal designRequested(string project, int version)
     signal runRequested(string project, string run)
     signal fileRequested(string path)
@@ -24,10 +25,16 @@ Control {
     property int settingsPage: 0
     property string historySelection: ""
     signal originalTaskOpened(string task)
+    signal historyRequestedAgain(string runId)
     function showHistory(id) {
         section=2
         historySelection=id
-        if (settingsAvailable) settingsPage=4
+        if (settingsAvailable) {
+            // 消息和影响页复用同一阅读器，重复定位时不依赖组件重新创建。
+            const reused = settingsPage === 3 || settingsPage === 4
+            settingsPage = 4
+            if (reused) historyRequestedAgain(id)
+        }
         else if (id) runRequested(projectId,id)
     }
     readonly property bool settingsAvailable: hasConversation && !flowChat.setup && flowChat.inputReady
@@ -61,8 +68,24 @@ Control {
             employees: root.controller.teamRuntime.employeeOverview(root.projectId, "")
             runs: root.runs
             onBackRequested: overview.active = false
-            onRunRequested: run => root.runRequested(root.projectId, run)
+            onRunRequested: run => {
+                // 总览进入冻结批次时留在流程会话，历史列表仍使用原来的项目定位。
+                runView.show(run, selection)
+                if (runView.visible) overview.active = false
+            }
         }
+    }
+    Design.ConversationFlowView {
+        id: runView
+        controller: root.controller
+        projectId: root.projectId
+        onParticipationRequested: (run, token) => { close(); participation.show(run, token) }
+        onSessionRequested: session => { close(); root.sessionRequested(session) }
+    }
+    Design.GraphParticipationDialog {
+        id: participation
+        runtime: root.controller.teamRuntime
+        onConversationOpened: session => root.sessionRequested(session)
     }
     function begin(target) {
         projectId = projects.some(p => p.project === target) ? target : projects[0]?.project || ""
@@ -107,6 +130,7 @@ Control {
             runs = next;
     }
     onProjectIdChanged: {
+        participation.close()
         settingsPage = 0
         historySelection = ""
         // 新项目刷新完成前不可使用上一项目的版本、历史或只读视图。
@@ -117,7 +141,7 @@ Control {
         failure = ""
         scheduleRefresh()
     }
-    onVisibleChanged: { if (visible) scheduleRefresh(); else settingsPage = 0 }
+    onVisibleChanged: { if (visible) scheduleRefresh(); else { settingsPage = 0; runView.close(); participation.close() } }
     Connections {
         target: root.controller.teamRuntime
         function onChanged() {
@@ -129,34 +153,50 @@ Control {
         spacing: 0
         Design.ConversationHeaderTitle {
             Layout.fillWidth: true
+            horizontalPadding: root.width >= 600 ? 24 : 16
+            verticalPadding: 10
             subtitle: Design.UiText.get("流程")
+            breadcrumb: root.projects.length ? projectPath : null
+            Component {
+                id: projectPath
+                Item {
+                    Design.DialogSelect {
+                        id: switcher
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: Math.min(parent.width, Math.max(100, pathMetrics.advanceWidth + 28))
+                        TextMetrics { id: pathMetrics; font: switcher.font; text: switcher.displayText }
+                        height: 24
+                        leftPadding: 0
+                        rightPadding: 24
+                        model: root.projects
+                        textRole: "title"
+                        currentIndex: root.projects.findIndex(p => p.project === root.projectId)
+                        Accessible.name: Design.UiText.get("流程所属项目")
+                        onActivated: i => root.projectId = root.projects[i].project
+                        popupWidth: Math.max(width, Math.min(320, root.width - 32))
+                        displayText: Design.UiText.get("流程") + " / " + currentText
+                        captionColor: hovered || popup.visible ? Design.Theme.accent : Design.Theme.secondary
+                        font.pixelSize: 12
+                        background: Rectangle {
+                            color: "transparent"
+                            border.color: switcher.visualFocus ? Design.Theme.accent : "transparent"
+                            radius: 4
+                        }
+                    }
+                }
+            }
             title: root.section === 2 ? root.graphRecord.graph?.name || Design.UiText.get("流程主会话")
                 : Design.UiText.get(root.section === 0 ? "已发布模板" : "运行历史")
             actions: [
                 Design.DialogAction {visible:!!root.projectId && root.width>=800 && root.section!==2; text:Design.UiText.get("项目绑定");onClicked:routing.begin(0)},
-                Design.DialogSelect {
-                    Layout.preferredWidth: Math.min(200, root.width * 0.26)
-                    visible: root.projects.length > 0
-                    model: root.projects
-                    textRole: "title"
-                    currentIndex: root.projects.findIndex(p => p.project === root.projectId)
-                    Accessible.name: Design.UiText.get("流程所属项目")
-                    onActivated: i => root.projectId = root.projects[i].project
-                },
                 Design.DialogAction {
                     visible: !!root.projectId && root.section === 2 && root.width >= 600
                     enabled: !!root.projectId
-                    quiet: true
                     text: Design.UiText.get("查看流程图")
                     onClicked: root.openOverview()
                 },
-                Design.DialogAction {
-                    visible: root.settingsAvailable && !root.settingsPage && root.width >= 800
-                    quiet: true; text: Design.UiText.get("配置总览")
-                    onClicked: root.settingsPage = 1
-                },
                 Design.IconButton { id: moreButton; iconName: "dots"; tooltip: Design.UiText.get("流程操作"); onClicked: workflowMenu.popup(moreButton, 0, moreButton.height) },
-                Design.IconButton { visible: root.hasConversation; iconName: "folder"; tooltip: Design.UiText.get("查看工作区"); onClicked: root.workspaceRequested() },
                 Design.IconButton {
                     visible: !!root.projectId && root.section === 2 && !root.notificationsOpen; iconName: "sidebar"; iconSize: 20
                     tooltip: Design.UiText.get("流程上下文"); checkable: true
@@ -251,10 +291,7 @@ Control {
                             }
                             Design.WorkflowTriggerSummary {
                                 Layout.fillWidth:true;controller:root.controller
-                                onConfigureRequested:text=>{
-                                    root.controller.draft += (root.controller.draft ? "\n" : "") + text
-                                    root.settingsPage=0
-                                }
+                                onConfigurationPrepared: root.settingsPage = 0
                             }
                         }
                     }
@@ -262,6 +299,13 @@ Control {
                 Component {
                     id: decisions
                     Design.WorkflowDecisionHistory {
+                        id: historyReader
+                        Connections {
+                            target: root
+                            function onHistoryRequestedAgain(runId) {
+                                historyReader.selectRun(runId)
+                            }
+                        }
                         runtime: root.controller.teamRuntime
                         messages: root.settingsPage===4
                         initialRun: messages ? root.historySelection : ""
@@ -293,7 +337,22 @@ Control {
                 onApprovalRequested:root.approvalRequested()
             }
             contextContent: Design.WorkflowConversationContext {
+                latestRun: root.runs.find(run => run.project === root.projectId) || null
+                onHistoryRequested: runId => {
+                    if (conversationLayout.compact) conversationLayout.closeContext()
+                    root.showHistory(runId)
+                }
                 projectId:root.projectId;onRoutingRequested:routing.begin(0)
+                // 窄窗操作完成后露出会话或明细，宽屏保留用户原先的并排布局。
+                onDeliveryRequested: {
+                    if (!root.settingsAvailable) return
+                    root.settingsPage = 5
+                    if (conversationLayout.compact) conversationLayout.closeContext()
+                }
+                onConfigurationPrepared: {
+                    root.settingsPage = 0
+                    if (conversationLayout.compact) conversationLayout.closeContext()
+                }
                 anchors.fill:parent
                 controller:root.controller;record:root.graphRecord;designEnabled:!!root.projectId
                 // 触发器属于实际任职，不把其他会话的配置追加到本机助手。
@@ -337,10 +396,11 @@ Control {
     }
     Design.ContextMenu {
         id:workflowMenu
+        Design.ContextMenuItem {visible:root.hasConversation;text:Design.UiText.get("查看工作区");onTriggered:root.workspaceRequested()}
         Design.ContextMenuItem {visible:root.settingsAvailable;text:Design.UiText.get("运行消息");onTriggered:root.showHistory("")}
         Design.ContextMenuItem {visible:root.settingsAvailable;text:Design.UiText.get("来源与投递");onTriggered:root.settingsPage=5}
         Design.ContextMenuItem {visible:root.settingsAvailable;text:Design.UiText.get("执行影响");onTriggered:root.settingsPage=3}
-        Design.ContextMenuItem {visible:root.settingsAvailable;text:Design.UiText.get("交互策略");onTriggered:root.settingsPage=1}
+        Design.ContextMenuItem {visible:root.settingsAvailable;text:Design.UiText.get("配置总览");onTriggered:root.settingsPage=1}
         Design.ContextMenuItem {visible:root.settingsAvailable;text:Design.UiText.get("输出与回复");onTriggered:root.settingsPage=2}
         Design.ContextMenuItem {visible:(root.width<800 || root.section===2) && !!root.projectId;text:Design.UiText.get("项目绑定");onTriggered:routing.begin(0)}
         Design.ContextMenuItem {text:Design.UiText.get("刷新流程");onTriggered:root.refresh()}

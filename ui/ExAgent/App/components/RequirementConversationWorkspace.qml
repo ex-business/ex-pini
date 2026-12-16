@@ -71,7 +71,17 @@ Control {
         if (remembered === "" || candidates.some(r => r.id === remembered)) return remembered
         return candidates.length === 1 ? candidates[0].id : ""
     }
+    // 旧需求没有冻结图。分工与关联会话共用授权数据，切换内容不重建聊天。
+    property bool assignmentsVisible: false
+    function toggleRelated(assignments) {
+        if (!conversationLayout.contextVisible || assignmentsVisible === assignments)
+            conversationLayout.toggle()
+        assignmentsVisible = assignments
+        const viewport = relatedList.contentItem as Flickable
+        if (viewport) viewport.contentY = viewport.originY
+    }
     onRequirementIdChanged: {
+        assignmentsVisible = false
         clearDelivery()
         readingDocument = false
         explanation.checked = false
@@ -110,7 +120,7 @@ Control {
             onProgressRequested: flowView.show(delivery.batch.id)
             workspaceEnabled: root.hasConversation
             contextEnabled: root.showRelated
-            contextVisible: conversationLayout.contextVisible
+            contextVisible: conversationLayout.contextVisible && !root.assignmentsVisible
             actionsVisible: true
             backLabel: Design.UiText.get(readingArea.reading ? "返回会话" : "返回项目工作台")
             onBackRequested: {
@@ -118,17 +128,18 @@ Control {
                 else root.backRequested()
             }
             onWorkspaceRequested: root.workspaceRequested()
-            onContextRequested: conversationLayout.toggle()
+            onContextRequested: root.toggleRelated(false)
             onActionsRequested: anchor => requirementMenu.popup(anchor, 0, anchor.height)
         }
         Design.ConversationReadingArea {
             id: readingArea
-            readerWidth: 476
+            readerWidth: 464
             reading: root.readingDocument || !!root.employeeDocument || delivery.expanded
             Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumWidth: 0
         // 阅读面板与会话各保留一个实例；展开和缩窄只调整可见区域，避免销毁草稿及批注。
         Design.ConversationSplitView {
             id:conversationLayout
+            contextWidth: root.assignmentsVisible ? 464 : 264
             expanded: false
             contextEnabled: root.showRelated
             anchors.fill: parent
@@ -162,8 +173,8 @@ Control {
                     action: current.decisionNeeded ? Design.UiText.get("查看详情") : ""
                     onActionRequested: root.detailsRequested(root.projectId, root.requirementId)
                     count: details.jobs?.length ? Design.UiText.get("已完成") + " " + details.complete + "/" + details.jobs.length : ""
-                    expanded: conversationLayout.contextVisible
-                    onToggleRequested: conversationLayout.toggle()
+                    expanded: conversationLayout.contextVisible && root.assignmentsVisible
+                    onToggleRequested: root.toggleRelated(true)
                 }
                 Design.ConversationDelivery {
                     id: delivery
@@ -267,14 +278,14 @@ Control {
                         spacing: 4
                         Label {
                             Layout.fillWidth: true
-                            text: Design.UiText.get("关联会话")
+                            text: Design.UiText.get(root.assignmentsVisible ? "团队分工" : "关联会话")
                             color: Design.Theme.text
                             font.pixelSize: 12
                             elide: Text.ElideRight
                         }
                         Design.DialogAction {
                             id: explanation
-                            visible: !!root.record.id
+                            visible: !root.assignmentsVisible && !!root.record.id
                             quiet: true
                             checkable: true
                             text: Design.UiText.get(checked ? "收起说明" : "说明")
@@ -284,7 +295,7 @@ Control {
                         }
                         Design.IconButton {
                             iconName: "right"
-                            tooltip: Design.UiText.get("收起") + " · " + Design.UiText.get("关联会话")
+                            tooltip: Design.UiText.get("收起") + " · " + Design.UiText.get(root.assignmentsVisible ? "团队分工" : "关联会话")
                             onClicked: conversationLayout.closeContext()
                         }
                     }
@@ -296,7 +307,7 @@ Control {
                         clip: true
                         ColumnLayout {
                             width: relatedList.availableWidth
-                            Design.ProjectContextSummary {Layout.fillWidth:true;runtime:root.runtime;projectId:root.projectId;onEditRequested:routing.begin(0)}
+                            Design.ProjectContextSummary {visible: !root.assignmentsVisible; Layout.fillWidth:true;runtime:root.runtime;projectId:root.projectId;onEditRequested:routing.begin(0)}
                             spacing: 12
                             Label {
                                 visible: explanation.visible && explanation.checked
@@ -308,14 +319,14 @@ Control {
                             }
                             // 多需求项目保留直接切换入口，不必退出会话返回看板。
                             Design.DialogAction {
-                                visible: !!root.requirementId
+                                visible: !root.assignmentsVisible && !!root.requirementId
                                 text: Design.UiText.get("新建需求")
                                 quiet: true
                                 enabled: root.controller.projects.writable
                                 onClicked: root.requirementRequested("")
                             }
                             Repeater {
-                                model: root.projectRequirements
+                                model: root.assignmentsVisible ? [] : root.projectRequirements
                                 delegate: Design.ConversationRelatedItem {
                                     required property var modelData
                                     Layout.fillWidth: true
@@ -333,7 +344,8 @@ Control {
                                 requirementId: root.requirementId
                                 revision: root.version.revision || 0
                                 mainConversation: !!root.record.id
-                                showPlan: explanation.checked
+                                assignments: root.assignmentsVisible
+                                showPlan: root.assignmentsVisible || explanation.checked
                                 onMainRequested: {
                                     if (conversationLayout.compact) conversationLayout.closeContext()
                                     conversation.focusDraft(conversation.sessionId)

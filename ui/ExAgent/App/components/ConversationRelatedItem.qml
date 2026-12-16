@@ -9,7 +9,8 @@ ItemDelegate {
     id: root
     property string caption: ""
     property bool emphasized: false
-    implicitHeight: caption ? 64 : 40
+    property bool staff: false
+    implicitHeight: staff ? 72 : caption ? 64 : 40
     implicitWidth: 232
     leftPadding: 12; rightPadding: 12; topPadding: 10; bottomPadding: 10
     activeFocusOnTab: true
@@ -21,8 +22,15 @@ ItemDelegate {
     ToolTip.delay: 500
     contentItem: ColumnLayout {
         spacing: 4
-        Label { id: heading; Layout.fillWidth: true; text: root.text; textFormat: Text.PlainText; font.pixelSize: 13; font.weight: root.highlighted ? Font.Medium : Font.Normal; elide: Text.ElideRight; color: root.enabled ? Design.Theme.text : Design.Theme.secondary }
-        Label { id: subtitle; Layout.fillWidth: true; visible: !!root.caption; text: root.caption; textFormat: Text.PlainText; font.pixelSize: 12; elide: Text.ElideRight; color: root.emphasized ? Design.Theme.accent : Design.Theme.secondary }
+        // 分工中的身份和可跳转状态沿用会话标识，关联列表仍显示阶段标题。
+        RowLayout {
+            visible: root.staff
+            Layout.fillWidth: true
+            Design.EmployeeIdentity { Layout.fillWidth: true; Layout.minimumWidth: 0; name: root.text }
+            Design.Icon { visible: root.enabled; name: "right" }
+        }
+        Label { id: heading; visible: !root.staff; Layout.fillWidth: true; text: root.text; textFormat: Text.PlainText; font.pixelSize: 13; font.weight: root.highlighted ? Font.Medium : Font.Normal; elide: Text.ElideRight; color: root.enabled ? Design.Theme.text : Design.Theme.secondary }
+        Label { id: subtitle; Layout.leftMargin: root.staff ? 32 : 0; Layout.fillWidth: true; visible: !!root.caption; text: root.caption; textFormat: Text.PlainText; font.pixelSize: 12; elide: Text.ElideRight; color: root.emphasized || (root.staff && root.enabled) ? Design.Theme.accent : Design.Theme.secondary }
     }
     background: Rectangle { radius: Design.Theme.controlRadius; color: root.highlighted ? Design.Theme.selected : root.enabled && root.hovered ? Design.Theme.hover : "transparent"; border.color: root.visualFocus ? Design.Theme.accent : "transparent" }
 }

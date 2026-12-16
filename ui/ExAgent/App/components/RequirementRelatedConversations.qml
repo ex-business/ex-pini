@@ -14,6 +14,7 @@ ColumnLayout {
     property int revision: 0
     property string selectedTaskId: ""
     property bool mainConversation: false
+    property bool assignments: false
     property var parentDetails: null
     property bool showPlan: !mainConversation
     property string failure: ""
@@ -54,7 +55,7 @@ ColumnLayout {
     readonly property var items: {
         if (!visible || !validParent) return []
         return Presentation.rows(runtimeData, projectId, requirementId, revision, details, plannedTitles,
-                                 employeeNames, selectedTaskId, showPlan, key => Design.UiText.get(key))
+                                 employeeNames, selectedTaskId, showPlan, key => Design.UiText.get(key), assignments)
     }
     required property var openParticipation
     signal mainRequested()
@@ -81,7 +82,7 @@ ColumnLayout {
     }
     Design.ConversationRelatedItem {
         Layout.fillWidth: true
-        visible: root.mainConversation
+        visible: root.mainConversation && !root.assignments
         highlighted: true
         text: Design.UiText.get("需求与计划")
         caption: Presentation.mainCaption(root.details, root.revision, key => Design.UiText.get(key))
@@ -92,8 +93,9 @@ ColumnLayout {
         delegate: Design.ConversationRelatedItem {
             required property var modelData
             Layout.fillWidth: true
-            text: modelData.title
-            caption: modelData.subtitle
+            staff: root.assignments && !!modelData.person
+            text: staff ? modelData.person : modelData.title
+            caption: staff ? modelData.title + " · " + modelData.status : modelData.subtitle
             highlighted: modelData.current
             emphasized: modelData.emphasized
             enabled: modelData.linked

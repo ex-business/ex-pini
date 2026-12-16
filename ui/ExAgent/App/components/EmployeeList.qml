@@ -155,7 +155,7 @@ ListView {
             }
             Rectangle {
                 visible:entry.employee;implicitWidth:24;implicitHeight:24;radius:12;color:Design.Theme.selected
-                Label {anchors.centerIn:parent;text:Array.from(entry.modelData.title)[0] || "";color:Design.Theme.accent;font.pixelSize:12}
+                Design.DefaultAvatar { anchors.fill: parent; identity: entry.modelData.title }
             }
             ColumnLayout {
                 Layout.fillWidth:true;spacing:3

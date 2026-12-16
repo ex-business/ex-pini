@@ -22,16 +22,16 @@ Pane {
         || (request.kind === 2 && request.state === 0 && latestReply.decision === 2))
     readonly property bool stale: request.state === 4
     readonly property bool general: request.kind >= 4
-    padding: root.general ? 0 : 16
+    padding: root.general ? 0 : 10
     implicitHeight: body.implicitHeight + topPadding + bottomPadding
-    background: Rectangle { radius: Design.Theme.controlRadius; color: root.general ? "transparent" : Design.Theme.selected }
+    background: Rectangle { radius: Design.Theme.controlRadius; color: root.general || !root.actionable ? "transparent" : Qt.alpha(Design.Theme.accent, 0.07) }
     contentItem: ColumnLayout {
         id: body
         spacing: 8
         RowLayout {
             spacing: 8
             Image {source:Design.Theme.dark?"../assets/figma/human-participation-dark.svg":"../assets/figma/human-participation.svg";Layout.preferredWidth:20;Layout.preferredHeight:20;fillMode:Image.PreserveAspectFit}
-            Label { Layout.fillWidth: true; text: Presentation.kind(root.request, key => Design.UiText.get(key)) + " · " + Design.UiText.get(root.request.title || ""); color: Design.Theme.accent; font.pixelSize: 13; font.weight: Font.DemiBold; wrapMode: Text.Wrap; textFormat: Text.PlainText }
+            Label { Layout.fillWidth: true; text: Presentation.kind(root.request, key => Design.UiText.get(key)) + " · " + Design.UiText.get(root.request.title || ""); color: Design.Theme.accent; font.pixelSize: 13; font.weight: Font.Medium; wrapMode: Text.Wrap; textFormat: Text.PlainText }
             // 验收报告卡已有等待状态，提醒操作与标题同行，给窄窗的多行意见留出空间。
             Design.DialogAction {
                 visible: root.compactTiming && root.canSchedule

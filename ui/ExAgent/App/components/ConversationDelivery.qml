@@ -176,7 +176,7 @@ ColumnLayout {
                                 spacing: 10
                                 Rectangle {
                                     implicitWidth: 26; implicitHeight: 26; radius: 13; color: Design.Theme.surface
-                                    Label { anchors.centerIn: parent; text: line.person.slice(0,1); font.pixelSize: 12; color: Design.Theme.text }
+                                    Design.DefaultAvatar { anchors.fill: parent; visible: !!line.person; identity: line.person || "" }
                                     Design.Icon { visible: !line.person; anchors.centerIn: parent; name: line.gate ? "approval" : "agent" }
                                 }
                                 Label {

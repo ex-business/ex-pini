@@ -49,7 +49,7 @@ Item {
             Rectangle {
                 anchors.fill: parent
                 color: Design.Theme.sidebar
-                Rectangle { width: 1; height: parent.height; color: Design.Theme.border }
+                Rectangle { width: 1; height: parent.height; color: Design.Theme.divider }
             }
         },
         Popup {
@@ -62,6 +62,7 @@ Item {
             padding: 0
             modal: true
             dim: true
+            Overlay.modal: Rectangle { color: Qt.alpha(Design.Theme.text, 0.08) }
             focus: true
             visible: root.visible && root.contextEnabled && root.compact && root.narrowOpen
             closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside

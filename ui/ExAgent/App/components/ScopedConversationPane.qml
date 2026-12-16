@@ -417,8 +417,12 @@ ColumnLayout {
         active: !!root.conversationDetail && !!root.sessionId && !root.choosing
         visible: active
         sourceComponent: root.conversationDetail
+        id: detailContent
+        transform: Design.EntranceMotion { targetItem: detailContent; ready: detailContent.status === Loader.Ready }
     }
     Design.MessageReadingArea {
+        id: messageBody
+        transform: Design.EntranceMotion { targetItem: messageBody }
         visible: !root.conversationDetail && !!root.sessionId && !root.choosing
         Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:0
         links: transcript.documentLinks
