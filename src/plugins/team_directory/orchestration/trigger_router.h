@@ -22,6 +22,7 @@ public:
     Q_INVOKABLE void reload();
     Q_INVOKABLE QVariantMap preview(const QString &session,const QString &message);
     Q_INVOKABLE QVariantMap apply(const QString &token);
+    void alertSource(const QString &);
     QVariantMap sourceStatus(const QString &trigger,const QString &event);
     Q_INVOKABLE QVariantMap configureOutlet(const QString &session,const QString &id,int revision,int outlet,int document,const QString &target,bool apply);
     Q_INVOKABLE QVariantMap overview(const QString &session);
@@ -29,6 +30,7 @@ public:
     Q_INVOKABLE bool acknowledge(const QString &event,const QString &note);
 signals:
     void changed();
+    void deliveryAlert(QString session,QString run,QString reason);
     void conversationOpened();
 private:
     bool write(const std::function<bool(QJsonObject &,QString *)> &);
@@ -39,8 +41,9 @@ private:
     bool input(const ChatSession &,int,QString &,QString *);
     QJsonObject proposalContext(const QString &,QString *);
     QVariantList deliveryTargets(const QJsonObject &);
-    void deliver(QJsonObject);
-    void receipt(const QString &,int,const QString &);
+    void deliver(QJsonObject,int attempt=0);
+    void retryDue();
+    void receipt(const QString &,int,const QString &,int attempt=0);
     void pump();
     TriggerIngress *m_ingress=nullptr;
     TeamRuntime &m_runtime;

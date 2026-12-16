@@ -156,6 +156,12 @@ bool TriggerRouter::resultReadable(const QJsonObject &event,QString *error) {
     }
     return true;
 }
+void TriggerRouter::alertSource(const QString &id) {
+    const auto trigger=find(m_data,"triggers",id);
+    const auto binding=find(m_runtime.m_data,"bindings",trigger["binding"].toString());
+    if(!binding["session"].toString().isEmpty())
+        emit deliveryAlert(binding["session"].toString(),"outlet:"+binding["id"].toString()+":"+binding["identityDigest"].toString()+":"+uuid(),QStringLiteral("来源离线，已停止重试 · ")+trigger["name"].toString());
+}
 QVariantMap TriggerRouter::sourceStatus(const QString &id,const QString &externalId) {
     reload();const auto trigger=find(m_data,"triggers",id);QString error;
     if(trigger.isEmpty() || !authorize(trigger,&error))return {{"error",error.isEmpty()?QStringLiteral("触发来源不存在。"):error}};
@@ -255,6 +261,8 @@ void TriggerRouter::pump() {
         if(received.contains("error"))m_scheduleRetry[triggerId]=QDateTime::currentDateTimeUtc().addSecs(30);
         else m_scheduleRetry.remove(triggerId);
     }
+    // 投递独立推进，不占用业务任务容量，也不重新执行模型。
+    retryDue();
     // 有界遍历；按持久化接收顺序推进，未完成的同对象事件不允许后来者越过。
     int checked=0;
     for(const auto &v:m_data["events"].toArray()) {

@@ -16,7 +16,8 @@ private:
     TriggerRouter &m_router;
     mobile::HttpServer m_server;
     void stop();
-    enum State : int { Stopped=0, Listening=1, Preparing=2, Failed=3 };
+    void listen(int port,quint64 generation,int attempt);
+    enum State : int { Stopped=0, Listening=1, Preparing=2, Failed=3, Retrying=4 };
     State m_state=Stopped;
     bool m_keyReading=false;
     quint64 m_generation=0;

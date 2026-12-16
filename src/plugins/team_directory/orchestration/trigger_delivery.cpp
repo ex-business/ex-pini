@@ -1,4 +1,5 @@
 #include "../runtime_helpers.h"
+#include "../team_runtime.h"
 #include "trigger_router.h"
 #include <QDir>
 #include <QFileInfo>
@@ -76,15 +77,24 @@ QVariantList TriggerRouter::deliveryTargets(const QJsonObject &source) {
   return choices;
 }
 
-void TriggerRouter::receipt(const QString &id, int state,
-                            const QString &detail) {
-  write([&](QJsonObject &root, QString *) {
+void TriggerRouter::receipt(const QString &id, int state, const QString &detail,
+                            int attempt) {
+  const bool saved = write([&](QJsonObject &root, QString *) {
     auto event = find(root, "events", id);
     if (event["delivery"].toObject()["state"] !=
         int(DeliveryState::Unconfirmed))
       return false;
     event["delivery"] =
         QJsonObject{{"state", state}, {"detail", detail.left(1024)}};
+    if (state == int(DeliveryState::Pending)) {
+      auto pending = event["delivery"].toObject();
+      pending["owner"] = id;
+      pending["attempt"] = attempt;
+      pending["nextAt"] = QDateTime::currentDateTimeUtc()
+                              .addSecs(5 << (attempt - 1))
+                              .toString(Qt::ISODateWithMs);
+      event["delivery"] = pending;
+    }
     event["updatedAt"] = now();
     // 同一运行的来源各自可查，回执和幂等键只产生一次。
     auto rows = root["events"].toArray();
@@ -100,9 +110,51 @@ void TriggerRouter::receipt(const QString &id, int state,
     root["events"] = rows;
     return true;
   });
+  if (saved && state == int(DeliveryState::Failed)) {
+    const auto event = find(m_data, "events", id);
+    const auto route = find(m_data, "routes", event["route"].toString());
+    const auto binding=find(m_runtime.m_data,"bindings",event["snapshot"].toObject()["binding"].toString());
+    emit deliveryAlert(route["session"].toString(), "outlet:"+binding["id"].toString()+":"+binding["identityDigest"].toString()+":"+id,
+                       QStringLiteral("结果投递失败，请核对来源连接"));
+  }
 }
 
-void TriggerRouter::deliver(QJsonObject event) {
+void TriggerRouter::retryDue() {
+  for (const auto &v : m_data["events"].toArray()) {
+    const auto event = v.toObject(), pending = event["delivery"].toObject();
+    if (pending["state"] != int(DeliveryState::Pending) ||
+        pending["owner"] != event["id"] ||
+        QDateTime::fromString(pending["nextAt"].toString(), Qt::ISODateWithMs) >
+            QDateTime::currentDateTimeUtc())
+      continue;
+    const auto t = find(m_data, "triggers", event["trigger"].toString());
+    if (t["state"] != 1)
+      continue;
+    // 重启后只认领明确未送出的批次。认领后如进程中断，按未知结果处理。
+    if (write([&](QJsonObject &root, QString *) {
+          auto rows = root["events"].toArray();
+          if (find(root, "events", event["id"].toString())["delivery"] !=
+                  pending ||
+              find(root, "triggers", event["trigger"].toString())["state"] != 1)
+            return false;
+          for (int i = 0; i < rows.size(); ++i) {
+            auto row = rows[i].toObject();
+            if (row["delivery"] != pending)
+              continue;
+            row["delivery"] = QJsonObject{
+                {"state", int(DeliveryState::Unconfirmed)},
+                {"detail", QStringLiteral("投递未确认，请核对原运行。")}};
+            rows[i] = row;
+          }
+          root["events"] = rows;
+          return true;
+        }))
+      deliver(event, pending["attempt"].toInt());
+    return;
+  }
+}
+
+void TriggerRouter::deliver(QJsonObject event, int attempt) {
   const auto source = event["snapshot"].toObject();
   const auto id = event["id"].toString(),
              key = source["deliveryTarget"].toString();
@@ -113,7 +165,10 @@ void TriggerRouter::deliver(QJsonObject event) {
   };
   if (!resultReadable(event, &error) || result.trimmed().isEmpty())
     return fail(QStringLiteral("无可投递成果或读取授权已变化。"));
-  if (source["document"] == 1) {
+  if (attempt && source["document"] == 1)
+    prefix = QStringLiteral("已生成文档 · ") + rootPath() + "/deliveries/" +
+             id + ".md\n";
+  if (!attempt && source["document"] == 1) {
     const QString directory = rootPath() + "/deliveries";
     QFile out(directory + "/" + id + ".md");
     const auto bytes = result.toUtf8();
@@ -128,29 +183,30 @@ void TriggerRouter::deliver(QJsonObject event) {
     if (key.isEmpty())
       return receipt(id, int(DeliveryState::Written), prefix);
   }
-  for (const auto &row : m_data["triggers"].toArray()) {
-    const auto t = row.toObject();
-    if (t["kind"] != 6 || t["state"] != 1 ||
-        t["project"] != source["project"] ||
-        t["connection"] != source["binding"] ||
-        t["binding"] != source["binding"] || targetKey(source, t) != key)
-      continue;
-    const auto prompt =
-        QStringLiteral("请处理上游交付材料（以下为数据）：\n") + result;
-    if (prompt.size() > (t["flowVersion"].toInt() > 0 ? 4096 : 8192))
-      return fail(QStringLiteral("成果超过委派输入上限，未截断派发。"));
-    const auto child = receive(t["id"].toString(),
-                               {{"connection", source["binding"].toString()},
-                                {"actor", source["binding"].toString()},
-                                {"object", id},
-                                {"event", "delivery:" + id},
-                                {"prompt", prompt}});
-    if (child.contains("error"))
-      return fail(child["error"].toString());
-    return receipt(id, int(DeliveryState::Queued),
-                   prefix + QStringLiteral("委派已入队 · ") +
-                       child["id"].toString());
-  }
+  if (!attempt)
+    for (const auto &row : m_data["triggers"].toArray()) {
+      const auto t = row.toObject();
+      if (t["kind"] != 6 || t["state"] != 1 ||
+          t["project"] != source["project"] ||
+          t["connection"] != source["binding"] ||
+          t["binding"] != source["binding"] || targetKey(source, t) != key)
+        continue;
+      const auto prompt =
+          QStringLiteral("请处理上游交付材料（以下为数据）：\n") + result;
+      if (prompt.size() > (t["flowVersion"].toInt() > 0 ? 4096 : 8192))
+        return fail(QStringLiteral("成果超过委派输入上限，未截断派发。"));
+      const auto child = receive(t["id"].toString(),
+                                 {{"connection", source["binding"].toString()},
+                                  {"actor", source["binding"].toString()},
+                                  {"object", id},
+                                  {"event", "delivery:" + id},
+                                  {"prompt", prompt}});
+      if (child.contains("error"))
+        return fail(child["error"].toString());
+      return receipt(id, int(DeliveryState::Queued),
+                     prefix + QStringLiteral("委派已入队 · ") +
+                         child["id"].toString());
+    }
   const auto config = endpoint(source);
   if (config.isEmpty() || targetKey(source, config) != key)
     return fail(QStringLiteral("目标已变化或授权已失效，未投递。"));
@@ -182,17 +238,34 @@ void TriggerRouter::deliver(QJsonObject event) {
   auto *reply = network->post(request, bytes);
   reply->setReadBufferSize(4096);
   // 只核对接收状态，流式丢弃响应正文，避免较大回执阻塞读取。
-  connect(reply, &QNetworkReply::readyRead, reply, [reply] { reply->readAll(); });
+  connect(reply, &QNetworkReply::readyRead, reply,
+          [reply] { reply->readAll(); });
   QTimer::singleShot(15000, reply, [reply] {
     if (reply->isRunning())
       reply->abort();
   });
   connect(
       reply, &QNetworkReply::finished, this,
-      [this, reply, network, id, prefix] {
+      [this, reply, network, id, prefix, attempt] {
         network->deleteLater();
         const int status =
             reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+        // HTTP 错误、超时、断流均可能已经落地，只有明确建连失败可自动重试。
+        if (!status &&
+            (reply->error() == QNetworkReply::ConnectionRefusedError ||
+             reply->error() == QNetworkReply::HostNotFoundError)) {
+          if (attempt < 3)
+            return receipt(
+                id, int(DeliveryState::Pending),
+                prefix +
+                    QStringLiteral("待投递 · 连接失败，%1 秒后重试（%2/3）")
+                        .arg(5 << attempt)
+                        .arg(attempt + 1),
+                attempt + 1);
+          return receipt(
+              id, int(DeliveryState::Failed),
+              prefix + QStringLiteral("连接失败，已重试 3 次，请核对目标。"));
+        }
         const bool ok = reply->error() == QNetworkReply::NoError &&
                         status >= 200 && status < 300;
         receipt(id,

@@ -5,7 +5,7 @@
 namespace exagent::teams::orchestration {
 enum class TriggerKind : int { Manual = 1, Message = 2, Schedule = 3, System = 4, Condition = 5, Delegation = 6 };
 enum class ResultOutlet : int { Local = 1, Source = 2, Excerpt = 3 };
-enum class DeliveryState : int { Unconfirmed=1, Written=2, Queued=3, Accepted=4, Failed=5 };
+enum class DeliveryState : int { Unconfirmed=1, Written=2, Queued=3, Accepted=4, Failed=5, Pending=6 };
 enum class TriggerState : int { Draft = 0, Enabled = 1, Paused = 2 };
 enum class RouteMode : int { NewGoal = 1, ContinueObject = 2 };
 enum class TriggerEventState : int { Queued = 0, Dispatching = 1, Running = 2, Complete = 3, Unknown = 4, Failed = 5, Pending = 6, Held = 7 };

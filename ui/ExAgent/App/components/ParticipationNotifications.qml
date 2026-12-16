@@ -22,6 +22,12 @@ Item {
             }
         }
     }
+    Connections {
+        target:root.runtime?.triggers || null
+        function onDeliveryAlert(session,run,reason) {
+            if(root.writable && session)root.center.record(NotificationCenter.Failed,session,run,"",reason)
+        }
+    }
     Component.onCompleted:update.start()
     Connections {target:root.runtime;function onChanged(){update.restart()}}
     Connections {target:root.center;function onSettingsChanged(){update.restart()}}

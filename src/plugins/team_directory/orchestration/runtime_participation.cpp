@@ -59,6 +59,20 @@ QVariantMap TeamRuntime::employeeInboxContexts(const QVariantList &notices) {
     QHash<QString, QJsonObject> bindings;
     for (const auto &value : m_data["bindings"].toArray())
         bindings.insert(value.toObject()["id"].toString(), value.toObject());
+    // 出口提醒固定事发时的任职指纹。撤权或换人时保持隐藏，不回落到系统通知。
+    for(const auto &item:notices) {
+        const auto row=item.toMap();
+        const auto run=row["run"].toString();
+        if(!run.startsWith("outlet:"))continue;
+        const auto parts=run.split(':');
+        const auto binding=bindings.value(parts.value(1));
+        QVariantMap owner{{"hidden",true}};
+        if(parts.size()==4 && !binding.isEmpty() && binding["identityDigest"]==parts[2]){
+            const auto assignment=find(directory,"assignments",binding["assignment"].toString());
+            owner={{"member",assignment["memberId"].toString()},{"binding",parts[1]},{"project",binding["project"].toString()}};
+        }
+        owners.insert(row["session"].toString()+"/"+run,owner);
+    }
     // 首次提醒指向绑定会话，打开后可能有专属会话。两类历史入口必须共享同一授权与请求版本。
     for (const auto &value : m_data.value("participations").toArray()) {
         const auto request = value.toObject();

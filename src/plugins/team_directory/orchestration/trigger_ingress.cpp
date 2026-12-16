@@ -54,8 +54,7 @@ TriggerIngress::TriggerIngress(TriggerRouter &router,control::Host &host):QObjec
             const auto current=m_router.sourceStatus(m_trigger,QString{});
             if(current.contains("error")){m_state=Failed;m_error=current["error"].toString();return;}
             m_secret=key;
-            if(!m_server.start("127.0.0.1",port,{},{},&m_error)){const auto why=m_error,trigger=m_trigger;stop();m_trigger=trigger;m_state=Failed;m_error=why;return;}
-            m_state=Listening;
+            listen(port,generation,0);
         });
         job->setFuture(QtConcurrent::run([path]{return secret(path);}));
         return QJsonObject{{"state",int(m_state)},{"trigger",m_trigger}};
@@ -63,6 +62,26 @@ TriggerIngress::TriggerIngress(TriggerRouter &router,control::Host &host):QObjec
     host.add("teams.trigger-listener-stop",{},[this](const QJsonObject &,QString *){stop();return QJsonObject{{"state",int(m_state)}};});
     host.add("teams.trigger-listener-status",{},[this](const QJsonObject &,QString *){return status();});
     connect(&m_keyWatcher,&QFileSystemWatcher::fileChanged,this,[this]{const auto trigger=m_trigger;stop();m_trigger=trigger;m_state=Failed;m_error=QStringLiteral("来源密钥已变化，监听已停止，请重新准备。");if(changed)changed();});
+}
+void TriggerIngress::listen(int port,quint64 generation,int attempt) {
+    // 手动停止、密钥变更或切换来源都会作废此前排队的重连。
+    if(generation!=m_generation)return;
+    const auto current=m_router.sourceStatus(m_trigger,QString{});
+    if(current.contains("error")) {
+        m_state=Failed;m_error=current["error"].toString();
+    } else if(m_server.start("127.0.0.1",port,{},{},&m_error)){
+        m_state=Listening;m_error.clear();
+    } else if(attempt<3) {
+        m_state=Retrying;
+        const int delay=5<<attempt;
+        m_error=QStringLiteral("来源离线，%1 秒后重试（%2/3）。不支持历史补拉。").arg(delay).arg(attempt+1);
+        QTimer::singleShot(delay*1000,this,[this,port,generation,attempt]{listen(port,generation,attempt+1);});
+    } else {
+        m_state=Failed;
+        m_error=QStringLiteral("来源离线，已重试 3 次。不支持历史补拉。")+m_error;
+        m_router.alertSource(m_trigger);
+    }
+    if(changed)changed();
 }
 void TriggerIngress::stop() {
     ++m_generation;m_server.stop();m_secret.fill(0);m_secret.clear();m_trigger.clear();m_keyFile.clear();m_error.clear();m_state=Stopped;

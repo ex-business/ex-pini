@@ -124,6 +124,8 @@ ScrollView {
             spacing: 8
             Design.DialogAction { text:Design.UiText.get("交互策略");primary:root.policy;onClicked:root.pageRequested(1) }
             Design.DialogAction { text:Design.UiText.get("输出与回复");primary:!root.policy;onClicked:root.pageRequested(2) }
+            Design.DialogAction { text:Design.UiText.get("运行消息");onClicked:root.pageRequested(4) }
+            Design.DialogAction { text:Design.UiText.get("来源与投递");onClicked:root.pageRequested(5) }
             Design.DialogAction { text:Design.UiText.get("执行影响");onClicked:root.pageRequested(3) }
             Design.DialogAction { text:Design.UiText.get("返回会话");quiet:true;onClicked:root.pageRequested(0) }
         }

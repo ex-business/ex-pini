@@ -219,6 +219,30 @@ Pane {
             }
         }
         FieldCell { visible: !!text; Layout.fillWidth: true; text: root.summary }
+        Repeater {
+            model: (root.preview.nodeContext || []).slice(0,root.expanded ? undefined : 1)
+            delegate: Label {
+                required property var modelData
+                Layout.fillWidth:true
+                textFormat:Text.PlainText;wrapMode:Text.Wrap
+                font.pixelSize:13;color:Design.Theme.text
+                text: {
+                    const n=modelData
+                    if(n.matches>1)return n.node+" · "+Design.UiText.get("存在多个任职，请先核对执行员工。")
+                    const skills=n.skills.map(s=>s.id+" · "+s.version).join(" / ")
+                    return [n.node,n.member,n.position,n.model].filter(Boolean).join(" · ")
+                        + "\nSkill · " + (skills || Design.UiText.get("未配置技能"))
+                        + "\n" + Design.UiText.get("输入与产出") + " · " + (n.inputs || Design.UiText.get("流程目标"))
+                        + " → " + n.node + " → " + (n.outputs || Design.UiText.get("节点成果"))
+                        + "\n" + Design.UiText.get("沿用项目授权与任职能力，确认不会扩大权限。")
+                }
+            }
+        }
+        Design.DialogAction {
+            visible:(root.preview.nodeContext || []).length>1
+            quiet:true;text:Design.UiText.get(root.expanded ? "收起节点属性" : "全部节点属性")
+            onClicked:root.expanded=!root.expanded
+        }
         RowLayout {
             visible: !root.compact && differences.count > 0
             Layout.fillWidth: true

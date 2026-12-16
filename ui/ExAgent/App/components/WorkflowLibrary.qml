@@ -22,6 +22,14 @@ Control {
     property int section: 2
     readonly property bool hasConversation: section === 2 && !!flowChat.sessionId && flowChat.sessionId === controller.currentSessionId
     property int settingsPage: 0
+    property string historySelection: ""
+    signal originalTaskOpened(string task)
+    function showHistory(id) {
+        section=2
+        historySelection=id
+        if (settingsAvailable) settingsPage=4
+        else if (id) runRequested(projectId,id)
+    }
     readonly property bool settingsAvailable: hasConversation && !flowChat.setup && flowChat.inputReady
     onSettingsAvailableChanged: if (!settingsAvailable) settingsPage = 0
     property var graphRecord: ({})
@@ -100,6 +108,7 @@ Control {
     }
     onProjectIdChanged: {
         settingsPage = 0
+        historySelection = ""
         // 新项目刷新完成前不可使用上一项目的版本、历史或只读视图。
         overview.active = false
         graphRecord = ({})
@@ -226,12 +235,41 @@ Control {
                 onSessionIdChanged: root.settingsPage = 0
                 onDetailSubmitted: root.settingsPage = 0
                 conversationDetail: !root.settingsAvailable || !root.settingsPage ? null
-                                    : root.settingsPage === 3 ? decisions : settings
+                                    : root.settingsPage === 5 ? deliveryStatus
+                                    : root.settingsPage >= 3 ? decisions : settings
+                Component {
+                    id: deliveryStatus
+                    ScrollView {
+                        id: statusScroll
+                        contentWidth:availableWidth;clip:true
+                        ColumnLayout {
+                            width:statusScroll.availableWidth-12;spacing:12
+                            RowLayout {
+                                Layout.fillWidth:true
+                                Label {Layout.fillWidth:true;text:Design.UiText.get("来源与投递");font.pixelSize:14;color:Design.Theme.text}
+                                Design.DialogAction {quiet:true;text:Design.UiText.get("返回会话");onClicked:root.settingsPage=0}
+                            }
+                            Design.WorkflowTriggerSummary {
+                                Layout.fillWidth:true;controller:root.controller
+                                onConfigureRequested:text=>{
+                                    root.controller.draft += (root.controller.draft ? "\n" : "") + text
+                                    root.settingsPage=0
+                                }
+                            }
+                        }
+                    }
+                }
                 Component {
                     id: decisions
                     Design.WorkflowDecisionHistory {
                         runtime: root.controller.teamRuntime
+                        messages: root.settingsPage===4
+                        initialRun: messages ? root.historySelection : ""
                         runs: root.runs
+                        onSessionRequested:(session,task)=>{
+                            root.controller.selectSession(session)
+                            if(root.controller.currentSessionId===session)root.originalTaskOpened(task)
+                        }
                         project: root.projectId
                         onClosed: root.settingsPage = 0
                         onRunRequested: run => root.runRequested(root.projectId, run)
@@ -287,7 +325,7 @@ Control {
                         iconName: root.section === 0 ? "branch" : "history"
                         badge: root.section === 0 ? Design.UiText.get("查看设计") : Design.UiText.get(Graph.runLabel(modelData))
                         badgeColor: root.section === 0 ? Design.Theme.secondary : Graph.outcomeColor(modelData,Design.Theme)
-                        onClicked: root.section === 0 ? root.designRequested(root.projectId, modelData.revision) : root.runRequested(root.projectId, modelData.id)
+                        onClicked: root.section === 0 ? root.designRequested(root.projectId, modelData.revision) : root.showHistory(modelData.id)
                     }
                 }
             }
@@ -299,6 +337,8 @@ Control {
     }
     Design.ContextMenu {
         id:workflowMenu
+        Design.ContextMenuItem {visible:root.settingsAvailable;text:Design.UiText.get("运行消息");onTriggered:root.showHistory("")}
+        Design.ContextMenuItem {visible:root.settingsAvailable;text:Design.UiText.get("来源与投递");onTriggered:root.settingsPage=5}
         Design.ContextMenuItem {visible:root.settingsAvailable;text:Design.UiText.get("执行影响");onTriggered:root.settingsPage=3}
         Design.ContextMenuItem {visible:root.settingsAvailable;text:Design.UiText.get("交互策略");onTriggered:root.settingsPage=1}
         Design.ContextMenuItem {visible:root.settingsAvailable;text:Design.UiText.get("输出与回复");onTriggered:root.settingsPage=2}

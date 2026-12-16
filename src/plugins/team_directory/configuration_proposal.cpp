@@ -408,26 +408,54 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
       *error = issues.join('\n');
       return {};
     }
+    QJsonArray nodeContext;
+    const auto directory=QJsonObject::fromVariantMap(m_directory.data());
+    const auto oldNodes=current["graph"].toObject();
     // 员工节点只可引用本项目当前可用任职；发布并不启动执行或扩大任何授权。
     for (const auto &v : graph["nodes"].toArray()) {
       const auto n = v.toObject();
       if (n["kind"] != 1 || (flowDraft && n["employee"] == ""))
         continue;
-      bool available = false;
-      for (const auto &b : m_data["bindings"].toArray()) {
-        LocalAssignmentContext candidate;
+      int matches=0;
+      QJsonObject summary;
+      const auto nodeId=n["id"].toString();
+      for (const auto &v : m_data["bindings"].toArray()) {
+        const auto binding=v.toObject();
+        LocalAssignmentContext candidate,readable;
         QString why;
-        if (b.toObject()["project"] == ctx.projectId &&
-            validateBinding(b.toObject(), &candidate, &why) &&
-            candidate.execution.memberId == n["employee"].toString())
-          available = true;
+        if(binding["project"]!=ctx.projectId || binding["state"]!=1 ||
+           !validateBinding(binding,&candidate,&why) ||
+           candidate.execution.memberId!=n["employee"].toString())continue;
+        ++matches;
+        const auto &exec=candidate.execution;
+        // 执行授权不能代替会话读取授权。只展示同团队唯一任职，技能摘要不传给界面。
+        if(matches>1 || exec.teamId!=ctx.execution.teamId ||
+           !context(binding["assignment"].toString(),binding["grant"].toString(),
+                    candidate.workspaceId,"conversation.read",&readable,&why))continue;
+        QJsonArray skills;
+        for(const auto &ref:exec.skills)skills.append(QJsonObject{{"id",ref.id},{"version",ref.version}});
+        QStringList inputs,outputs;
+        for(const auto &edge:graph["edges"].toArray()){
+          const auto e=edge.toObject();
+          if(e["to"]==nodeId)inputs<<find(graph,"nodes",e["from"].toString())["name"].toString();
+          if(e["from"]==nodeId)outputs<<find(graph,"nodes",e["to"].toString())["name"].toString();
+        }
+        summary={{"node",n["name"]},{"member",find(directory,"members",exec.memberId)["name"]},
+          {"position",find(directory,"positions",exec.positionId)["name"]},{"model",exec.model.modelId},
+          {"skills",skills},{"inputs",inputs.join(" / ")},{"outputs",outputs.join(" / ")}};
       }
-      if (!available) {
+      if(matches>1)summary={{"node",n["name"]},{"matches",matches}};
+      if(!summary.isEmpty()){
+        if(n!=find(oldNodes,"nodes",nodeId))nodeContext.prepend(summary);
+        else nodeContext.append(summary);
+      }
+      if (!matches) {
         *error =
             QStringLiteral("流程包含未在本项目就绪的员工，请先完成任职绑定。");
         return {};
       }
     }
+    plan["nodeContext"]=nodeContext;
     after = current;
     after["graph"] = graph;
     auto versions = current["versions"].toArray();
@@ -625,6 +653,7 @@ QVariantMap TeamRuntime::previewConfigurationProposal(const QString &session,
                   {"revision", plan["revision"].toInt()},
                   {"name", plan["name"].toString()},
                   {"kind", plan["kind"].toInt()},
+                  {"nodeContext",plan["nodeContext"].toArray().toVariantList()},
                   {"rows", plan["rows"].toArray().toVariantList()},
                   {"result", plan["result"].toString()}};
   if (plan["state"] != 1) {
@@ -635,6 +664,7 @@ QVariantMap TeamRuntime::previewConfigurationProposal(const QString &session,
       if (it.value()["source"] == plan["source"] &&
           it.value()["before"] == plan["before"] &&
           it.value().value("route") == plan.value("route") &&
+          it.value().value("nodeContext")==plan.value("nodeContext") &&
           it.value()["rows"] == plan["rows"] &&
           it.value()["expires"].toDouble() >=
               QDateTime::currentSecsSinceEpoch()) {
@@ -682,7 +712,8 @@ QVariantMap TeamRuntime::applyConfigurationProposal(const QString &token) {
             {"kind", plan["kind"].toInt()}};
   }
   if (plan["reconcile"] != 1 &&
-      (plan.value("route") != saved.value("route") ||
+      (plan.value("nodeContext")!=saved.value("nodeContext") ||
+       plan.value("route") != saved.value("route") ||
        (plan["kind"] == 7 && plan["rows"] != saved["rows"])))
     return fail(QStringLiteral("执行范围已变化，请重新预览。"));
   if (plan["kind"] == 5 && plan["reconcile"] != 1

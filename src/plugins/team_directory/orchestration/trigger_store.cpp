@@ -84,7 +84,11 @@ bool TriggerStore::valid(const QJsonObject &root) {
         const auto delivery=fields.take("delivery");
         if(!delivery.isUndefined()) {
             const auto d=delivery.toObject();
-            if(e["state"]!=3 || !keys(d,{"state","detail"}) || !ipc::integer(d["state"],1,5) || !text(d["detail"],1024))return false;
+            if(e["state"]!=3 || !text(d["detail"],1024))return false;
+            if(d["state"]==int(DeliveryState::Pending)) {
+                if(!keys(d,{"state","detail","attempt","nextAt","owner"}) || !ipc::integer(d["attempt"],1,3)
+                   || !date(d["nextAt"]) || !id(d["owner"]) || e["snapshot"].toObject()["kind"]!=2)return false;
+            } else if(!keys(d,{"state","detail"}) || !ipc::integer(d["state"],1,5))return false;
         }
         if(!keys(fields,{"id","trigger","externalId","object","prompt","fingerprint","snapshot","state","route","run","result","observation","receivedAt","updatedAt"}) ||
             !triggers.contains(e["trigger"].toString()) || !text(e["externalId"],128) || !text(e["object"],256,true) ||

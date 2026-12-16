@@ -593,6 +593,7 @@ Design.WorkbenchWindow {
                 host: dock; panelId: "chat"
         Design.WorkflowLibrary {
             id:flowLibrary
+            onOriginalTaskOpened: task=>{window.revealConversation();sessionContext.selectTask(task)}
             notificationsOpen: window.notificationMode
             onTeamSetupRequested: teamWorkspace.begin("")
             onNewProjectRequested: draft => sidebar.createProject(project => {

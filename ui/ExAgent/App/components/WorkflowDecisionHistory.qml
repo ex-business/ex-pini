@@ -11,7 +11,11 @@ ColumnLayout {
     required property string project
     signal closed()
     signal runRequested(string run)
+    property bool messages: false
+    property string initialRun: ""
     property string selected: ""
+    property string failure: ""
+    signal sessionRequested(string session,string task)
     property var record: ({})
     spacing: 12
     function refresh() {
@@ -21,11 +25,11 @@ ColumnLayout {
         const next = selected ? runtime.workflowGraphRunDetails(selected) : ({})
         record = next.project === project ? next : ({})
     }
-    Component.onCompleted:refresh()
+    Component.onCompleted:{selected=initialRun;refresh()}
     onRunsChanged: if (runtime && runs) refresh()
     RowLayout {
         Layout.fillWidth: true
-        Label {Layout.fillWidth:true;text:Design.UiText.get("执行影响");font.pixelSize:14;font.weight:Font.Medium;color:Design.Theme.text}
+        Label {Layout.fillWidth:true;text:Design.UiText.get(root.messages ? "运行消息" : "执行影响");font.pixelSize:14;font.weight:Font.Medium;color:Design.Theme.text}
         Design.DialogAction {text:Design.UiText.get("返回会话");quiet:true;onClicked:root.closed()}
     }
     Design.DialogSelect {
@@ -34,7 +38,7 @@ ColumnLayout {
         Accessible.name: Design.UiText.get("运行历史")
         model: root.runs.map(r => "v" + r.version + " · " + r.goal.split("\n")[0] + " · " + Qt.formatDateTime(new Date(r.createdAt),"MM-dd hh:mm"))
         currentIndex: root.runs.findIndex(r => r.id === root.selected)
-        onActivated: i => {root.selected=root.runs[i].id;root.refresh();feed.positionViewAtBeginning()}
+        onActivated: i => {root.failure="";root.selected=root.runs[i].id;root.refresh();feed.positionViewAtBeginning()}
     }
     Label {
         Layout.fillWidth:true;wrapMode:Text.Wrap;color:Design.Theme.secondary;font.pixelSize:12
@@ -47,11 +51,25 @@ ColumnLayout {
         text:Design.UiText.get("局部等待") + " · " + pending.map(t =>
             root.record.graph.nodes.find(n => n.id === t.node)?.name || "").join(" · ")
     }
+    Label {
+        Layout.fillWidth:true;visible:!!root.failure;text:root.failure
+        textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.danger;font.pixelSize:13
+    }
     Design.WorkflowRunMessageFeed {
         id:feed
         Layout.fillWidth:true;Layout.fillHeight:true
         record:root.record
-        taskLinks:false
+        taskLinks:root.messages
+        onTaskRequested:(run,task)=>{
+            // 从批次回到真实任务会话前，重新核对项目、任职和任务归属。
+            if(!run || root.selected!==run || !task)return
+            const details=root.runtime.workflowGraphTaskDetails(run,task)
+            if(details.error || details.conversationError || !details.session || details.task?.project!==root.project){
+                root.failure=details.error || details.conversationError || Design.UiText.get("原会话当前不可用")
+                return
+            }
+            root.sessionRequested(details.session,task)
+        }
     }
     Design.DialogAction {
         visible:!!root.record.id

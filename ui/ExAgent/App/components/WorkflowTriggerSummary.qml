@@ -31,6 +31,11 @@ ColumnLayout {
     Connections {target:root.controller;function onSessionChanged(){root.record=({});update.restart()}}
     Connections {target:root.controller.teamRuntime;function onChanged(){root.refresh()}}
     Timer {id:update;interval:180;onTriggered:root.refresh()}
+    Label {
+        visible:(root.record.triggers || []).some(t=>t.listener?.state>=3) || (root.record.events || []).some(e=>e.delivery?.state===6)
+        Layout.fillWidth:true;wrapMode:Text.Wrap;color:Design.Theme.warning;font.pixelSize:13
+        text:Design.UiText.get("已接收事件保留，来源不支持历史补拉。连接失败最多重试 3 次，其他任务继续。")
+    }
     Label {Layout.fillWidth:true;text:Design.UiText.get("触发与路由");font.pixelSize:13;font.weight:Font.Medium;color:Design.Theme.text}
     Label {visible:!(root.record.triggers || []).length;Layout.fillWidth:true;text:Design.UiText.get("在流程会话中描述启动方式，确认配置草稿后再启用。");wrapMode:Text.Wrap;font.pixelSize:12;color:Design.Theme.secondary}
     Repeater {
@@ -43,7 +48,7 @@ ColumnLayout {
             Label {Layout.fillWidth:true;text:Design.UiText.get(["草稿","已启用","已暂停"][trigger.modelData.state])+" · v"+trigger.modelData.revision;wrapMode:Text.Wrap;font.pixelSize:12;color:trigger.modelData.state===1?Design.Theme.accent:Design.Theme.secondary}
             Label {
                 visible:trigger.modelData.kind===2;Layout.fillWidth:true
-                text:Design.UiText.get(["本机来源未监听","本机来源正在监听","正在准备来源连接","来源连接失败"][trigger.modelData.listener?.state || 0])
+                text:Design.UiText.get(["本机来源未监听","本机来源正在监听","正在准备来源连接","来源连接失败","来源离线 · 正在重试"][trigger.modelData.listener?.state || 0])
                 wrapMode:Text.Wrap;font.pixelSize:12;color:trigger.modelData.listener?.state===3?Design.Theme.warning:Design.Theme.secondary
             }
             Label {
