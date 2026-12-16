@@ -95,7 +95,7 @@ ColumnLayout {
     }
     Connections { target: root.runtime; function onChanged() { root.refreshTask() } }
     Timer { interval: 2000; running: root.active; repeat: true; onTriggered: root.refreshTask() }
-    Label { visible: !!root.failure; Layout.fillWidth: true; text: Design.UiText.error(root.failure); wrapMode: Text.Wrap; color: Design.Theme.warning }
+    Design.InterfaceLabel { visible: !!root.failure; Layout.fillWidth: true; text: Design.UiText.error(root.failure); wrapMode: Text.Wrap; color: Design.Theme.warning }
 
     Design.ConversationRelatedItem {
         Layout.fillWidth: true

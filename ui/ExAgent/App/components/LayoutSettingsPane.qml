@@ -16,15 +16,15 @@ ScrollView {
         id: content
         width: parent.width
         spacing: 12
-        Label {
+        Design.InterfaceLabel {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             text: Design.UiText.get("覆盖顺序：当前工作区布局 → 全局默认布局 → 内置布局。移动和显隐会自动保存到当前工作区。")
             color: Design.Theme.secondary
         }
-        Label {
+        Design.InterfaceLabel {
             text: Design.UiText.get("布局预设")
-            font.weight: Font.DemiBold
+            font.weight: Font.Medium
         }
         Flow {
             Layout.fillWidth: true
@@ -86,7 +86,7 @@ ScrollView {
                                 radius: 2
                             }
                         }
-                        Label {
+                        Design.InterfaceLabel {
                             x: 12
                             y: 60
                             text: Design.UiText.get(option.modelData.title)
@@ -117,7 +117,7 @@ ScrollView {
                     pane.host.hidePanel("files");
             }
         }
-        Label {
+        Design.InterfaceLabel {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             font.pixelSize: 12
@@ -143,7 +143,7 @@ ScrollView {
             text: Design.UiText.get("恢复当前工作区内置布局")
             onClicked: pane.host.resetLayout()
         }
-        Label {
+        Design.InterfaceLabel {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             visible: pane.host.recoveryNotice.length > 0

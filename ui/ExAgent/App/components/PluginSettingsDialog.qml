@@ -48,16 +48,16 @@ Design.WorkbenchDialog {
         ColumnLayout {
             id: body
             width: scroll.availableWidth; spacing: 12
-            Label { Layout.fillWidth:true; wrapMode:Text.Wrap; textFormat:Text.PlainText; text:dialog.label(dialog.schema.title); font.weight:Font.DemiBold }
-            Label { Layout.fillWidth:true; wrapMode:Text.Wrap; text:Design.UiText.get("仅此插件当前版本的全局偏好；保存后下次读取生效。不要填写密码或密钥。"); color:Design.Theme.secondary }
+            Design.InterfaceLabel { Layout.fillWidth:true; wrapMode:Text.Wrap; textFormat:Text.PlainText; text:dialog.label(dialog.schema.title); font.weight:Font.Medium }
+            Design.InterfaceLabel { Layout.fillWidth:true; wrapMode:Text.Wrap; text:Design.UiText.get("仅此插件当前版本的全局偏好；保存后下次读取生效。不要填写密码或密钥。"); color:Design.Theme.secondary }
             Repeater {
                 model:dialog.schema.fields || []
                 delegate: ColumnLayout {
                     id: field
                     required property var modelData
                     Layout.fillWidth:true; spacing:6
-                    Label { Layout.fillWidth:true; wrapMode:Text.Wrap; textFormat:Text.PlainText; text:dialog.label(field.modelData.title) }
-                    Label { Layout.fillWidth:true; visible:!!text; wrapMode:Text.Wrap; textFormat:Text.PlainText; text:dialog.label(field.modelData.description); color:Design.Theme.secondary }
+                    Design.InterfaceLabel { Layout.fillWidth:true; wrapMode:Text.Wrap; textFormat:Text.PlainText; text:dialog.label(field.modelData.title) }
+                    Design.InterfaceLabel { Layout.fillWidth:true; visible:!!text; wrapMode:Text.Wrap; textFormat:Text.PlainText; text:dialog.label(field.modelData.description); color:Design.Theme.secondary }
                     Design.DialogInput {
                         Layout.fillWidth:true; visible:field.modelData.kind===1
                         enabled:!dialog.stale
@@ -66,7 +66,7 @@ Design.WorkbenchDialog {
                         Accessible.name:dialog.label(field.modelData.title)
                         onTextEdited:dialog.change(field.modelData.id,text)
                     }
-                    Label {
+                    Design.InterfaceLabel {
                         Layout.fillWidth:true; visible:field.modelData.kind===2; wrapMode:Text.Wrap
                         text:Design.UiText.format("整数范围：%1 至 %2",[field.modelData.minimum,field.modelData.maximum])
                         color:Design.Theme.secondary
@@ -89,7 +89,7 @@ Design.WorkbenchDialog {
                     }
                 }
             }
-            Label { Layout.fillWidth:true; visible:!!dialog.failure; wrapMode:Text.Wrap; textFormat:Text.PlainText; text:Design.UiText.error(dialog.failure); color:Design.Theme.danger }
+            Design.InterfaceLabel { Layout.fillWidth:true; visible:!!dialog.failure; wrapMode:Text.Wrap; textFormat:Text.PlainText; text:Design.UiText.error(dialog.failure); color:Design.Theme.danger }
         }
     }
     footer: Design.WorkbenchDialogActions {

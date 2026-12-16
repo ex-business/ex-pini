@@ -21,7 +21,7 @@ Design.WorkbenchDialog {
         open();
     }
     contentItem: ColumnLayout {
-        Label {
+        Design.InterfaceLabel {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             text: Design.UiText.get("填写需修正的问题。已启用的自动重规划会引用这些意见；原批次和原结果保留。")
@@ -34,7 +34,7 @@ Design.WorkbenchDialog {
             placeholderText: Design.UiText.get("返工意见")
             Accessible.name: placeholderText
         }
-        Label {
+        Design.InterfaceLabel {
             visible: !!dialog.error
             Layout.fillWidth: true
             wrapMode: Text.Wrap

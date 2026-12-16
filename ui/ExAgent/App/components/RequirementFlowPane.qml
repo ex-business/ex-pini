@@ -68,17 +68,17 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        Label { Layout.fillWidth: true; text: Design.UiText.get("需求流程"); color: Design.Theme.text; font.bold: true }
+        Design.InterfaceLabel { Layout.fillWidth: true; text: Design.UiText.get("需求流程"); color: Design.Theme.text; font.bold: true }
         Design.DialogAction { visible: !pane.record.id; text: Design.UiText.get("配置需求流程"); primary: true; enabled: pane.currentVersion && !!pane.runtime && pane.runtime.writable; onClicked: composer.begin(pane.requirement) }
         Design.IconButton { id: more; visible: !!pane.record.id; iconName: "dots"; tooltip: Design.UiText.get("流程操作"); onClicked: menu.popup(more,0,more.height) }
     }
-    Label { visible: !pane.record.id; Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("先分析与拆解，再评审计划；通过后生成交付任务，不让每个任务重复四角色流程。"); color: Design.Theme.secondary }
+    Design.InterfaceLabel { visible: !pane.record.id; Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("先分析与拆解，再评审计划；通过后生成交付任务，不让每个任务重复四角色流程。"); color: Design.Theme.secondary }
     ColumnLayout {
         visible: !!pane.record.id; Layout.fillWidth: true; spacing: 12
         RowLayout {
             Layout.fillWidth: true
-            Label { Layout.fillWidth: true; text: Design.UiText.get(pane.phases[pane.details.phase || 0]); color: Design.Theme.text; font.bold: true }
-            Label { visible: pane.details.verdict?.score !== undefined; text: String(pane.details.verdict?.score || 0) + " / 100"; color: Design.Theme.secondary }
+            Design.InterfaceLabel { Layout.fillWidth: true; text: Design.UiText.get(pane.phases[pane.details.phase || 0]); color: Design.Theme.text; font.bold: true }
+            Design.InterfaceLabel { visible: pane.details.verdict?.score !== undefined; text: String(pane.details.verdict?.score || 0) + " / 100"; color: Design.Theme.secondary }
         }
         Flow {
             Layout.fillWidth: true; spacing: 8
@@ -88,8 +88,8 @@ ColumnLayout {
             Design.DialogAction { visible: pane.details.phase === pane.phaseIds.acceptance; primary: true; text: Design.UiText.get(pane.record.acceptance===undefined?"完成需求验收":"进入验收会话"); enabled: !!pane.runtime && pane.runtime.writable && (pane.record.acceptance===undefined?!!pane.details.acceptanceReady:pane.details.stages?.[3]?.state===4); onClicked: { if(pane.record.acceptance===undefined)pane.act(5);else { const opened=pane.runtime.openHumanParticipation(pane.details.stages[3].id);pane.failure=opened.error || "" } } }
             Design.DialogAction { visible: (pane.details.stages?.[2]?.state === 4 || pane.record.state === pane.flowStates.blocked) && !(pane.record.jobs || []).length && (pane.record.planning || []).length < pane.record.maxRounds && pane.record.state !== pane.flowStates.cancelled && pane.record.state !== pane.flowStates.complete; text: Design.UiText.get("返回分析与拆解"); enabled: !!pane.runtime && pane.runtime.writable; onClicked: { if(pane.details.stages?.[2]?.state === 4 && pane.details.stages?.[2]?.reviewDecision === 0){ feedback.flowId=pane.record.id; feedback.review(pane.details.stages[2].id) } else pane.act(3) } }
         }
-        Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("评审门槛") + " " + (pane.record.minScore || 0) + " · " + Design.UiText.get("分析轮次") + " " + (pane.record.planning || []).length + "/" + (pane.record.maxRounds || 1) + " · " + Design.UiText.get("任务通过") + " " + (pane.details.complete || 0) + "/" + (pane.record.jobs || []).length; color: Design.Theme.secondary }
-        Label { visible: !!pane.record.detail; Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: Design.UiText.error(pane.record.detail || ""); color: Design.Theme.warning }
+        Design.InterfaceLabel { Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("评审门槛") + " " + (pane.record.minScore || 0) + " · " + Design.UiText.get("分析轮次") + " " + (pane.record.planning || []).length + "/" + (pane.record.maxRounds || 1) + " · " + Design.UiText.get("任务通过") + " " + (pane.details.complete || 0) + "/" + (pane.record.jobs || []).length; color: Design.Theme.secondary }
+        Design.InterfaceLabel { visible: !!pane.record.detail; Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: Design.UiText.error(pane.record.detail || ""); color: Design.Theme.warning }
         Design.FlowHealth { Layout.fillWidth: true; runtime: pane.runtime; flow: pane.details }
         Flow {
             Layout.fillWidth: true; spacing: 6
@@ -126,5 +126,5 @@ ColumnLayout {
         Design.ContextMenuItem { text: Design.UiText.get("暂停流程"); visible: pane.record.state === pane.flowStates.active; onTriggered: pane.act(6) }
         Design.ContextMenuItem { text: Design.UiText.get("取消需求流程"); visible: pane.record.state !== pane.flowStates.cancelled && pane.record.state !== pane.flowStates.complete; onTriggered: cancel.open() }
     }
-    Label { visible: !!pane.failure; Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.error(pane.failure); color: Design.Theme.warning }
+    Design.InterfaceLabel { visible: !!pane.failure; Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.error(pane.failure); color: Design.Theme.warning }
 }

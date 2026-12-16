@@ -58,7 +58,7 @@ ColumnLayout {
         currentIndex:Math.max(0,root.options.findIndex(p=>p.project===root.projectId))
         onActivated:index=>root.projectId=root.options[index].project
     }
-    Label {
+    Design.InterfaceLabel {
         visible:!!root.loadError
         Layout.fillWidth:true;wrapMode:Text.Wrap
         color:Design.Theme.warning;text:Design.UiText.error(root.loadError)
@@ -73,7 +73,7 @@ ColumnLayout {
         Layout.fillWidth:true;Layout.fillHeight:true;model:root.conversations
         clip:true;reuseItems:true;spacing:12
         ScrollBar.vertical:ScrollBar {}
-        Label {anchors.centerIn:parent;visible:!root.loadError && !list.count && !root.hasMore;width:parent.width;text:Design.UiText.get("当前记录中暂无符合条件的会话");wrapMode:Text.Wrap;color:Design.Theme.secondary}
+        Design.InterfaceLabel {anchors.centerIn:parent;visible:!root.loadError && !list.count && !root.hasMore;width:parent.width;text:Design.UiText.get("当前记录中暂无符合条件的会话");wrapMode:Text.Wrap;color:Design.Theme.secondary}
         delegate:ItemDelegate {
             id:entry
             required property var modelData
@@ -87,16 +87,16 @@ ColumnLayout {
             background:Rectangle {radius: Design.Theme.controlRadius;color:entry.hovered||entry.visualFocus?Design.Theme.hover:"transparent"}
             contentItem:ColumnLayout {
                 spacing:6
-                Label {Layout.fillWidth:true;text:entry.modelData.title;textFormat:Text.PlainText;wrapMode:Text.Wrap;maximumLineCount:2;elide:Text.ElideRight;font.pixelSize:13;color:Design.Theme.text}
-                Label {Layout.fillWidth:true;text:[entry.projectName,root.position].filter(Boolean).join(" · ");textFormat:Text.PlainText;elide:Text.ElideRight;color:Design.Theme.secondary;font.pixelSize:12}
-                Label {Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get(["待开始","排队中","正在启动","执行中","已完成","失败","已取消","结果待核对","已阻塞"][entry.modelData.state]||"")+" · "+entry.modelData.count+Design.UiText.get(" 项任务");color:Design.Theme.accent;font.pixelSize:12}
-                Label {text:entry.updated;color:Design.Theme.secondary;font.pixelSize:12}
+                Design.InterfaceLabel {Layout.fillWidth:true;text:entry.modelData.title;textFormat:Text.PlainText;wrapMode:Text.Wrap;maximumLineCount:2;elide:Text.ElideRight;font.pixelSize:13;color:Design.Theme.text}
+                Design.InterfaceLabel {Layout.fillWidth:true;text:[entry.projectName,root.position].filter(Boolean).join(" · ");textFormat:Text.PlainText;elide:Text.ElideRight;color:Design.Theme.secondary;font.pixelSize:12}
+                Design.InterfaceLabel {Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get(["待开始","排队中","正在启动","执行中","已完成","失败","已取消","结果待核对","已阻塞"][entry.modelData.state]||"")+" · "+entry.modelData.count+Design.UiText.get(" 项任务");color:Design.Theme.accent;font.pixelSize:12}
+                Design.InterfaceLabel {text:entry.updated;color:Design.Theme.secondary;font.pixelSize:12}
             }
             onClicked:root.selected(modelData.id)
         }
         footer:ColumnLayout {
             width:list.width
-            Label {
+            Design.InterfaceLabel {
                 visible:!list.count && root.hasMore
                 Layout.fillWidth:true;wrapMode:Text.Wrap
                 text:Design.UiText.get("当前记录中暂无符合条件的会话");color:Design.Theme.secondary

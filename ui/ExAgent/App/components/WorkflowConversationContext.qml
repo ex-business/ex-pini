@@ -61,7 +61,7 @@ Pane {
                     implicitHeight: 1
                     color: Design.Theme.divider
                 }
-                Label {
+                Design.InterfaceLabel {
                     visible: !root.triggerEnabled
                     Layout.fillWidth: true
                     text: Design.UiText.get("配置触发器请先选择已授权的数字员工。")
@@ -86,7 +86,7 @@ Pane {
                     projectId: root.projectId
                     onEditRequested: root.routingRequested()
                 }
-                Label {
+                Design.InterfaceLabel {
                     Layout.fillWidth: true
                     text: Design.UiText.get("运行固定版本；配置变更不扩大权限，不影响原回合。")
                     color: Design.Theme.secondary

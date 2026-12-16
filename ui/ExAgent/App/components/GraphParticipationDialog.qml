@@ -24,10 +24,10 @@ Design.WorkbenchDialog {
     }
     contentItem:ColumnLayout {
         spacing:16
-        Label {Layout.fillWidth:true;text:Design.UiText.get("选择处理意见的员工，在会话中直接说明是否继续及修改建议。");wrapMode:Text.Wrap;color:Design.Theme.secondary;font.pixelSize:13}
+        Design.InterfaceLabel {Layout.fillWidth:true;text:Design.UiText.get("选择处理意见的员工，在会话中直接说明是否继续及修改建议。");wrapMode:Text.Wrap;color:Design.Theme.secondary;font.pixelSize:13}
         Design.DialogSelect {id:employee;Layout.fillWidth:true;model:root.contexts;textRole:"label";Accessible.name:Design.UiText.get("处理员工")}
-        Label {Layout.fillWidth:true;visible:!root.contexts.length;text:Design.UiText.get("当前没有可读取此节点成果的员工，请先检查团队授权。");wrapMode:Text.Wrap;color:Design.Theme.warning;font.pixelSize:12}
-        Label {Layout.fillWidth:true;visible:!!root.failure;text:Design.UiText.error(root.failure);wrapMode:Text.Wrap;color:Design.Theme.danger;font.pixelSize:12}
+        Design.InterfaceLabel {Layout.fillWidth:true;visible:!root.contexts.length;text:Design.UiText.get("当前没有可读取此节点成果的员工，请先检查团队授权。");wrapMode:Text.Wrap;color:Design.Theme.warning;font.pixelSize:12}
+        Design.InterfaceLabel {Layout.fillWidth:true;visible:!!root.failure;text:Design.UiText.error(root.failure);wrapMode:Text.Wrap;color:Design.Theme.danger;font.pixelSize:12}
         Item {Layout.fillHeight:true}
     }
     footer:Design.WorkbenchDialogActions {

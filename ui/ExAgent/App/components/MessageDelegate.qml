@@ -118,7 +118,7 @@ Item {
             readonly property bool layoutReady: !userText.active || !!userText.item?.layoutReady
             spacing: 8
             Speaker { active: !root.dispatched && !!root.speakerName }
-            Label { visible: !!root.activity["human-participation"]; text: Design.UiText.get("人工参与"); color: Design.Theme.accent; font.pixelSize: 12 }
+            Design.InterfaceLabel { visible: !!root.activity["human-participation"]; text: Design.UiText.get("人工参与"); color: Design.Theme.accent; font.pixelSize: 12 }
             Design.DispatchDisclosure {
                 Layout.fillWidth: true
                 visible: root.dispatched
@@ -236,7 +236,7 @@ Item {
                 Layout.fillWidth: true
                 visible: !!root.delivery.summary
                 spacing: 8
-                Label {
+                Design.InterfaceLabel {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     elide: Text.ElideRight
@@ -260,7 +260,7 @@ Item {
             // 流式生成期间保留自然语言说明，协议块完成后由预览卡接管。中断时仍可读原文。
             readonly property bool preparingPlan: root.messageStatus === 1 && !!root.speakerName &&
                 (root.content.includes("```pini-config") || root.content.includes("```pini-trigger"))
-            Label {
+            Design.InterfaceLabel {
                 visible: assistantLayout.preparingPlan
                 text: Design.UiText.get("正在整理配置方案…")
                 color: Design.Theme.secondary

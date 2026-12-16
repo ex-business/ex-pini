@@ -19,8 +19,8 @@ RowLayout {
         color: Design.Theme.selected
         Design.DefaultAvatar { anchors.fill: parent; identity: root.name; personal: root.user }
     }
-    Label { visible: !root.user; text: "AI"; color: Design.Theme.accent; font.pixelSize: 12 }
-    Label {
+    Design.InterfaceLabel { visible: !root.user; text: "AI"; color: Design.Theme.accent; font.pixelSize: 12 }
+    Design.InterfaceLabel {
         Layout.fillWidth: !root.inlineRole
         Layout.minimumWidth: 24
         text: root.name
@@ -30,7 +30,7 @@ RowLayout {
         font.pixelSize: 13
         font.weight: Font.Medium
     }
-    Label {
+    Design.InterfaceLabel {
         visible: !!root.position
         Layout.maximumWidth: 84
         text: root.position

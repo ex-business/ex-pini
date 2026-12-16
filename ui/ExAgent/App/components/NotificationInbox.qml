@@ -25,7 +25,7 @@ Design.WorkbenchDialog {
             Design.DialogAction { text: Design.UiText.get("收件箱") + " (" + feed.unreadCount + ")"; primary: !panel.settingsPage; onClicked: panel.settingsPage=false }
             Design.DialogAction { text: Design.UiText.get("通知设置"); primary: panel.settingsPage; onClicked: panel.settingsPage=true }
         }
-        Label { visible: panel.unavailable; text: Design.UiText.get("通知目标当前不可用"); color: Design.Theme.warning }
+        Design.InterfaceLabel { visible: panel.unavailable; text: Design.UiText.get("通知目标当前不可用"); color: Design.Theme.warning }
         Design.NotificationFeed {
             id: feed
             visible:!panel.settingsPage;Layout.fillWidth:true;Layout.fillHeight:true
@@ -42,7 +42,7 @@ Design.WorkbenchDialog {
                     id: setting
                     required property var modelData
                     Layout.fillWidth: true
-                    Label { text: Design.UiText.get(setting.modelData.title); Layout.fillWidth: true }
+                    Design.InterfaceLabel { text: Design.UiText.get(setting.modelData.title); Layout.fillWidth: true }
                     Design.DialogAction {
                         enabled: panel.writable && (setting.modelData.key !== "desktop" || panel.center.nativeAvailable) &&
                             (setting.modelData.key !== "sound" || panel.center.desktop && panel.center.nativeAvailable)
@@ -52,7 +52,7 @@ Design.WorkbenchDialog {
                     }
                 }
             }
-            Label { Layout.fillWidth: true; visible: !!text; wrapMode: Text.Wrap; color: Design.Theme.warning
+            Design.InterfaceLabel { Layout.fillWidth: true; visible: !!text; wrapMode: Text.Wrap; color: Design.Theme.warning
                 text: Design.UiText.get(panel.center.deliveryError) }
             Item { Layout.fillHeight: true }
         }

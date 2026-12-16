@@ -69,7 +69,7 @@ Control {
         contentItem:RowLayout {
             spacing:10
             Design.Icon {name:"file";Layout.preferredWidth:16;Layout.preferredHeight:16;color:Design.Theme.secondary}
-            Label {Layout.fillWidth:true;text:link.text;textFormat:Text.PlainText;elide:Text.ElideMiddle;color:Design.Theme.text}
+            Design.InterfaceLabel {Layout.fillWidth:true;text:link.text;textFormat:Text.PlainText;elide:Text.ElideMiddle;color:Design.Theme.text}
             Design.Icon {name:"right";Layout.preferredWidth:14;Layout.preferredHeight:14;color:Design.Theme.secondary}
         }
         leftPadding:12;rightPadding:12
@@ -234,16 +234,16 @@ Control {
     Timer {interval:2000;repeat:true;running:root.visible && [1,2,3].includes(root.record.state);onTriggered:root.readDetails()}
     ColumnLayout {
         anchors.fill:parent;spacing:0
-        Label {visible:(!!root.failure && !(root.participationOpen && employeeLayout.contextVisible && root.historyError)) || !!directory.error;Layout.fillWidth:true;text:Design.UiText.error(root.failure || directory.error);color:Design.Theme.warning;wrapMode:Text.Wrap}
+        Design.InterfaceLabel {id: employeeWarning;visible:(!!root.failure && !(root.participationOpen && employeeLayout.contextVisible && root.historyError)) || !!directory.error;Layout.fillWidth:true;text:Design.UiText.error(root.failure || directory.error);color:Design.Theme.warning;wrapMode:Text.Wrap}
         RowLayout {
             Layout.fillWidth:true;Layout.fillHeight:true;spacing:0
             Pane {
-                visible:!root.emptyDirectory && (!root.compact || root.membersOpen);Layout.preferredWidth:232;Layout.fillWidth:root.compact;Layout.fillHeight:true;padding:12
+                visible:!root.emptyDirectory && (!root.compact || root.membersOpen);Layout.preferredWidth:232;Layout.fillWidth:root.compact;Layout.fillHeight:true;padding:12;verticalPadding:16
                 background:Rectangle {color:Design.Theme.sidebar}
                 contentItem:ColumnLayout {spacing:8
                 RowLayout {
                     Layout.fillWidth:true
-                    Label {Layout.fillWidth:true;text:Design.UiText.get("数字员工");color:Design.Theme.text;font.pixelSize:14;font.weight:Font.Medium}
+                    Design.InterfaceLabel {Layout.fillWidth:true;text:Design.UiText.get("数字员工");color:Design.Theme.text;font.pixelSize:14;font.weight:Font.Medium}
                     Design.DialogAction {
                         visible:root.compact && (!!root.employee.id || root.workMode === 3)
                         text:Design.UiText.get(root.workMode===3?"返回团队会话":"返回员工会话")
@@ -355,7 +355,7 @@ Control {
                         onClicked:root.membersOpen=true
                     },
                     Design.IconButton {visible:root.workMode!==3;iconName:"bell";tooltip:Design.UiText.get("员工通知");onClicked:root.workMode=2},
-                    Label {visible:root.workMode!==3 && employeeFeed.unreadCount>0;text:employeeFeed.unreadCount;color:Design.Theme.accent;font.pixelSize:12},
+                    Design.InterfaceLabel {visible:root.workMode!==3 && employeeFeed.unreadCount>0;text:employeeFeed.unreadCount;color:Design.Theme.accent;font.pixelSize:12},
                     Design.IconButton {
                         visible: root.hasConversation
                         iconName: "folder"; tooltip: Design.UiText.get("查看工作区")
@@ -483,7 +483,7 @@ Control {
                 }
                 RowLayout {
                     visible:!!root.employee.id && root.workMode===1;Layout.fillWidth:true;Layout.leftMargin:16;Layout.rightMargin:16
-                    Label {visible:root.section===0;text:Design.UiText.get("任务会话");color:Design.Theme.text;font.weight:Font.Medium}
+                    Design.InterfaceLabel {visible:root.section===0;text:Design.UiText.get("任务会话");color:Design.Theme.text;font.weight:Font.Medium}
                     Design.DialogAction {visible:root.section!==0;quiet:true;text:Design.UiText.get("返回任务会话");onClicked:root.section=0}
                     Item {Layout.fillWidth:true}
                     // 完整对话复用既有虚拟列表与输入法路径，不复制聊天渲染实现。
@@ -493,8 +493,8 @@ Control {
                 }
                 Design.DialogSelect {visible:root.workMode===1 && !!root.employee.id && root.conversationTasks.length>1;Layout.fillWidth:true;model:root.conversationTasks;textRole:"title";valueRole:"id";currentIndex:root.conversationTasks.findIndex(t=>t.id===root.taskId);Accessible.name:Design.UiText.get("会话内任务");onActivated:index=>{root.taskId=root.conversationTasks[index].id;root.section=0;root.openTaskConversation()}}
                 Rectangle {visible:root.workMode===1;Layout.fillWidth:true;implicitHeight:1;color:Design.Theme.border}
-                Label {visible:root.workMode===1 && !!root.employee.id && !root.tasks.length;Layout.fillWidth:true;text:Design.UiText.get("暂无工作记录");color:Design.Theme.secondary}
-                Label {visible:root.workMode===1 && !!root.record.id && root.section===0;Layout.fillWidth:true;text:(root.record.state>=4?Design.UiText.get("最近工作")+" · ":"")+Design.UiText.get(root.record.verification===3?"验证证据不足":root.record.rework===1?"需返工":["待开始","排队中","正在启动","执行中","已完成","失败","已取消","结果待核对","已阻塞"][root.record.state] || "");color:[5,7,8].includes(root.record.state)?Design.Theme.danger:Design.Theme.secondary}
+                Design.InterfaceLabel {visible:root.workMode===1 && !!root.employee.id && !root.tasks.length;Layout.fillWidth:true;text:Design.UiText.get("暂无工作记录");color:Design.Theme.secondary}
+                Design.InterfaceLabel {visible:root.workMode===1 && !!root.record.id && root.section===0;Layout.fillWidth:true;text:(root.record.state>=4?Design.UiText.get("最近工作")+" · ":"")+Design.UiText.get(root.record.verification===3?"验证证据不足":root.record.rework===1?"需返工":["待开始","排队中","正在启动","执行中","已完成","失败","已取消","结果待核对","已阻塞"][root.record.state] || "");color:[5,7,8].includes(root.record.state)?Design.Theme.danger:Design.Theme.secondary}
                 Design.ConversationReadingArea {
                     id: employeeReading
                     visible:root.workMode===1
@@ -504,7 +504,7 @@ Control {
                     Layout.fillWidth:true;Layout.fillHeight:true
                     Design.ContentTransitionLoader {
                         anchors.fill:parent;asynchronous:true;active:(root.visitedMask&1)!==0;visible:root.section===0 && !!root.record.id
-                        sourceComponent:Component {Design.NodeDiscussionPane {controller:root.controller;memberId:root.memberId;taskId:root.taskId;details:root.details;section:2;compact:true
+                        sourceComponent:Component {Design.NodeDiscussionPane {externalWarning: employeeWarning.visible ? employeeWarning.text : "";controller:root.controller;memberId:root.memberId;taskId:root.taskId;details:root.details;section:2;compact:true
                             trailingContent: Component {
                                 ColumnLayout {
                                     spacing:8
@@ -516,7 +516,7 @@ Control {
                                             onParticipateRequested:{const result=runtime.openParticipationNotice(modelData.id);if(!result.error)root.projectRequested(root.record.project)}
                                         }
                                     }
-                                    Label {visible:!!root.details.document?.source || !!root.details.files?.length;text:Design.UiText.get("任务成果");color:Design.Theme.secondary;font.pixelSize:12}
+                                    Design.InterfaceLabel {visible:!!root.details.document?.source || !!root.details.files?.length;text:Design.UiText.get("任务成果");color:Design.Theme.secondary;font.pixelSize:12}
                                     DeliverableLink {visible:!!root.details.document?.source;Layout.fillWidth:true;text:root.details.document?.title || Design.UiText.get("阅读成果");onClicked:employeeReading.reading = true}
                                     Repeater {
                                         model:root.details.files || []
@@ -543,7 +543,7 @@ Control {
                     }
                     Design.ContentTransitionLoader {
                         anchors.fill:parent;asynchronous:true;active:(root.visitedMask&8)!==0;visible:root.section===3
-                        sourceComponent:Component {Design.NodeDiscussionPane {controller:root.controller;memberId:root.memberId;taskId:root.taskId;details:root.details;section:1;compact:false;onExecutionRequested:{if(root.details.session){root.openTaskConversation()}}}}
+                        sourceComponent:Component {Design.NodeDiscussionPane {externalWarning: employeeWarning.visible ? employeeWarning.text : "";controller:root.controller;memberId:root.memberId;taskId:root.taskId;details:root.details;section:1;compact:false;onExecutionRequested:{if(root.details.session){root.openTaskConversation()}}}}
                     }
                     reader: Loader {
                         anchors.fill: parent

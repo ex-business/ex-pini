@@ -25,7 +25,7 @@ AbstractButton {
         ColumnLayout {
             spacing: 4
             Layout.fillWidth: true
-            Label {
+            Design.InterfaceLabel {
                 Layout.fillWidth: true
                 text: card.text
                 textFormat: Text.PlainText
@@ -34,7 +34,7 @@ AbstractButton {
                 font.weight: Font.Medium
                 elide: Text.ElideRight
             }
-            Label {
+            Design.InterfaceLabel {
                 Layout.fillWidth: true
                 text: card.subtitle
                 textFormat: Text.PlainText

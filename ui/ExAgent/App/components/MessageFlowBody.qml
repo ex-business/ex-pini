@@ -52,9 +52,9 @@ ColumnLayout {
                 visible: !!part.modelData.title
                 Layout.fillWidth: true
                 text: part.modelData.title; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap
-                color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.DemiBold
+                color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium
             }
-            Label {
+            Design.InterfaceLabel {
                 visible: !part.expanded
                 Layout.fillWidth: true
                 text: part.modelData.body.slice(0, 240).trim() + "…"

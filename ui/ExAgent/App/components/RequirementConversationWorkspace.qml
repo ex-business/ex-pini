@@ -320,7 +320,7 @@ Control {
                     RowLayout {
                         Layout.fillWidth: true
                         spacing: 4
-                        Label {
+                        Design.InterfaceLabel {
                             Layout.fillWidth: true
                             text: Design.UiText.get(root.assignmentsVisible ? "团队分工" : "关联会话")
                             color: Design.Theme.text
@@ -353,7 +353,7 @@ Control {
                             width: relatedList.availableWidth
                             Design.ProjectContextSummary {visible: !root.assignmentsVisible; Layout.fillWidth:true;runtime:root.runtime;projectId:root.projectId;onEditRequested:routing.begin(0)}
                             spacing: 12
-                            Label {
+                            Design.InterfaceLabel {
                                 visible: explanation.visible && explanation.checked
                                 Layout.fillWidth: true
                                 text: Design.UiText.get("需求文档、审核与任务仍保留原版本归属；在会话中讨论，确认后进入实施。")

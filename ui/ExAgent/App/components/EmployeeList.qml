@@ -109,9 +109,9 @@ ListView {
         id:refreshTimer;interval:160
         onTriggered:{for(const employee of root.employees)if(root.expanded[employee.id])root.fetch(employee.id,false)}
     }
-    clip:true;reuseItems:true;cacheBuffer:200;spacing:2;model:rows
+    clip:true;reuseItems:true;cacheBuffer:200;spacing:8;model:rows
     ScrollBar.vertical:ScrollBar {}
-    Label {anchors.centerIn:parent;visible:!root.count;width:parent.width;text:Design.UiText.get("没有匹配的数字员工");wrapMode:Text.Wrap;color:Design.Theme.secondary}
+    Design.InterfaceLabel {anchors.centerIn:parent;visible:!root.count;width:parent.width;text:Design.UiText.get("没有匹配的数字员工");wrapMode:Text.Wrap;color:Design.Theme.secondary}
     Keys.onPressed:event=>{
         if (!count) return
         if (currentIndex<0) currentIndex=0
@@ -125,8 +125,8 @@ ListView {
         required property var modelData
         required property int index
         readonly property bool employee:modelData.kind===root.employeeRow
-        width:root.width;implicitHeight:employee?52:modelData.kind===root.conversationRow||!!modelData.subtitle?56:36
-        leftPadding:employee?0:38;rightPadding:8;topPadding:6;bottomPadding:6
+        width:root.width;implicitHeight:employee?52:modelData.kind===root.conversationRow||!!modelData.subtitle?50:36
+        leftPadding:employee?0:38;rightPadding:8;topPadding:employee ? 6 : 5;bottomPadding:topPadding
         activeFocusOnTab:true
         onActiveFocusChanged:if(activeFocus)root.currentIndex=index
         Accessible.role:Accessible.Button
@@ -158,9 +158,9 @@ ListView {
                 Design.DefaultAvatar { anchors.fill: parent; identity: entry.modelData.title }
             }
             ColumnLayout {
-                Layout.fillWidth:true;spacing:3
-                Label {id:titleText;Layout.fillWidth:true;Layout.minimumWidth:0;text:entry.modelData.title;textFormat:Text.PlainText;elide:Text.ElideRight;font.pixelSize:13;font.weight:entry.employee?Font.Medium:Font.Normal;color:Design.Theme.text}
-                Label {id:detailText;visible:!!entry.modelData.subtitle;Layout.fillWidth:true;Layout.minimumWidth:0;text:entry.modelData.subtitle;textFormat:Text.PlainText;elide:Text.ElideRight;color:Design.Theme.secondary;font.pixelSize:12}
+                Layout.fillWidth:true;spacing:0
+                Design.InterfaceLabel {id:titleText;Layout.fillWidth:true;Layout.minimumWidth:0;text:entry.modelData.title;textFormat:Text.PlainText;elide:Text.ElideRight;font.pixelSize:13;font.weight:entry.employee?Font.Medium:Font.Normal;color:Design.Theme.text}
+                Design.InterfaceLabel {id:detailText;visible:!!entry.modelData.subtitle;Layout.fillWidth:true;Layout.minimumWidth:0;text:entry.modelData.subtitle;textFormat:Text.PlainText;elide:Text.ElideRight;color:Design.Theme.secondary;font.pixelSize:12}
             }
             Rectangle {visible:entry.employee&&entry.modelData.employee.active>0;implicitWidth:6;implicitHeight:6;radius:3;color:Design.Theme.accent}
         }

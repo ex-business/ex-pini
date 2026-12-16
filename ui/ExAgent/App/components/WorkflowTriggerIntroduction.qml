@@ -12,8 +12,8 @@ ScrollView {
     ColumnLayout {
         width:root.availableWidth
         spacing:16
-        Label {Layout.fillWidth:true;text:Design.UiText.get("流程助手");font.pixelSize:13;font.weight:Font.Medium;color:Design.Theme.text}
-        Label {Layout.fillWidth:true;text:Design.UiText.get("一个流程可以配置多个触发器。先通过聊天说明来源、项目和处理目标，再核对结构化规则。保存草稿不会启动监听。");wrapMode:Text.Wrap;font.pixelSize:13;color:Design.Theme.secondary}
+        Design.InterfaceLabel {Layout.fillWidth:true;text:Design.UiText.get("流程助手");font.pixelSize:13;font.weight:Font.Medium;color:Design.Theme.text}
+        Design.InterfaceLabel {Layout.fillWidth:true;text:Design.UiText.get("一个流程可以配置多个触发器。先通过聊天说明来源、项目和处理目标，再核对结构化规则。保存草稿不会启动监听。");wrapMode:Text.Wrap;font.pixelSize:13;color:Design.Theme.secondary}
         Repeater {
             model:[
                 {title:"人工发起",detail:"描述目标，选择项目、输入和流程版本。"},
@@ -55,8 +55,8 @@ ScrollView {
                     spacing:16
                     ColumnLayout {
                         Layout.fillWidth:true;spacing:8
-                        Label {Accessible.ignored:true;Layout.fillWidth:true;text:Design.UiText.get(entry.modelData.title);font.pixelSize:13;font.weight:Font.Medium;color:Design.Theme.text;wrapMode:Text.Wrap}
-                        Label {Accessible.ignored:true;Layout.fillWidth:true;text:Design.UiText.get(entry.modelData.detail);font.pixelSize:12;color:Design.Theme.secondary;wrapMode:Text.Wrap}
+                        Design.InterfaceLabel {Accessible.ignored:true;Layout.fillWidth:true;text:Design.UiText.get(entry.modelData.title);font.pixelSize:13;font.weight:Font.Medium;color:Design.Theme.text;wrapMode:Text.Wrap}
+                        Design.InterfaceLabel {Accessible.ignored:true;Layout.fillWidth:true;text:Design.UiText.get(entry.modelData.detail);font.pixelSize:12;color:Design.Theme.secondary;wrapMode:Text.Wrap}
                     }
                     Design.Icon {name:"chevron-right";implicitWidth:16;implicitHeight:16;color:Design.Theme.secondary}
                 }

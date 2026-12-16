@@ -15,12 +15,12 @@ ColumnLayout {
     readonly property var snapshot: runtime ? runtime.data : ({})
     readonly property var policies: snapshot.replanning || []
     spacing: 8
-    Label {
+    Design.InterfaceLabel {
         text: Design.UiText.get("审查返工自动重规划")
         font.bold: true
         color: Design.Theme.text
     }
-    Label {
+    Design.InterfaceLabel {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         color: Design.Theme.secondary
@@ -76,7 +76,7 @@ ColumnLayout {
         enabled: pane.runtime && pane.runtime.writable
         onClicked: pane.error = pane.runtime.configureReplanning(workflow.currentValue || "", planner.currentValue || "", limit.currentValue || 1, 1) ? "" : pane.runtime.error
     }
-    Label {
+    Design.InterfaceLabel {
         visible: !!pane.error
         Layout.fillWidth: true
         wrapMode: Text.Wrap
@@ -95,20 +95,20 @@ ColumnLayout {
             required property var modelData
             width: ListView.view.width
             spacing: 5
-            Label {
+            Design.InterfaceLabel {
                 Layout.fillWidth: true
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 color: Design.Theme.text
                 text: ((pane.batches.find(b => b.id === row.modelData.id) || {}).title || row.modelData.id) + " · " + Design.UiText.get(["已暂停", "已启用", "轮数已用尽", "需要人工处理"][row.modelData.state])
             }
-            Label {
+            Design.InterfaceLabel {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 color: Design.Theme.secondary
                 text: Design.UiText.get("已用轮数") + " " + row.modelData.rounds.length + " / " + row.modelData.limit
             }
-            Label {
+            Design.InterfaceLabel {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 color: Design.Theme.secondary
@@ -116,7 +116,7 @@ ColumnLayout {
             }
             Repeater {
                 model: row.modelData.rounds
-                delegate: Label {
+                delegate: Design.InterfaceLabel {
                     required property var modelData
                     Layout.fillWidth: true
                     textFormat: Text.PlainText

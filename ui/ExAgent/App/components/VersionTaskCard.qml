@@ -18,8 +18,8 @@ AbstractButton {
     Accessible.name: (record.title || "")+" · "+(record.employee || "")+" · "+Design.UiText.get(record.status || "")
     contentItem: ColumnLayout {
         id: body;spacing:8
-        Label {Layout.fillWidth:true;text:card.record.gate?Design.UiText.get(card.record.title || ""):card.displayTitle;textFormat:Text.PlainText;wrapMode:Text.Wrap;maximumLineCount:2;elide:Text.ElideRight;font.weight:Font.DemiBold;font.pixelSize:14;color:Design.Theme.text}
-        Label {Layout.fillWidth:true;text:card.record.employee || Design.UiText.get("未分配");textFormat:Text.PlainText;elide:Text.ElideRight;color:Design.Theme.secondary;font.pixelSize:12}
+        Design.InterfaceLabel {Layout.fillWidth:true;text:card.record.gate?Design.UiText.get(card.record.title || ""):card.displayTitle;textFormat:Text.PlainText;wrapMode:Text.Wrap;maximumLineCount:2;elide:Text.ElideRight;font.weight:Font.Medium;font.pixelSize:14;color:Design.Theme.text}
+        Design.InterfaceLabel {Layout.fillWidth:true;text:card.record.employee || Design.UiText.get("未分配");textFormat:Text.PlainText;elide:Text.ElideRight;color:Design.Theme.secondary;font.pixelSize:12}
         RowLayout {
             spacing:6
             Rectangle {
@@ -31,7 +31,7 @@ AbstractButton {
                     NumberAnimation {from:1;to:.4;duration:700}
                 }
             }
-            Label {Layout.fillWidth:true;text:Design.UiText.get(card.record.status || "");textFormat:Text.PlainText;wrapMode:Text.Wrap;color:card.record.failed?Design.Theme.danger:card.record.attention?Design.Theme.warning:Design.Theme.secondary;font.pixelSize:12}
+            Design.InterfaceLabel {Layout.fillWidth:true;text:Design.UiText.get(card.record.status || "");textFormat:Text.PlainText;wrapMode:Text.Wrap;color:card.record.failed?Design.Theme.danger:card.record.attention?Design.Theme.warning:Design.Theme.secondary;font.pixelSize:12}
         }
     }
     padding:12

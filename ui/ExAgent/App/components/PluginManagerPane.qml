@@ -160,11 +160,11 @@ Control {
             ColumnLayout {
                 id: reviewBody
                 width: review.availableWidth
-            Label { text: Design.UiText.get(review.manifest.name || "") + " · " + (review.manifest.version || ""); textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap }
-            Label { text: Design.UiText.get(review.manifest.description || ""); textFormat: Text.PlainText; visible: !!text; wrapMode: Text.Wrap; Layout.fillWidth: true }
-            Label { text: Design.UiText.get("声明的宿主能力"); color: Design.Theme.secondary }
-            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Design.Theme.secondary; text: Design.UiText.get("能力权限等同对应宿主方法；批准后仍沿用该方法原有的工作区权限与审批。") }
-            Label { text: (review.manifest.capabilities || []).join("\n") || Design.UiText.get("静态数据贡献"); textFormat: Text.PlainText; wrapMode: Text.Wrap; Layout.fillWidth: true }
+            Design.InterfaceLabel { text: Design.UiText.get(review.manifest.name || "") + " · " + (review.manifest.version || ""); textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap }
+            Design.InterfaceLabel { text: Design.UiText.get(review.manifest.description || ""); textFormat: Text.PlainText; visible: !!text; wrapMode: Text.Wrap; Layout.fillWidth: true }
+            Design.InterfaceLabel { text: Design.UiText.get("声明的宿主能力"); color: Design.Theme.secondary }
+            Design.InterfaceLabel { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Design.Theme.secondary; text: Design.UiText.get("能力权限等同对应宿主方法；批准后仍沿用该方法原有的工作区权限与审批。") }
+            Design.InterfaceLabel { text: (review.manifest.capabilities || []).join("\n") || Design.UiText.get("静态数据贡献"); textFormat: Text.PlainText; wrapMode: Text.Wrap; Layout.fillWidth: true }
             DialogAction {
                 text: Design.UiText.get(review.upgrading ? "保存新版本，稍后授权" : "安装，稍后授权")
                 primary: true
@@ -177,7 +177,7 @@ Control {
                     }
                 }
             }
-            Label { visible: !!root.errorText; text: root.visibleError(); textFormat: Text.PlainText; color: Design.Theme.danger; Layout.fillWidth: true; wrapMode: Text.Wrap }
+            Design.InterfaceLabel { visible: !!root.errorText; text: root.visibleError(); textFormat: Text.PlainText; color: Design.Theme.danger; Layout.fillWidth: true; wrapMode: Text.Wrap }
             }
         }
     }
@@ -232,7 +232,7 @@ Control {
                 model: commandView.commands.map(c => c.id)
                 onCurrentIndexChanged: parameters.text = JSON.stringify(commandView.commands[currentIndex]?.params || {})
             }
-            Label { text: Design.UiText.get(commandView.commands[command.currentIndex]?.title || ""); textFormat: Text.PlainText; wrapMode: Text.Wrap; Layout.fillWidth: true }
+            Design.InterfaceLabel { text: Design.UiText.get(commandView.commands[command.currentIndex]?.title || ""); textFormat: Text.PlainText; wrapMode: Text.Wrap; Layout.fillWidth: true }
             DialogTextArea { id: parameters; Layout.fillWidth: true; Layout.preferredHeight: 140; placeholderText: Design.UiText.get("命令参数（JSON 对象）") }
             DialogAction {
                 text: Design.UiText.get("执行命令"); enabled: command.currentIndex >= 0; primary: true
@@ -253,7 +253,7 @@ Control {
                     }
                 }
             }
-            Label { visible: !!root.errorText; text: root.visibleError(); textFormat: Text.PlainText; color: Design.Theme.danger; Layout.fillWidth: true; wrapMode: Text.Wrap }
+            Design.InterfaceLabel { visible: !!root.errorText; text: root.visibleError(); textFormat: Text.PlainText; color: Design.Theme.danger; Layout.fillWidth: true; wrapMode: Text.Wrap }
             Design.CodeBlock {
                 Layout.fillWidth: true; visible: !!commandView.resultText
                 code: commandView.resultText; language: "json"; controller: root.controller
@@ -282,11 +282,11 @@ Control {
         RowLayout {
             visible: root.section===1
             Layout.fillWidth: true; Layout.fillHeight: false; Layout.maximumHeight: implicitHeight
-            Label { text: Design.UiText.get("声明式与隔离代码插件"); color: Design.Theme.secondary; Layout.fillWidth: true }
+            Design.InterfaceLabel { text: Design.UiText.get("声明式与隔离代码插件"); color: Design.Theme.secondary; Layout.fillWidth: true }
             DialogAction { text: Design.UiText.get("Git／插件目录…"); onClicked: sources.begin() }
             DialogAction { text: Design.UiText.get("安装或升级…"); onClicked: folder.open() }
         }
-        Label { id: managerError; visible: !!root.errorText; text: root.visibleError(); textFormat: Text.PlainText; color: Design.Theme.danger; Layout.fillWidth: true; wrapMode: Text.Wrap }
+        Design.InterfaceLabel { id: managerError; visible: !!root.errorText; text: root.visibleError(); textFormat: Text.PlainText; color: Design.Theme.danger; Layout.fillWidth: true; wrapMode: Text.Wrap }
         ListView {
             Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredHeight: Math.min(400, root.bodyBudget - pluginTabs.implicitHeight - 80, Math.max(120, contentHeight))
             id: pluginList
@@ -297,20 +297,20 @@ Control {
                 parent: pluginList
                 visible: pluginList.count === 0 && !root.errorText
                 anchors.centerIn: parent; width: Math.max(0, parent.width - 32); spacing: 8
-                Label { width: parent.width; text: Design.UiText.get("尚未安装插件"); horizontalAlignment: Text.AlignHCenter; font.weight: Font.DemiBold }
-                Label { width: parent.width; text: Design.UiText.get("使用上方“Git／插件目录…”获取插件，或选择“安装或升级…”导入本地插件目录。"); textFormat: Text.PlainText; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter; color: Design.Theme.secondary; font.pixelSize: 12 }
+                Design.InterfaceLabel { width: parent.width; text: Design.UiText.get("尚未安装插件"); horizontalAlignment: Text.AlignHCenter; font.weight: Font.Medium }
+                Design.InterfaceLabel { width: parent.width; text: Design.UiText.get("使用上方“Git／插件目录…”获取插件，或选择“安装或升级…”导入本地插件目录。"); textFormat: Text.PlainText; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter; color: Design.Theme.secondary; font.pixelSize: 12 }
             }
             delegate: ColumnLayout {
                 id: row
                 required property var payload
                 readonly property var modelData: payload
                 width: ListView.view.width - 14
-                Label { text: Design.UiText.get(row.modelData.name) + " · " + row.modelData.version; textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap }
-                Label { text: row.modelData.id + " · " + Design.UiText.get(["待授权", "已启用", "已禁用"][row.modelData.state]); textFormat: Text.PlainText; color: Design.Theme.secondary }
+                Design.InterfaceLabel { text: Design.UiText.get(row.modelData.name) + " · " + row.modelData.version; textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap }
+                Design.InterfaceLabel { text: row.modelData.id + " · " + Design.UiText.get(["待授权", "已启用", "已禁用"][row.modelData.state]); textFormat: Text.PlainText; color: Design.Theme.secondary }
                 Design.PluginRuntimeStatus { runtimeState: row.modelData.runtimeState === undefined ? 0 : row.modelData.runtimeState; activeTasks: row.modelData.activeTasks || 0 }
-                Label { text: Design.UiText.get("依赖")+" · "+(row.modelData.dependencies || []).join(" · "); Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText; color: Design.Theme.secondary }
-                Label { visible: (row.modelData.activeTasks || 0)>0; text: Design.UiText.get("执行中的命令结束前不能禁用插件。"); Layout.fillWidth: true; wrapMode: Text.Wrap; color: Design.Theme.secondary }
-                Label { text: row.modelData.capabilities.join(" · ") || Design.UiText.get("静态数据贡献"); textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Design.Theme.secondary }
+                Design.InterfaceLabel { text: Design.UiText.get("依赖")+" · "+(row.modelData.dependencies || []).join(" · "); Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText; color: Design.Theme.secondary }
+                Design.InterfaceLabel { visible: (row.modelData.activeTasks || 0)>0; text: Design.UiText.get("执行中的命令结束前不能禁用插件。"); Layout.fillWidth: true; wrapMode: Text.Wrap; color: Design.Theme.secondary }
+                Design.InterfaceLabel { text: row.modelData.capabilities.join(" · ") || Design.UiText.get("静态数据贡献"); textFormat: Text.PlainText; Layout.fillWidth: true; wrapMode: Text.Wrap; color: Design.Theme.secondary }
                 Flow {
                     Layout.fillWidth: true; spacing: 8
                     DialogAction {

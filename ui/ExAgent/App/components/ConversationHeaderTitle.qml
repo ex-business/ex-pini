@@ -16,7 +16,7 @@ Pane {
     property alias actions: buttons.data
     signal backRequested()
     implicitHeight: inlineSubtitle ? 64 : 72
-    padding: 16
+    horizontalPadding: width >= 600 ? 24 : 16
     verticalPadding: 12
     background: Rectangle {
         color: Design.Theme.background
@@ -28,12 +28,12 @@ Pane {
         RowLayout {
             visible: root.inlineSubtitle
             Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 16
-            Label {
+            Design.InterfaceLabel {
                 Layout.minimumWidth: 0
                 text: root.title; textFormat: Text.PlainText; elide: Text.ElideRight
                 font.pixelSize: 18; font.weight: Font.Medium; color: Design.Theme.text
             }
-            Label {
+            Design.InterfaceLabel {
                 Layout.maximumWidth: Math.max(0,root.width*0.28); elide: Text.ElideRight
                 visible: root.width >= 620 && !!root.subtitle
                 text: root.subtitle; font.pixelSize: 12; color: Design.Theme.secondary
@@ -53,13 +53,13 @@ Pane {
                 Layout.preferredHeight: 22
                 sourceComponent: root.breadcrumb
             }
-            Label {
+            Design.InterfaceLabel {
                 Layout.fillWidth: true; visible: !root.breadcrumb && !!root.subtitle
                 text: root.subtitle; textFormat: Text.PlainText; elide: Text.ElideRight
                 font.pixelSize: 12; lineHeightMode: Text.FixedHeight; lineHeight: 18
                 color: root.linked ? Design.Theme.accent : Design.Theme.secondary
             }
-            Label {
+            Design.InterfaceLabel {
                 Layout.fillWidth: true
                 text: root.title; textFormat: Text.PlainText; elide: Text.ElideRight
                 font.pixelSize: 18; lineHeightMode: Text.FixedHeight; lineHeight: 26

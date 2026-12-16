@@ -313,7 +313,7 @@ ColumnLayout {
             onClicked: root.openConversation()
         }
     }
-    Label {
+    Design.InterfaceLabel {
         visible: !!root.failure || !!root.controller.errorMessage || !root.inputReady
         Layout.fillWidth: true
         wrapMode: Text.Wrap
@@ -389,9 +389,9 @@ ColumnLayout {
         Layout.fillWidth:true;spacing:12
         Layout.maximumWidth: root.conversationStarters.length ? 760 : Infinity
         Layout.alignment: Qt.AlignHCenter
-        Label {Layout.fillWidth:true;text:root.emptyConversationTitle;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:18;font.weight:Font.Medium}
-        Label {visible:!!root.emptyConversationDescription;Layout.fillWidth:true;text:root.emptyConversationDescription;wrapMode:Text.Wrap;color:Design.Theme.secondary;font.pixelSize:13}
-        Label {visible:!!root.emptyConversationDescription;Layout.fillWidth:true;text:Design.UiText.get("先聊目标，不用先画流程");color:Design.Theme.secondary;font.pixelSize:13}
+        Design.InterfaceLabel {Layout.fillWidth:true;text:root.emptyConversationTitle;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:18;font.weight:Font.Medium}
+        Design.InterfaceLabel {visible:!!root.emptyConversationDescription;Layout.fillWidth:true;text:root.emptyConversationDescription;wrapMode:Text.Wrap;color:Design.Theme.secondary;font.pixelSize:13}
+        Design.InterfaceLabel {visible:!!root.emptyConversationDescription;Layout.fillWidth:true;text:Design.UiText.get("先聊目标，不用先画流程");color:Design.Theme.secondary;font.pixelSize:13}
         // 引导只追加到当前草稿，保留原文，由用户检查并主动发送。
         Flow {
             visible: root.conversationStarters.length > 0
@@ -460,7 +460,7 @@ ColumnLayout {
     }
     }
     Item { visible: !root.sessionId && !root.choosing && !root.teamSetupAvailable; Layout.fillHeight: true }
-    Label {
+    Design.InterfaceLabel {
         visible: transcript.visible && !!root.readonlyDescription
         Layout.fillWidth: true
         text: root.readonlyDescription
@@ -468,7 +468,7 @@ ColumnLayout {
         font.pixelSize: 12
         wrapMode: Text.Wrap
     }
-    Label {
+    Design.InterfaceLabel {
         visible: root.setup && !!root.sessionId && root.controller.currentSessionId === root.sessionId
         Layout.alignment: Qt.AlignHCenter
         text: root.setup ? root.setupContext.model + " · " + Design.UiText.get("中等推理") : ""

@@ -235,7 +235,7 @@ Control {
                 Layout.fillWidth: true
             }
         }
-        Label {
+        Design.InterfaceLabel {
             visible: !!root.failure
             Layout.fillWidth: true
             text: root.failure
@@ -286,7 +286,7 @@ Control {
                             width:statusScroll.availableWidth-12;spacing:12
                             RowLayout {
                                 Layout.fillWidth:true
-                                Label {Layout.fillWidth:true;text:Design.UiText.get("来源与投递");font.pixelSize:14;color:Design.Theme.text}
+                                Design.InterfaceLabel {Layout.fillWidth:true;text:Design.UiText.get("来源与投递");font.pixelSize:14;color:Design.Theme.text}
                                 Design.DialogAction {quiet:true;text:Design.UiText.get("返回会话");onClicked:root.settingsPage=0}
                             }
                             Design.WorkflowTriggerSummary {

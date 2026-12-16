@@ -16,7 +16,7 @@ ScrollView {
         id: body
         width: parent.width
         spacing: 18
-        Label {
+        Design.InterfaceLabel {
             text: Design.UiText.get("主题")
             font.pixelSize: 14
             font.weight: Font.Medium
@@ -43,7 +43,7 @@ ScrollView {
         Item {
             Layout.preferredHeight: 8
         }
-        Label {
+        Design.InterfaceLabel {
             text: Design.UiText.get("显示偏好")
             font.pixelSize: 14
             font.weight: Font.Medium
@@ -51,10 +51,10 @@ ScrollView {
         }
         RowLayout {
             Layout.fillWidth: true
-            Label {
+            Design.InterfaceLabel {
                 Layout.fillWidth: true
                 text: Design.UiText.get("界面语言")
-                font.weight: Font.DemiBold
+                font.weight: Font.Medium
                 color: Design.Theme.text
             }
             Design.DialogSelect {
@@ -73,8 +73,8 @@ ScrollView {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 4
-                Label { text: Design.UiText.get("显示密度"); color: Design.Theme.text; font.weight: Font.DemiBold }
-                Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("仅调整公共控件高度，正文、源码和终端字号保持各自设置。"); color: Design.Theme.secondary; font.pixelSize: 12 }
+                Design.InterfaceLabel { text: Design.UiText.get("显示密度"); color: Design.Theme.text; font.weight: Font.Medium }
+                Design.InterfaceLabel { Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("仅调整公共控件高度，正文、源码和终端字号保持各自设置。"); color: Design.Theme.secondary; font.pixelSize: 12 }
             }
             Design.DialogSelect {
                 Layout.preferredWidth: Math.min(196, body.width * 0.5)
@@ -94,11 +94,11 @@ ScrollView {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 4
-                Label {
+                Design.InterfaceLabel {
                     text: Design.UiText.get("界面动画")
-                    font.weight: Font.DemiBold
+                    font.weight: Font.Medium
                 }
-                Label {
+                Design.InterfaceLabel {
                     text: Design.UiText.get("控制按钮反馈与展开动画，关闭后立即切换。")
                     color: Design.Theme.secondary
                     Layout.fillWidth: true
@@ -111,7 +111,7 @@ ScrollView {
                 Accessible.name: Design.UiText.get("界面动画")
             }
         }
-        Label {
+        Design.InterfaceLabel {
             Layout.fillWidth: true
             visible: !!AppearanceRegistry.configurationError
             text: Design.UiText.error(AppearanceRegistry.configurationError)
@@ -119,7 +119,7 @@ ScrollView {
             color: Design.Theme.warning
             wrapMode: Text.Wrap
         }
-        Label {
+        Design.InterfaceLabel {
             Layout.fillWidth: true
             text: Design.UiText.get("作用范围：主题影响工作台、菜单、弹窗及已接入的内容块；终端 ANSI、源码语法色和文档批注由各自模块管理。")
             wrapMode: Text.Wrap
@@ -140,10 +140,10 @@ ScrollView {
             }
             RowLayout {
                 Layout.fillWidth: true
-                Label {
+                Design.InterfaceLabel {
                     Layout.fillWidth: true
                     text: Design.UiText.get("自定义主题")
-                    font.weight: Font.DemiBold
+                    font.weight: Font.Medium
                 }
                 Design.DialogAction {
                     text: Design.UiText.get("打开主题目录")
@@ -154,7 +154,7 @@ ScrollView {
                     onClicked: AppearanceRegistry.reloadThemes()
                 }
             }
-            Label {
+            Design.InterfaceLabel {
                 Layout.fillWidth: true
                 text: Design.UiText.get("将 JSON 主题包放入此目录后重新加载。支持配色、字体、控件尺寸与动画时长。")
                 color: Design.Theme.secondary
@@ -167,11 +167,11 @@ ScrollView {
                 readOnly: true
                 selectByMouse: true
                 wrapMode: TextEdit.WrapAnywhere
-                font.pixelSize: 11
+                font.pixelSize: 12
                 color: Design.Theme.muted
             }
         }
-        Label {
+        Design.InterfaceLabel {
             Layout.fillWidth: true
             visible: AppearanceRegistry.warnings.length > 0
             text: AppearanceRegistry.warnings.join("\n")

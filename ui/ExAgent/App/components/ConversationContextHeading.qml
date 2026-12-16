@@ -9,7 +9,7 @@ RowLayout {
     required property string title
     signal closeRequested()
     spacing: 8
-    Label {
+    Design.InterfaceLabel {
         Layout.fillWidth: true
         text: root.title
         color: Design.Theme.text

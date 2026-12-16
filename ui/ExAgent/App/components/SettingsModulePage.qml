@@ -31,7 +31,7 @@ ScrollView {
                     ColumnLayout {
                         Layout.fillWidth: true
                         spacing: 4
-                        Label {
+                        Design.InterfaceLabel {
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
                             textFormat: Text.PlainText
@@ -40,7 +40,7 @@ ScrollView {
                             font.weight: Font.Medium
                             color: Design.Theme.text
                         }
-                        Label {
+                        Design.InterfaceLabel {
                             text: Design.UiText.get(card.modelData.detail)
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap

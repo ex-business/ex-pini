@@ -24,7 +24,7 @@ ColumnLayout {
         name: root.request.employee || Design.UiText.get("整体验收")
         position: root.request.employee ? Design.UiText.get("整体验收") : ""
     }
-    Label {
+    Design.InterfaceLabel {
         Layout.fillWidth: true
         text: Design.UiText.format("本轮汇总 %1 项交付，请结合验收报告核对整体结果。", [root.deliveries.length])
         textFormat: Text.PlainText
@@ -53,8 +53,8 @@ ColumnLayout {
             ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 4
-                Label { text: summary.text; color: Design.Theme.text; font.pixelSize: 13; font.weight: Font.Medium }
-                Label {
+                Design.InterfaceLabel { text: summary.text; color: Design.Theme.text; font.pixelSize: 13; font.weight: Font.Medium }
+                Design.InterfaceLabel {
                     id: names
                     Layout.fillWidth: true
                     text: root.deliveries.map(item => item.title).join(" · ")

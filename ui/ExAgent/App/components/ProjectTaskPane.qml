@@ -82,7 +82,7 @@ ColumnLayout {
             Design.Icon { name: "right"; implicitWidth: 12; implicitHeight: 12 }
             Design.DialogAction { visible: !!pane.requirement.id; Layout.maximumWidth: Math.max(70,pane.width * 0.28); quiet: true; text: pane.requirement.name || ""; onClicked: { requirementsPane.selectedRequirement = pane.requirement.id; pane.selectedWorkflow = ""; pane.selectedStep = "" } }
             Design.Icon { visible: !!pane.requirement.id; name: "right"; implicitWidth: 12; implicitHeight: 12 }
-            Label { Layout.fillWidth: true; textFormat: Text.PlainText; text: pane.selected.title || ""; elide: Text.ElideRight; color: Design.Theme.text; font.bold: true }
+            Design.InterfaceLabel { Layout.fillWidth: true; textFormat: Text.PlainText; text: pane.selected.title || ""; elide: Text.ElideRight; color: Design.Theme.text; font.bold: true }
             Design.IconButton {
                 id: more; iconName: "dots"; tooltip: Design.UiText.get("任务操作")
                 onClicked: taskMenu.popup(more, 0, more.height)
@@ -90,14 +90,14 @@ ColumnLayout {
         }
         RowLayout {
             Layout.fillWidth: true
-            Label { text: Design.UiText.get(Presentation.state(pane.summary.state)); color: Design.Theme.secondary; Layout.fillWidth: true }
+            Design.InterfaceLabel { text: Design.UiText.get(Presentation.state(pane.summary.state)); color: Design.Theme.secondary; Layout.fillWidth: true }
             Design.DialogAction {
                 visible: pane.primaryMode !== 0; primary: true; enabled: !!pane.runtime && pane.runtime.writable
                 text: Design.UiText.get(pane.primaryMode === 1 ? "开始任务" : pane.primaryMode === 2 ? (pane.step.id === pane.waitingReview.id ? "审查通过" : "查看待审结果") : pane.primaryMode === 3 ? "查看错误" : "恢复任务")
                 onClicked: pane.primaryAction()
             }
         }
-        Label { visible: !!pane.requirement.id; Layout.fillWidth: true; text: Design.UiText.get("需求版本") + " v" + pane.selected.requirementVersion + (pane.selected.requirementVersion !== pane.requirement.revision ? " · " + Design.UiText.get("关联旧版需求") : ""); color: Design.Theme.secondary }
+        Design.InterfaceLabel { visible: !!pane.requirement.id; Layout.fillWidth: true; text: Design.UiText.get("需求版本") + " v" + pane.selected.requirementVersion + (pane.selected.requirementVersion !== pane.requirement.revision ? " · " + Design.UiText.get("关联旧版需求") : ""); color: Design.Theme.secondary }
         Flow {
             Layout.fillWidth: true; spacing: 14
             Repeater {
@@ -115,8 +115,8 @@ ColumnLayout {
                 }
             }
         }
-        Label { visible: pane.blockingError; Layout.fillWidth: true; text: Design.UiText.get("当前阶段执行异常，请查看错误记录。"); wrapMode: Text.Wrap; color: Design.Theme.warning }
-        Label { visible: !!pane.step.id; Layout.fillWidth: true; textFormat: Text.PlainText; text: [pane.step.role, pane.step.model].filter(Boolean).join(" · "); color: Design.Theme.secondary; elide: Text.ElideRight }
+        Design.InterfaceLabel { visible: pane.blockingError; Layout.fillWidth: true; text: Design.UiText.get("当前阶段执行异常，请查看错误记录。"); wrapMode: Text.Wrap; color: Design.Theme.warning }
+        Design.InterfaceLabel { visible: !!pane.step.id; Layout.fillWidth: true; textFormat: Text.PlainText; text: [pane.step.role, pane.step.model].filter(Boolean).join(" · "); color: Design.Theme.secondary; elide: Text.ElideRight }
         Design.ProjectTaskResult { Layout.fillWidth: true; controller: pane.controller; identity: pane.step.id || ""; source: pane.step.result || "" }
         Design.DialogAction { visible: !!pane.step.session; quiet: true; text: Design.UiText.get("查看角色会话"); Layout.alignment: Qt.AlignRight; onClicked: pane.controller.selectSession(pane.step.session) }
     }
@@ -133,5 +133,5 @@ ColumnLayout {
         Design.ContextMenuItem { text: Design.UiText.get("重试此任务"); visible: !!pane.selected.logicalId && pane.summary.manageable !== 1 && pane.summary.uncertain === 0; enabled: !!pane.runtime && pane.runtime.writable; onTriggered: composer.retry(pane.selected) }
         Design.ContextMenuItem { text: Design.UiText.get("取消任务"); visible: pane.summary.manageable === 1 && pane.summary.control !== 2; enabled: !!pane.runtime && pane.runtime.writable; onTriggered: { pane.cancellingWorkflow = pane.selected.id; cancelTask.open() } }
     }
-    Label { visible: !!pane.failure; text: Design.UiText.error(pane.failure); textFormat: Text.PlainText; wrapMode: Text.Wrap; Layout.fillWidth: true; color: Design.Theme.warning }
+    Design.InterfaceLabel { visible: !!pane.failure; text: Design.UiText.error(pane.failure); textFormat: Text.PlainText; wrapMode: Text.Wrap; Layout.fillWidth: true; color: Design.Theme.warning }
 }

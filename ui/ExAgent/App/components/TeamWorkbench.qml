@@ -50,7 +50,7 @@ Control {
             }
             Design.DialogInput { id: scopeSearch; Layout.fillWidth: true; Layout.preferredWidth: 250; maximumLength: 120; placeholderText: Design.UiText.get("搜索团队或项目"); Accessible.name: placeholderText }
         }
-        Label { visible: !!directory.error; Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.error(directory.error); textFormat: Text.PlainText; color: Design.Theme.warning }
+        Design.InterfaceLabel { visible: !!directory.error; Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.error(directory.error); textFormat: Text.PlainText; color: Design.Theme.warning }
         ListView {
             id: teamList
             Layout.fillWidth: true; Layout.fillHeight: true

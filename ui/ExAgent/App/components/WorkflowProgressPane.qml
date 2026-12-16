@@ -19,14 +19,14 @@ ColumnLayout {
     spacing: 10
     RowLayout {
         Layout.fillWidth: true
-        Label {
+        Design.InterfaceLabel {
             text: Design.UiText.get("流程进度")
             font.pixelSize: 14
             font.weight: Font.Medium
             color: Design.Theme.text
             Layout.fillWidth: true
         }
-        Label {
+        Design.InterfaceLabel {
             text: root.completed + " / " + root.records.length
             color: Design.Theme.secondary
             font.pixelSize: 12
@@ -44,7 +44,7 @@ ColumnLayout {
             width: parent.width * root.completed / Math.max(1, root.records.length)
         }
     }
-    Label {
+    Design.InterfaceLabel {
         visible: text.length > 0 && root.records.some(r => !!r.attention)
         text: root.approvalHint
         font.pixelSize: 12
@@ -97,7 +97,7 @@ ColumnLayout {
                 : modelData.attention ? Design.Theme.warning
                 : modelData.running ? Design.Theme.accent : Design.Theme.secondary
             width: list.width
-            Label {
+            Design.InterfaceLabel {
                 visible: !!entry.modelData.groupTitle
                 width: parent.width
                 leftPadding: 8
@@ -152,7 +152,7 @@ ColumnLayout {
                     ColumnLayout {
                         spacing: 3
                         Layout.fillWidth: true
-                        Label {
+                        Design.InterfaceLabel {
                             id: caption
                             Layout.fillWidth: true
                             text: row.text
@@ -162,7 +162,7 @@ ColumnLayout {
                             color: Design.Theme.text
                             elide: Text.ElideRight
                         }
-                        Label {
+                        Design.InterfaceLabel {
                             Layout.fillWidth: true
                             textFormat: Text.PlainText
                             text: entry.modelData.employee || ""
@@ -171,7 +171,7 @@ ColumnLayout {
                             elide: Text.ElideRight
                         }
                     }
-                    Label {
+                    Design.InterfaceLabel {
                         id: status
                         Layout.maximumWidth: row.width * 0.4
                         text: Design.UiText.get(entry.modelData.status || "")

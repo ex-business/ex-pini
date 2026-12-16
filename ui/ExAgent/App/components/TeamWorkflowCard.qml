@@ -13,14 +13,14 @@ ColumnLayout {
     signal cancelRequested(string workflow)
     signal actionFailed(string reason)
     spacing: 6
-    Label {
+    Design.InterfaceLabel {
         Layout.fillWidth: true
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
         text: card.record.title + " · " + Design.UiText.get(Presentation.state(card.record.state))
         color: Design.Theme.text
     }
-    Label {
+    Design.InterfaceLabel {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         text: Design.UiText.get("已完成") + " " + card.record.complete + " / " + card.record.total + " · " + Design.UiText.get("等待审查决定") + " " + card.record.review + " · " + Design.UiText.get("审查返工") + " " + card.record.rework

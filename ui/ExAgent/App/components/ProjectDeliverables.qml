@@ -141,16 +141,16 @@ Design.ConversationReadingArea {
         RowLayout {
             Layout.fillWidth: true; Layout.maximumWidth: 900; Layout.alignment: Qt.AlignHCenter
             spacing: 16
-            Label { text: Design.UiText.get("团队交付"); font.pixelSize: 16; color: Design.Theme.text; font.weight: Font.Medium }
-            Label { text: Design.UiText.format("%1 份成果",[root.items.length]); font.pixelSize: 12; color: Design.Theme.secondary }
+            Design.InterfaceLabel { text: Design.UiText.get("团队交付"); font.pixelSize: 16; color: Design.Theme.text; font.weight: Font.Medium }
+            Design.InterfaceLabel { text: Design.UiText.format("%1 份成果",[root.items.length]); font.pixelSize: 12; color: Design.Theme.secondary }
             Item { Layout.fillWidth: true }
         }
-        Label {
+        Design.InterfaceLabel {
             visible: !!root.failure; Layout.fillWidth: true
             text: Design.UiText.error(root.failure); textFormat: Text.PlainText
             wrapMode: Text.Wrap; color: Design.Theme.warning
         }
-        Label {
+        Design.InterfaceLabel {
             Layout.fillWidth: true; visible: !!root.launchedRun
             text: Design.UiText.format("补证已启动 · 批次 #%1",[root.launchedRun.slice(0,8)])
             color: Design.Theme.accent; font.pixelSize: 13
@@ -168,14 +168,14 @@ Design.ConversationReadingArea {
             Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.fillHeight: true
             Layout.maximumWidth: 900; Layout.alignment: Qt.AlignHCenter
             Layout.rightMargin: root.reading ? 24 : 0
-            clip: true; spacing: 6
+            clip: true; spacing: 7
             model: root.items
             ScrollBar.vertical: ScrollBar {}
             delegate: ColumnLayout {
                 id: row
                 required property var modelData
-                width: results.width; spacing: 6
-                Label {
+                width: results.width; spacing: 7
+                Design.InterfaceLabel {
                     Layout.fillWidth: true
                     visible: !!text; topPadding: 16
                     text: row.modelData.heading || ""
@@ -187,14 +187,14 @@ Design.ConversationReadingArea {
                     Layout.fillWidth: true; Layout.minimumWidth: 0
                     ColumnLayout {
                         Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
-                        Label {
+                        Design.InterfaceLabel {
                             Layout.fillWidth: true; Layout.minimumWidth: 0
                             topPadding: 8
                             text: String(row.modelData.versionName || "").replace(/\s+/g," ")
                             textFormat: Text.PlainText; elide: Text.ElideRight
                             font.pixelSize: 14; font.weight: Font.Medium; color: Design.Theme.text
                         }
-                        Label {
+                        Design.InterfaceLabel {
                             Layout.fillWidth: true; Layout.minimumWidth: 0
                             text: row.modelData.origin || ""; visible: !!text
                             textFormat: Text.PlainText; wrapMode: Text.Wrap
@@ -232,13 +232,13 @@ Design.ConversationReadingArea {
                         }
                         ColumnLayout {
                             Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 4
-                            Label {
+                            Design.InterfaceLabel {
                                 Layout.fillWidth: true; Layout.minimumWidth: 0
                                 text: String(row.modelData.title || "").replace(/\s+/g," ")
                                 textFormat: Text.PlainText; elide: Text.ElideRight
                                 font.pixelSize: 14; font.weight: Font.Medium; color: Design.Theme.text
                             }
-                            Label {
+                            Design.InterfaceLabel {
                                 Layout.fillWidth: true; Layout.minimumWidth: 0; visible: !!text
                                 text: [row.modelData.member,row.modelData.role].filter(Boolean).join("  ·  ")
                                 textFormat: Text.PlainText; elide: Text.ElideRight
@@ -252,7 +252,7 @@ Design.ConversationReadingArea {
                             quiet: true
                             onClicked: evidence.show(row.modelData)
                         }
-                        Label {
+                        Design.InterfaceLabel {
                             visible: item.width > 460 && !!row.modelData.updatedAt
                             text: visible ? Qt.formatDateTime(new Date(row.modelData.updatedAt),"MM-dd hh:mm") : ""
                             font.pixelSize: 12; color: Design.Theme.secondary

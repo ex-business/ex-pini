@@ -150,20 +150,20 @@ ColumnLayout {
                 onEmployeeRequested: (member,project,task) => board.employeeRequested(member,project,task)
                 onExecutionRequested: (workflow,task) => board.executionRequested(workflow,task)
             }
-            Label { visible: !board.focusedCard.id; text: Design.UiText.get("选择节点查看文档、文件和 AI 讨论。"); color: Design.Theme.secondary; Layout.fillWidth: true; wrapMode: Text.Wrap }
+            Design.InterfaceLabel { visible: !board.focusedCard.id; text: Design.UiText.get("选择节点查看文档、文件和 AI 讨论。"); color: Design.Theme.secondary; Layout.fillWidth: true; wrapMode: Text.Wrap }
         }
     }
-    Label {visible:!!board.controller.teamRuntime?.versionError;Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.error(board.controller.teamRuntime?.versionError || "");color:Design.Theme.warning}
+    Design.InterfaceLabel {visible:!!board.controller.teamRuntime?.versionError;Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.error(board.controller.teamRuntime?.versionError || "");color:Design.Theme.warning}
     Design.WorkbenchDialog {
         id:inspect;property string taskId:""
         readonly property var record:board.cards.find(t => t.id===taskId) || ({})
         title:Design.UiText.get("任务详情");sizeClass:Design.WorkbenchDialog.Wide;anchors.centerIn:Overlay.overlay
         contentItem:ColumnLayout {
             spacing:14
-            Label {Layout.fillWidth:true;text:inspect.record.title || "";textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.text;font.bold:true}
-            Label {Layout.fillWidth:true;text:(inspect.record.employee || "")+" · "+Design.UiText.get(inspect.record.status || "");textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.secondary}
-            Label {visible:!!inspect.record.model;Layout.fillWidth:true;text:inspect.record.model || "";textFormat:Text.PlainText;color:Design.Theme.muted}
-            Label {visible:!!inspect.record.wait;Layout.fillWidth:true;text:Design.UiText.get(inspect.record.wait || "");wrapMode:Text.Wrap;color:Design.Theme.warning}
+            Design.InterfaceLabel {Layout.fillWidth:true;text:inspect.record.title || "";textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.text;font.bold:true}
+            Design.InterfaceLabel {Layout.fillWidth:true;text:(inspect.record.employee || "")+" · "+Design.UiText.get(inspect.record.status || "");textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.secondary}
+            Design.InterfaceLabel {visible:!!inspect.record.model;Layout.fillWidth:true;text:inspect.record.model || "";textFormat:Text.PlainText;color:Design.Theme.muted}
+            Design.InterfaceLabel {visible:!!inspect.record.wait;Layout.fillWidth:true;text:Design.UiText.get(inspect.record.wait || "");wrapMode:Text.Wrap;color:Design.Theme.warning}
             Design.DialogAction {visible:inspect.record.document===1;text:Design.UiText.get("阅读节点文档");onClicked:{const id=inspect.record.id;inspect.close();historyReader.present(board.selectedId,id)}}
             Design.DialogAction {visible:inspect.record.gate!==3;text:Design.UiText.get(inspect.record.attention?"处理审批":inspect.record.gate===1?"配置需求流程":"查看执行");onClicked:board.openExecution(inspect.record)}
             Item {Layout.fillHeight:true}
@@ -180,7 +180,7 @@ ColumnLayout {
                     model:board.cards.filter(t => t.attention===1)
                     delegate:Design.DialogAction {required property var modelData;Layout.fillWidth:true;text:modelData.title;onClicked:board.openExecution(modelData)}
                 }
-                Label {visible:board.approvalCount===0;text:Design.UiText.get("暂无待审批项");color:Design.Theme.secondary}
+                Design.InterfaceLabel {visible:board.approvalCount===0;text:Design.UiText.get("暂无待审批项");color:Design.Theme.secondary}
             }
         }
         footer:Design.WorkbenchDialogActions {primaryText:Design.UiText.get("完成");onPrimaryRequested:approvals.close();onCancelled:approvals.close()}

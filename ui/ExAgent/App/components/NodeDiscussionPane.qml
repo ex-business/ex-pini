@@ -25,6 +25,8 @@ ColumnLayout {
     property string tailAfter:""
     property int section:0
     property string failure:""
+    // 仅去重当前工作台已展示的同一提示，保留错误状态及重新加载入口。
+    property string externalWarning: ""
     property string taskId:""
     property string releaseId:""
     property string memberId:""
@@ -106,7 +108,7 @@ ColumnLayout {
                 text: Design.UiText.get("重新加载")
                 onClicked: root.reloadRequested()
             }
-            Label {visible:!!root.failure;Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.error(root.failure);color:Design.Theme.warning}
+            Design.InterfaceLabel {visible:!!root.failure && (!root.externalWarning || text !== root.externalWarning);Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.error(root.failure);color:Design.Theme.warning}
         }
     }
 }

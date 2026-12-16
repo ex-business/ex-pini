@@ -10,21 +10,21 @@ ColumnLayout {
     id: root
     required property var request
     spacing: 8
-    Label {
+    Design.InterfaceLabel {
         Layout.fillWidth: true
         text: Presentation.status(root.request, key => Design.UiText.get(key)) + " · " + Presentation.reference(root.request)
         color: root.request.state === 4 ? Design.Theme.warning : Design.Theme.accent
         font.pixelSize: 13
         wrapMode: Text.Wrap
     }
-    Label {
+    Design.InterfaceLabel {
         Layout.fillWidth: true
         text: Presentation.version(root.request, key => Design.UiText.get(key))
         color: Design.Theme.secondary
         font.pixelSize: 12
         wrapMode: Text.Wrap
     }
-    Label {
+    Design.InterfaceLabel {
         Layout.fillWidth: true
         visible: root.request.state !== 3
         text: Design.UiText.get(root.request.state === 4 ? "旧意见已保留，未应用到当前版本。"
@@ -35,7 +35,7 @@ ColumnLayout {
         textFormat: Text.PlainText
     }
     Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
-    Label {
+    Design.InterfaceLabel {
         Layout.fillWidth: true
         text: Design.UiText.get("已读不等于处理，未回复不视为批准。")
         color: Design.Theme.secondary

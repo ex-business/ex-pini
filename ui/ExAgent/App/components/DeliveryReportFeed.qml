@@ -68,7 +68,7 @@ ColumnLayout {
         verticalPadding: 12
         Accessible.role: Accessible.Button
         Accessible.name: Design.UiText.get("项目目标") + " · " + original.text
-        contentItem: Label {
+        contentItem: Design.InterfaceLabel {
             id: original
             text: {
                 // 展示连续的目标摘要，换行和省略由真实可用宽度决定；点击仍读取原文。
@@ -128,13 +128,13 @@ ColumnLayout {
                         color: Design.Theme.selected
                         Design.DefaultAvatar { anchors.fill: parent; identity: row.employee || "AI" }
                     }
-                    Label { text: "AI"; font.pixelSize: 12; color: Design.Theme.accent }
-                    Label {
+                    Design.InterfaceLabel { text: "AI"; font.pixelSize: 12; color: Design.Theme.accent }
+                    Design.InterfaceLabel {
                         text: row.employee; font.pixelSize: 13; font.weight: Font.Medium
                         Layout.maximumWidth: Math.max(48,feed.width*0.28)
                         textFormat: Text.PlainText; elide: Text.ElideRight; color: Design.Theme.text
                     }
-                    Label {
+                    Design.InterfaceLabel {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
                         Layout.leftMargin: 10
                         text: row.role; font.pixelSize: 12; color: Design.Theme.secondary
@@ -143,7 +143,7 @@ ColumnLayout {
                 }
                 onClicked: feed.delivery.inspect(row.modelData.id,false)
             }
-            Label {
+            Design.InterfaceLabel {
                 Layout.leftMargin: 36; Layout.fillWidth: true; Layout.minimumWidth: 0
                 text: row.quote; visible: !!text; textFormat: Text.PlainText
                 font.pixelSize: 13; lineHeightMode: Text.FixedHeight; lineHeight: 22
@@ -164,14 +164,14 @@ ColumnLayout {
                 contentItem: RowLayout {
                     spacing: 10
                     Design.Icon { visible: artifact.card; name: "file"; color: artifact.highlighted ? Design.Theme.accent : Design.Theme.secondary }
-                    Label {
+                    Design.InterfaceLabel {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
                         text: artifact.card ? feed.delivery.taskLabel(row.modelData)
                             : Design.UiText.format("查看%1",[feed.delivery.taskLabel(row.modelData)])
                         textFormat: Text.PlainText; elide: Text.ElideRight
                         font.pixelSize: 13; color: artifact.card ? Design.Theme.text : Design.Theme.accent
                     }
-                    Label {
+                    Design.InterfaceLabel {
                         text: Design.UiText.format("交付文件 %1",[row.files])
                         visible: artifact.card && row.files > 0 && artifact.width > 300
                         font.pixelSize: 12; color: Design.Theme.secondary
@@ -207,7 +207,7 @@ ColumnLayout {
         }
         RowLayout {
             Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 12
-            Label {
+            Design.InterfaceLabel {
                 Layout.minimumWidth: 0
                 text: Design.UiText.format("已有 %1 次审批通过",[feed.delivery.batch.approvedCount || 0]); elide: Text.ElideRight
                 font.pixelSize: 12; color: Design.Theme.secondary
@@ -221,14 +221,14 @@ ColumnLayout {
         }
         Repeater {
             model: confirmations.events
-            delegate: Label {
+            delegate: Design.InterfaceLabel {
                 required property string modelData
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 text: modelData; textFormat: Text.PlainText; wrapMode: Text.Wrap
                 font.pixelSize: 13; color: Design.Theme.text
             }
         }
-        Label {
+        Design.InterfaceLabel {
             visible: confirmations.opened && !confirmations.events.length
             text: Design.UiText.get("审批记录当前不可用")
             color: Design.Theme.warning; font.pixelSize: 12

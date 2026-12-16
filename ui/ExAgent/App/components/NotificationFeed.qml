@@ -64,7 +64,7 @@ ColumnLayout {
         else if (writable && current.read === row.read) center.mark(current.id, !current.read)
     }
     spacing: 12
-    Label {
+    Design.InterfaceLabel {
         Layout.fillWidth: true
         font.pixelSize: 12
         color: Design.Theme.secondary
@@ -105,9 +105,9 @@ ColumnLayout {
         id: list
         visible: !root.summary
         Layout.fillWidth:true; Layout.fillHeight:true
-        model:visible ? root.entries : []; clip:true; reuseItems:true; spacing:12
+        model:visible ? root.entries : []; clip:true; reuseItems:true; spacing:8
         ScrollBar.vertical:ScrollBar {}
-        Label {anchors.centerIn:parent;visible:!list.count;text:Design.UiText.get("暂无符合条件的通知");color:Design.Theme.secondary}
+        Design.InterfaceLabel {anchors.centerIn:parent;visible:!list.count;text:Design.UiText.get("暂无符合条件的通知");color:Design.Theme.secondary}
         delegate: RowLayout {
             id: row
             required property var modelData
@@ -123,14 +123,14 @@ ColumnLayout {
                 background:Rectangle {radius:Design.Theme.controlRadius;color:notice.hovered||notice.visualFocus?Design.Theme.hover:"transparent"}
                 contentItem:ColumnLayout {
                     spacing:4
-                    Label {Layout.fillWidth:true;text:row.modelData.title;textFormat:Text.PlainText;wrapMode:Text.Wrap;font.weight:Font.Medium;color:Design.Theme.text}
-                    Label {
+                    Design.InterfaceLabel {Layout.fillWidth:true;text:row.modelData.title;textFormat:Text.PlainText;wrapMode:Text.Wrap;font.weight:Font.Medium;color:Design.Theme.text}
+                    Design.InterfaceLabel {
                         Layout.fillWidth:true;textFormat:Text.PlainText;elide:Text.ElideRight;font.pixelSize:12;color:Design.Theme.secondary
                         // 会话名与通知标题相同时省去重复摘要，保留原数据与跳转身份。
                         visible: text.trim() !== String(row.modelData.title || "").trim()
                         text:[row.modelData.projectTitle, row.modelData.sessionTitle || Design.UiText.get(row.modelData.terminal?"工作区终端":"原会话当前不可用")].filter(Boolean).join(" · ")
                     }
-                    Label {font.pixelSize:12;color:Design.Theme.secondary;text:Qt.formatDateTime(new Date(row.modelData.time),"MM-dd hh:mm")+" · "+Design.UiText.get(row.modelData.handled ? "已处理" : row.modelData.pending ? "待参与" : ["","活动","已完成","执行失败","已停止","结果待核对"][row.modelData.category]||"活动")}
+                    Design.InterfaceLabel {font.pixelSize:12;color:Design.Theme.secondary;text:Qt.formatDateTime(new Date(row.modelData.time),"MM-dd hh:mm")+" · "+Design.UiText.get(row.modelData.handled ? "已处理" : row.modelData.pending ? "待参与" : ["","活动","已完成","执行失败","已停止","结果待核对"][row.modelData.category]||"活动")}
                 }
                 onClicked:root.openEntry(row.modelData)
             }

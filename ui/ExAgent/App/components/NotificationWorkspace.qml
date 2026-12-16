@@ -38,7 +38,7 @@ Pane {
                 iconName: "back"; tooltip: Design.UiText.get("返回员工汇总")
                 onClicked: feed.showGroups()
             }
-            Label {
+            Design.InterfaceLabel {
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 text: feed.drillDown ? feed.selectedName : Design.UiText.get("通知")
                 textFormat: Text.PlainText; elide: Text.ElideRight
@@ -58,7 +58,7 @@ Pane {
                 onClicked: root.backRequested()
             }
         }
-        Label { visible: !!root.failure; Layout.fillWidth: true; text: root.failure; color: Design.Theme.warning; wrapMode: Text.Wrap }
+        Design.InterfaceLabel { visible: !!root.failure; Layout.fillWidth: true; text: root.failure; color: Design.Theme.warning; wrapMode: Text.Wrap }
         Design.NotificationFeed {
             id: feed
             Layout.fillWidth: true; Layout.fillHeight: true

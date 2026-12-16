@@ -33,7 +33,7 @@ Design.WorkbenchDialog {
     }
     contentItem: ColumnLayout {
         spacing: 10
-        Label {
+        Design.InterfaceLabel {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             textFormat: Text.PlainText
@@ -41,19 +41,19 @@ Design.WorkbenchDialog {
             color: Design.Theme.text
             font.bold: true
         }
-        Label {
+        Design.InterfaceLabel {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             text: Design.UiText.get(Presentation.state(dialog.details.state))
             color: Design.Theme.secondary
         }
-        Label {
+        Design.InterfaceLabel {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
             text: Design.UiText.get("暂停仅阻止新派发，已开始任务继续对账；取消会请求停止，确认结束前保留占用和结果。")
             color: Design.Theme.secondary
         }
-        Label {
+        Design.InterfaceLabel {
             visible: !!dialog.details.detail
             Layout.fillWidth: true
             wrapMode: Text.Wrap
@@ -89,7 +89,7 @@ Design.WorkbenchDialog {
                 readonly property var full: dialog.expanded === modelData.id ? ((dialog.runtime.data.tasks || []).find(t => t.id === modelData.id) || {}) : ({})
                 width: tasks.width
                 spacing: 5
-                Label {
+                Design.InterfaceLabel {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     textFormat: Text.PlainText
@@ -97,21 +97,21 @@ Design.WorkbenchDialog {
                     color: Design.Theme.text
                     font.bold: true
                 }
-                Label {
+                Design.InterfaceLabel {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     textFormat: Text.PlainText
                     text: Design.UiText.get("前置任务") + " · " + (row.modelData.dependencies.map(id => ((dialog.details.tasks || []).find(t => t.id === id) || {}).title || id).join("、") || Design.UiText.get("无"))
                     color: Design.Theme.secondary
                 }
-                Label {
+                Design.InterfaceLabel {
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap
                     textFormat: Text.PlainText
                     text: Design.UiText.get("任职") + " · " + row.modelData.assignment.slice(0, 8) + " · " + Design.UiText.get("工作区") + " · " + row.modelData.workspace.slice(0, 8)
                     color: Design.Theme.secondary
                 }
-                Label {
+                Design.InterfaceLabel {
                     visible: !!row.modelData.reviewFeedback
                     Layout.fillWidth: true
                     wrapMode: Text.Wrap

@@ -13,7 +13,7 @@ ColumnLayout {
     signal chosen(string binding)
     spacing: 12
 
-    Label {
+    Design.InterfaceLabel {
         Layout.fillWidth: true
         visible: !!root.title
         text: root.title
@@ -22,7 +22,7 @@ ColumnLayout {
         color: Design.Theme.text
         wrapMode: Text.Wrap
     }
-    Label {
+    Design.InterfaceLabel {
         Layout.fillWidth: true
         text: root.description
         font.pixelSize: 13
@@ -67,7 +67,7 @@ ColumnLayout {
                         Layout.fillWidth: true
                         name: entry.modelData.employeeName || entry.modelData.label
                     }
-                    Label {
+                    Design.InterfaceLabel {
                         Layout.fillWidth: true
                         Layout.leftMargin: 32
                         text: {
@@ -81,7 +81,7 @@ ColumnLayout {
                         font.pixelSize: 12
                     }
                 }
-                Label {
+                Design.InterfaceLabel {
                     visible: entry.width >= 380
                     text: entry.actionLabel
                     font.pixelSize: 12

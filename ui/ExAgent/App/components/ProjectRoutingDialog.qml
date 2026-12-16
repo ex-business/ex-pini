@@ -89,7 +89,7 @@ Design.WorkbenchDialog {
         changePage(0)
         feedback=message
     }
-    component Note: Label {
+    component Note: Design.InterfaceLabel {
         Layout.fillWidth: true
         font.pixelSize: 13
         color: Design.Theme.secondary

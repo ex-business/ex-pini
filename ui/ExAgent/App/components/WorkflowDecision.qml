@@ -30,13 +30,13 @@ ColumnLayout {
         if (node.kind === 4) return Design.UiText.get(targets[0].label === "body" ? "未达循环上限，继续本轮。" : "已达循环上限，退出循环。")
         return Design.UiText.get("前序任务已完成，按固定版本的唯一连线推进。")
     }
-    Label {
+    Design.InterfaceLabel {
         Layout.fillWidth: true
         font.pixelSize: 13; font.weight: Font.Medium; color: Design.Theme.text
         text: Design.UiText.get(root.automatic ? "自动继续" : root.manual ? "人工批准" : root.waiting ? "审批请求" : "决策依据") + " · v" + root.record.version
         wrapMode: Text.Wrap
     }
-    Label {
+    Design.InterfaceLabel {
         Layout.fillWidth: true; textFormat: Text.PlainText; wrapMode: Text.Wrap
         font.pixelSize: 12; color: Design.Theme.secondary
         text: root.reason() + (!root.waiting && root.destination ? "\n" + Design.UiText.get("后续节点") + " · " + root.destination : "")

@@ -20,12 +20,12 @@ WorkbenchDialog {
    ColumnLayout {
    width: body.availableWidth
    spacing: 12
-   Label { text: root.agent.terminalAgent; font.bold: true }
-   Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("使用原会话与本机 CLI 登录；原生聊天和终端互斥输入，不重放中断任务。") }
+   Design.InterfaceLabel { text: root.agent.terminalAgent; font.bold: true }
+   Design.InterfaceLabel { Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("使用原会话与本机 CLI 登录；原生聊天和终端互斥输入，不重放中断任务。") }
    DialogInput { id: program; Layout.fillWidth: true; placeholderText: Design.UiText.get("CLI 可执行文件绝对路径") }
    DialogInput { id: modelName; Layout.fillWidth: true; placeholderText: Design.UiText.get("模型（留空沿用 CLI 会话）") }
    DialogSelect { id: access; Layout.fillWidth: true; translateOptions: true; model: ["只读", "工作区写入，每次审批", "完全访问"] }
-   Label { visible: !!root.feedback; text: root.feedback; Layout.fillWidth: true; wrapMode: Text.Wrap; color: root.warningBorder }
+   Design.InterfaceLabel { visible: !!root.feedback; text: root.feedback; Layout.fillWidth: true; wrapMode: Text.Wrap; color: root.warningBorder }
  }
  }
  footer: WorkbenchDialogActions {

@@ -65,7 +65,7 @@ ColumnLayout {
         enabled:!!root.request.report
         onClicked: root.reportRequested()
     }
-    Label {
+    Design.InterfaceLabel {
         visible: root.useConversationNavigation && !root.controller.messages.hasOlder
         Layout.fillWidth: true
         text: Design.UiText.get("文档与成果在消息中查看")
@@ -84,6 +84,6 @@ ColumnLayout {
         controller.draft += (controller.draft.length ? "\n\n" : "") + reference
         commentPrepared()
     }
-    Label {visible:!!root.failure;Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.error(root.failure);color:Design.Theme.warning}
+    Design.InterfaceLabel {visible:!!root.failure;Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.error(root.failure);color:Design.Theme.warning}
     Design.TeamWorkflowDetails {id:execution;runtime:root.controller.teamRuntime}
 }

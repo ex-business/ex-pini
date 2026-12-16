@@ -31,7 +31,7 @@ Pane {
         RowLayout {
             spacing: 8
             Image {source:Design.Theme.dark?"../assets/figma/human-participation-dark.svg":"../assets/figma/human-participation.svg";Layout.preferredWidth:20;Layout.preferredHeight:20;fillMode:Image.PreserveAspectFit}
-            Label { Layout.fillWidth: true; text: Presentation.kind(root.request, key => Design.UiText.get(key)) + " · " + Design.UiText.get(root.request.title || ""); color: Design.Theme.accent; font.pixelSize: 13; font.weight: Font.Medium; wrapMode: Text.Wrap; textFormat: Text.PlainText }
+            Design.InterfaceLabel { Layout.fillWidth: true; text: Presentation.kind(root.request, key => Design.UiText.get(key)) + " · " + Design.UiText.get(root.request.title || ""); color: Design.Theme.accent; font.pixelSize: 13; font.weight: Font.Medium; wrapMode: Text.Wrap; textFormat: Text.PlainText }
             // 验收报告卡已有等待状态，提醒操作与标题同行，给窄窗的多行意见留出空间。
             Design.DialogAction {
                 visible: root.compactTiming && root.canSchedule
@@ -40,7 +40,7 @@ Pane {
                 onClicked: timing.open()
             }
         }
-        Label {
+        Design.InterfaceLabel {
             Layout.fillWidth: true
             text: [Presentation.status(root.request, key => Design.UiText.get(key)),
                    Presentation.reference(root.request), Presentation.version(root.request, key => Design.UiText.get(key))]
@@ -48,8 +48,8 @@ Pane {
             color: root.stale ? Design.Theme.warning : Design.Theme.secondary
             font.pixelSize: 12; wrapMode: Text.Wrap
         }
-        Label { Layout.fillWidth: true; text: Design.UiText.get(root.request.question || ""); color: Design.Theme.text; font.pixelSize: 13; wrapMode: Text.Wrap; textFormat: Text.PlainText }
-        Label { Layout.fillWidth:true; visible:root.stale ? !root.showResult : root.general && [0,5].includes(root.request.state); text:Design.UiText.get(root.stale ? "旧意见已保留，未应用到当前版本。" : root.request.kind === 5 && !!root.sessionId && [0,5].includes(root.request.state) ? "选择只填入草稿，也可以直接输入意见。" : "此询问不阻断其他工作，答复只关联本事项。"); color:Design.Theme.secondary;font.pixelSize:12;wrapMode:Text.Wrap }
+        Design.InterfaceLabel { Layout.fillWidth: true; text: Design.UiText.get(root.request.question || ""); color: Design.Theme.text; font.pixelSize: 13; wrapMode: Text.Wrap; textFormat: Text.PlainText }
+        Design.InterfaceLabel { Layout.fillWidth:true; visible:root.stale ? !root.showResult : root.general && [0,5].includes(root.request.state); text:Design.UiText.get(root.stale ? "旧意见已保留，未应用到当前版本。" : root.request.kind === 5 && !!root.sessionId && [0,5].includes(root.request.state) ? "选择只填入草稿，也可以直接输入意见。" : "此询问不阻断其他工作，答复只关联本事项。"); color:Design.Theme.secondary;font.pixelSize:12;wrapMode:Text.Wrap }
         Flow {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
@@ -88,9 +88,9 @@ Pane {
             }
         }
         // 成功答复已在原聊天正文中展示，员工列表和异常提示仍保留处理结果。
-        Label { Layout.fillWidth: true; visible: root.showResult; text: root.latestReply.result || ""; color: Design.Theme.text; font.pixelSize: 13; wrapMode: Text.Wrap; textFormat: Text.PlainText }
+        Design.InterfaceLabel { Layout.fillWidth: true; visible: root.showResult; text: root.latestReply.result || ""; color: Design.Theme.text; font.pixelSize: 13; wrapMode: Text.Wrap; textFormat: Text.PlainText }
         Design.DialogAction {visible:!root.compactTiming && root.canSchedule;quiet:true;text:Design.UiText.get("等待与提醒");onClicked:timing.open()}
-        Label {
+        Design.InterfaceLabel {
             Layout.fillWidth: true
             visible: !!root.sessionId && !root.general && !!text
             text: [root.request.subject,root.request.basis].filter(Boolean).join(" · ")
@@ -130,7 +130,7 @@ Pane {
                 if (!root.runtime.confirmParticipation(p.session,p.id,p.source,p.revision,p.message,p.value))
                     failure = Design.UiText.error(root.runtime.error || "审批事项已变化或不可处理，请重新核对。")
             }
-            Label {
+            Design.InterfaceLabel {
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText

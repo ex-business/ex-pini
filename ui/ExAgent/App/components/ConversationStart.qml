@@ -37,7 +37,7 @@ ColumnLayout {
     }
     spacing: 16
     Item { visible: !!root.title; Layout.fillHeight: true; Layout.preferredHeight: 80 }
-    Label {
+    Design.InterfaceLabel {
         Layout.fillWidth: true
         visible: !!root.title
         text: root.title
@@ -139,7 +139,7 @@ ColumnLayout {
                     Accessible.name: Design.UiText.get("执行权限")
                     onClicked: root.accessRequested()
                 }
-                Label {
+                Design.InterfaceLabel {
                     visible: !root.naming && (!root.guide || !!root.draft || !root.writable)
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0

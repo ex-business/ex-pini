@@ -22,7 +22,7 @@ ScrollView {
             quiet: true
             text: modelData.title
             onClicked: root.headingRequested(modelData)
-            contentItem: Label {
+            contentItem: Design.InterfaceLabel {
                 text: row.text; textFormat: Text.PlainText; elide: Text.ElideRight
                 leftPadding: Math.min(3, row.modelData.level) * 12
                 verticalAlignment: Text.AlignVCenter

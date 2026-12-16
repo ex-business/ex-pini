@@ -23,11 +23,11 @@ Pane {
         Design.ConversationContextHeading {Layout.fillWidth:true;title:Design.UiText.get("员工属性");onCloseRequested:root.closeRequested()}
         ColumnLayout {
             Layout.fillWidth:true;spacing:10
-            Label {text:Design.UiText.get("默认模型与 Skill");font.pixelSize:12;color:Design.Theme.secondary}
-            Label {Layout.fillWidth:true;text:root.context.model || Design.UiText.get("选择任职后显示模型");textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:13}
-            Label {visible:!!root.context.model;text:(root.context.skillCount||0)+" Skill";color:Design.Theme.secondary;font.pixelSize:12}
-            Label {visible:!!root.context.model;Layout.fillWidth:true;text:Design.UiText.get("当前范围记忆")+" · "+(root.context.memoryCount||0);color:Design.Theme.secondary;font.pixelSize:12}
-            Label {visible:!!root.context.configurationError;Layout.fillWidth:true;text:Design.UiText.error(root.context.configurationError||"");wrapMode:Text.Wrap;color:Design.Theme.warning;font.pixelSize:12}
+            Design.InterfaceLabel {text:Design.UiText.get("默认模型与 Skill");font.pixelSize:12;color:Design.Theme.secondary}
+            Design.InterfaceLabel {Layout.fillWidth:true;text:root.context.model || Design.UiText.get("选择任职后显示模型");textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:13}
+            Design.InterfaceLabel {visible:!!root.context.model;text:(root.context.skillCount||0)+" Skill";color:Design.Theme.secondary;font.pixelSize:12}
+            Design.InterfaceLabel {visible:!!root.context.model;Layout.fillWidth:true;text:Design.UiText.get("当前范围记忆")+" · "+(root.context.memoryCount||0);color:Design.Theme.secondary;font.pixelSize:12}
+            Design.InterfaceLabel {visible:!!root.context.configurationError;Layout.fillWidth:true;text:Design.UiText.error(root.context.configurationError||"");wrapMode:Text.Wrap;color:Design.Theme.warning;font.pixelSize:12}
             Design.DialogAction {
                 id:configure;Layout.fillWidth:true;text:Design.UiText.get("配置 Skill 与记忆");quiet:true
                 enabled:root.configurationReady
@@ -37,9 +37,9 @@ Pane {
         }
         ColumnLayout {
             Layout.fillWidth:true;spacing:10
-            Label {text:Design.UiText.get("团队任职");font.pixelSize:12;color:Design.Theme.secondary}
-            Label {Layout.fillWidth:true;text:[root.employee.teamName,root.employee.position].filter(Boolean).join(" · ");textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:13}
-            Label {Layout.fillWidth:true;text:Design.UiText.get("参与任务")+" · "+(root.employee.count||0);color:Design.Theme.secondary;font.pixelSize:12}
+            Design.InterfaceLabel {text:Design.UiText.get("团队任职");font.pixelSize:12;color:Design.Theme.secondary}
+            Design.InterfaceLabel {Layout.fillWidth:true;text:[root.employee.teamName,root.employee.position].filter(Boolean).join(" · ");textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:13}
+            Design.InterfaceLabel {Layout.fillWidth:true;text:Design.UiText.get("参与任务")+" · "+(root.employee.count||0);color:Design.Theme.secondary;font.pixelSize:12}
         }
         Design.DialogAction {
             id:explanation
@@ -47,7 +47,7 @@ Pane {
             checkable:true
             checked:false
         }
-        Label {
+        Design.InterfaceLabel {
             visible:explanation.checked
             Layout.fillWidth:true;wrapMode:Text.Wrap
             text:Design.UiText.get("仅保存明确范围的员工技能与记忆；不扩大权限，不修改已有任务。")

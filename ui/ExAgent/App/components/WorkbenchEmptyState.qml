@@ -18,8 +18,8 @@ Item {
         id: body
         anchors.centerIn: parent; width: Math.max(0, Math.min(480, root.width - 32)); spacing: 12
         Design.Icon { Layout.alignment: Qt.AlignHCenter; name: root.iconName; color: root.prominent ? Design.Theme.accent : Design.Theme.secondary; implicitWidth: root.prominent ? 36 : 24; implicitHeight: implicitWidth }
-        Label { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; text: root.heading; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: Design.Theme.text; font.weight: Font.Medium; font.pixelSize: root.prominent ? 18 : 14 }
-        Label { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; visible: !!root.description; font.pixelSize: 13; lineHeightMode: Text.FixedHeight; lineHeight: 22; text: root.description; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: Design.Theme.secondary }
+        Design.InterfaceLabel { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; text: root.heading; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: Design.Theme.text; font.weight: Font.Medium; font.pixelSize: root.prominent ? 18 : 14 }
+        Design.InterfaceLabel { Layout.fillWidth: true; horizontalAlignment: Text.AlignHCenter; visible: !!root.description; font.pixelSize: 13; lineHeightMode: Text.FixedHeight; lineHeight: 22; text: root.description; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: Design.Theme.secondary }
         Design.DialogAction { Layout.alignment: Qt.AlignHCenter; Layout.topMargin: 4; primary: root.prominent; visible: !!root.actionText; text: root.actionText; enabled: root.actionEnabled; onClicked: root.actionRequested() }
     }
 }

@@ -30,7 +30,7 @@ ListView {
     reuseItems: true
     spacing: 16
     ScrollBar.vertical: ScrollBar {}
-    Label {
+    Design.InterfaceLabel {
         anchors.centerIn: parent
         visible: !root.count
         text: Design.UiText.get("暂无执行记录")
@@ -64,7 +64,7 @@ ListView {
                 implicitHeight: 16
                 color: entry.stateCode === 5 ? Design.Theme.danger : Design.Theme.accent
             }
-            Label {
+            Design.InterfaceLabel {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 visible: !entry.actor
@@ -75,7 +75,7 @@ ListView {
                 color: Design.Theme.text
                 elide: Text.ElideRight
             }
-            Label {
+            Design.InterfaceLabel {
                 text: Qt.formatDateTime(new Date(entry.modelData.at), "yyyy-MM-dd hh:mm:ss")
                 font.pixelSize: 12
                 color: Design.Theme.secondary
@@ -85,7 +85,7 @@ ListView {
             Layout.fillWidth: true
             Layout.leftMargin: entry.actor ? 32 : 28
             spacing: 8
-            Label {
+            Design.InterfaceLabel {
                 Layout.fillWidth: true
                 // 历史事件描述发生过的动作，不能把早先的派发误报成仍在运行。
                 text: Design.UiText.get(({1:"已创建任务", 2:"已发起人工审批", 4:"已完成", 5:"失败"})[entry.stateCode] || "执行记录")

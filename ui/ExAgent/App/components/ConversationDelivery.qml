@@ -126,13 +126,13 @@ ColumnLayout {
                 spacing: 12
                 RowLayout {
                     Layout.fillWidth: true
-                    Label {
+                    Design.InterfaceLabel {
                         Layout.fillWidth: true; text: Design.UiText.get("团队分工")
                         font.pixelSize: 16; font.weight: Font.Medium; color: Design.Theme.text
                     }
                     Design.IconButton { iconName: "close"; tooltip: Design.UiText.get("收起分工"); onClicked: root.expanded = false }
                 }
-                Label {
+                Design.InterfaceLabel {
                     Layout.fillWidth: true; text: root.summary; textFormat: Text.PlainText
                     wrapMode: Text.Wrap; elide: Text.ElideRight; maximumLineCount: 3
                     color: Design.Theme.secondary; font.pixelSize: 13
@@ -179,13 +179,13 @@ ColumnLayout {
                                     Design.DefaultAvatar { anchors.fill: parent; visible: !!line.person; identity: line.person || "" }
                                     Design.Icon { visible: !line.person; anchors.centerIn: parent; name: line.gate ? "approval" : "agent" }
                                 }
-                                Label {
+                                Design.InterfaceLabel {
                                     Layout.fillWidth: true; Layout.minimumWidth: 0
                                     text: line.gate ? line.title : [line.person,root.role(line.modelData)].filter(Boolean).join("    ") || line.title
                                     textFormat: Text.PlainText; elide: Text.ElideRight
                                     font.pixelSize: 13; font.weight: Font.Medium; color: Design.Theme.text
                                 }
-                                Label {
+                                Design.InterfaceLabel {
                                     text: [line.stateText,line.usage].filter(Boolean).join(" · ")
                                     font.pixelSize: 12
                                     color: line.gate || line.modelData.signal ? Design.Theme.accent : Design.Theme.secondary
@@ -209,7 +209,7 @@ ColumnLayout {
                             contentItem: RowLayout {
                                 spacing: 8
                                 Design.Icon { visible: fileLink.enabled; name: "file" }
-                                Label {
+                                Design.InterfaceLabel {
                                     Layout.fillWidth: true; Layout.minimumWidth: 0
                                     text: line.gate ? "" : root.taskLabel(line.modelData)
                                     textFormat: Text.PlainText; elide: Text.ElideRight
@@ -222,7 +222,7 @@ ColumnLayout {
                         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
                     }
                 }
-                Label {
+                Design.InterfaceLabel {
                     visible: root.expanded && root.usageVisible
                     Layout.fillWidth: true; Layout.minimumWidth: 0
                     color: Design.Theme.secondary; font.pixelSize: 12; elide: Text.ElideRight
@@ -233,7 +233,7 @@ ColumnLayout {
                         return [time,usage].filter(Boolean).join(" · ")
                     }
                 }
-                Label {
+                Design.InterfaceLabel {
                     visible: !!root.failure; text: Design.UiText.error(root.failure)
                     Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
                     color: Design.Theme.warning
@@ -251,7 +251,7 @@ ColumnLayout {
             }
         }
     }
-    Label {
+    Design.InterfaceLabel {
         Layout.fillWidth: true
         visible: !!root.failure && !root.expanded
         text: Design.UiText.error(root.failure)

@@ -29,8 +29,8 @@ ItemDelegate {
             Design.EmployeeIdentity { Layout.fillWidth: true; Layout.minimumWidth: 0; name: root.text }
             Design.Icon { visible: root.enabled; name: "right" }
         }
-        Label { id: heading; visible: !root.staff; Layout.fillWidth: true; text: root.text; textFormat: Text.PlainText; font.pixelSize: 13; font.weight: root.highlighted ? Font.Medium : Font.Normal; elide: Text.ElideRight; color: root.enabled ? Design.Theme.text : Design.Theme.secondary }
-        Label { id: subtitle; Layout.leftMargin: root.staff ? 32 : 0; Layout.fillWidth: true; visible: !!root.caption; text: root.caption; textFormat: Text.PlainText; font.pixelSize: 12; elide: Text.ElideRight; color: root.emphasized || (root.staff && root.enabled) ? Design.Theme.accent : Design.Theme.secondary }
+        Design.InterfaceLabel { id: heading; visible: !root.staff; Layout.fillWidth: true; text: root.text; textFormat: Text.PlainText; font.pixelSize: 13; font.weight: root.highlighted ? Font.Medium : Font.Normal; elide: Text.ElideRight; color: root.enabled ? Design.Theme.text : Design.Theme.secondary }
+        Design.InterfaceLabel { id: subtitle; Layout.leftMargin: root.staff ? 32 : 0; Layout.fillWidth: true; visible: !!root.caption; text: root.caption; textFormat: Text.PlainText; font.pixelSize: 12; elide: Text.ElideRight; color: root.emphasized || (root.staff && root.enabled) ? Design.Theme.accent : Design.Theme.secondary }
     }
     background: Rectangle { radius: Design.Theme.controlRadius; color: root.highlighted ? Design.Theme.selected : root.enabled && root.hovered ? Design.Theme.hover : "transparent"; border.color: root.visualFocus ? Design.Theme.accent : "transparent" }
 }

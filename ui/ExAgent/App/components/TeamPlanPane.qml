@@ -26,7 +26,7 @@ ColumnLayout {
         actionError=preview.id?"":runtime.error
     }
     function importResult(id) { const task=(snapshot.tasks || []).find(t => t.id===id);if(task)planJson=task.result }
-    Label { Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get("填写总目标，由只读任职起草计划。计划先预览并保存为待确认任务；统一确认后才排队，审查通过仍需单独决定。");color:Design.Theme.secondary }
+    Design.InterfaceLabel { Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get("填写总目标，由只读任职起草计划。计划先预览并保存为待确认任务；统一确认后才排队，审查通过仍需单独决定。");color:Design.Theme.secondary }
     Design.DialogTextArea { id:goal;Layout.fillWidth:true;Layout.preferredHeight:100;placeholderText:Design.UiText.get("总目标与验收要求");Accessible.name:placeholderText }
     Design.DialogSelect { id:planner;Layout.fillWidth:true;model:pane.choices;textRole:"name";valueRole:"id";Accessible.name:Design.UiText.get("规划任职") }
     Flow { Layout.fillWidth:true;spacing:6
@@ -36,7 +36,7 @@ ColumnLayout {
             onClicked:pane.actionError=pane.runtime.action(pane.planningTask,1)?"":pane.runtime.error }
         Design.DialogAction { text:Design.UiText.get("使用计划模板");onClicked:{pane.planJson=pane.runtime.planTemplate();pane.advanced=true} }
     }
-    Label { visible:!!pane.planningTask;Layout.fillWidth:true;wrapMode:Text.Wrap;color:Design.Theme.secondary;text:Design.UiText.get("规划任务保存在团队任务中，可查看会话、停止及处理审批；完成后从下方导入结果。") }
+    Design.InterfaceLabel { visible:!!pane.planningTask;Layout.fillWidth:true;wrapMode:Text.Wrap;color:Design.Theme.secondary;text:Design.UiText.get("规划任务保存在团队任务中，可查看会话、停止及处理审批；完成后从下方导入结果。") }
     RowLayout { Layout.fillWidth:true;visible:pane.completedPlans.length>0
         Design.DialogSelect { id:completed;Layout.fillWidth:true;model:pane.completedPlans;textRole:"name";valueRole:"id";Accessible.name:Design.UiText.get("已完成的规划") }
         Design.DialogAction { text:Design.UiText.get("导入规划结果");onClicked:pane.importResult(completed.currentValue || "") }
@@ -50,14 +50,14 @@ ColumnLayout {
     }
     Repeater { model:pane.reviewed?(pane.preview.tasks || []):[]
         delegate:ColumnLayout { id:step;required property var modelData;Layout.fillWidth:true;spacing:4
-            Label { Layout.fillWidth:true;textFormat:Text.PlainText;wrapMode:Text.Wrap;text:step.modelData.title;color:Design.Theme.text;font.bold:true }
-            Label { Layout.fillWidth:true;textFormat:Text.PlainText;wrapMode:Text.Wrap;text:((pane.choices.find(b => b.id===step.modelData.binding) || {}).name || step.modelData.binding)+" · "+Design.UiText.get(["","工作任务","独立审查","集成任务"][step.modelData.kind])+" · "+Design.UiText.get("前置任务")+" "+(step.modelData.dependencies.map(id => (pane.preview.tasks.find(t => t.id===id) || {}).title || id).join("、") || Design.UiText.get("无"))+" · "+step.modelData.executionSnapshot.adapter+" / "+step.modelData.executionSnapshot.model;color:Design.Theme.secondary }
-            Label { Layout.fillWidth:true;textFormat:Text.PlainText;wrapMode:Text.Wrap;text:step.modelData.prompt;color:Design.Theme.secondary }
+            Design.InterfaceLabel { Layout.fillWidth:true;textFormat:Text.PlainText;wrapMode:Text.Wrap;text:step.modelData.title;color:Design.Theme.text;font.bold:true }
+            Design.InterfaceLabel { Layout.fillWidth:true;textFormat:Text.PlainText;wrapMode:Text.Wrap;text:((pane.choices.find(b => b.id===step.modelData.binding) || {}).name || step.modelData.binding)+" · "+Design.UiText.get(["","工作任务","独立审查","集成任务"][step.modelData.kind])+" · "+Design.UiText.get("前置任务")+" "+(step.modelData.dependencies.map(id => (pane.preview.tasks.find(t => t.id===id) || {}).title || id).join("、") || Design.UiText.get("无"))+" · "+step.modelData.executionSnapshot.adapter+" / "+step.modelData.executionSnapshot.model;color:Design.Theme.secondary }
+            Design.InterfaceLabel { Layout.fillWidth:true;textFormat:Text.PlainText;wrapMode:Text.Wrap;text:step.modelData.prompt;color:Design.Theme.secondary }
         }
     }
-    Label { visible:!!pane.actionError || (!!pane.runtime && !!pane.runtime.error);Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get(pane.actionError || (pane.runtime?pane.runtime.error:""));color:Design.Theme.warning }
+    Design.InterfaceLabel { visible:!!pane.actionError || (!!pane.runtime && !!pane.runtime.error);Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get(pane.actionError || (pane.runtime?pane.runtime.error:""));color:Design.Theme.warning }
     Design.TeamReplanControls { Layout.fillWidth:true;runtime:pane.runtime;choices:pane.choices;batches:pane.batches }
-    Label { text:Design.UiText.get("执行批次");font.bold:true;color:Design.Theme.text }
+    Design.InterfaceLabel { text:Design.UiText.get("执行批次");font.bold:true;color:Design.Theme.text }
     property string workflowFilter: ""
     Design.DialogInput { Layout.fillWidth:true;placeholderText:Design.UiText.get("筛选批次标题或标识");Accessible.name:placeholderText;maximumLength:256;onTextChanged:pane.workflowFilter=text.trim().toLowerCase() }
     property string cancellingWorkflow: ""

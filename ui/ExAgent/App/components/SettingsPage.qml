@@ -106,13 +106,13 @@ Control {
                 anchors.leftMargin: 24
                 anchors.rightMargin: 24
                 spacing: 12
-                Label {
+                Design.InterfaceLabel {
                     text: Design.UiText.get("设置")
                     color: Design.Theme.text
                     font.pixelSize: 18
                     font.weight: Font.Medium
                 }
-                Label {
+                Design.InterfaceLabel {
                     text: Design.UiText.get("此设备")
                     color: Design.Theme.secondary
                     font.pixelSize: 12
@@ -189,13 +189,13 @@ Control {
                     // Figma 设置内容最多 944px，宽屏不再把说明与操作拉到两端。
                     anchors.rightMargin: Math.max(root.width < 850 ? 16 : 24, parent.width - 944 - (root.width < 850 ? 16 : 24))
                     spacing: 16
-                    Label {
+                    Design.InterfaceLabel {
                         text: Design.UiText.get(root.categories[root.category])
                         color: Design.Theme.text
                         font.pixelSize: 18
                         font.weight: Font.Medium
                     }
-                    Label {
+                    Design.InterfaceLabel {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                         color: Design.Theme.secondary

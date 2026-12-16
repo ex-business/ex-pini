@@ -60,14 +60,14 @@ Pane {
     }
     contentItem: ColumnLayout {
         spacing: 8
-        Label {
+        Design.InterfaceLabel {
             Layout.fillWidth: true
             visible: !!text
             text: root.fileError
             color: Design.Theme.warning
             wrapMode: Text.Wrap
         }
-        Label {
+        Design.InterfaceLabel {
             Layout.fillWidth: true; Layout.minimumWidth: 0
             visible: !!text && !root.preview && reader.taskId === root.entry.task
             text: root.entry.sourceLabel || ""

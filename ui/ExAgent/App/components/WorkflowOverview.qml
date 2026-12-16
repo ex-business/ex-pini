@@ -31,7 +31,7 @@ Pane {
     Shortcut { sequence: "Escape"; enabled: root.visible; onActivated: root.dismiss() }
     padding: 0
     background: Rectangle { color: Design.Theme.background }
-    component Caption: Label {
+    component Caption: Design.InterfaceLabel {
         Layout.fillWidth: true; Layout.minimumWidth: 0
         textFormat: Text.PlainText; wrapMode: Text.Wrap
         color: Design.Theme.secondary; font.pixelSize: 12

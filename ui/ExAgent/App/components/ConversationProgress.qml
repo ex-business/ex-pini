@@ -15,14 +15,14 @@ RowLayout {
     signal toggleRequested()
     signal actionRequested()
     spacing: width < 560 ? 4 : 12
-    Label {
+    Design.InterfaceLabel {
         visible: bar.width >= 500
         text: Design.UiText.get("团队进度")
         font.pixelSize: 13
         font.weight: Font.Medium
         color: Design.Theme.accent
     }
-    Label {
+    Design.InterfaceLabel {
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         text: bar.summary
@@ -36,7 +36,7 @@ RowLayout {
         ToolTip.text: text.replace(/&/g,"&amp;").replace(/</g,"&lt;")
         HoverHandler { id: hover }
     }
-    Label {
+    Design.InterfaceLabel {
         visible: !!text
         text: bar.count
         font.pixelSize: 12

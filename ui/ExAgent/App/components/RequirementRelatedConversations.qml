@@ -73,7 +73,7 @@ ColumnLayout {
         if (!failure && !request.id) conversationRequested(target.session, target.task, target.anchor || null)
     }
     spacing: 8
-    Label {
+    Design.InterfaceLabel {
         visible: !!root.failure
         Layout.fillWidth: true
         wrapMode: Text.Wrap
@@ -108,7 +108,7 @@ ColumnLayout {
         runtime: root.runtime
         flow: root.details
     }
-    Label {
+    Design.InterfaceLabel {
         visible: !root.items.length
         Layout.fillWidth: true
         wrapMode: Text.Wrap

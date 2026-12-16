@@ -43,7 +43,7 @@ ColumnLayout {
     Timer { id: debounce; interval: 180; onTriggered: panel.refresh() }
     RowLayout {
         Layout.fillWidth: true
-        Label {
+        Design.InterfaceLabel {
             Layout.fillWidth: true; Layout.minimumWidth: 0
             font.pixelSize: 16; font.weight: Font.Medium; color: Design.Theme.text
             text: Design.UiText.get(panel.showing ? "流程运行" : "交付版本")
@@ -77,7 +77,7 @@ ColumnLayout {
     RowLayout {
         visible: panel.showing
         Layout.fillWidth: true
-        Label { Layout.fillWidth: true; text: Design.UiText.get("执行进度"); font.pixelSize: 14; font.weight: Font.Medium; color: Design.Theme.text }
+        Design.InterfaceLabel { Layout.fillWidth: true; text: Design.UiText.get("执行进度"); font.pixelSize: 14; font.weight: Font.Medium; color: Design.Theme.text }
         Design.DialogAction { text: Design.UiText.get("查看流程图"); onClicked: panel.overviewRequested() }
     }
     ColumnLayout {
@@ -92,7 +92,7 @@ ColumnLayout {
                 readonly property bool stacked: width < 520
                 readonly property color statusColor: Graph.progressColor(modelData, Design.Theme)
                 Layout.fillWidth: true; Layout.minimumWidth: 0
-                implicitHeight: 66; padding: 8
+                implicitHeight: 67; padding: 8
                 Accessible.role: Accessible.Button
                 Accessible.name: [modelData.title,modelData.employee,Design.UiText.get(modelData.status)].join(" · ")
                 onClicked: panel.executionRequested(panel.record.id,modelData.task)
@@ -104,14 +104,14 @@ ColumnLayout {
                     spacing: 16
                     Rectangle {
                         implicitWidth: 20; implicitHeight: 20; radius: 10; color: Qt.alpha(step.statusColor, 0.1)
-                        Label { anchors.centerIn: parent; text: step.modelData.state===4 ? "✓" : step.index+1; font.pixelSize: 12; color: step.statusColor }
+                        Design.InterfaceLabel { anchors.centerIn: parent; text: step.modelData.state===4 ? "✓" : step.index+1; font.pixelSize: 12; color: step.statusColor }
                     }
                     GridLayout {
                         Layout.fillWidth: true; Layout.minimumWidth: 0; columns: step.stacked ? 1 : 2
-                        Label { Layout.fillWidth:true; Layout.minimumWidth:0; Layout.preferredWidth:180; text:step.modelData.title; textFormat:Text.PlainText; elide:Text.ElideRight; font.pixelSize:13; font.weight:Font.Medium; color:Design.Theme.text }
-                        Label { Layout.fillWidth:true; Layout.minimumWidth:0; Layout.preferredWidth:320; text:step.modelData.employee; textFormat:Text.PlainText; elide:Text.ElideRight; font.pixelSize:13; color:Design.Theme.secondary }
+                        Design.InterfaceLabel { Layout.fillWidth:true; Layout.minimumWidth:0; Layout.preferredWidth:180; text:step.modelData.title; textFormat:Text.PlainText; elide:Text.ElideRight; font.pixelSize:13; font.weight:Font.Medium; color:Design.Theme.text }
+                        Design.InterfaceLabel { Layout.fillWidth:true; Layout.minimumWidth:0; Layout.preferredWidth:320; text:step.modelData.employee; textFormat:Text.PlainText; elide:Text.ElideRight; font.pixelSize:13; color:Design.Theme.secondary }
                     }
-                    Label { text: Design.UiText.get(step.modelData.status); font.pixelSize:12; color: step.statusColor }
+                    Design.InterfaceLabel { text: Design.UiText.get(step.modelData.status); font.pixelSize:12; color: step.statusColor }
                     Design.Icon { name: "right" }
                 }
             }

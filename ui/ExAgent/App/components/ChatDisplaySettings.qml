@@ -60,10 +60,10 @@ Design.WorkbenchDialog {
     Design.WorkbenchDialog {
         id: importReview; title:"预览导入配置"; modal:true; parent:Overlay.overlay; anchors.centerIn:parent
         contentItem: ColumnLayout {
-            Label { Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get("仅导入下列显示参数；加载到草稿后仍需点击保存。") }
+            Design.InterfaceLabel { Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get("仅导入下列显示参数；加载到草稿后仍需点击保存。") }
             Repeater {
                 model:dialog.scope===1 ? Object.keys(dialog.defaults) : ["textWidth","linePercent"]
-                delegate: Label { required property string modelData; Layout.fillWidth:true;wrapMode:Text.Wrap;textFormat:Text.PlainText;text:Design.UiText.get(dialog.valueTitle(modelData))+": "+dialog.valueText(modelData,dialog.effective(modelData))+" → "+dialog.valueText(modelData,(dialog.incoming.values || {})[modelData] ?? ChatConfiguration.snapshot(dialog.editingProject).global[modelData])+((dialog.incoming.values || {})[modelData]===undefined ? " · "+Design.UiText.get("使用全局值") : "") }
+                delegate: Design.InterfaceLabel { required property string modelData; Layout.fillWidth:true;wrapMode:Text.Wrap;textFormat:Text.PlainText;text:Design.UiText.get(dialog.valueTitle(modelData))+": "+dialog.valueText(modelData,dialog.effective(modelData))+" → "+dialog.valueText(modelData,(dialog.incoming.values || {})[modelData] ?? ChatConfiguration.snapshot(dialog.editingProject).global[modelData])+((dialog.incoming.values || {})[modelData]===undefined ? " · "+Design.UiText.get("使用全局值") : "") }
             }
         }
         footer:Design.WorkbenchDialogActions {
@@ -73,7 +73,7 @@ Design.WorkbenchDialog {
     }
     Design.WorkbenchDialog {
         id: reloadReview;title:"重新加载配置";modal:true;parent:Overlay.overlay;anchors.centerIn:parent
-        contentItem: Label { wrapMode:Text.Wrap;text:Design.UiText.get("重新加载会放弃当前未保存草稿，读取最新保存的配置。"); }
+        contentItem: Design.InterfaceLabel { wrapMode:Text.Wrap;text:Design.UiText.get("重新加载会放弃当前未保存草稿，读取最新保存的配置。"); }
         footer:Design.WorkbenchDialogActions {
             primaryText:"重新加载";onCancelled:reloadReview.close()
             onPrimaryRequested:{
@@ -95,8 +95,8 @@ Design.WorkbenchDialog {
                 translateOptions:true;currentIndex:dialog.scope-1
                 onActivated:{dialog.scope=currentIndex+1;dialog.loadScope()}
             }
-            Label { Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get("修改先保存在草稿中；保存后生效。切换作用域会放弃当前未保存草稿。");color:Design.Theme.secondary }
-            Label { Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get(dialog.scope===1 ? "项目宽度与行距覆盖优先于全局；折叠和跟随始终使用全局设置。" : "仅覆盖当前项目的宽度与行距；移除覆盖后重新使用全局值。");color:Design.Theme.secondary }
+            Design.InterfaceLabel { Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get("修改先保存在草稿中；保存后生效。切换作用域会放弃当前未保存草稿。");color:Design.Theme.secondary }
+            Design.InterfaceLabel { Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get(dialog.scope===1 ? "项目宽度与行距覆盖优先于全局；折叠和跟随始终使用全局设置。" : "仅覆盖当前项目的宽度与行距；移除覆盖后重新使用全局值。");color:Design.Theme.secondary }
             Design.ConfigurationValueHeader {
                 Layout.fillWidth:true; title:"正文最大宽度"; detail:dialog.effective("textWidth")+" px"
                 projectScope:dialog.scope===2
@@ -119,7 +119,7 @@ Design.WorkbenchDialog {
             Design.DialogSelect { visible:dialog.scope===1;Layout.fillWidth:true;model:["展开","折叠"];translateOptions:true;currentIndex:dialog.effective("foldMode")-1;onActivated:dialog.set("foldMode",currentIndex+1) }
             Design.ConfigurationValueHeader { Layout.fillWidth:true;visible:dialog.scope===1;title:"新消息跟随";canReset:dialog.draft.followMode!==dialog.defaults.followMode;onResetRequested:dialog.resetValue("followMode") }
             Design.DialogSelect { visible:dialog.scope===1;Layout.fillWidth:true;model:["在底部时自动跟随","手动回到最新消息"];translateOptions:true;currentIndex:dialog.effective("followMode")-1;onActivated:dialog.set("followMode",currentIndex+1) }
-            Label { Layout.fillWidth:true;visible:dialog.outdated;wrapMode:Text.Wrap;text:Design.UiText.get("配置已被其他窗口更新，当前草稿保留。请重新加载后修改。");color:Design.Theme.danger }
+            Design.InterfaceLabel { Layout.fillWidth:true;visible:dialog.outdated;wrapMode:Text.Wrap;text:Design.UiText.get("配置已被其他窗口更新，当前草稿保留。请重新加载后修改。");color:Design.Theme.danger }
             Design.DialogAction { visible:dialog.outdated || !!dialog.failure;text:Design.UiText.get("重新加载已保存配置");onClicked:reloadReview.open() }
             Flow {
                 Layout.fillWidth:true;spacing:8
@@ -127,7 +127,7 @@ Design.WorkbenchDialog {
                 Design.DialogAction { text:Design.UiText.get("导出已保存配置…");onClicked:exportFile.open() }
                 Design.DialogAction { text:Design.UiText.get(dialog.scope===1 ? "恢复默认值" : "移除项目覆盖");onClicked:dialog.resetAll() }
             }
-            Label { Layout.fillWidth:true;visible:!!dialog.failure;wrapMode:Text.Wrap;textFormat:Text.PlainText;text:Design.UiText.get(dialog.failure);color:Design.Theme.danger }
+            Design.InterfaceLabel { Layout.fillWidth:true;visible:!!dialog.failure;wrapMode:Text.Wrap;textFormat:Text.PlainText;text:Design.UiText.get(dialog.failure);color:Design.Theme.danger }
         }
     }
     footer:Design.WorkbenchDialogActions {

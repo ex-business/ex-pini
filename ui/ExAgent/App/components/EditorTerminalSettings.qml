@@ -22,14 +22,14 @@ Design.WorkbenchDialog {
         ColumnLayout {
             id: body
             width: parent.width; spacing: 14
-            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("统一入口，设置仍由对应模块保存与校验。"); color: Design.Theme.secondary }
+            Design.InterfaceLabel { Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("统一入口，设置仍由对应模块保存与校验。"); color: Design.Theme.secondary }
             Repeater {
                 model: Catalog.editorTerminal
                 delegate: ColumnLayout {
                     required property var modelData
                     Layout.fillWidth: true; spacing: 6
-                    Label { text: Design.UiText.get(modelData.title); font.weight: Font.DemiBold }
-                    Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get(modelData.scope) + " · " + Design.UiText.get(modelData.effect); color: Design.Theme.secondary }
+                    Design.InterfaceLabel { text: Design.UiText.get(modelData.title); font.weight: Font.Medium }
+                    Design.InterfaceLabel { Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get(modelData.scope) + " · " + Design.UiText.get(modelData.effect); color: Design.Theme.secondary }
                     Design.DialogAction {
                         text: Design.UiText.get("打开设置")
                         enabled: modelData.id !== 0 || !!language.service
@@ -37,7 +37,7 @@ Design.WorkbenchDialog {
                     }
                 }
             }
-            Label { Layout.fillWidth: true; visible: !language.service; wrapMode: Text.Wrap; text: Design.UiText.get("请先打开可编辑的源码文件，再配置对应语言服务。"); color: Design.Theme.secondary }
+            Design.InterfaceLabel { Layout.fillWidth: true; visible: !language.service; wrapMode: Text.Wrap; text: Design.UiText.get("请先打开可编辑的源码文件，再配置对应语言服务。"); color: Design.Theme.secondary }
         }
     }
 }

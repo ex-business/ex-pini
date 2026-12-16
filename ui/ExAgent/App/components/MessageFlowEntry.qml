@@ -43,7 +43,7 @@ ColumnLayout {
                     implicitWidth: 16; implicitHeight: 16
                     color: root.reply ? Design.Theme.text : Design.Theme.muted
                 }
-                Label {
+                Design.InterfaceLabel {
                     Layout.fillWidth: true
                     text: root.summary; textFormat: Text.PlainText; elide: Text.ElideRight
                     font.pixelSize: 13; font.weight: root.reply ? Font.Medium : Font.Normal
@@ -52,9 +52,9 @@ ColumnLayout {
                 Design.Icon { visible: !root.reply; name: root.expanded ? "down" : "right"; implicitWidth: 12; implicitHeight: 12; color: Design.Theme.muted }
             }
         }
-        Label {
+        Design.InterfaceLabel {
             text: Qt.formatDateTime(new Date(root.record.time), "hh:mm")
-            font.pixelSize: 11; color: Design.Theme.muted
+            font.pixelSize: 12; color: Design.Theme.muted
         }
         Design.IconButton {
             iconName: "copy"; tooltip: Design.UiText.get("复制完整消息")
@@ -71,7 +71,7 @@ ColumnLayout {
             onClicked: menu.popup(options, 0, options.height)
         }
     }
-    Label {
+    Design.InterfaceLabel {
         visible: root.record.role === 1 && !root.expanded
         Layout.fillWidth: true; Layout.leftMargin: 24
         text: Design.UiText.get("查看本次任务的完整指令与上下文")

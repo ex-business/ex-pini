@@ -29,7 +29,7 @@ ColumnLayout {
         quiet:true
         onClicked:root.editRequested()
     }
-    Label {
+    Design.InterfaceLabel {
         visible:!!root.team
         Layout.fillWidth:true
         textFormat:Text.PlainText

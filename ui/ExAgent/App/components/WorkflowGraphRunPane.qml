@@ -145,7 +145,7 @@ ColumnLayout {
             onClicked: startReview.open()
         }
     }
-    Label {
+    Design.InterfaceLabel {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         font.pixelSize: 12
@@ -153,7 +153,7 @@ ColumnLayout {
         visible: !root.fixedRun
         text: Design.UiText.get("每批最多64项 Agent 任务、512条节点事件；循环次数会消耗同一执行预算。")
     }
-    Label {
+    Design.InterfaceLabel {
         visible: !root.fixedRun && !root.versions.length
         Layout.fillWidth: true
         wrapMode: Text.Wrap
@@ -163,7 +163,7 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         // 固定批次只显示该快照的摘要，不提供无法使用的批次选择器。
-        Label {
+        Design.InterfaceLabel {
             visible: !!root.fixedRun
             Layout.fillWidth: true
             Layout.minimumWidth: 0
@@ -199,7 +199,7 @@ ColumnLayout {
             onClicked: cancelReview.open()
         }
     }
-    Label {
+    Design.InterfaceLabel {
         visible: !!root.failure || !!root.record.detail
         Layout.fillWidth: true
         wrapMode: Text.Wrap
@@ -226,7 +226,7 @@ ColumnLayout {
                     Layout.preferredWidth: 20
                     Layout.preferredHeight: 20
                 }
-                Label {
+                Design.InterfaceLabel {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                     text: (root.record.graph?.nodes || []).find(n => n.id === gate.modelData.node)?.name || Design.UiText.get("人工审批")
@@ -319,7 +319,7 @@ ColumnLayout {
             spacing: 12
             RowLayout {
                 Layout.fillWidth: true
-                Label {
+                Design.InterfaceLabel {
                     Layout.fillWidth: true
                     text: (root.record.graph?.nodes || []).find(n => n.id === root.selectedNode)?.name || Design.UiText.get("节点详情")
                     font.pixelSize: 14
@@ -327,7 +327,7 @@ ColumnLayout {
                     color: Design.Theme.text
                     elide: Text.ElideRight
                 }
-                Label {
+                Design.InterfaceLabel {
                     visible: !!root.details.task?.member
                     text: root.details.task?.member || ""
                     font.pixelSize: 12
@@ -370,7 +370,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                 }
             }
-            Label {
+            Design.InterfaceLabel {
                 visible: !root.selectedTask || !!root.details.error
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
@@ -402,7 +402,7 @@ ColumnLayout {
                 ColumnLayout {
                     width: files.availableWidth
                     spacing: 8
-                    Label {
+                    Design.InterfaceLabel {
                         visible: !(root.details.files || []).length
                         text: Design.UiText.get("尚无交付文件")
                         color: Design.Theme.secondary

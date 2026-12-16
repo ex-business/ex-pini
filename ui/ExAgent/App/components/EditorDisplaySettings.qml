@@ -23,13 +23,13 @@ Design.WorkbenchDialog {
         implicitHeight:Math.min(body.implicitHeight,dialog.maximumBodyHeight)
         ColumnLayout {
         id:body;width:view.availableWidth;spacing:12
-        Label {Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get("全局编辑显示，保存后应用于普通及大文件编辑器；不修改文件内容或语言服务。");color:Design.Theme.secondary}
+        Design.InterfaceLabel {Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get("全局编辑显示，保存后应用于普通及大文件编辑器；不修改文件内容或语言服务。");color:Design.Theme.secondary}
         Design.ConfigurationValueHeader {Layout.fillWidth:true;title:"编辑器字号";detail:dialog.draftSize+" px";canReset:dialog.draftSize!==13;onResetRequested:dialog.draftSize=13}
         Slider {Layout.fillWidth:true;from:10;to:24;stepSize:1;value:dialog.draftSize;Accessible.name:Design.UiText.get("编辑器字号");onMoved:dialog.draftSize=Math.round(value)}
-        Label {text:Design.UiText.get("自动换行")}
+        Design.InterfaceLabel {text:Design.UiText.get("自动换行")}
         Design.DialogSelect {Layout.fillWidth:true;translateOptions:true;model:["不换行","按编辑区宽度换行"];currentIndex:dialog.draftWrap;onActivated:dialog.draftWrap=currentIndex}
-        Label {Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get("换行仅影响显示，不会向文件插入换行符。等宽字体沿用当前主题。");color:Design.Theme.secondary}
-        Label {Layout.fillWidth:true;visible:!!dialog.failure;wrapMode:Text.Wrap;textFormat:Text.PlainText;text:Design.UiText.get(dialog.failure);color:Design.Theme.danger}
+        Design.InterfaceLabel {Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get("换行仅影响显示，不会向文件插入换行符。等宽字体沿用当前主题。");color:Design.Theme.secondary}
+        Design.InterfaceLabel {Layout.fillWidth:true;visible:!!dialog.failure;wrapMode:Text.Wrap;textFormat:Text.PlainText;text:Design.UiText.get(dialog.failure);color:Design.Theme.danger}
     }
     }
     footer:Design.WorkbenchDialogActions {

@@ -89,12 +89,12 @@ Pane {
             ColumnLayout {
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 spacing: 3
-                Label {
+                Design.InterfaceLabel {
                     Layout.fillWidth: true; elide: Text.ElideRight
                     text: Design.UiText.get("团队交付") + " · " + (card.source.label || "")
                     color: Design.Theme.text; font.pixelSize: 13; font.weight: Font.Medium
                 }
-                Label {
+                Design.InterfaceLabel {
                     Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
                     text: card.source.note || ""
                     color: Design.Theme.secondary; font.pixelSize: 12
@@ -112,7 +112,7 @@ Pane {
                 }
             }
         }
-        Label {
+        Design.InterfaceLabel {
             visible: !!text; Layout.fillWidth: true; wrapMode: Text.Wrap
             text: card.failure ? Design.UiText.error(card.failure) : ""; color: Design.Theme.warning
         }

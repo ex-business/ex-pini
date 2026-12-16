@@ -21,7 +21,7 @@ Pane {
         ScrollView {
             id:list;Layout.fillWidth:true;Layout.fillHeight:true;contentWidth:availableWidth;clip:true
             ColumnLayout {width:list.availableWidth;spacing:12
-                Label {
+                Design.InterfaceLabel {
                     visible:root.employees.length===0
                     text:Design.UiText.get("还没有数字员工")
                     font.pixelSize:13;color:Design.Theme.secondary
@@ -36,14 +36,14 @@ Pane {
                         contentItem:ColumnLayout {
                             spacing:8
                             // 右侧按工作内容展示，姓名与状态作为来源，左侧保留完整人员树。
-                            Label {
+                            Design.InterfaceLabel {
                                 Layout.fillWidth:true; font.pixelSize:13
                                 text:entry.modelData.latestTitle || entry.modelData.name
                                 textFormat:Text.PlainText;elide:Text.ElideRight;color:Design.Theme.text
                                 ToolTip.visible: truncated && entry.hovered
                                 ToolTip.text: "<span>" + text.replace(/&/g,"&amp;").replace(/</g,"&lt;") + "</span>"
                             }
-                            Label {
+                            Design.InterfaceLabel {
                                 Layout.fillWidth:true
                                 text:[entry.modelData.latestTitle ? entry.modelData.name : "",entry.modelData.active>0?Design.UiText.get("执行中")+" · "+entry.modelData.active:entry.modelData.latestTitle ? "" : Design.UiText.get("暂无工作记录")].filter(Boolean).join(" · ")
                                 textFormat:Text.PlainText;elide:Text.ElideRight
@@ -53,12 +53,12 @@ Pane {
                         onClicked:root.selected(modelData.id)
                     }
                 }
-                Label {
+                Design.InterfaceLabel {
                     Layout.topMargin:8
                     text:Design.UiText.get("关联项目")
                     font.pixelSize:13;font.weight:Font.Medium;color:Design.Theme.text
                 }
-                Label {
+                Design.InterfaceLabel {
                     visible:!root.projects.length
                     Layout.fillWidth:true;wrapMode:Text.Wrap
                     text:Design.UiText.get("当前范围暂无可见关联项目")

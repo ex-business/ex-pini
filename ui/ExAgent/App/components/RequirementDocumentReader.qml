@@ -120,7 +120,7 @@ Pane {
                 }
             }
         }
-        Label { visible: root.historical; Layout.fillWidth: true; text: Design.UiText.get("历史版本只读，返回最新版后新建任务。"); wrapMode: Text.Wrap; color: Design.Theme.secondary; font.pixelSize: 12 }
+        Design.InterfaceLabel { visible: root.historical; Layout.fillWidth: true; text: Design.UiText.get("历史版本只读，返回最新版后新建任务。"); wrapMode: Text.Wrap; color: Design.Theme.secondary; font.pixelSize: 12 }
         Design.RequirementDocumentContents {
             visible: root.contentsOpen; Layout.fillWidth: true
             entries: [{section: 0, name: null, title: Design.UiText.get("需求说明"), level: 0}]
@@ -141,15 +141,15 @@ Pane {
             ColumnLayout {
                 id: documentBody
                 width: Math.min(body.availableWidth, 1156); spacing: 16
-                Label { Layout.fillWidth: true; text: root.shown.name || ""; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: Design.Theme.text; font.pixelSize: 18; font.weight: Font.DemiBold }
-                Label { id: descriptionHeading; text: Design.UiText.get("需求说明"); color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium; activeFocusOnTab: true }
+                Design.InterfaceLabel { Layout.fillWidth: true; text: root.shown.name || ""; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: Design.Theme.text; font.pixelSize: 18; font.weight: Font.Medium }
+                Design.InterfaceLabel { id: descriptionHeading; text: Design.UiText.get("需求说明"); color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium; activeFocusOnTab: true }
                 Design.ProjectTaskResult {
                     id: descriptionText
                     Layout.fillWidth: true; controller: root.controller; identity: "requirement:" + root.recordId + ":" + root.shown.revision; source: root.shown.description || ""
                     onTextSelected: text => acceptanceText.clearSelection()
                     onHeadingRequested: name => root.followHeading(0, name)
                 }
-                Label { id: acceptanceHeading; text: Design.UiText.get("验收标准"); color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium; activeFocusOnTab: true }
+                Design.InterfaceLabel { id: acceptanceHeading; text: Design.UiText.get("验收标准"); color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium; activeFocusOnTab: true }
                 Design.ProjectTaskResult {
                     id: acceptanceText
                     Layout.fillWidth: true; controller: root.controller; identity: "acceptance:" + root.recordId + ":" + root.shown.revision; source: root.shown.acceptance || ""
@@ -174,7 +174,7 @@ Pane {
         }
         RowLayout {
             Layout.fillWidth: true
-            Label { Layout.fillWidth: true; text: Design.UiText.get("选中文字后引用到会话，不会自动发送。"); color: Design.Theme.secondary; font.pixelSize: 12; wrapMode: Text.Wrap }
+            Design.InterfaceLabel { Layout.fillWidth: true; text: Design.UiText.get("选中文字后引用到会话，不会自动发送。"); color: Design.Theme.secondary; font.pixelSize: 12; wrapMode: Text.Wrap }
             Design.DialogAction {
                 text: Design.UiText.get("引用文字到会话")
                 enabled: root.canQuote && !!root.selectedQuote.trim()

@@ -17,8 +17,8 @@ Rectangle {
         id:body;x:10;y:12;width:parent.width-20;spacing:10
         RowLayout {
             Layout.fillWidth:true
-            Label {Layout.fillWidth:true;text:Design.UiText.get(column.heading);color:Design.Theme.text;font.weight:Font.DemiBold;font.pixelSize:13}
-            Label {text:column.ids.length;color:Design.Theme.muted;font.pixelSize:12}
+            Design.InterfaceLabel {Layout.fillWidth:true;text:Design.UiText.get(column.heading);color:Design.Theme.text;font.weight:Font.Medium;font.pixelSize:13}
+            Design.InterfaceLabel {text:column.ids.length;color:Design.Theme.muted;font.pixelSize:12}
         }
         Rectangle {Layout.fillWidth:true;implicitHeight:1;color:Design.Theme.border}
         Repeater {
@@ -30,6 +30,6 @@ Rectangle {
                 onClicked:column.taskRequested(record)
             }
         }
-        Label {visible:!column.ids.length;Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter;topPadding:20;text:"—";color:Design.Theme.muted}
+        Design.InterfaceLabel {visible:!column.ids.length;Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter;topPadding:20;text:"—";color:Design.Theme.muted}
     }
 }

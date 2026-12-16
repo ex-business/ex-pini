@@ -21,14 +21,14 @@ Rectangle {
             Design.Icon { name: "team"; color: Design.Theme.secondary; implicitWidth: 22; implicitHeight: 22 }
             ColumnLayout {
                 Layout.fillWidth: true; spacing: 5
-                Label { Layout.fillWidth: true; text: root.team.name; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: Design.Theme.text; font.pixelSize: 16; font.weight: Font.DemiBold }
-                Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Design.Theme.secondary; text: Design.UiText.format("%1 个职位 · %2 位成员", [root.team.positionCount, root.team.memberCount]) }
+                Design.InterfaceLabel { Layout.fillWidth: true; text: root.team.name; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: Design.Theme.text; font.pixelSize: 16; font.weight: Font.Medium }
+                Design.InterfaceLabel { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Design.Theme.secondary; text: Design.UiText.format("%1 个职位 · %2 位成员", [root.team.positionCount, root.team.memberCount]) }
             }
             Design.DialogAction { text: Design.UiText.get("团队设置"); onClicked: root.configureRequested() }
         }
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
-        Label { text: Design.UiText.get("关联项目") + " · " + root.team.projects.length; color: Design.Theme.secondary; font.pixelSize: 12 }
-        Label { visible: !root.team.projects.length; text: Design.UiText.get("尚未关联项目，可在团队设置中配置。"); Layout.fillWidth: true; wrapMode: Text.Wrap; color: Design.Theme.muted }
+        Design.InterfaceLabel { text: Design.UiText.get("关联项目") + " · " + root.team.projects.length; color: Design.Theme.secondary; font.pixelSize: 12 }
+        Design.InterfaceLabel { visible: !root.team.projects.length; text: Design.UiText.get("尚未关联项目，可在团队设置中配置。"); Layout.fillWidth: true; wrapMode: Text.Wrap; color: Design.Theme.muted }
         Flow {
             visible: root.team.projects.length > 0; Layout.fillWidth: true; spacing: 6
             Repeater {

@@ -63,7 +63,7 @@ WorkbenchDialog {
         id: form
         width: body.availableWidth
         spacing: 9
-        Label { text: Design.UiText.get("运行账号") }
+        Design.InterfaceLabel { text: Design.UiText.get("运行账号") }
         DialogSelect { id: mode; Layout.fillWidth: true; translateOptions: true; model: ["仅本地聊天", "本机 Codex 账号", "EX 专用 OpenAI API Key", "OpenAI API Agent", "当前第三方模型连接", "当前 ACP 连接"]; onActivated:access.currentIndex=Math.min(Math.max(0,access.currentIndex),currentIndex>=3?1:2) }
         RowLayout {
             visible: mode.currentIndex === 2
@@ -86,12 +86,12 @@ WorkbenchDialog {
             Accessible.name: Design.UiText.get("API 凭据文件")
             placeholderText: Design.UiText.get("私有 env 文件绝对路径；留空使用启动环境")
         }
-        Label { visible: mode.currentIndex === 3; Layout.fillWidth: true; wrapMode: Text.Wrap
+        Design.InterfaceLabel { visible: mode.currentIndex === 3; Layout.fillWidth: true; wrapMode: Text.Wrap
             color: Design.Theme.tokens.panelPlaceholderText; font.pixelSize: 12
             text: Design.UiText.get("使用 Responses API；文件读写逐项审批，不提供终端执行。请填写模型 ID。")
         }
-        Label { id: feedback; visible: text.length > 0; Layout.fillWidth: true; wrapMode: Text.Wrap }
-        Label { visible: mode.currentIndex > 0; text: Design.UiText.get("模型"); Layout.topMargin: 4 }
+        Design.InterfaceLabel { id: feedback; visible: text.length > 0; Layout.fillWidth: true; wrapMode: Text.Wrap }
+        Design.InterfaceLabel { visible: mode.currentIndex > 0; text: Design.UiText.get("模型"); Layout.topMargin: 4 }
         RowLayout {
             visible: mode.currentIndex > 0; Layout.fillWidth: true
             DialogInput {
@@ -106,19 +106,19 @@ WorkbenchDialog {
             onActivated: modelName.text = currentText
         }
         Design.DialogCheckBox { id: terminalAccess; visible:mode.currentIndex===3; Layout.fillWidth:true; text:Design.UiText.get("允许请求本机终端命令（每次审批）") }
-        Label { visible:mode.currentIndex===3 && terminalAccess.checked; Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get("终端以本机用户权限执行，不限于工作区；每条命令需单独批准。");color:Design.Theme.secondary }
-        Label { visible: mode.currentIndex > 0; text: Design.UiText.get("执行权限"); Layout.topMargin: 4 }
+        Design.InterfaceLabel { visible:mode.currentIndex===3 && terminalAccess.checked; Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get("终端以本机用户权限执行，不限于工作区；每条命令需单独批准。");color:Design.Theme.secondary }
+        Design.InterfaceLabel { visible: mode.currentIndex > 0; text: Design.UiText.get("执行权限"); Layout.topMargin: 4 }
         DialogSelect {
             id: access; visible: mode.currentIndex > 0; Layout.fillWidth: true
             translateOptions: true; model: mode.currentIndex >= 3 ? ["只读", "工作区写入"] : ["只读", "工作区写入", "完全访问"]
         }
-        Label {
+        Design.InterfaceLabel {
             visible: mode.currentIndex > 0; Layout.fillWidth: true; wrapMode: Text.Wrap
             color: Design.Theme.tokens.panelPlaceholderText; font.pixelSize: 12
             text: mode.currentIndex === 5 ? Design.UiText.get("ACP工具逐次审批，只读模式须由Agent声明；不提供系统级沙箱。") : mode.currentIndex === 3 ? Design.UiText.get("文件工具每次都需审批；仅允许当前工作区，不支持命令执行。") : access.currentIndex === 2 ? Design.UiText.get("可访问文件和网络，执行时无需审批。")
                 : access.currentIndex === 1 ? Design.UiText.get("允许修改当前工作区中的文件。") : Design.UiText.get("允许读取文件。")
         }
-        Label {
+        Design.InterfaceLabel {
             visible: mode.currentIndex > 0; Layout.fillWidth: true; elide: Text.ElideMiddle
             color: Design.Theme.tokens.panelPlaceholderText; font.pixelSize: 12; textFormat: Text.PlainText
             text: root.controller.workspacePath ? Design.UiText.get("工作区　") + root.controller.workspacePath
@@ -144,7 +144,7 @@ WorkbenchDialog {
                 text: root.contextPreview.error || ((root.contextPreview.names || []).join("、") + "\n" + (root.contextPreview.text || ""))
             }
         }
-        Label {
+        Design.InterfaceLabel {
             visible: mode.currentIndex > 0; Layout.fillWidth: true; wrapMode: Text.Wrap
             color: Design.Theme.tokens.panelPlaceholderText; font.pixelSize: 12
             text: Design.UiText.get("首次运行从新输入开始；续接线程时沿用已有上下文。")

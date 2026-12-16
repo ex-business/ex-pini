@@ -9,9 +9,9 @@ ListView {
     signal selected(string member, string name)
     clip: true
     reuseItems: true
-    spacing: 12
+    spacing: 8
     ScrollBar.vertical: ScrollBar {}
-    Label {
+    Design.InterfaceLabel {
         anchors.centerIn: parent
         visible: !root.count
         color: Design.Theme.secondary
@@ -22,6 +22,7 @@ ListView {
         required property var modelData
         width: root.width - 10
         padding: 8
+        implicitHeight: Math.max(100, contentItem.implicitHeight + topPadding + bottomPadding)
         readonly property string title: modelData.name || Design.UiText.get("系统与工作区")
         readonly property string actionName: Design.UiText.get("打开通知流") + " · " + title
         Accessible.role: Accessible.Button
@@ -53,7 +54,7 @@ ListView {
                 spacing: 4
                 RowLayout {
                     Layout.fillWidth: true
-                    Label {
+                    Design.InterfaceLabel {
                         text: group.title
                         textFormat: Text.PlainText
                         font.pixelSize: 13; font.weight: Font.Medium
@@ -61,7 +62,7 @@ ListView {
                         Layout.minimumWidth: 0
                         elide: Text.ElideRight
                     }
-                    Label {
+                    Design.InterfaceLabel {
                         visible: group.modelData.pending > 0
                         text: " · " + Design.UiText.get("%1 项待你参与").arg(group.modelData.pending)
                         font.pixelSize: 13
@@ -69,13 +70,13 @@ ListView {
                     }
                     Item { Layout.fillWidth: true }
                 }
-                Label {
+                Design.InterfaceLabel {
                     Layout.fillWidth: true; Layout.minimumWidth: 0
                     text: [group.modelData.latest.projectTitle, group.modelData.latest.title].filter(Boolean).join("  ·  ")
                     textFormat: Text.PlainText; elide: Text.ElideRight
                     font.pixelSize: 12; color: Design.Theme.secondary
                 }
-                Label {
+                Design.InterfaceLabel {
                     Layout.fillWidth: true; elide: Text.ElideRight
                     text: Qt.formatDateTime(new Date(group.modelData.latest.time), "MM-dd hh:mm") + "  ·  " +
                           Design.UiText.get("未读") + " " + group.modelData.unread
