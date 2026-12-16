@@ -6,6 +6,7 @@ import ExAgent.App as Design
 // 导航模式使用次要选中态，直接读取主题颜色，避免非活动窗口的系统调色板降低对比度。
 AbstractButton {
     id: root
+    property int captionSize: Design.Theme.bodySize
     hoverEnabled: true
     implicitWidth: Math.max(76, caption.implicitWidth + 20)
     implicitHeight: 32
@@ -13,7 +14,7 @@ AbstractButton {
     contentItem: Text {
         id: caption
         text: root.text; textFormat: Text.PlainText
-        color: root.checked ? Design.Theme.accent : Design.Theme.text; font.pixelSize: Design.Theme.bodySize
+        color: root.checked ? Design.Theme.accent : Design.Theme.text; font.pixelSize: root.captionSize
         horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
     }
     background: Rectangle {
