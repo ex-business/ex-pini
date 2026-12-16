@@ -16,7 +16,19 @@ AbstractButton {
     readonly property string stamp: entry.createdAt ? Qt.formatDateTime(new Date(entry.createdAt), "yyyy-MM-dd hh:mm") : ""
     hoverEnabled: true
     padding: 10
-    implicitHeight: contentItem.implicitHeight + topPadding + bottomPadding
+    // 设计稿的三行文字各占 22px，行间距分别为 2px 和 4px，避免字形回退改变节奏。
+    implicitHeight: 92
+    component ActivityText: Text {
+        font.family: Design.Theme.font
+        font.pixelSize: 12
+        font.weight: Font.Normal
+        color: Design.Theme.secondary
+        textFormat: Text.PlainText
+        elide: Text.ElideRight
+        Layout.minimumWidth: 0
+        Layout.preferredHeight: 22
+        verticalAlignment: Text.AlignVCenter
+    }
     Accessible.name: entry.name + " · v" + entry.revision + " · " + stateLabel + " " + stamp
     background: Rectangle {
         radius: Design.Theme.controlRadius
@@ -28,30 +40,28 @@ AbstractButton {
         spacing: 10
         Design.Icon { name: "file"; implicitWidth: 18; implicitHeight: 18; Layout.alignment: Qt.AlignTop }
         ColumnLayout {
-            Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 6
+            Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
             RowLayout {
                 Layout.fillWidth: true
-                Label {
-                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                ActivityText {
+                    Layout.fillWidth: true
                     text: Design.UiText.get("项目需求") + "   ·   v" + root.entry.revision
                         + (root.taskCount < 0 ? "" : "   ·   " + root.taskCount + " " + Design.UiText.get("任务"))
-                    elide: Text.ElideRight; font.pixelSize: 12; color: Design.Theme.secondary
                 }
-                Label { visible: root.width > 410; text: root.stamp; font.pixelSize: 12; color: Design.Theme.secondary }
+                ActivityText { visible: root.width > 410; text: root.stamp }
             }
             RowLayout {
                 Layout.fillWidth: true
-                Label {
-                    Layout.fillWidth: true; Layout.minimumWidth: 0
-                    text: root.entry.name; textFormat: Text.PlainText; elide: Text.ElideRight
+                ActivityText {
+                    Layout.fillWidth: true
+                    text: root.entry.name
                     font.pixelSize: 14; font.weight: Font.Medium; color: Design.Theme.text
                 }
-                Label { text: root.stateLabel; color: Design.Theme.secondary; font.pixelSize: 12 }
+                ActivityText { text: root.stateLabel }
             }
-            Label {
-                Layout.fillWidth: true; Layout.minimumWidth: 0; visible: !!text
-                text: root.summary; textFormat: Text.PlainText; elide: Text.ElideRight
-                font.pixelSize: 13; color: Design.Theme.secondary
+            ActivityText {
+                Layout.fillWidth: true; Layout.topMargin: 2
+                text: root.summary; font.pixelSize: 13
             }
         }
     }

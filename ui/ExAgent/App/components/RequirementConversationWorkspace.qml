@@ -116,8 +116,13 @@ Control {
         Design.ConversationPageHeader {
             Layout.fillWidth: true
             title: root.version.name || Design.UiText.get("需求与计划")
-            inlineSubtitle: true
-            subtitle: root.version.name ? (deliveryEnabled ? delivery.sourceLabel : Design.UiText.get("需求与计划")) : ""
+            // 项目首页保留两层归属，具体需求与交付仍沿用原有标题。
+            readonly property bool projectHome: root.browsing && !root.requirementId
+            inlineSubtitle: !projectHome
+            horizontalPadding: projectHome && width >= 760 ? 24 : 16
+            subtitle: projectHome ? (root.controller.projects.rows.find(r =>
+                r.kind === ProjectNavigator.ProjectRow && r.project === root.projectId)?.title || "")
+                : root.version.name ? (deliveryEnabled ? delivery.sourceLabel : Design.UiText.get("需求与计划")) : ""
             id: heading
             deliveryEnabled: !!delivery.batch.id
             onResultsRequested: root.resultsRequested()
@@ -153,6 +158,7 @@ Control {
             ColumnLayout {
                 anchors.fill: parent
                 anchors.margins: parent.width < 560 ? 12 : 20
+                anchors.topMargin: heading.projectHome ? 24 : anchors.margins
                 spacing: 8
                 Design.ConversationProgress {
                     id: demandProgress

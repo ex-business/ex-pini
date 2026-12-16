@@ -28,6 +28,7 @@
 #include "agent/cli/session_binding.h"
 #include <QJsonDocument>
 #include <QGuiApplication>
+#include <QFontDatabase>
 #include <QQmlApplicationEngine>
 #include <QQuickStyle>
 #include <QQuickWindow>
@@ -124,6 +125,10 @@ int main(int argc, char *argv[])
         return app.exec();
     }
     new exagent::mesh::Service(control);
+    // 只在桌面进程注册设计字体，主题仍优先使用用户的字体设置。
+    if (!QFontDatabase::families().contains(QStringLiteral("Noto Sans SC")) &&
+        QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/NotoSansSC.ttf")) < 0)
+        qWarning() << "加载界面字体失败，使用系统字体";
     QQmlApplicationEngine engine;
     exagent::installWorkspaceViewers(engine);
     const bool profiling = app.arguments().contains("--profile-scroll") || app.arguments().contains("--profile-disclosure");
