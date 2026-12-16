@@ -46,6 +46,21 @@ ColumnLayout {
     signal headingRequested(string name)
     onSourceChanged: clearSelection()
     onIdentityChanged: clearSelection()
+    // 文档中的代码和正文只允许引用当前块，先切换归属再清除旧选区，避免清除事件覆盖新内容。
+    function updateSelection(index, text) {
+        if (!text.length) {
+            if (selectedBlock === index) selectedText = ""
+            return
+        }
+        if (selectedBlock !== index) {
+            const previousLoader = sections.itemAt(selectedBlock) as Loader
+            const previous = previousLoader?.item
+            selectedBlock = index
+            if (previous && typeof previous.clearSelection === "function") previous.clearSelection()
+        }
+        selectedText = text
+        textSelected(text)
+    }
     function clearSelection() {
         selectedBlock = -1
         selectedText = ""
@@ -82,7 +97,17 @@ ColumnLayout {
             sourceComponent: modelData.kind === 1 ? code : prose
             Component {
                 id: code
-                Design.CodeBlock { code: slot.modelData.text; language: slot.modelData.language; controller: result.controller; messageId: result.identity; blockIndex: slot.index; maximumCodeHeight: 320 }
+                Design.CodeBlock {
+                    code: slot.modelData.text
+                    language: slot.modelData.language
+                    controller: result.controller
+                    messageId: result.identity
+                    blockIndex: slot.index
+                    maximumCodeHeight: 320
+                    // 等长选区换行时长度不变，需直接跟随模型的选中文字。
+                    readonly property string quotedSelection: selectedContent()
+                    onQuotedSelectionChanged: result.updateSelection(slot.index, quotedSelection)
+                }
             }
             Component {
                 id: prose
@@ -91,19 +116,7 @@ ColumnLayout {
                     block: slot.modelData; messageId: result.identity; blockIndex: slot.index
                     suppliedPresentation: slot.modelData
                     preparation: Design.ProsePreparation { slot: paragraph; source: "" }
-                    onSelectionChanged: text => {
-                        if (text.length) {
-                            // 独立阅读器仅引用当前块的真实选区，不能混入此前选过的段落。
-                            if (result.selectedBlock !== slot.index) {
-                                const previousLoader = sections.itemAt(result.selectedBlock) as Loader
-                                const previous = previousLoader?.item
-                                result.selectedBlock = slot.index
-                                if (previous && typeof previous.clearSelection === "function") previous.clearSelection()
-                            }
-                            result.selectedText = text
-                            result.textSelected(text)
-                        } else if (result.selectedBlock === slot.index) result.selectedText = ""
-                    }
+                    onSelectionChanged: text => result.updateSelection(slot.index, text)
                     // 结果不提供文件系统根目录，链接不能借此打开任意本机路径。
                     onLinkActivated: link => {
                         if (/^https?:\/\//i.test(link)) Qt.openUrlExternally(link)
