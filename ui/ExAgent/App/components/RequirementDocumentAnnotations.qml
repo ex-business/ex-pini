@@ -11,6 +11,21 @@ ColumnLayout {
     property int revision: 0
     property bool historical: false
     property var snapshot: ({})
+    property bool canQuote: false
+    signal noteRequested(var note)
+    // 切换版本时旧卡片可能尚未销毁，引用前再按当前版本和摘要读取已保存的批注。
+    function quoteNote(note) {
+        if (!canQuote || priorKey !== documentKey || note.requirement !== requirementId
+                || note.revision !== revision || !note.id) return
+        const fresh = controller.teamRuntime.requirementDocumentNotes(requirementId, revision)
+        const saved = (fresh.notes || []).find(item => item.id === note.id)
+        if (fresh.error || !saved || !fresh.digest || fresh.digest !== note.digest) {
+            failure = fresh.error || "需求版本已变化，请重新打开后编辑。"
+            snapshot = fresh
+            return
+        }
+        noteRequested(saved)
+    }
     property string quote: ""
     property string requestId: ""
     property string failure: ""
@@ -44,13 +59,45 @@ ColumnLayout {
     Label { Layout.fillWidth: true; text: Design.UiText.get("批注关联当前文档版本，不直接替代流程审批。"); wrapMode: Text.Wrap; font.pixelSize: 12; color: Design.Theme.secondary }
     Repeater {
         model: root.snapshot.notes || []
-        delegate: ColumnLayout {
+        delegate: Pane {
+            id: card
             required property var modelData
-            Layout.fillWidth: true; spacing: 6
-            Label { visible: !!parent.modelData.quote; Layout.fillWidth: true; text: parent.modelData.quote; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: Design.Theme.secondary; font.pixelSize: 13 }
-            Design.SelectableText { Layout.fillWidth: true; text: parent.modelData.text; textFormat: TextEdit.PlainText; font.pixelSize: 13 }
-            Label { text: Qt.formatDateTime(new Date(parent.modelData.createdAt), "yyyy-MM-dd hh:mm"); color: Design.Theme.muted; font.pixelSize: 12 }
-            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            padding: 12
+            background: Rectangle { color: Design.Theme.selected; radius: Design.Theme.controlRadius }
+            contentItem: ColumnLayout {
+                spacing: 8
+                Label {
+                    Layout.fillWidth: true
+                    text: Design.UiText.get("批注") + " · v" + card.modelData.revision
+                    color: Design.Theme.accent; font.pixelSize: 13; font.weight: Font.Medium
+                }
+                Label {
+                    visible: !!card.modelData.quote; Layout.fillWidth: true
+                    text: card.modelData.quote; textFormat: Text.PlainText; wrapMode: Text.Wrap
+                    color: Design.Theme.secondary; font.pixelSize: 13
+                }
+                Design.SelectableText {
+                    Layout.fillWidth: true; text: card.modelData.text
+                    textFormat: TextEdit.PlainText; font.pixelSize: 13
+                }
+                Label {
+                    text: Qt.formatDateTime(new Date(card.modelData.createdAt), "yyyy-MM-dd hh:mm")
+                    color: Design.Theme.muted; font.pixelSize: 12
+                }
+                Design.DialogAction {
+                    text: Design.UiText.get("引用批注到会话")
+                    enabled: root.canQuote && root.priorKey === root.documentKey
+                             && !!root.snapshot.digest && !root.snapshot.error
+                    onClicked: root.quoteNote(card.modelData)
+                }
+                Label {
+                    Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: 12
+                    color: Design.Theme.secondary
+                    text: Design.UiText.get("仅追加到当前会话草稿，不发送、不批准。")
+                }
+            }
         }
     }
     Label { visible: root.historical; text: Design.UiText.get("历史草稿只读，返回最新版后添加批注。"); color: Design.Theme.secondary; wrapMode: Text.Wrap; Layout.fillWidth: true; font.pixelSize: 12 }

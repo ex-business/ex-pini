@@ -37,9 +37,12 @@ Pane {
         })
     }
     // 版本与原文一起进入草稿，历史引用不能被误认为最新审核结论。
+    function quotedLines(value) {
+        return value.replace(/\r\n?/g, "\n").split("\n").map(line => "> " + line).join("\n")
+    }
     function referenceText() {
         return (shown.name || "") + " · v" + shown.revision + "\n"
-                + selectedQuote.replace(/\r\n?/g, "\n").split("\n").map(line => "> " + line).join("\n")
+                + quotedLines(selectedQuote)
     }
     function locate(item, offset = 0) {
         const flick = viewport
@@ -158,6 +161,14 @@ Pane {
                     visible: root.notesOpen; Layout.fillWidth: true
                     controller: root.controller; requirementId: root.recordId
                     revision: root.shown.revision || 0; historical: root.historical
+                    canQuote: root.canQuote
+                    onNoteRequested: note => {
+                        // 保留选区和批注的区别，交由会话原有入口追加草稿，不触发发送或审批。
+                        const source = note.quote ? Design.UiText.get("原文") + "\n"
+                                + root.quotedLines(note.quote) + "\n\n" : ""
+                        root.quoteRequested((root.shown.name || "") + " · v" + note.revision + "\n"
+                                + source + Design.UiText.get("批注") + "\n" + root.quotedLines(note.text))
+                    }
                 }
             }
         }
