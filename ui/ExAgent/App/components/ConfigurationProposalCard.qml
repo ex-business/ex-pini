@@ -4,6 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.App as Design
 import ExAgent.Chat
+import "TriggerPresentation.js" as Trigger
 
 Pane {
     id:root
@@ -19,7 +20,7 @@ Pane {
     readonly property bool hidePrevious: triggerReceipt || initialFlow
     readonly property bool compact: availableWidth < 560
     readonly property string previousTitle: Design.UiText.get(applied ? "变更前" : "当前值")
-    readonly property string proposedTitle: Design.UiText.get(triggerReceipt ? "生效值" : applied ? "变更后" : "拟修改值")
+    readonly property string proposedTitle: Design.UiText.get(triggerReceipt ? "已保存值" : applied ? "变更后" : "拟修改值")
     // 回执描述该条消息产生的版本，后续编辑不会改变这段历史。
     readonly property string version: preview.revision === undefined ? "" :
         Design.UiText.get("配置版本") + " v" + preview.revision + (applied ? " → v" + (preview.revision + 1) : "")
@@ -27,6 +28,7 @@ Pane {
     // 大流程先展示业务字段，纯坐标调整也必须有可读的预览。
     readonly property var allRows: preview.rows || []
     readonly property var mainRows: {
+        if (preview.kind === 6) return Trigger.summary(allRows)
         if (preview.kind !== 2) return allRows
         // 首次设计优先展示每个节点的名称、类型及实际分配，完整差异保留所有属性和连接。
         if (initialFlow) return allRows.filter(row => row.field === "流程名称" ||
@@ -51,6 +53,7 @@ Pane {
     }
     function displayedValue(row, key) {
         const value = row[key]
+        if (preview.kind === 6 && !expanded) return Trigger.display(row.field, value, label => Design.UiText.get(label))
         if (row.enumLabels === 1) return Design.UiText.get(value)
         // 摘要只简化标准连线，包含其他属性或展开时完整保留协议原文。
         if (expanded || preview.kind !== 2 || row.field !== "连线与条件" || value === "—") return value
@@ -65,6 +68,7 @@ Pane {
         }
     }
     function fieldTitle(value){
+        if (preview.kind === 6 && value === "kind") return Design.UiText.get("触发来源")
         const names={name:"名称",description:"需求说明",acceptance:"验收标准",responsibility:"职责",skills:"技能",adapter:"执行方式",model:"模型",state:"状态",connection:"来源连接",routeMode:"会话路由",aggregationMs:"聚合窗口（毫秒）",capacity:"并行容量",schedule:"时间规则",condition:"条件规则",flowVersion:"固定流程版本",teamId:"团队",positionId:"职位",gradeId:"职级",organizationId:"组织",kind:"节点类型",employee:"数字员工",limit:"循环上限",prompt:"任务说明",join:"汇合节点",x:"水平位置",y:"垂直位置"}
         return value.split(" · ").map(v=>Design.UiText.get(names[v] || v)).join(" · ")
     }
@@ -201,7 +205,7 @@ Pane {
             Label {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                text: Design.UiText.get(root.applied ? "方案已应用" : root.preview.state === 2 ? "配置方案不可用" : "配置变更预览")
+                text: Design.UiText.get(root.triggerReceipt ? "触发配置已保存" : root.applied ? "方案已应用" : root.preview.state === 2 ? "配置方案不可用" : "配置变更预览")
                 font.pixelSize: 13
                 font.weight: Font.Medium
                 color: Design.Theme.text
@@ -232,7 +236,7 @@ Pane {
             visible: {
                 if (root.expanded && differences.count) return true
                 if (root.allRows.length > differences.count ||
-                        (root.preview.kind === 2 && root.allRows.some(row => row.field === "连线与条件"))) return true
+                        (root.preview.kind === 6 && root.allRows.length > 0) || (root.preview.kind === 2 && root.allRows.some(row => row.field === "连线与条件"))) return true
                 for (let i = 0; i < differences.count; ++i)
                     if ((differences.itemAt(i) as DifferenceRow)?.truncated) return true
                 return false
