@@ -357,7 +357,7 @@ void MessageListModel::replace(QList<ChatMessage> messages)
     ++m_pageGeneration; if (m_pageCancel) m_pageCancel->store(true);
     m_loadingPage = false; m_pageFailed = false; m_pageBuffer.clear();
     beginResetModel();
-    m_groups.clear();
+    m_groups.reset(m_conversationId);
     m_messages = std::move(messages);
     m_pagedTotal = -1;
     m_olderLoader = {};
@@ -379,7 +379,7 @@ void MessageListModel::replacePaged(QList<ChatMessage> latest, int total, int ne
     ++m_pageGeneration; if (m_pageCancel) m_pageCancel->store(true);
     m_loadingPage = false; m_pageFailed = false; m_pageBuffer.clear(); m_nextPage = nextPage;
     beginResetModel();
-    m_groups.clear();
+    m_groups.reset(m_conversationId);
     m_messages = std::move(latest);
     m_firstLoaded = 0;
     m_pagedTotal = total;
@@ -409,7 +409,7 @@ void MessageListModel::upsertServiceMessage(ChatMessage message)
     for (int row = 0; row < m_messages.size(); ++row) {
         if (m_messages[row].id != message.id) continue;
         // 后台更新不重置展开状态和整份列表，避免打断阅读、滚动和文字选择。
-        const bool groupChanged = message.status != m_messages[row].status || message.title != m_messages[row].title || message.activity.value("kind") != m_messages[row].activity.value("kind") || message.activity.value("taskId") != m_messages[row].activity.value("taskId");
+        const bool groupChanged = message.status != m_messages[row].status || message.title != m_messages[row].title || message.activity.value("kind") != m_messages[row].activity.value("kind") || !ActivityGroupProjection::sameGroup(message, m_messages[row]);
         const bool wasInstruction = row > m_firstLoaded && isInstruction(m_messages, row - 1);
         message.expanded = m_messages[row].expanded;
         m_messages[row] = std::move(message);
@@ -497,6 +497,11 @@ void MessageListModel::refreshGroups()
 {
     m_groups.rebuild(m_messages, m_firstLoaded);
     if (count()) emit dataChanged(index(0), index(count() - 1), {GroupRole});
+}
+void MessageListModel::revealActivity(int row)
+{
+    // 精确定位先展开目标所在组，保留原消息 ID 和选择顺序。
+    if (m_groups.hidden(row)) toggleActivityGroup(row);
 }
 void MessageListModel::toggleActivityGroup(int row)
 {

@@ -261,6 +261,13 @@ Design.WorkbenchWindow {
         onActivateHost: if (!window.active) { window.raise(); window.requestActivate() }
         onInboxRequested:window.showNotifications()
         onRevealChat: window.revealConversation()
+        onEmployeeNoticeVisited: entry => {
+            const target = TaskNavigation.forNotice(window.controller.teamRuntime, entry)
+            if (!target?.anchor) return
+            window.revealConversation()
+            sessionContext.selectTask(target.task)
+            transcript.seekMessage(target.anchor, target.task)
+        }
         onCurrentNoticeVisited: {
             window.notificationMode = false
             if (window.scopedConversation && !window.canShowConversationFiles) window.revealConversation()
@@ -707,6 +714,7 @@ Design.WorkbenchWindow {
             onAgentsRequested: anchor => agentCenterMenu.popup(anchor, 0, anchor.height)
             onBotsRequested: botDialog.begin()
             onSupervisionRequested: supervisionDialog.begin()
+            onTaskLocated: (task, anchor) => { if (anchor) transcript.seekMessage(anchor, task) }
             onProjectRequested: project => {
                 const from = {member: teamWorkbench.memberId, name: teamWorkbench.employee.name || "",
                               filter: teamWorkbench.projectId, team: teamWorkbench.teamId}

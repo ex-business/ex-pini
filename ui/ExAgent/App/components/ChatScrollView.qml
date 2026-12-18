@@ -67,10 +67,17 @@ ListView {
         monitoredParticipation = linked ? session : ""
         controller.messages.setParticipationRequest(participation.id || "")
     }
-    Component.onCompleted: refreshParticipationPresentation()
+    Design.ConversationReading { id: reading }
+    Component.onCompleted: {
+        reading.session = controller.previewMode ? "" : controller.currentSessionId
+        refreshParticipationPresentation()
+    }
     onParticipationChanged: if (controller && participation) refreshParticipationPresentation()
     Connections {
         target: transcript.controller.messages
+        function onModelAboutToBeReset() {
+            if (transcript.visible) reading.remember(transcript, transcript.topMessage())
+        }
         function onModelReset() { Qt.callLater(transcript.refreshParticipationPresentation) }
     }
     signal fileRequested(string path)
@@ -88,7 +95,7 @@ ListView {
         cancelJump()
         stop()
         selectionLayer.finish()
-        revealLatest()
+        if (!reading.resume(transcript)) revealLatest()
     }
     Design.ChatSelectionLayer {
         id: selectionLayer
@@ -100,18 +107,22 @@ ListView {
     }
     function captureLayoutAnchor() {
         if (followingEnd || layoutAnchor || loadingOlder || moving) return
-        // 顶部可能落在消息间距或折叠行上；按实际相交的可见消息找锚点，不能因此放弃位置保持。
-        let message = null
-        for (const child of contentItem.children) {
-            const row = child as MessageRow
-            if (!row || row.height <= 0 || row.y + row.height <= contentY || row.y >= contentY + height) continue
-            if (!message || row.y < message.y) message = row
-        }
+        const message = topMessage()
         if (!message) return
         const block = message.readingBlock()
         layoutAnchor = {id: message.messageId, offset: contentY - message.y, scrollY: contentY,
                         duringScroll: renderPolicy.scrolling, block: block, blockId: block?.blockId,
                         index: block?.blockIndex, blockY: block ? block.mapToItem(transcript, 0, 0).y : 0}
+    }
+    function topMessage() {
+        // 顶部可能落在消息间距或折叠行上；按实际相交的可见消息找锚点，不能因此放弃位置保持。
+        let message = null
+        for (const child of contentItem.children) {
+            const row = child as MessageRow
+            if (!row || row.pooled || !row.visible || row.height <= 0 || row.y + row.height <= contentY || row.y >= contentY + height) continue
+            if (!message || row.y < message.y) message = row
+        }
+        return message
     }
     property string disclosureGroupId: ""
     function beginContentDisclosure() {
@@ -226,7 +237,8 @@ ListView {
     displayMarginBeginning: renderPolicy.layoutMargin
     displayMarginEnd: renderPolicy.layoutMargin
     cacheBuffer: renderPolicy.preloadPixels - renderPolicy.layoutMargin
-    spacing: 5
+    // ListView 对零高度项仍会累加间隔。只给实际可见行留白，收起长组不留空洞。
+    spacing: 0
     topMargin: 24
     bottomMargin: 15
     boundsBehavior: Flickable.DragAndOvershootBounds
@@ -258,9 +270,13 @@ ListView {
     property int jumpTarget: -1
     property string jumpMessageId: ""
     property string jumpSessionId: ""
+    property var jumpOffset: null
+    property int alignmentPass: 0
     property string jumpTaskId: ""
     function cancelJump() {
         jumpPage.stop()
+        alignmentPass = 0
+        jumpOffset = null
         jumpTarget = -1
         jumpSessionId = ""
         jumpTaskId = ""
@@ -278,6 +294,8 @@ ListView {
         followingEnd = false
         jumpSessionId = anchor.session
         jumpMessageId = anchor.message
+        alignmentPass = 0
+        jumpOffset = anchor.offset ?? null
         jumpTaskId = task
         jumpTarget = anchor.position
         jumpPage.restart()
@@ -311,7 +329,26 @@ ListView {
                 // 完成态优先展示本次回复与成果；任务执行中或没有读取权限时仍定位原始指令。
                 const delivery = transcript.jumpTaskId ? links.messageForTask(transcript.jumpTaskId) : ""
                 const reply = delivery ? transcript.selectionDocument.orderOf(delivery) : -1
-                transcript.positionViewAtIndex(reply >= 0 ? reply : row, ListView.Beginning)
+                if (transcript.alignmentPass > 0) {
+                    // ListView 定位后才完成行高与边距计算。下一帧按原消息补齐行内偏移，用户滚动会取消。
+                    transcript.layoutAnchor = { id: transcript.jumpMessageId, offset: transcript.jumpOffset,
+                                                scrollY: transcript.contentY }
+                    transcript.restoreLayoutAnchor()
+                    // 正文异步排版可能在后续帧修正上方行高，只在短暂稳定期内跟随同一消息。
+                    if (++transcript.alignmentPass <= 6) restart()
+                    else transcript.cancelJump()
+                    return
+                }
+                const target = reply >= 0 ? reply : row
+                // 分页完成后按消息 ID 找回组内位置。显式导航优先于旧会话的阅读锚点。
+                if (transcript.jumpMessageId) transcript.controller.messages.revealActivity(target)
+                transcript.forceLayout()
+                transcript.positionViewAtIndex(target, ListView.Beginning)
+                if (transcript.jumpMessageId && transcript.jumpOffset !== null) {
+                    transcript.alignmentPass = 1
+                    restart()
+                    return
+                }
             }
             transcript.cancelJump()
         }
@@ -502,7 +539,7 @@ ListView {
         required property var activityGroup
         required property var attachments
         width: ListView.view.width
-        height: messageView.implicitHeight
+        height: messageView.implicitHeight > 0 ? messageView.implicitHeight + 5 : 0
         property bool pooled: false
         Component.onCompleted: Design.PerformanceTrace.contentPhase(messageRow, 5, 0)
         ListView.onPooled: { pooled = true; Design.PerformanceTrace.contentPhase(messageRow, 5, 1) }

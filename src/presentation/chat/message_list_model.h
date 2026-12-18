@@ -53,6 +53,7 @@ public:
     void setTeamPresentation(const QString &session, const QSet<QString> &runs,
                              const QHash<QString, QString> &summaries);
     Q_INVOKABLE void toggleInstruction(int row, const QString &messageId);
+    Q_INVOKABLE void revealActivity(int row);
     Q_INVOKABLE void toggleActivityGroup(int row);
     void setDark(bool dark);
     QStringList selectionBlocks(int row) const;

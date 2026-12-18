@@ -13,9 +13,22 @@ function resolve(runtime, project, workflow, taskId) {
     const result = runtime.employeeTaskDetails(owner.member, task.id, "")
     if (result.error || result.conversationError || !result.session)
         return { error: result.error || result.conversationError || "原会话当前不可用" }
+    return { session: result.session, task: task.id, anchor: anchorFor(result) }
+}
+
+function anchorFor(result) {
     // 同一员工会话可能包含多个任务。用已授权的原始回合首条消息定位，不按标题和时间猜。
     const first = result.conversation?.items?.[0]
-    const anchor = first?.id && Number.isInteger(first.position)
+    return first?.id && Number.isInteger(first.position)
         ? { session: result.session, message: first.id, position: first.position } : null
-    return { session: result.session, task: task.id, anchor }
+}
+
+// 通知必须命中原执行批次，不能用同一会话最后一次执行代替。授权复用员工详情。
+function forNotice(runtime, row) {
+    if (!row.employeeId || !row.run || !row.session) return null
+    const task = (runtime.data.tasks || []).find(t => t.run === row.run && t.project === row.projectId)
+    if (!task) return null
+    const result = runtime.employeeTaskDetails(row.employeeId, task.id, "")
+    if (result.error || result.conversationError || result.session !== row.session) return null
+    return { task: task.id, anchor: anchorFor(result) }
 }

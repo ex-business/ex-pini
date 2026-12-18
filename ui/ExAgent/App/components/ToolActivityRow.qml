@@ -26,6 +26,10 @@ ColumnLayout {
     readonly property bool commandRow: kind === 2 && Number(activity.blockKind || 3) === 3
     readonly property bool showingScript: commandRow && details.length > 0 && !!MarkdownFormatter.pythonPreview(title)
     // 展开与收起共用整行命令摘要，完整命令只在详情页展示。
+    // 异常保留在摘要之外，并用文字区分结果未知和明确失败，避免只靠图标颜色。
+    readonly property bool unresolved: Number(activity.taskState) === 5
+    readonly property bool failed: status === 2 || Number(activity.exitCode || 0) !== 0
+    readonly property color resultColor: unresolved ? Design.Theme.warning : failed ? Design.Theme.danger : Design.Theme.secondary
     readonly property bool shellSummary: commandRow && !activity.readPath && !showingScript
     function firstCommandLine(raw: string): string {
         const value = Shell.body(raw)
@@ -59,7 +63,7 @@ ColumnLayout {
         topPadding: 5
         bottomPadding: 5
         hoverEnabled: true
-        Accessible.name: (root.shellSummary && root.status === 2 ? "命令失败，" : "") + (root.showingScript ? headingLabel.text : root.shellSummary ? shellLabel.text : root.summary) + (root.canExpand ? root.expanded ? "，收起" : "，展开" : "")
+        Accessible.name: (root.showingScript ? headingLabel.text : root.shellSummary ? shellLabel.text : root.summary) + (root.canExpand ? root.expanded ? "，收起" : "，展开" : "")
         onClicked: if (root.canExpand) root.toggleRequested()
         background: Rectangle {
             radius: Design.Theme.controlRadius
@@ -70,11 +74,11 @@ ColumnLayout {
         contentItem: RowLayout {
             spacing: 8
             Design.Icon {
-                name: root.shellSummary && root.status === 2 ? "close" : root.activity.readPath ? "book" : root.kind === 3 ? "image" : root.kind === 4 ? "search" : root.kind === 2 ? "terminal" : "activity"
+                name: root.shellSummary && root.unresolved ? "clock" : root.shellSummary && root.failed ? "close" : root.activity.readPath ? "book" : root.kind === 3 ? "image" : root.kind === 4 ? "search" : root.kind === 2 ? "terminal" : "activity"
                 implicitWidth: 14; implicitHeight: 14
                 Layout.alignment: root.showingScript ? Qt.AlignVCenter : Qt.AlignTop
                 Layout.topMargin: root.showingScript ? 0 : 1
-                color: root.shellSummary && root.status === 2 ? Design.Theme.danger : Design.Theme.muted
+                color: root.shellSummary && (root.failed || root.unresolved) ? root.resultColor : Design.Theme.muted
             }
             Item {
                 id: preview
@@ -95,10 +99,11 @@ ColumnLayout {
                     id: shellLabel
                     visible: root.shellSummary
                     width: parent.width
-                    text: visible ? root.firstCommandLine(root.summary) : ""
+                    text: !visible ? "" : (root.unresolved ? Design.UiText.get("待核对") + " · " :
+                          root.failed ? Design.UiText.get("执行失败") + " · " : "") + root.firstCommandLine(root.summary)
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
-                    color: Design.Theme.secondary
+                    color: root.resultColor
                     font.family: Design.Theme.monoFont
                     font.pixelSize: 12
                 }

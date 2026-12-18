@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.Chat
+import "ConversationTaskNavigation.js" as TaskNavigation
 import "TeamOverview.js" as Overview
 import ExAgent.App as Design
 Control {
@@ -28,6 +29,7 @@ Control {
     signal botsRequested()
     signal supervisionRequested()
     signal projectRequested(string project)
+    signal taskLocated(string task, var anchor)
     signal projectTaskRequested(string project,string workflow,string task)
     signal fileRequested(string path)
     signal imageRequested(var image)
@@ -221,6 +223,7 @@ Control {
         controller.selectSession(current.session)
         if(controller.currentSessionId!==current.session){failure=Design.UiText.get("原会话当前不可用");return false}
         root.projectRequested(current.task.project)
+        root.taskLocated(current.task.id, TaskNavigation.anchorFor(current))
         return true
     }
     function readDetails(){detailsPending=false;if(!visible || !memberId || !taskId){details=({});return}const next=runtime.employeeTaskDetails(memberId,taskId,"");if(JSON.stringify(next)!==JSON.stringify(details))details=next}

@@ -4,14 +4,34 @@
 namespace exagent {
 namespace {
 bool groupable(const ChatMessage &m) {
-    // 文件修改卡与动态媒体有自己的呈现，不能被普通工具摘要折叠吞掉。
+    // 只折叠正常进度。失败、待核对、取消、附件及需要决策的记录必须独立可见。
+    if (m.role != MessageRole::Tool || m.id.isEmpty() || !m.attachments.isEmpty() || !m.files.isEmpty()
+        || (m.status != MessageStatus::Complete && m.status != MessageStatus::Running)
+        || m.activity.value("exitCode").toInt() != 0
+        || m.activity.value("taskState").toInt() >= int(content::TaskState::Failed)
+        || m.activity.contains("approval") || m.activity.contains("human-participation"))
+        return false;
     const int kind = m.activity.value("blockKind").toInt();
-    return m.role == MessageRole::Tool && m.title != QStringLiteral("文件修改")
+    return kind != int(content::BlockKind::Diff) && m.title != QStringLiteral("文件修改")
         && kind != int(content::BlockKind::Chart) && kind != int(content::BlockKind::Image)
         && kind != int(content::BlockKind::ImageSequence);
 }
 }
-void ActivityGroupProjection::clear() { m_groups.clear(); m_membership.clear(); m_previousIds.clear(); m_expansion.clear(); }
+bool ActivityGroupProjection::sameGroup(const ChatMessage &a, const ChatMessage &b) {
+    // 部分执行器只给 runId。缺失的任务标识不能把不同员工或不同轮次串成一条。
+    if (groupable(a) != groupable(b) || a.role != b.role || a.originSession != b.originSession)
+        return false;
+    for (const auto *key : {"serviceId", "taskId", "runId", "memberId", "employeeId", "agentId"})
+        if (a.activity.value(key) != b.activity.value(key)) return false;
+    return true;
+}
+void ActivityGroupProjection::reset(const QString &session) {
+    m_session = session;
+    m_groups.clear();
+    m_membership.clear();
+    m_previousIds.clear();
+    m_expansion.clear();
+}
 void ActivityGroupProjection::rebuild(const QList<ChatMessage> &messages, int firstLoaded) {
     m_groups.clear(); m_membership.fill(-1, messages.size() - firstLoaded);
     // 每次重建只读取一次显示偏好，已有组的手动状态仍优先。
@@ -21,21 +41,26 @@ void ActivityGroupProjection::rebuild(const QList<ChatMessage> &messages, int fi
     for (int i = firstLoaded; i < messages.size();) {
         if (!groupable(messages[i])) { ++i; continue; }
         int end = i + 1;
-        const auto task = messages[i].activity.value("taskId").toString();
-        while (end < messages.size() && groupable(messages[end]) && messages[end].activity.value("taskId").toString() == task) ++end;
+        while (end < messages.size() && sameGroup(messages[i], messages[end])) ++end;
         if (end - i < 2) { i = end; continue; }
         Group g; g.first = i - firstLoaded; g.last = end - firstLoaded - 1;
-        // 页前插入和后续追加优先沿用已有成员的组ID，折叠状态不跟delegate生命周期走。
-        for (int j = i; j < end && g.id.isEmpty(); ++j) g.id = m_previousIds.value(messages[j].id);
+        // 分页前插后允许沿用组内旧锚点。若失败把一组拆成两段，仅包含锚点的那段可继承 ID。
+        for (int j = i; j < end; ++j) {
+            const auto &id = messages[j].id;
+            if (m_previousIds.value(id) == id) { g.id = id; break; }
+        }
         if (g.id.isEmpty()) g.id = messages[i].id;
+        int choice = 0;
         int integrations = 0, commands = 0, images = 0, searches = 0;
         for (int j = i; j < end; ++j) {
             const auto &m = messages[j];
             const int kind = m.activity.value("kind").toInt();
             if (kind == Integration) ++integrations; else if (kind == Command) ++commands; else if (kind == Image) ++images; else if (kind == Search) ++searches;
             if (m.status == MessageStatus::Running) g.status = MessageStatus::Running;
-            else if (g.status != MessageStatus::Running && m.status == MessageStatus::Failed) g.status = MessageStatus::Failed;
-            else if (g.status == MessageStatus::Complete && m.status == MessageStatus::Cancelled) g.status = MessageStatus::Cancelled;
+            if (!m_choices.isEmpty()) {
+                const auto saved = m_choices.value({m_session, m.id});
+                if (saved && (!choice || m.id == g.id)) choice = saved;
+            }
             nextIds.insert(m.id, g.id);
         }
         QStringList kinds;
@@ -48,7 +73,7 @@ void ActivityGroupProjection::rebuild(const QList<ChatMessage> &messages, int fi
         if (!kinds.isEmpty()) g.summary += QStringLiteral(" · ") + kinds.join(QStringLiteral(" · "));
         const int groupIndex = m_groups.size();
         for (int row = g.first; row <= g.last; ++row) m_membership[row] = groupIndex;
-        nextExpansion.insert(g.id, m_expansion.value(g.id, defaultExpansion));
+        nextExpansion.insert(g.id, choice ? choice : m_expansion.value(g.id, defaultExpansion));
         m_groups.append(g); i = end;
     }
     m_previousIds = std::move(nextIds); m_expansion = std::move(nextExpansion);
@@ -65,6 +90,14 @@ bool ActivityGroupProjection::toggle(int row) {
     const auto v = info(row); if (v.isEmpty()) return false;
     const auto id = v.value("id").toString();
     m_expansion[id] = m_expansion.value(id, Expanded) == Expanded ? Collapsed : Expanded;
+    if (!m_session.isEmpty()) {
+        // 用实际点击的成员作锚点，向前分页后仍可恢复整组。
+        const Key key{m_session, id};
+        m_recent.removeAll(key);
+        m_recent.append(key);
+        m_choices.insert(key, m_expansion[id]);
+        if (m_recent.size() > 128) m_choices.remove(m_recent.takeFirst());
+    }
     return true;
 }
 }

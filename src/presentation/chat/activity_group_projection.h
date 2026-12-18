@@ -10,7 +10,8 @@ class ActivityGroupProjection {
 public:
     enum ActivityKind { Integration = 1, Command = 2, Image = 3, Search = 4 };
     enum Expansion { Expanded = 1, Collapsed = 2 };
-    void clear();
+    void reset(const QString &session);
+    static bool sameGroup(const ChatMessage &a, const ChatMessage &b);
     void rebuild(const QList<ChatMessage> &messages, int firstLoaded);
     QVariantMap info(int row) const;
     bool hidden(int row) const;
@@ -23,5 +24,10 @@ private:
     QVector<int> m_membership;
     QHash<QString, QString> m_previousIds;
     QHash<QString, int> m_expansion;
+    QString m_session;
+    // 只记最近手动选择的消息标识，不保留工具正文或跨会话复用状态。
+    using Key = QPair<QString, QString>;
+    QList<Key> m_recent;
+    QHash<Key, int> m_choices;
 };
 }

@@ -20,6 +20,7 @@ Item {
     property string notificationError:""
     signal revealChat()
     signal currentNoticeVisited()
+    signal employeeNoticeVisited(var entry)
     signal revealFiles()
     signal activateHost()
     signal teamTargetRequested(var row)
@@ -93,6 +94,7 @@ Item {
             }
             if (keepSession) hub.currentNoticeVisited()
             else hub.revealChat()
+            if (notification && row.employeeId && row.run) hub.employeeNoticeVisited(row)
             const request=chat.agent.approval
             // 旧通知可返回聊天；只有仍然相同的请求才展示审批面板。
             if (request.token && request.runId === row.run &&
