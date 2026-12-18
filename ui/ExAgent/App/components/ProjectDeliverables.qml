@@ -77,7 +77,7 @@ Design.ConversationReadingArea {
             const section = run.requirementId ? "req:"+run.requirementId : run.sourceIssue ? "missing" : "standalone"
             const archive = archived.get(task.id)
             next.push({id:task.id,release:archive?.release,phase:archive?.phase,title:person?.position && task.title?.endsWith("（"+person.position+"）") ? task.title.slice(0,-person.position.length-2) : task.title,
-                       canSupplement:!run.sourceIssue && !run.sourceLock && run.requirementVersion === run.latestRevision,
+                       followup:!!run.sourceTask, canSupplement:!run.sourceIssue && !run.sourceLock && run.requirementVersion === run.latestRevision,
                        returnRun:run.rootRun || run.id,
                        requirement:targets.get(run.rootRun || task.workflow) || "",updatedAt:task.updatedAt,workflow:task.workflow,graph:1,
                        member:person?.name || "", role:person?.position || "",

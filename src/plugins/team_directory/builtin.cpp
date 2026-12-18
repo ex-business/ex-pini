@@ -108,6 +108,7 @@ void install_team_directory(control::Host &host) {
                      r.remove("prompt");
                      r.remove("executionSnapshot");
                      r.remove("employeeConfiguration");
+                     r.remove("deliveryFiles");
                      r.remove("result");
                      if (r.contains("text"))
                          r["text"] = r["text"].toString().left(256);
@@ -130,8 +131,12 @@ void install_team_directory(control::Host &host) {
         }
         const auto rows = runtime->data().value(collection).toList();
         for (const auto &v : rows)
-            if (v.toMap().value("id").toString() == p["id"].toString())
-                return QJsonObject::fromVariantMap(v.toMap());
+            if (v.toMap().value("id").toString() == p["id"].toString()) {
+                auto row = QJsonObject::fromVariantMap(v.toMap());
+                // 文件指纹属于内部核对凭据，通用运行记录不提供额外路径索引。
+                row.remove("deliveryFiles");
+                return row;
+            }
         *error = QStringLiteral("团队运行记录不存在。");
         return QJsonObject{};
     });

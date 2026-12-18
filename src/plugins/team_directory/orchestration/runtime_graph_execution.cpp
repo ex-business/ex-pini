@@ -103,8 +103,22 @@ QVariantMap TeamRuntime::workflowGraphTaskDetails(const QString &runId,
   if (run.isEmpty() || task.isEmpty() || task["workflow"] != runId ||
       task["project"] != run["project"])
     return {{"error", QStringLiteral("执行不属于当前流程批次。")}};
-  return employeeTaskDetails(
+  auto details = employeeTaskDetails(
       task["executionSnapshot"].toObject()["member"].toString(), taskId, {});
+  // 仅向有原文权限的调用者返回缺项，补验证据不覆盖原始报告。
+  if (!details.value("document").toMap().value("digest").toString().isEmpty()) {
+    const auto report = delivery::receipt(task);
+    if (!report.isEmpty() && !delivery::dispatchedNode(run,task).isEmpty()) {
+      auto status = delivery::focus(m_data,run,task);
+      status.remove("report");
+      QJsonArray resolved;
+      for (auto item : report["missing"].toArray())
+        if (!status["missing"].toArray().contains(item)) resolved.append(item);
+      status["resolved"] = resolved;
+      details["verification"] = status.toVariantMap();
+    }
+  }
+  return details;
 }
 QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
   auto run = find(m_data, "graphRuns", id);
@@ -124,6 +138,10 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
   run["tokens"] = tokens;
   QHash<QString,QVariantMap> outcomes;
   delivery::origins(m_data,run["project"].toString(),&outcomes,run);
+  // 缺项原文只能通过已授权的任务详情读取，不能经 CLI 批次详情或旧目标旁路读取。
+  if (run.contains("focus")) run["goal"] = QStringLiteral("仅补验缺项");
+  run.remove("focus");
+  run.remove("deliveryVerdict");
   auto details = run.toVariantMap();
   details.insert(outcomes.value(id));
   return details;
@@ -144,6 +162,7 @@ QVariantList TeamRuntime::workflowGraphRuns(const QString &project) const {
     for (const auto &key : {"id", "project", "version", "goal", "state",
                             "detail", "createdAt", "updatedAt"})
       summary[key] = r[key].toVariant();
+    if (r.contains("focus")) summary["goal"] = QStringLiteral("仅补验缺项");
     summary.insert(lineage.value(r["id"].toString()));
     summary.insert(outcomes.value(r["id"].toString()));
     rows.prepend(summary);
@@ -184,11 +203,17 @@ QString TeamRuntime::startEvidenceGraph(const QString &project, int version,
                              {{"run",run},{"task",task}},focused);
 }
 // 需求图与补证图使用相同的可选回执。保留节点自定义格式，严禁根据输出改变审批状态。
-static QString deliveryPrompt(const QString &goal, const QJsonObject &node, bool linked) {
+static QString deliveryPrompt(const QString &goal, const QJsonObject &node, bool linked,
+                              bool focused, bool verifier) {
   auto prompt = QStringLiteral("流程目标\n%1\n\n节点任务\n%2\n%3\n\n如后续有条件分支，请在最终 JSON 对象中保留所需判定字段。")
                     .arg(goal.trimmed(), node["name"].toString(), node["prompt"].toString());
   const auto hint = QStringLiteral("\n交付或验证时，若节点格式允许，请在末行提供 PINI_EVIDENCE={\"checked\":[\"已实际验证的项目及依据\"],\"missing\":[\"未验证项\"],\"changes\":[\"文件及变更前后差异\"]}。仅填事实，空项用空数组。若要求 JSON 则仅在允许时放入 evidence 字段，不改变原判定。");
-  if (linked && prompt.size()+hint.size() <= 8192) prompt += hint;
+  // 启动预检和派发共用同一段提示。终审要求单个对象，不能再附加末行标记。
+  if (verifier)
+    prompt += QStringLiteral("\n本节点供整体验收。只读核对全部交付，回复单个 JSON 对象，decision 为整数（1 通过、2 返工、3 缺证），summary 为摘要，evidence 包含 checked、missing、changes 三个字符串数组。非独立工作树须在 evidence.files 中列出全部交付文件相对路径。");
+  else if (focused)
+    prompt += QStringLiteral("\n仅将实际通过的缺项原样逐条列入 checked。未通过的保留在 missing 中，禁止改写交付文件。") + hint;
+  else if (linked && prompt.size()+hint.size() <= 8192) prompt += hint;
   return prompt;
 }
 
@@ -210,6 +235,7 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
     return {};
   }
   if (!commit([&](QJsonObject &root, QString *error) {
+        QJsonObject pin;
         if (focused) {
           // 定向入口不能选择整套业务流程，也不能重复派发同一任务的在途补验。
           const auto nodes = graph["nodes"].toArray();
@@ -267,7 +293,9 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
           const auto n = v.toObject();
           if (n["kind"] != 1)
             continue;
-          const auto prompt = deliveryPrompt(goal, n, !key.isEmpty() || !source.isEmpty());
+          const bool verifier = delivery::verifier(graph, n["id"].toString());
+          const auto prompt = deliveryPrompt(focused ? QStringLiteral("仅补验缺项") : goal, n,
+                                             !key.isEmpty() || !source.isEmpty(), focused, verifier);
           if (prompt.size() > 8192) {
             *error = QStringLiteral(
                          "目标与节点“%"
@@ -300,13 +328,21 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
             return false;
           }
           // 未验项是员工自报的数据，禁止交给有写权限的会话。派发仍校验原绑定与设置摘要。
+          if ((focused || verifier) && !checkVerifier(chosen,error)) return false;
           if (focused) {
-            const auto settings = QJsonObject::fromVariantMap(
-                m_host.chat.agent()->teamSessionSettings(chosen["session"].toString()));
-            if (settings["write"] != 0 || settings["fullAccess"] != 0) {
-              *error = QStringLiteral("仅补验缺项需要只读员工，请选择其他流程。");
+            const auto original=find(root,"tasks",source["task"].toString());
+            const auto parent=find(root,"graphRuns",source["run"].toString());
+            if (parent["project"]!=project || original["workflow"]!=parent["id"] ||
+                original["team"]!=expectedTeam || parent.contains("focus")) {
+              *error=delivery::versionIssue;
               return false;
             }
+            pin=delivery::focus(root,parent,original);
+            if (pin["missing"].toArray().isEmpty() || pin["version"].toString().isEmpty()) {
+              *error=delivery::versionIssue;
+              return false;
+            }
+            if (!checkDeliverySource(root,original,chosen["workspace"].toString(),error)) return false;
           }
           if (!key.isEmpty()) {
             auto expected = graph["routeBindings"]
@@ -355,6 +391,12 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
                         {"history", QJsonArray{}},
                         {"createdAt", now()},
                         {"updatedAt", now()}};
+        run["deliveryPolicy"]=1;
+        if (!pin.isEmpty()) {
+          run["focus"]=pin;
+          // 以服务端原始缺项为准，不让 CLI 自填目标扩大范围。
+          run["goal"]=QStringLiteral("仅补验缺项");
+        }
         if (!source.isEmpty()) run["evidenceSource"] = source;
         auto runs = root["graphRuns"].toArray();
         runs.append(run);
@@ -410,6 +452,7 @@ bool TeamRuntime::applyWorkflowGraphAction(QJsonObject &root,const QString &id,i
         if (t["id"] != approvalToken || t["state"] != 2)
           continue;
         found = true;
+        if (!confirmDelivery(root,run,t,operation==4,error)) return false;
         if (operation == 5) {
           fail(run,
                QStringLiteral("人工审批拒绝，流程停止，既有任务及产出保留。"));
@@ -625,11 +668,13 @@ void TeamRuntime::pumpGraphRuns() {
             break;
           }
           QString error;
+          const auto instructions = deliveryPrompt(run["goal"].toString(), n,
+              graph.contains("requirementId") || run.contains("evidenceSource"),
+              run.contains("focus"), delivery::verifier(graph,n["id"].toString()));
           auto task = taskRecord(
               {{"binding", run["bindings"].toObject()[n["id"].toString()]},
                {"title", n["name"]},
-               {"prompt", deliveryPrompt(run["goal"].toString(), n,
-                                          graph.contains("requirementId") || run.contains("evidenceSource"))},
+               {"prompt", instructions},
                {"dependencies", t["context"]},
                {"run", run["id"]},
                {"kind", 1}},

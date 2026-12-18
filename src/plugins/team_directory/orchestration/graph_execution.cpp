@@ -1,4 +1,5 @@
 #include "graph_execution.h"
+#include "graph_delivery.h"
 #include <QDateTime>
 #include <QJsonDocument>
 #include <QRegularExpression>
@@ -59,6 +60,8 @@ static QStringList validateGraph(const QJsonObject &graph, bool draft) {
       errors << QStringLiteral("节点标识、名称、类型或循环上限无效。");
     if (n["kind"] == 1 && !(draft && n["employee"] == "") && !uuid(n["employee"]))
       errors << n["name"].toString() + QStringLiteral("：需要配置数字员工。");
+    if (n.contains("purpose") && (n["kind"] != int(GraphNodeKind::Approval) || !integer(n["purpose"],0,1)))
+      errors << QStringLiteral("审批用途无效。");
     if (n.contains("prompt") && !bounded(n["prompt"], 4096, true))
       errors << QStringLiteral("节点任务说明超过4096字符。");
     byId.insert(id, n);
@@ -96,6 +99,19 @@ static QStringList validateGraph(const QJsonObject &graph, bool draft) {
       errors << n["name"].toString() +
                     QStringLiteral(
                         "：需要一条输出连接，多路请使用分支或并行节点。");
+    if (delivery::finalGate(n)) {
+      // 终审是不可逆的交付边界，只能在验证之后、结束之前使用。
+      if (out.size()!=1 || byId.value(out.first().toObject()["to"].toString())["kind"]!=int(GraphNodeKind::End))
+        errors << QStringLiteral("整体验收须直接连接结束节点。");
+      if (!incoming.contains(id)) errors << QStringLiteral("整体验收需要前置验证报告。");
+      for (auto v : edges) {
+        const auto e=v.toObject();
+        if (e["to"]==id && byId.value(e["from"].toString())["kind"]!=int(GraphNodeKind::Employee))
+          errors << QStringLiteral("整体验收需要前置验证报告。");
+      }
+      for (auto v : nodes) if (v.toObject()["join"]==id)
+          errors << QStringLiteral("并行汇合后须先验证组合版本，再进行整体验收。");
+    }
     if (k == 2) {
       int fallback = 0;
       QSet<QString> rules;
@@ -343,6 +359,9 @@ bool validGraphRuns(const QJsonObject &root) {
       if (source.size() != 2 || !uuid(source["run"]) || !uuid(source["task"])) return false;
       fields.insert("evidenceSource");
     }
+    if (!delivery::validRecords(r)) return false;
+    for (auto key : {"deliveryPolicy","deliveryVerdict","focus"})
+      if (r.contains(key)) fields.insert(key);
     if (r.size() != fields.size())
       return false;
     for (auto it = r.begin(); it != r.end(); ++it)

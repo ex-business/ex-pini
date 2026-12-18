@@ -125,6 +125,14 @@ bool valid(const QJsonObject &root) {
     for (const auto &v : root["tasks"].toArray()) {
         const auto r = v.toObject();
         auto legacy=r;legacy.remove("executionSnapshot");
+        if (r.contains("deliveryFiles")) {
+            const auto files = r["deliveryFiles"].toObject();
+            if (files.isEmpty() || files.size()>12 || r.contains("parallel") ||
+                dispatchedInGraph.value(r["id"].toString()) != r["workflow"]) return false;
+            for (auto it=files.begin(); it!=files.end(); ++it)
+                if (it.key().size()>512 || !hash.match(it.value().toString()).hasMatch()) return false;
+            legacy.remove("deliveryFiles");
+        }
         if (r.contains("parallel")) {
             if (!validParallelRecord(r)) return false;
             legacy.remove("parallel");

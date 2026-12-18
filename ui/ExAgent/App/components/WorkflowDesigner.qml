@@ -651,6 +651,29 @@ Control {
                                 })
                             onEditingFinished: root.flushForm()
                         }
+                        Label {
+                            visible: root.node.kind === 5
+                            text: Design.UiText.get("审批用途")
+                            color: Design.Theme.secondary
+                        }
+                        Design.DialogSelect {
+                            visible: root.node.kind === 5
+                            Layout.fillWidth: true
+                            Accessible.name: Design.UiText.get("审批用途")
+                            model: [Design.UiText.get("普通审批"), Design.UiText.get("整体验收")]
+                            currentIndex: root.node.purpose === 1 ? 1 : 0
+                            onActivated: i => root.patch({purpose: i})
+                        }
+                        Label {
+                            visible: root.node.kind === 5
+                            Layout.fillWidth: true
+                            font.pixelSize: 12
+                            wrapMode: Text.Wrap
+                            color: Design.Theme.secondary
+                            text: Design.UiText.get(root.node.purpose === 1
+                                ? "前接只读验证，后接结束。核对固定交付版本并补齐缺项后，由你确认。"
+                                : "普通审批只放行流程，不代表已验收。")
+                        }
                         Design.DialogSelect {
                             Layout.fillWidth: true
                             model: root.employees

@@ -8,6 +8,9 @@ ColumnLayout {
     id: root
     required property var delivery
     required property var evidence
+    required property var verification
+    readonly property var remaining: verification.missing || evidence?.missing || []
+    readonly property var resolved: verification.resolved || []
     required property var task
     signal supplement()
     property bool expanded: false
@@ -21,6 +24,7 @@ ColumnLayout {
         font.pixelSize: 12; color: Design.Theme.secondary; wrapMode: Text.Wrap
         text: Design.UiText.format("需求 v%1 · 任务已完成",[root.delivery.revision]) + " · " +
             Design.UiText.get(root.historical ? "历史版本" :
+                root.batch.deliveryTask === root.task.id ? Graph.runLabel(root.batch) :
                 root.batch.deliveryOutcome === Graph.Accepted ? "已验收" :
                 root.batch.deliveryOutcome === Graph.Deferred ? "暂缓交付" : "未确认验收")
     }
@@ -29,9 +33,18 @@ ColumnLayout {
         font.pixelSize: 12; color: Design.Theme.secondary; wrapMode: Text.Wrap
         textFormat: Text.PlainText
         text: !root.evidence ? Design.UiText.get("验证范围未记录，请打开报告核对") :
-            Design.UiText.format("员工回报    已验 %1    ·    未验 %2",[
+            Design.UiText.format(root.resolved.length ? "原报告    已验 %1    ·    未验 %2" : "员工回报    已验 %1    ·    未验 %2",[
                 root.evidence.checked.join("、") || Design.UiText.get("未列出"),
                 root.evidence.missing.join("、") || Design.UiText.get("未列出")])
+    }
+    Design.InterfaceLabel {
+        Layout.fillWidth: true
+        visible: !!text
+        font.pixelSize: 12; color: Design.Theme.secondary
+        wrapMode: Text.Wrap; textFormat: Text.PlainText
+        text: [root.verification.version ? Design.UiText.get("原交付") + " " + root.verification.version.slice(0,8) : "",
+               root.resolved.length ? Design.UiText.format("已补验 %1 项", [root.resolved.length]) + " · " + root.resolved.join("、") : "",
+               root.remaining.length ? Design.UiText.get("待补验") + " " + root.remaining.join("、") : ""].filter(Boolean).join(" · ")
     }
     Flow {
         Layout.fillWidth: true
@@ -44,7 +57,7 @@ ColumnLayout {
             onClicked: root.expanded = !root.expanded
         }
         Design.DialogAction {
-            visible: !!root.evidence?.missing.length && !root.historical && !root.batch.sourceLock &&
+            visible: !!root.remaining.length && !root.historical && !root.batch.sourceLock &&
                 root.batch.latestRevision === root.delivery.revision
             enabled: !root.pending && root.delivery.runtime.writable
             quiet: true; palette.windowText: Design.Theme.accent; leftPadding: 0

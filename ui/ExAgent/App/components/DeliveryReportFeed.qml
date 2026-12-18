@@ -106,6 +106,10 @@ ColumnLayout {
             readonly property string role: feed.delivery.role(modelData)
             readonly property string employee: feed.delivery.name(modelData)
             property var receipt: null
+            property var verification: ({})
+            // 子批次结束后原任务本身不变，单独刷新原卡片的缺项，不重建消息流。
+            readonly property string followups: JSON.stringify(feed.delivery.batch.supplements || [])
+            onFollowupsChanged: Qt.callLater(reload)
             property string quote: ""
             property int files: 0
             property bool allowed: false
@@ -119,6 +123,7 @@ ColumnLayout {
                 allowed = !!doc?.digest && doc.id === modelData.id &&
                     source.task?.memberId === modelData.member && source.task?.project === d.projectId
                 receipt = allowed ? Evidence.read(doc.source) : null
+                verification = allowed ? (source.verification || {}) : ({})
                 quote = allowed ? feed.excerpt(receipt ? receipt.summary : (doc.source || "")) : ""
                 files = allowed ? (doc.outputs?.items?.length || 0) : 0
             }
@@ -203,10 +208,11 @@ ColumnLayout {
                 delivery: feed.delivery
                 task: row.modelData
                 evidence: row.receipt
+                verification: row.verification
                 onSupplement: {
                     const d = feed.delivery
                     supplementDialog.show({workflow:d.batch.id,id:row.modelData.id,title:d.taskLabel(row.modelData),
-                        sourceLabel:d.sourceLabel, missing:row.receipt.missing})
+                        sourceLabel:d.sourceLabel, missing:row.verification.missing || row.receipt.missing, pin:row.verification.version || ""})
                 }
             }
         }

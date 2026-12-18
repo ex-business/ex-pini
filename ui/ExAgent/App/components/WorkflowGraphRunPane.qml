@@ -205,10 +205,10 @@ ColumnLayout {
         }
     }
     Design.InterfaceLabel {
-        visible: !!root.failure || !!root.record.detail
+        visible: !!root.failure || !!root.record.detail || !!root.record.deliveryGate
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        text: root.failure || (root.record.state === 4 ?
+        text: root.failure || (root.record.deliveryGate || root.record.state === 4 ?
             [Graph.runDetail(root.record,Design.UiText.get),Design.UiText.get(Graph.runLabel(root.record))].filter(Boolean).join(" · ") :
             root.record.detail || "")
         color: root.failure || root.record.state === 5 ? Design.Theme.danger : Design.Theme.secondary
@@ -250,9 +250,10 @@ ColumnLayout {
                     onClicked: root.operate(5, gate.modelData.id)
                 }
                 Design.DialogAction {
-                    text: Design.UiText.get("批准")
+                    readonly property bool finalReview: root.record.deliveryGate === gate.modelData.node
+                    text: Design.UiText.get(finalReview ? "确认验收" : "批准")
                     primary: true
-                    enabled: root.record.state === 1
+                    enabled: root.record.state === 1 && (!finalReview || root.record.deliveryDecision === 1)
                     visible: !root.fixedRun
                     onClicked: root.operate(4, gate.modelData.id)
                 }

@@ -152,6 +152,18 @@ bool matches(const QString &dir, const QString &path, QString &hash, qint64 &rem
     return digest == hash;
 }
 }
+QJsonObject fileManifest(const QString &directory, const QStringList &paths) {
+    if (directory.isEmpty() || paths.isEmpty() || paths.size() > maxFiles) return {};
+    QJsonObject captured;
+    qint64 remaining = 8 * 1024 * 1024;
+    for (const auto &path : paths) {
+        QString hash = QStringLiteral("host");
+        if (!validPath(path) || !matches(directory, path, hash, remaining)) return {};
+        captured[path] = hash;
+    }
+    return captured;
+}
+
 QString verifyDelivery(const QJsonObject &root, QJsonObject &task, const QString &directory, bool capture) {
     const auto missing = QStringLiteral("缺少有效交付证据或返工方案，请按回执格式补齐。");
     const auto &changed = fileEvidenceIssue;

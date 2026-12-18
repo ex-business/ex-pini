@@ -1,5 +1,6 @@
 #pragma once
 #include "delivery_outcome.h"
+#include "graph_delivery.h"
 #include "../runtime_helpers.h"
 #include "../project_routes.h"
 #include "project_requirement.h"
@@ -98,9 +99,11 @@ inline QHash<QString, QVariantMap> origins(const QJsonObject &root, const QStrin
                 }
             } else info = missing;
         }
+        if (run["deliveryVerdict"].toObject()["outcome"]==int(Outcome::Accepted))
+            info["sourceLock"]=QStringLiteral("此需求版本已完成验收。");
         info["dispatchedTasks"] = dispatched;
         if (outcomes && (target.isEmpty() || target["id"] == id))
-            outcomes->insert(id,outcome(run,tasks,info));
+            outcomes->insert(id,run["deliveryPolicy"]==1 ? verdict(root,run,info) : outcome(run,tasks,info));
         runs.insert(id,run);
         result.insert(id,info);
     }

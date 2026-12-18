@@ -24,9 +24,9 @@ ColumnLayout {
     signal goalRequested()
     readonly property int reportCount: rows.filter(t => t.report === 1).length
     readonly property bool unresolved: batch.state === 7
-    readonly property string phase: Design.UiText.get(!unresolved && gates.length ? "待审批" :
+    readonly property string phase: Design.UiText.get(!unresolved && gates.length && !batch.deliveryGate ? "待审批" :
         Graph.runLabel(batch))
-    readonly property string summary: unresolved ? Design.UiText.get("请核对原执行后继续。") : gates.length ? gates[0].name :
+    readonly property string summary: unresolved ? Design.UiText.get("请核对原执行后继续。") : gates.length ? Graph.runDetail(batch,Design.UiText.get) || gates[0].name :
         batch.state === 4 ? Design.UiText.format("团队已完成 %1 项任务，整理了 %2 份成果。",[rows.length,reportCount]) :
         focusTask ? [name(focusTask),focusTask.title,status(focusTask)].filter(Boolean).join(" · ") :
         batch.detail || Design.UiText.format("%1 份成果 · %2 项任务",[reportCount,rows.length])
@@ -110,8 +110,8 @@ ColumnLayout {
         Layout.fillWidth: true
         expanded: root.expanded
         attention: root.unresolved || root.gates.length > 0 || !!root.attention || root.batch.deliveryOutcome === Graph.Deferred
-        summary: [root.phase, root.gates.length || root.focusTask || root.batch.state !== 4
-                  ? root.summary : ""].filter(Boolean).join(" · ")
+        summary: [root.phase, root.batch.deliveryVersion ? Graph.runDetail(root.batch,Design.UiText.get) :
+            root.gates.length || root.focusTask || root.batch.state !== 4 ? root.summary : ""].filter(Boolean).join(" · ")
         // 图中只统计实际派发，未走到的分支不能算作未完成任务。
         count: root.rows.length ? Design.UiText.format("已完成 %1 项",[root.rows.filter(t => t.state === 4).length]) : ""
         action: root.unresolved ? Design.UiText.get("核对执行") : root.gates.length ? Design.UiText.get("在会话中处理") : root.attention ? Design.UiText.get("查看任务") : ""

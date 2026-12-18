@@ -1,4 +1,6 @@
 #include "parallel_record.h"
+#include "orchestration/graph_delivery.h"
+#include "orchestration/delivery_lineage.h"
 #include "team_runtime.h"
 #include "runtime_helpers.h"
 #include "plugins/git_worktree/parallel_command.h"
@@ -14,6 +16,49 @@ bool TeamRuntime::parallelStep(QJsonObject &task, const QVariantMap &settings, b
     const auto id = task["id"].toString();
     const auto root = settings.value("executionCwd").toString();
     const auto prior = task.value("parallel").toObject();
+    const auto run = find(m_data,"graphRuns",batch);
+    const auto node = delivery::dispatchedNode(run,task);
+    // 普通依赖继续使用原有工作树隔离。固定补验批次只接受本图登记的验证节点。
+    if (run.contains("focus") && node.isEmpty()) {
+        error = delivery::versionIssue;
+        return true;
+    }
+    const auto pin = run["focus"].toObject();
+    if (!pin.isEmpty() || delivery::verifier(run["graph"].toObject(),node)) {
+        const auto receiver = find(m_data,"bindings",task["binding"].toString());
+        if (receiver["workspace"]!=task["workspace"] || !checkVerifier(receiver,&error)) {
+            if (error.isEmpty()) error=delivery::versionIssue;
+            return true;
+        }
+    }
+    const auto pinned = pin["version"].toString();
+    if (!pin.isEmpty()) {
+        // 首次准备、异步检出返回及回执入账均按相同来源与授权校验，不允许退回当前 HEAD。
+        const auto ref = run["evidenceSource"].toObject();
+        const auto original = find(m_data,"tasks",ref["task"].toString());
+        const auto binding = find(m_data,"bindings",original["binding"].toString());
+        const auto origin = delivery::origins(m_data,run["project"].toString(),nullptr,run).value(batch);
+        LocalAssignmentContext ctx;
+        if (!origin.contains("sourceTask") || origin.contains("sourceLock") ||
+            !delivery::sameSource(pin,original) || task["workspace"]!=original["workspace"] ||
+            !validateBinding(binding,&ctx,&error) || original["executionSnapshot"]!=freezeExecution(ctx.execution) ||
+            !context(binding["assignment"].toString(),binding["grant"].toString(),
+                     task["workspace"].toString(),"artifact.read",&ctx,&error)) {
+            if (error.isEmpty()) error=delivery::versionIssue;
+            return true;
+        }
+        if (!original.contains("parallel")) {
+            if (!prior.isEmpty() || !delivery::filesMatch(original,root)) error=delivery::versionIssue;
+            else if (collect) task["deliveryFiles"]=original["deliveryFiles"];
+            return true;
+        }
+        if (original["parallel"].toObject()["source"]!=root ||
+            !QFileInfo::exists(root + "/.git/pini-parallel-v1") ||
+            (!prior.isEmpty() && prior["base"]!=pinned)) {
+            error=delivery::versionIssue;
+            return true;
+        }
+    }
     if (prior.isEmpty()) {
         if (collect || !QFileInfo::exists(root + "/.git/pini-parallel-v1") ||
             find(m_data,"graphRuns",batch).isEmpty()) return true;
@@ -49,7 +94,10 @@ bool TeamRuntime::parallelStep(QJsonObject &task, const QVariantMap &settings, b
     if (!m_treeResults.contains(key)) {
         if (m_treeJobs.size() >= 4) return false;
         QStringList args{collect ? "collect" : "prepare", root, batch, id};
-        if (!collect) {
+        if (!collect && !pin.isEmpty()) {
+            args[0]="prepare-pinned";
+            args << pinned;
+        } else if (!collect) {
             args << (settings.value("write").toInt() ? "write" : "read");
             for (auto p : task["dependencies"].toArray()) {
                 const auto upstream = find(m_data,"tasks",p.toString());
@@ -82,7 +130,8 @@ bool TeamRuntime::parallelStep(QJsonObject &task, const QVariantMap &settings, b
     if (!error.isEmpty()) return true;
     const auto path = row["path"].toString();
     const auto state = row["state"].toInt();
-    if (path.isEmpty() || QFileInfo(path).canonicalFilePath()!=path ||
+    if ((!pin.isEmpty() && (row["base"]!=pinned || (collect && row["commit"]!=pinned))) ||
+        path.isEmpty() || QFileInfo(path).canonicalFilePath()!=path ||
         (!collect && state!=Prepared) || (collect && state!=Collected && state!=Conflict) ||
         (collect && prior["path"]!=path) || row["mode"]!=(settings.value("write").toInt() ? "write":"read")) {
         error=QStringLiteral("工作树状态或权限已变化，未继续派发。");

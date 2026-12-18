@@ -184,6 +184,9 @@ class TeamRuntime final : public QObject {
     QVariantMap participationDetails(const QJsonObject &request);
     bool participationReadable(const QJsonObject &request,QString *error);
     QVariantMap recoveryPreview(const QJsonObject &root, const QString &id, const QString &target);
+    bool checkVerifier(const QJsonObject &binding, QString *error);
+    bool checkDeliverySource(const QJsonObject &root, const QJsonObject &task, const QString &workspace, QString *error);
+    bool confirmDelivery(const QJsonObject &root, QJsonObject &run, const QJsonObject &token, bool approved, QString *error);
     bool applyWorkflowGraphAction(QJsonObject &root,const QString &id,int operation,const QString &token,QString *error);
     bool applyRequirementFlowAction(QJsonObject &root,const QString &id,int operation,QString *error);
     bool participationInput(const ChatSession &session,int channel,QString &prompt,QString *error);

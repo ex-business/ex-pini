@@ -53,11 +53,32 @@ class ParallelTrees
     path
   end
 
+  # 终审核对原登记的版本、来源和实际检出目录，避免把后来切换的 HEAD 当作交付。
+  def verify(id,oid)
+    row = @data['tasks'].fetch(id)
+    raise '原交付版本不可核对' unless row['state']==2 && row['commit']==oid
+    name = row['mode']=='read' ? id : "version-#{oid}"
+    path = directory(name,oid,true)
+    clean(path)
+    raise '原交付版本不可核对' unless git(path,'rev-parse','HEAD')==oid
+    # 验证员工读的是独立副本，交给用户的组合目录也必须仍然是同一干净版本。
+    if row['mode']=='read' && @data['tasks'].values.any? { |t| t['mode']=='write' && t['commit']==oid }
+      candidate = directory("version-#{oid}",oid,true)
+      clean(candidate)
+      raise '原交付版本不可核对' unless git(candidate,'rev-parse','HEAD')==oid
+    end
+    {'commit'=>oid}
+  end
+
   def prepare(id,mode,parents)
     row = @data['tasks'][id]
     if row
       raise '任务上下文变化' unless row['mode']==mode && row['parents']==parents
       raise '任务路径变化' unless directory(id,row['base'],true)==row['path']
+      if @data['pin']
+        clean(row['path'])
+        raise '原交付版本不可核对' unless git(row['path'],'rev-parse','HEAD')==@data['pin']
+      end
       return row
     end
     # 同一层从相同提交派生，下游任务只能看到已成功汇总的版本。
@@ -135,19 +156,28 @@ class ParallelTrees
   end
 
   def run(action,id,mode,parents)
+    pin = mode if action=='prepare-pinned'
+    action,mode = 'prepare','read' if pin
     File.open("#{@store}/lock",'a') do |lock|
       lock.flock(File::LOCK_EX)
       if File.file?(@index)
         @data=JSON.parse(File.read(@index))
       else
         raise '批次不存在' unless action=='prepare'
-        clean(@source)
-        head=git(@source,'rev-parse','--verify','HEAD^{commit}')
+        # 只读补验从不可变对象直接检出，用户分支即使已有新提交也不会被读作基线。
+        clean(@source) unless pin
+        head=git(@source,'rev-parse','--verify',"#{pin || 'HEAD'}^{commit}")
+        raise '原交付版本不可核对' if pin && pin!=head
         @data={'source'=>@source,'batch'=>@batch,'head'=>head,'base'=>head,'tasks'=>{}}
+        @data['pin']=pin if pin
         save
       end
       raise '批次身份不符' unless @data['source']==@source && @data['batch']==@batch
       return @data if action=='status'
+      return verify(id,mode) if action=='verify'
+      if action=='prepare' && (@data['pin']!=pin || (pin && (@data['base']!=pin || !parents.empty?)))
+        raise '原交付版本不可核对'
+      end
       before = JSON.generate(@data)
       result = action=='prepare' ? prepare(id,mode,parents) : collect(id,action=='resolve')
       save unless before==JSON.generate(@data)
@@ -169,7 +199,8 @@ begin
     exit
   end
   raise '用法：parallel prepare|collect|status|resolve 仓库 批次 [任务] [write|read] [上游任务...]' unless
-    %w[prepare collect status resolve].include?(action) && (action=='status' || id) &&
+    %w[prepare prepare-pinned verify collect status resolve].include?(action) &&
+    (!%w[prepare-pinned verify].include?(action) || (parents.empty? && mode && mode.match?(/\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/))) && (action=='status' || id) &&
     (action!='prepare' || %w[write read].include?(mode)) &&
     [batch,id,*parents].compact.all? { |v| v.match?(/\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z/) }
   puts JSON.generate(ParallelTrees.new(source,batch).run(action,id,mode,parents))
