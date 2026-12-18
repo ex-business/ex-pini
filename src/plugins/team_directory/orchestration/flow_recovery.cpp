@@ -57,7 +57,7 @@ bool retryable(FlowFault f) {
          f == FlowFault::Precondition || f == FlowFault::Protocol;
 }
 } // namespace
-bool validCheckpoints(const QJsonObject &task, QSet<QString> &dispatches) {
+bool validCheckpoints(const QJsonObject &task, QSet<QString> &dispatches, bool graphTask) {
   const auto history = task["checkpoints"];
   const auto a = history.toArray();
   if (a.isEmpty() || a.size() > maxRecoveries)
@@ -73,14 +73,16 @@ bool validCheckpoints(const QJsonObject &task, QSet<QString> &dispatches) {
       return false;
     const bool obsoleteReview =
         task["plan"].toObject()["key"] == "review" && row["state"] == 4;
+    // 仅图任务经人工确认重试后可保留未知派发原貌，不能把它伪装成确定失败。
+    const bool reviewedUnknown = graphTask && row["state"] == int(TeamTaskState::Uncertain);
     row["plan"] = task["plan"];
     if ((row["state"] != 5 && row["state"] != 6 && row["state"] != 8 &&
-         row["state"] != 4) ||
+         row["state"] != 4 && !reviewedUnknown) ||
         (row["state"] == 4 && !validId(row["run"])) ||
         !validId(row["dispatch"]) ||
         dispatches.contains(row["dispatch"].toString()) ||
         !(row["run"] == "" || validId(row["run"])) ||
-        (!obsoleteReview && !retryable(classifyStep(row))) ||
+        (!obsoleteReview && !reviewedUnknown && !retryable(classifyStep(row))) ||
         !row["result"].isString() || row["result"].toString().size() > 65536 ||
         !QDateTime::fromString(row["updatedAt"].toString(), Qt::ISODateWithMs)
              .isValid())
@@ -130,7 +132,7 @@ QJsonObject recoveryStatus(const QJsonObject &root, const QJsonObject &flow) {
   return {{"mode", int(mode)}, {"steps", retry}, {"dispatches", dispatches}};
 }
 // 补证与手工恢复共用断点格式，保留原会话、派发回执和业务轮次。
-static void requeue(QJsonObject &t) {
+void requeue(QJsonObject &t) {
     QJsonObject checkpoint;
     for (auto key : {"dispatch", "run", "state", "result", "updatedAt"})
       checkpoint[key] = t[key];

@@ -194,7 +194,12 @@ ColumnLayout {
             onClicked: root.operate(2)
         }
         Design.DialogAction {
-            visible: [1, 2, 7].includes(root.record.state)
+            visible: root.record.state === 7
+            text: Design.UiText.get("核对执行")
+            onClicked: recovery.begin(root.selectedRun)
+        }
+        Design.DialogAction {
+            visible: [1, 2].includes(root.record.state)
             text: Design.UiText.get("取消运行")
             onClicked: cancelReview.open()
         }
@@ -435,6 +440,11 @@ ColumnLayout {
                 Layout.fillHeight: true
             }
         }
+    }
+    Design.GraphRecoveryDialog {
+        id: recovery
+        runtime: root.runtime
+        onInspectRequested: (task, binding) => root.inspectTask(task)
     }
     Design.GraphParticipationDialog {
         id:participationDialog

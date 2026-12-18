@@ -9,6 +9,7 @@ ColumnLayout {
     id: card
     required property var record
     required property var runtime
+    signal recoveryRequested(string workflow)
     signal inspectRequested(string workflow)
     signal cancelRequested(string workflow)
     signal actionFailed(string reason)
@@ -52,7 +53,13 @@ ColumnLayout {
                 card.actionFailed(card.runtime.error)
         }
         Design.DialogAction {
-            visible: card.record.control === 1
+            visible: card.record.graphRecovery === 1
+            text: Design.UiText.get("核对执行")
+            Accessible.name: text + " · " + card.record.id.slice(0, 8)
+            onClicked: card.recoveryRequested(card.record.id)
+        }
+        Design.DialogAction {
+            visible: card.record.control === 1 && card.record.graphRecovery !== 1
             text: Design.UiText.get("恢复批次")
             Accessible.name: text + " · " + card.record.id.slice(0, 8)
             enabled: card.runtime && card.runtime.writable
@@ -60,7 +67,7 @@ ColumnLayout {
                 card.actionFailed(card.runtime.error)
         }
         Design.DialogAction {
-            visible: card.record.control !== 2 && card.record.manageable === 1
+            visible: card.record.graphRecovery !== 1 && card.record.control !== 2 && card.record.manageable === 1
             text: Design.UiText.get("取消批次")
             Accessible.name: text + " · " + card.record.id.slice(0, 8)
             enabled: card.runtime && card.runtime.writable

@@ -1,5 +1,6 @@
 #include "../runtime_helpers.h"
 #include "../team_runtime.h"
+#include "graph_execution.h"
 #include "plan_contract.h"
 #include "workflow_control.h"
 #include "requirement_flow.h"
@@ -16,6 +17,9 @@ bool TeamRuntime::workflowAction(const QString &workflow, int operation) {
         return false;
     }
     const bool ok = commit([&](QJsonObject &root, QString *error) {
+        // 图流程的暂停、恢复与取消必须同步令牌和批次控制，旧入口不能单独解除待核对状态。
+        if (!find(root, "graphRuns", workflow).isEmpty())
+            return applyWorkflowGraphAction(root, workflow, operation, {}, error);
         bool exists = false, unfinished = false;
         for (const auto &v : root["tasks"].toArray()) {
             const auto task = v.toObject();
@@ -235,6 +239,10 @@ QVariantList TeamRuntime::workflows() const {
             ++g.rework;
     }
     const orchestration::WorkflowControlIndex controls(m_data);
+    QSet<QString> unresolved;
+    for (const auto &v : m_data["graphRuns"].toArray())
+        if (v.toObject()["state"] == int(orchestration::GraphRunState::Uncertain))
+            unresolved.insert(v.toObject()["id"].toString());
     QVariantList out;
     for (auto it = groups.cbegin(); it != groups.cend(); ++it) {
         const auto &g = it.value();
@@ -253,7 +261,9 @@ QVariantList TeamRuntime::workflows() const {
             state = g.uncertain ? orchestration::PlanState::Uncertain
                     : g.active  ? orchestration::PlanState::Cancelling
                                 : orchestration::PlanState::Cancelled;
+        if (unresolved.contains(it.key())) state = orchestration::PlanState::Uncertain;
         out.append(QVariantMap{{"id", it.key()},
+                               {"graphRecovery", unresolved.contains(it.key()) ? 1 : 0},
                                {"planned", g.planned},
                                {"title", g.title},
                                {"total", g.total},

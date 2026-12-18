@@ -20,6 +20,7 @@ list(APPEND EX_BUILTIN_PLUGIN_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/graph_execution.h"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/graph_execution.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/runtime_graph_execution.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/orchestration/runtime_graph_recovery.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/node_outputs.h"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/node_outputs.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/project_version.h"

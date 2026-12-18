@@ -437,12 +437,23 @@ bool TeamRuntime::applyWorkflowGraphAction(QJsonObject &root,const QString &id,i
         *error = QStringLiteral("只有执行中的流程可以暂停。");
         return false;
       }
-      if (operation == 2 && before != 2) {
+      // 旧版工作台只改控制记录，无就绪节点时图状态仍为运行中。仅兼容这种人工暂停。
+      const auto control = find(root, "workflowControls", id);
+      const bool legacyPause = before == int(orchestration::GraphRunState::Running) &&
+          control["state"] == int(orchestration::WorkflowControl::Paused);
+      if (operation != 3 && orchestration::workflowControl(root, id) == int(orchestration::WorkflowControl::Cancelled)) {
+        *error = QStringLiteral("已取消批次不能恢复或重新派发，请创建新计划。");
+        return false;
+      }
+      if (operation == 2 && before != 2 && !legacyPause) {
         *error = QStringLiteral(
             "只有已暂停流程可以恢复；未知派发必须先在任务中核对。");
         return false;
       }
       run["state"] = operation == 1 ? 2 : operation == 2 ? 1 : 6;
+      // 核对后终止整批，清除批次和控制记录的待办提示，保留原任务的中断原因与回执。
+      if (operation == 3 && before == int(orchestration::GraphRunState::Uncertain))
+        run["detail"] = "";
       if (!setGraphControl(root, run,
                            operation == 1   ? 1
                            : operation == 2 ? 0

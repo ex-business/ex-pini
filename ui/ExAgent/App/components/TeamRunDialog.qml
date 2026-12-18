@@ -17,6 +17,11 @@ Design.WorkbenchDialog {
     property var dependencies: []
     property string selectedTask: ""
     property string closingTask: ""
+    Design.GraphRecoveryDialog {
+        id: recovery
+        runtime: panel.runtime
+        onInspectRequested: (task, binding) => panel.openSession(binding)
+    }
     title: Design.UiText.get("团队执行工作台")
     sizeClass: WorkbenchDialog.Wide
     modal: true
@@ -100,7 +105,16 @@ Design.WorkbenchDialog {
                             Design.DialogAction { visible:[0,1,2,3,8].includes(trow.modelData.state);text:Design.UiText.get("停止或取消");onClicked:panel.act(trow.modelData.id,2) }
                             Design.DialogAction { visible:trow.modelData.state===3;text:Design.UiText.get("允许当前审批");onClicked:panel.act(trow.modelData.id,4) }
                             Design.DialogAction { visible:trow.modelData.state===3;text:Design.UiText.get("拒绝当前审批");onClicked:panel.act(trow.modelData.id,5) }
-                            Design.DialogAction { visible:trow.modelData.state===7;text:Design.UiText.get("核对后关闭");onClicked:{panel.closingTask=trow.modelData.id;uncertain.open()} }
+                            Design.DialogAction {
+                                visible: trow.modelData.state === 7
+                                readonly property bool graphPending: visible && (panel.state.graphRuns || []).some(
+                                    r => r.id === trow.modelData.workflow && r.state === 7)
+                                text: Design.UiText.get(graphPending ? "核对执行" : "核对后关闭")
+                                onClicked: {
+                                    if (graphPending) recovery.begin(trow.modelData.workflow, trow.modelData.id, trow.modelData.dispatch)
+                                    else { panel.closingTask = trow.modelData.id; uncertain.open() }
+                                }
+                            }
                             Design.DialogAction { visible:trow.modelData.kind===2 && trow.modelData.state===4 && trow.modelData.reviewDecision===0;text:Design.UiText.get("审查通过");onClicked:panel.act(trow.modelData.id,6) }
                             Design.DialogAction { visible:trow.modelData.kind===2 && trow.modelData.state===4 && trow.modelData.reviewDecision===0;text:Design.UiText.get("要求返工");onClicked:reviewFeedback.review(trow.modelData.id) }
                             Design.DialogAction { text:Design.UiText.get("查看执行会话");onClicked:panel.openSession(trow.modelData.binding) }
@@ -128,7 +142,7 @@ Design.WorkbenchDialog {
                     }
                 }
             }
-            Design.TeamPlanPane { visible:panel.section===3;Layout.fillWidth:true;runtime:panel.runtime;bindings:panel.bindings;choices:panel.bindingChoices }
+            Design.TeamPlanPane { onRecoveryRequested: workflow => recovery.begin(workflow); visible:panel.section===3;Layout.fillWidth:true;runtime:panel.runtime;bindings:panel.bindings;choices:panel.bindingChoices }
             Label { visible:panel.section!==3 && !!panel.runtime && !!panel.runtime.error;Layout.fillWidth:true;wrapMode:Text.Wrap;text:panel.runtime?Design.UiText.get(panel.runtime.error):"";color:panel.warningBorder }
         }
     }

@@ -1,4 +1,5 @@
 #include "workflow_control.h"
+#include "graph_execution.h"
 #include "requirement_flow.h"
 #include "domain/ipc/protocol.h"
 #include <QDateTime>
@@ -32,6 +33,14 @@ WorkflowControlIndex::WorkflowControlIndex(const QJsonObject &root) {
     for (const auto &v : root["workflowControls"].toArray()) {
         const auto c = v.toObject();
         m_states.insert(c["id"].toString(), c["state"].toInt());
+    }
+    // 兼容旧版仅从批次入口解除暂停的记录，未知状态仍然阻止新派发。
+    for (const auto &v : root["graphRuns"].toArray()) {
+        const auto graph = v.toObject();
+        if (graph["state"] == int(GraphRunState::Uncertain)) {
+            const auto id = graph["id"].toString();
+            m_states[id] = qMax(m_states.value(id), int(WorkflowControl::Paused));
+        }
     }
     const auto requirementStates=requirementWorkflowStates(root);
     for(auto it=requirementStates.begin();it!=requirementStates.end();++it)

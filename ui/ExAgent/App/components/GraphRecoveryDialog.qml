@@ -1,0 +1,134 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import ExAgent.App as Design
+
+// 主会话、流程和团队执行页共用同一份核对快照。弹窗期间不跟随选中批次切换。
+Design.WorkbenchDialog {
+    id: panel
+    required property var runtime
+    signal inspectRequested(string task, string binding)
+    enum Decision { Unavailable = 0, RetryTask = 1, ContinueResult = 2, StopBatch = 3 }
+    property var preview: ({})
+    property int confirming: GraphRecoveryDialog.Unavailable
+    property string failure: ""
+    readonly property bool stopping: confirming === GraphRecoveryDialog.StopBatch
+    readonly property bool retrying: confirming === GraphRecoveryDialog.RetryTask
+    readonly property bool continuing: preview.mode === GraphRecoveryDialog.ContinueResult
+    readonly property string issue: failure || preview.error || preview.reason || ""
+
+    function begin(id, task, dispatch) {
+        failure = ""
+        confirming = GraphRecoveryDialog.Unavailable
+        preview = runtime.graphRecovery(id, task || "")
+        if (dispatch && preview.dispatch !== dispatch)
+            preview = {error: "执行状态已变化，请重新核对。"}
+        open()
+    }
+    function apply(decision) {
+        if (runtime.resolveGraphRecovery(preview.id, decision, preview.stamp, preview.task || "")) {
+            close()
+            return
+        }
+        confirming = GraphRecoveryDialog.Unavailable
+        failure = runtime.error || "执行状态已变化，请重新核对。"
+    }
+
+    parent: Overlay.overlay
+    centered: true
+    modal: true
+    preferredHeight: 276
+    width: Math.min(500, parent ? parent.width - 32 : 500)
+    title: stopping ? "确认终止" : retrying ? "确认重试" : "核对执行"
+    contentItem: ScrollView {
+        id: body
+        contentWidth: availableWidth
+        ColumnLayout {
+            width: body.availableWidth
+            spacing: 8
+            Label {
+                visible: !!panel.preview.title
+                Layout.fillWidth: true
+                text: panel.preview.title || ""
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                font.weight: Font.Medium
+                font.pixelSize: 14
+            }
+            Label {
+                visible: !!panel.preview.dispatch
+                Layout.fillWidth: true
+                text: Design.UiText.format("批次 #%1 · 派发 #%2",
+                    [(panel.preview.id || "").slice(0,8), (panel.preview.dispatch || "").slice(0,8)])
+                color: Design.Theme.secondary
+                font.pixelSize: 12
+                wrapMode: Text.Wrap
+            }
+            Label {
+                Layout.fillWidth: true
+                Layout.topMargin: 6
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                text: panel.stopping ? Design.UiText.get("终止后不再派发后续任务，已完成的成果将保留。") :
+                      panel.retrying ? Design.UiText.get("请确认原执行已结束，重试不会重复外部操作。") :
+                      panel.issue ? Design.UiText.error(panel.issue) :
+                      Design.UiText.get(panel.continuing ? "已收到成功回执，继续时将沿用原结果。" :
+                                            "回执不确定，请先核对原执行。已完成的任务不会重跑。")
+            }
+            Label {
+                visible: !!panel.confirming
+                Layout.fillWidth: true
+                text: Design.UiText.get(panel.stopping ? "已经发生的外部操作无法撤回。" :
+                      panel.preview.remaining > 1 ? "仅重排当前任务，其他待核对项处理后才继续执行。" :
+                                                   "确认后仅重试当前任务，保留原执行记录。")
+                color: Design.Theme.secondary
+                wrapMode: Text.Wrap
+            }
+            Design.DialogAction {
+                visible: !panel.confirming && !!panel.preview.task
+                text: Design.UiText.get("查看原执行")
+                quiet: true
+                leftPadding: 0
+                palette.windowText: Design.Theme.accent
+                onClicked: {
+                    panel.close()
+                    panel.inspectRequested(panel.preview.task,panel.preview.binding)
+                }
+            }
+        }
+    }
+    footer: RowLayout {
+        spacing: Design.Theme.dialogButtonGap
+        Item { implicitWidth: Design.Theme.dialogPadding - parent.spacing }
+        Design.DialogAction {
+            visible: !panel.confirming && !panel.failure && !!panel.preview.stamp && panel.runtime.writable
+            quiet: true
+            destructive: true
+            text: Design.UiText.get("终止本批")
+            onClicked: panel.confirming = GraphRecoveryDialog.StopBatch
+        }
+        Item { Layout.fillWidth: true }
+        Design.DialogAction {
+            Layout.topMargin: Design.Theme.dialogFooterPadding
+            Layout.bottomMargin: Design.Theme.dialogFooterPadding
+            text: Design.UiText.get(panel.confirming ? "取消" : "返回")
+            quiet: true
+            onClicked: panel.confirming ? panel.confirming = GraphRecoveryDialog.Unavailable : panel.close()
+        }
+        Design.DialogAction {
+            visible: panel.stopping || (!panel.issue && !!panel.preview.mode)
+            text: Design.UiText.get(panel.stopping ? "确认终止" : panel.retrying ? "确认重试" :
+                                     panel.continuing ? "沿用结果继续" : "重试此任务")
+            primary: true
+            destructive: panel.stopping
+            onClicked: {
+                if (!panel.confirming && !panel.continuing)
+                    panel.confirming = GraphRecoveryDialog.RetryTask
+                else
+                    panel.apply(panel.confirming || panel.preview.mode)
+            }
+        }
+        Item { implicitWidth: Design.Theme.dialogPadding - parent.spacing }
+    }
+}

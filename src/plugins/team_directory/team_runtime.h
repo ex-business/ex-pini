@@ -109,6 +109,8 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE QString runRequirementRoute(const QString &project,const QString &requirement,int intent,const QString &stamp);
     Q_INVOKABLE QString startEvidenceGraph(const QString &project, int version, const QString &goal, const QString &run, const QString &task, bool focused = false);
     Q_INVOKABLE QString startWorkflowGraph(const QString &project, int version, const QString &goal);
+    Q_INVOKABLE QVariantMap graphRecovery(const QString &id, const QString &task = {});
+    Q_INVOKABLE bool resolveGraphRecovery(const QString &id, int decision, const QString &stamp, const QString &task = {});
     Q_INVOKABLE bool workflowGraphAction(const QString &run, int operation, const QString &approvalToken = {});
     Q_INVOKABLE QVariantMap workflowGraph(const QString &project) const;
     Q_INVOKABLE bool saveWorkflowGraph(const QString &project, const QVariantMap &record, int expectedRevision);
@@ -181,6 +183,7 @@ class TeamRuntime final : public QObject {
     QVariantMap openParticipationRequest(const QString &task,const QString &request);
     QVariantMap participationDetails(const QJsonObject &request);
     bool participationReadable(const QJsonObject &request,QString *error);
+    QVariantMap recoveryPreview(const QJsonObject &root, const QString &id, const QString &target);
     bool applyWorkflowGraphAction(QJsonObject &root,const QString &id,int operation,const QString &token,QString *error);
     bool applyRequirementFlowAction(QJsonObject &root,const QString &id,int operation,QString *error);
     bool participationInput(const ChatSession &session,int channel,QString &prompt,QString *error);

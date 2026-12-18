@@ -1,5 +1,6 @@
 #include "domain/ipc/protocol.h"
 #include "orchestration/plan_contract.h"
+#include "orchestration/graph_execution.h"
 #include "plugins/network_workers/protocol.h"
 #include "runtime_helpers.h"
 #include "employee_configuration_store.h"
@@ -250,9 +251,21 @@ bool TeamRuntime::action(const QString &id, int operation) {
             emit changed();
             return false;
         }
-        task["state"] = 5;
-        task["result"] = (QStringLiteral("用户已核对并关闭不确定派发；未自动重放。\n")+task["result"].toString()).left(65536);
-        if (!saveTask(task, before))
+        if (!commit([&](QJsonObject &root, QString *error) {
+            const auto current = find(root, "tasks", id);
+            const auto graph = find(root, "graphRuns", task["workflow"].toString());
+            // 旧客户端的单任务关闭不能覆盖图流程的迟到回执或正在进行的成果汇总。
+            if (current != task || graph["state"] == int(orchestration::GraphRunState::Uncertain) ||
+                graph["state"] == int(orchestration::GraphRunState::Running) ||
+                graph["state"] == int(orchestration::GraphRunState::Paused)) {
+                *error = QStringLiteral("执行状态已变化，请重新核对。");
+                return false;
+            }
+            task["state"] = int(TeamTaskState::Failed);
+            task["result"] = (closedDispatchPrefix() + task["result"].toString()).left(65536);
+            task["updatedAt"] = now();
+            return replace(root, "tasks", task);
+        }))
             return false;
         auto lease = m_leases.find(task["dispatch"].toString());
         if (lease != m_leases.end()) {

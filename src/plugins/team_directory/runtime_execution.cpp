@@ -3,6 +3,7 @@
 #include "runtime_helpers.h"
 #include "workspace_occupancy.h"
 #include "orchestration/flow_recovery.h"
+#include "orchestration/graph_execution.h"
 #include "orchestration/delivery_evidence.h"
 #include "orchestration/requirement_flow.h"
 #include "team_runtime.h"
@@ -244,12 +245,17 @@ void TeamRuntime::reconcile() {
     for (const auto &value : tasks) {
         auto task = value.toObject();
         const auto state = task["state"].toInt();
-        if (state != 2 && state != 3 && state != 7)
+        // 老版本可能先关闭不确定任务，随后才收到成功。仅核对原派发，不将普通失败重新执行。
+        const bool closed = state == int(TeamTaskState::Failed) &&
+            task["result"].toString().startsWith(closedDispatchPrefix()) &&
+            find(m_data, "graphRuns", task["workflow"].toString())["state"] == int(orchestration::GraphRunState::Uncertain);
+        if (state != 2 && state != 3 && state != 7 && !closed)
             continue;
         const auto binding = find(m_data, "bindings", task["binding"].toString());
         const auto session = executionSession(task, binding);
         const auto run = m_host.chat.agent()->teamDispatchRun(session, task["dispatch"].toString());
         if (run.isEmpty()) {
+            if (closed) continue;
             if (state != 7) {
                 task["state"] = 7;
                 task["result"] =
@@ -263,6 +269,14 @@ void TeamRuntime::reconcile() {
             return;
         }
         const auto report = m_host.chat.agent()->networkWorkerReport(session, run);
+        if (closed) {
+            if (report.value("state").toInt() != mesh::Completed) continue;
+            LocalAssignmentContext owner;
+            QString issue;
+            if (!validateBinding(binding, &owner, &issue) || task["executionSnapshot"] != freezeExecution(owner.execution))
+                continue;
+            // 成功仍须经过原有证据校验和 Git 汇总。已关闭的任务不再占用执行租约。
+        }
         if (report.isEmpty()) {
             // 找到运行标识却没有回执时，不把失联当作完成，也不无限等待。
             const auto started=QDateTime::fromString(task["startedAt"].toString(),Qt::ISODateWithMs);
@@ -347,7 +361,7 @@ void TeamRuntime::reconcile() {
                 task["result"]=issue;
             }
         }
-        if (task["state"] != state || task["run"] != find(m_data, "tasks", task["id"].toString())["run"]) {
+        if (closed || task["state"] != state || task["run"] != find(m_data, "tasks", task["id"].toString())["run"]) {
             if (!saveTask(task, state))
                 return;
         }

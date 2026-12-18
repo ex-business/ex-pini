@@ -5,6 +5,7 @@ import QtQuick.Layouts
 import ExAgent.App as Design
 ColumnLayout {
     id: pane
+    signal recoveryRequested(string workflow)
     required property var runtime
     required property var bindings
     required property var choices
@@ -78,6 +79,7 @@ ColumnLayout {
             width:ListView.view.width
             runtime:pane.runtime
             record:modelData
+            onRecoveryRequested: workflow => pane.recoveryRequested(workflow)
             onInspectRequested:workflow=>details.show(workflow)
             onCancelRequested:workflow=>{pane.cancellingWorkflow=workflow;cancelBatch.open()}
             onActionFailed:reason=>pane.actionError=reason

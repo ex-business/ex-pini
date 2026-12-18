@@ -23,8 +23,9 @@ enum class Recovery : int {
   Check = 4
 };
 FlowFault classifyStep(const QJsonObject &task);
-bool validCheckpoints(const QJsonObject &task, QSet<QString> &dispatches);
+bool validCheckpoints(const QJsonObject &task, QSet<QString> &dispatches, bool graphTask);
 QJsonObject recoveryStatus(const QJsonObject &root, const QJsonObject &flow);
+void requeue(QJsonObject &task);
 bool retryParallel(QJsonObject &root, const QJsonObject &run, const QString &dispatch, QString *error);
 bool supplementEvidence(QJsonObject &root, QJsonObject task, QString *error);
 bool resumeSteps(QJsonObject &root, QJsonObject &flow, QString *error);

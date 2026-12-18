@@ -113,6 +113,14 @@ bool valid(const QJsonObject &root) {
     QSet<QString> dispatches;
     QMap<QString, QString> workflows;
     QMap<QString, QString> planGoals;
+    // 只给确属流程员工节点的任务开放图恢复断点，普通依赖任务可能共享批次号。
+    QHash<QString, QString> dispatchedInGraph;
+    for (const auto &entry : root["graphRuns"].toArray()) {
+        const auto graph = entry.toObject();
+        for (const auto &event : graph["history"].toArray())
+            if (event.toObject()["state"] == 1)
+                dispatchedInGraph.insert(event.toObject()["task"].toString(), graph["id"].toString());
+    }
     QMap<QString, int> workflowKinds;
     for (const auto &v : root["tasks"].toArray()) {
         const auto r = v.toObject();
@@ -138,7 +146,10 @@ bool valid(const QJsonObject &root) {
             legacy.remove("evidencePolicy");
         }
         if(r.contains("checkpoints")) {
-            if((!r.contains("plan") && !r.contains("parallel")) || !orchestration::validCheckpoints(r,dispatches))return false;
+            const bool graphTask = !r.contains("plan") && !r["workflow"].toString().isEmpty() &&
+                dispatchedInGraph.value(r["id"].toString()) == r["workflow"];
+            if ((!r.contains("plan") && !r.contains("parallel") && !graphTask) ||
+                !orchestration::validCheckpoints(r, dispatches, graphTask)) return false;
             legacy.remove("checkpoints");
         }
         if(r.contains("employeeConfiguration")) {

@@ -7,6 +7,10 @@
 #include <QStandardPaths>
 #include <QUuid>
 namespace exagent::teams::runtime_detail {
+// 旧版核对关闭没有单独状态，只有此前缀与派发回执同时吻合时才补做对账。
+inline QString closedDispatchPrefix() {
+    return QStringLiteral("用户已核对并关闭不确定派发；未自动重放。\n");
+}
 // 执行、停止、对账和成果跳转必须指向同一会话。旧记录继续使用原任职会话。
 inline QString executionSession(const QJsonObject &task, const QJsonObject &binding) {
     return task.value("acceptanceSession").toString(binding.value("session").toString());
