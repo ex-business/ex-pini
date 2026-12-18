@@ -3,6 +3,7 @@ list(APPEND EX_BUILTIN_PLUGIN_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/account_profiles.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/account_profiles.h"
     "${CMAKE_CURRENT_LIST_DIR}/session_accounts.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/model_relay.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/account_commands.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/account_commands.h"
 )

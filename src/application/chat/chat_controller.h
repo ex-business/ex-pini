@@ -145,6 +145,9 @@ public:
     Q_INVOKABLE void captureDesignElement(const QString &session, const QVariantMap &details, const QImage &surface);
     void setDraft(const QString &text);
     Q_INVOKABLE void newSession();
+    Q_INVOKABLE QVariantMap relayContext() const;
+    Q_INVOKABLE QVariantMap relayModel(const QVariantMap &request, bool confirm);
+    Q_INVOKABLE bool returnFromRelay(const QString &session);
     Q_INVOKABLE void selectSession(const QString &id);
     Q_INVOKABLE bool sendMessage();
     Q_INVOKABLE void showPreview();

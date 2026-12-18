@@ -49,9 +49,28 @@ ColumnLayout {
     }
     Design.NativeAgentSettings { id: nativeSettings; controller: root.controller }
     Design.AccountProfilesDialog { id: profileSettings; controller: root.controller }
+    Design.ModelRelayDialog { id: relay; controller: root.controller }
+    property string failedReturn: ""
+    readonly property var relayInfo: controller.currentSessionId ? controller.relayContext() : ({})
+    Design.DialogAction {
+        visible: !!root.relayInfo.origin
+        quiet: true
+        text: Design.UiText.get("返回原会话")
+        onClicked: {
+            const id = root.controller.currentSessionId
+            root.failedReturn = root.controller.returnFromRelay(id) ? "" : id
+        }
+        enabled: root.failedReturn !== root.controller.currentSessionId
+    }
+    Design.InterfaceLabel {
+        visible: !!root.failedReturn && root.failedReturn === root.controller.currentSessionId
+        text: Design.UiText.get("原会话当前不可用")
+        color: Design.Theme.danger
+    }
     Design.AgentSettings { id: agentSettings; controller: root.controller }
     Connections {
         target: root.controller
+        function onSessionChanged() { root.failedReturn = "" }
         function onDraftChanged() { if (editor.text !== root.controller.draft) editor.text = root.controller.draft }
     }
     Label {
@@ -187,6 +206,8 @@ ColumnLayout {
                 agent: root.controller.agent
                 configurable: root.controller.projects.writable && !root.controller.previewMode
                 onSettingsRequested: { if(root.controller.agent.terminalAgent)nativeSettings.open();else agentSettings.open() }
+                relayAvailable: !!root.relayInfo.session
+                onRelayRequested: relay.begin()
                 onProfilesRequested: profileSettings.open()
                 Layout.fillWidth: true
                 hasText: !root.participationBlocked && editor.text.trim().length > 0 && !root.controller.designCaptureBusy

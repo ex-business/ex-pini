@@ -5,6 +5,25 @@
 namespace exagent::accounts {
 void registerCommands(control::Host &host) {
   auto &chat = host.chat;
+  // 命令行与输入框共用接力边界。未明确确认时只返回预览，不发送、不切换。
+  host.add("accounts.relay", {"session","project","workspace","profile","model","fields","confirm"},
+      [&chat](const QJsonObject &p, QString *error) {
+        if (!p["confirm"].isBool() || !p["fields"].isObject() || !p["profile"].isString() ||
+            !p["session"].isString() || !p["project"].isString() ||
+            (p.contains("workspace") && !p["workspace"].isString()) ||
+            (p.contains("model") && !p["model"].isString())) {
+          *error = QStringLiteral("运行参数无效。");
+          return QJsonObject{};
+        }
+        const auto result = chat.relayModel(p.toVariantMap(),p["confirm"].toBool());
+        *error = result.value("error").toString();
+        return QJsonObject::fromVariantMap(result);
+      });
+  host.add("accounts.relay-return", {"session"}, [&chat](const QJsonObject &p, QString *error) {
+    if (!p["session"].isString() || !chat.returnFromRelay(p["session"].toString()))
+      *error = QStringLiteral("原会话当前不可用");
+    return QJsonObject{{"session",chat.currentSessionId()}};
+  });
   host.add("accounts.list", {}, [&chat](const QJsonObject &, QString *) {
     return QJsonObject{
         {"items",

@@ -1,6 +1,8 @@
 // 按命令声明顶层字段。后缀 ? 表示选填，条件必填项由对应插件校验。
 {"accounts.create", "credentialFile:string? kind:integer model:string? name:string scope:string?"},
 {"accounts.list", ""},
+{"accounts.relay", "confirm:boolean fields:object model:string? profile:string project:string session:string workspace:string?"},
+{"accounts.relay-return", "session:string"},
 {"accounts.select", "automatic:boolean id:string model:string?"},
 {"acp.configure", "model:string write:integer"},
 {"acp.create", "connection:object model:string? name:string"},
