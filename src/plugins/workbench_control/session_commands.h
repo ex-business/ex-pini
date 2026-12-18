@@ -121,6 +121,39 @@ inline void registerSessionActions(Host &host) {
       return QJsonObject{{"ok", error->isEmpty()}};
     });
   };
+  // 追加只消费调用者核对过的同一份草稿，并固定到所见执行回合。
+  add("sessions.follow-ups", "读取当前会话的队列与最近引导回执。", {},
+      [&chat](const QJsonObject &, QString *) {
+        auto *agent = chat.agent();
+        return QJsonObject{{"items", QJsonArray::fromVariantList(agent->followUps())},
+                           {"guidance", QJsonObject::fromVariantMap(agent->guidance())},
+                           {"canGuide", agent->canGuide()}};
+      }, true);
+  confirmed("sessions.append", "追加当前草稿，方式 1 排队、2 立即引导。",
+            {{"run", "string"}, {"digest", "string"}, {"mode", "integer"}},
+            [&chat, digest](const QJsonObject &p) {
+              const auto session = p["session"].toString();
+              const int mode = p["mode"].toInt();
+              return (mode == 1 || mode == 2) && !p["run"].toString().isEmpty()
+                     && chat.agent()->executionInfo(session, {}).value("id") == p["run"].toString()
+                     && digest() == p["digest"].toString() && !chat.designCaptureBusy()
+                     && chat.agent()->appendInstruction(session, chat.draft(), mode == 2);
+            });
+  confirmed("sessions.queue-edit", "修改尚未派发的指令。",
+            {{"id", "string"}, {"text", "string"}}, [&chat](const QJsonObject &p) {
+              return chat.agent()->changeInstruction(p["session"].toString(), p["id"].toString(),
+                                                     p["text"].toString(), false);
+            });
+  confirmed("sessions.queue-withdraw", "撤回尚未派发的指令。",
+            {{"id", "string"}}, [&chat](const QJsonObject &p) {
+              return chat.agent()->changeInstruction(p["session"].toString(), p["id"].toString(), {}, true);
+            });
+  confirmed("sessions.queue-resume", "核对队首后继续当前会话的队列。",
+            {{"id", "string"}}, [&chat](const QJsonObject &p) {
+              const auto rows = chat.agent()->followUps();
+              return !rows.isEmpty() && rows.first().toMap().value("id") == p["id"].toString()
+                     && chat.agent()->resumeInstructions(p["session"].toString());
+            });
   confirmed("mail.send", "确认后发送同项目会话消息。",
             {{"target", "string"}, {"text", "string"}},
             [&chat](const QJsonObject &p) {

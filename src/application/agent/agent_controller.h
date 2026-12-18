@@ -38,6 +38,18 @@ public:
     ~AgentController() override;
     void select(const QString &session, bool writable);
     void restore();
+    Q_PROPERTY(QVariantList followUps READ followUps NOTIFY mailChanged)
+    Q_PROPERTY(QVariantMap guidance READ guidance NOTIFY mailChanged)
+    Q_PROPERTY(bool canQueue READ canQueue NOTIFY changed)
+    bool canQueue() const;
+    Q_INVOKABLE bool editPending(const QString &session, const QString &id);
+    Q_PROPERTY(bool canGuide READ canGuide NOTIFY mailChanged)
+    QVariantList followUps() const;
+    QVariantMap guidance() const;
+    bool canGuide() const;
+    Q_INVOKABLE bool appendInstruction(const QString &session, const QString &text, bool guide);
+    Q_INVOKABLE bool changeInstruction(const QString &session, const QString &id, const QString &text, bool withdraw);
+    Q_INVOKABLE bool resumeInstructions(const QString &session);
     Q_PROPERTY(QVariantList correspondents READ correspondents NOTIFY mailChanged)
     Q_PROPERTY(QVariantList correspondence READ correspondence NOTIFY mailChanged)
     QVariantList correspondents() const;
@@ -149,7 +161,11 @@ signals:
 private:
     QHash<QString,QString> m_teamDispatches;
     bool submitTo(const QString &session, const QString &text, const QString &cwd,
-        const QVariantMap &reviewNote, bool worker);
+        const QVariantMap &reviewNote, bool worker, const QString &queuedId = {});
+    QHash<QString, QString> m_editingInstructions;
+    QVariantMap instructionScope(const ChatSession &s) const;
+    bool deliverNext(const QString &session, const QString &completedRun);
+    bool consumeNext(ChatSession &s, const QString &id, const QString &run);
     ChatSession *find(const QString &id) const;
     QVariantMap config() const;
     QSet<QString> m_syncing, m_pendingTerminalSync;

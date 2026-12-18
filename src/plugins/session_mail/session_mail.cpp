@@ -32,6 +32,8 @@ QVariantList AgentController::correspondence() const
             auto row = value.toMap();
             if (row.value("project") != s.projectId || row.value("to") != s.id
                 || (s.id != source->id && row.value("from") != source->id)) continue;
+            // 本会话引导在输入框上方显示，不混入跨会话信箱。
+            if (row.value("from") == row.value("to")) continue;
             row.insert("recipient", s.title);
             rows.append(row);
         }

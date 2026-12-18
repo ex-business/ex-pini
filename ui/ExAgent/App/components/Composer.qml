@@ -32,8 +32,16 @@ ColumnLayout {
     signal approvalRequested()
     spacing: 0
     function openPlanningAccess() { toolbar.openPlanningAccess() }
-    function send() {
-        if (!participationBlocked && !controller.agent.busy && controller.sendMessage()) submitted()
+    readonly property bool canAppend: controller.agent.canQueue && !participationBlocked && !participation.request
+        && !controller.previewMode && !controller.designCaptureBusy && !controller.designSelection.selector
+        && !controller.agent.terminalAgent && !controller.agent.stopping && controller.projects.writable
+    function send(guide = false) {
+        if (participationBlocked) return
+        // 忙碌时回车只排队，立即引导必须显式点击；停止始终独立。
+        if (controller.agent.busy) {
+            if (canAppend && controller.agent.appendInstruction(controller.currentSessionId, editor.text, guide))
+                editor.forceActiveFocus()
+        } else if (!guide && controller.sendMessage()) submitted()
     }
     function setPrompt(prompt: string) {
         controller.draft = prompt
@@ -45,6 +53,19 @@ ColumnLayout {
     Connections {
         target: root.controller
         function onDraftChanged() { if (editor.text !== root.controller.draft) editor.text = root.controller.draft }
+    }
+    Label {
+        visible: root.controller.agent.busy && !root.canAppend && !root.controller.agent.stopping
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        font.pixelSize: 12
+        color: Design.Theme.secondary
+        text: Design.UiText.get("当前回合不支持追加，输入将保留为草稿。")
+    }
+    Design.FollowUpQueue {
+        Layout.fillWidth: true
+        agent: root.controller.agent
+        session: root.controller.currentSessionId
     }
     Rectangle {
         id: composerSurface
@@ -101,7 +122,7 @@ ColumnLayout {
                     function clearSelection() { deselect() }
                     onActiveFocusChanged: if (activeFocus) SelectionCoordinator.activate(null)
                     objectName: "chatComposer"
-                    placeholderText: root.controller.agent.terminalAgent ? (root.controller.agent.nativeAvailable ? Design.UiText.get("发送给") + " " + root.controller.agent.terminalAgent : Design.UiText.get("在终端中继续此会话，输入内容保留为草稿")) : root.conversationHint ? root.conversationHint : root.controller.previewMode ? Design.UiText.get("输入消息，开始本地聊天") : root.controller.agent.account === 0 ? Design.UiText.get("输入本地聊天消息") : root.controller.agent.account === 7 ? Design.UiText.get("向 ACP Agent 发送消息") : root.controller.agent.account === 6 ? Design.UiText.get("向模型 API Agent 发送消息") : root.controller.agent.account === 3 ? Design.UiText.get("向 OpenAI API Agent 发送消息") : Design.UiText.get("向 Codex 发送消息")
+                    placeholderText: root.controller.agent.busy && root.canAppend ? Design.UiText.get("追加指令，回车排队…") : root.controller.agent.terminalAgent ? (root.controller.agent.nativeAvailable ? Design.UiText.get("发送给") + " " + root.controller.agent.terminalAgent : Design.UiText.get("在终端中继续此会话，输入内容保留为草稿")) : root.conversationHint ? root.conversationHint : root.controller.previewMode ? Design.UiText.get("输入消息，开始本地聊天") : root.controller.agent.account === 0 ? Design.UiText.get("输入本地聊天消息") : root.controller.agent.account === 7 ? Design.UiText.get("向 ACP Agent 发送消息") : root.controller.agent.account === 6 ? Design.UiText.get("向模型 API Agent 发送消息") : root.controller.agent.account === 3 ? Design.UiText.get("向 OpenAI API Agent 发送消息") : Design.UiText.get("向 Codex 发送消息")
                     placeholderTextColor: Design.Theme.muted
                     text: root.controller.draft
                     color: Design.Theme.text
@@ -170,6 +191,8 @@ ColumnLayout {
                 Layout.fillWidth: true
                 hasText: !root.participationBlocked && editor.text.trim().length > 0 && !root.controller.designCaptureBusy
                 canPaste: editor.canPaste
+                canAppend: root.canAppend
+                onGuideRequested: root.send(true)
                 onSendRequested: root.send()
                 onPasteRequested: editor.paste()
                 onNewChatRequested: root.controller.newSession()

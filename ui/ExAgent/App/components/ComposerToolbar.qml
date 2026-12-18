@@ -14,6 +14,8 @@ RowLayout {
     property bool configurable
     signal settingsRequested()
     signal profilesRequested()
+    property bool canAppend: false
+    signal guideRequested()
     property bool hasText: false
     property bool textSendButton: false
     property bool showEngine: true
@@ -84,7 +86,7 @@ RowLayout {
         id: engineButton
         Layout.minimumWidth: 0
         Layout.maximumWidth: Math.max(48,root.parent.width*0.36)
-        visible:root.showEngine
+        visible:root.showEngine && !root.agent.busy
         HoverHandler { cursorShape: Qt.PointingHandCursor }
         Accessible.name: "会话执行设置"
         enabled: root.configurable && !root.agent.busy
@@ -100,11 +102,25 @@ RowLayout {
     }
 
     Design.SendButton {
-        textual:root.textSendButton
+        textual:root.textSendButton && !root.agent.busy
         running: root.agent.busy
         stopping: root.agent.stopping
         objectName: "sendMessage"
         hasText: root.hasText && (!root.agent.terminalAgent || root.agent.nativeAvailable)
         onTriggered: { if (root.agent.busy) root.agent.stop(); else root.sendRequested() }
+    }
+    Design.DialogAction {
+        visible: root.agent.busy && root.canAppend && root.agent.canGuide
+        enabled: root.hasText
+        quiet: true
+        text: Design.UiText.get("立即引导")
+        onClicked: root.guideRequested()
+    }
+    Design.DialogAction {
+        visible: root.agent.busy && root.canAppend
+        enabled: root.hasText
+        primary: true
+        text: Design.UiText.get("排队")
+        onClicked: root.sendRequested()
     }
 }

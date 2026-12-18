@@ -49,6 +49,8 @@ AgentController::AgentController(
           this)
 {
     m_profiles.mayWrite=[this]{return m_repository.writable() && (!accountStorageWritable || accountStorageWritable());};
+    // 审批、停止和回合状态也会改变本轮的可引导性。
+    connect(this, &AgentController::changed, this, &AgentController::mailChanged);
     connect(&m_profiles,&accounts::Profiles::failure,this,&AgentController::failure);
     QSettings settings;
     m_workerHost = settings.value("supervision/hostId").toString();
@@ -444,7 +446,7 @@ QString AgentController::submitIndependent(const QString &session, const QString
     return m_active.value(session).id;
 }
 bool AgentController::submitTo(const QString &session, const QString &text, const QString &cwd,
-    const QVariantMap &reviewNote, bool worker)
+    const QVariantMap &reviewNote, bool worker, const QString &queuedId)
 {
     auto *s = find(session);
     if (s && workspaceAvailable && !workspaceAvailable(*s)) {
@@ -491,7 +493,7 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
     if(!codex::threadAvailable(runConfig.value("threadId").toString())){emit failure(QStringLiteral("候选账号的线程正由终端占用。"));return false;}
     QString directory;
     bool planningWrite = false;
-    if (!worker && reviewNote.isEmpty() && planningDirectory &&
+    if ((!worker || !queuedId.isEmpty()) && reviewNote.isEmpty() && planningDirectory &&
         !sessionExtension(session, "configuration-chat").isEmpty()) {
         if (!planningDirectory(session, directory, planningWrite, &policyError)) {
             emit failure(policyError);
@@ -619,6 +621,8 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
     if(!m_teamDispatches.value(session).isEmpty())marker.activity.insert("teamDispatch",m_teamDispatches.value(session));
     // 用户输入与派发意图必须一起写入。失败时保留草稿，不能让 worker 收到半次派发。
     const auto before = *s;
+    // 队首出队、下一条的前置回合以及用户消息共用一次保存，落盘失败一起回滚。
+    if (!queuedId.isEmpty() && !consumeNext(*s, queuedId, run)) return false;
     // 团队会话名称承载岗位身份，不能被包含团队上下文的首条长提示覆盖。
     if (s->messages.isEmpty() && sessionExtension(session, "micro-team").isEmpty())
         s->title = text.simplified().left(32);
@@ -642,6 +646,7 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
     if (!worker && reviewNote.isEmpty()) m_contexts.remove(s->id);
     m_latestMarker.insert(s->id, s->messages.size() - 1);
     m_active.insert(s->id, { run, spec, {}, false, {}, {}, false, spec });
+    if (!queuedId.isEmpty()) emit mailChanged();
     emit rowChanged(s->id, user);
     emit rowChanged(s->id, marker);
     emit saved();
@@ -752,10 +757,14 @@ void AgentController::end(const QString &session, int state, const QString &deta
     }
     for (const auto &m : updates)
         emit rowChanged(session, m);
-    save();
+    const bool persisted = save();
     emit changed();
+    emit mailChanged();
     finishSupervised(session, a.id, state);
     emit runEnded(session, a.id, state, s->title);
+    // 让审批、监督与员工会话先处理结束事件。失败、停止及结果未知均保留队列。
+    if (persisted && state == int(State::Complete) && !a.stopping && !a.reconciliation)
+        QTimer::singleShot(0, this, [this, session, run = a.id] { deliverNext(session, run); });
     if(!a.snapshot["source"].toObject().isEmpty()) {
         auto binding=a.snapshot["source"].toObject().toVariantMap();binding.insert("source",binding);binding.insert("conversationId",session);
         QTimer::singleShot(0,this,[this,binding]{syncTerminalConversation(binding);});
@@ -929,7 +938,7 @@ bool AgentController::consume(const QString &, const QJsonObject &e, QString *er
     put(*s, msg);
     if (kind != "output")
         save();
-    if (kind == "turn") deliverMail(session);
+    if (kind == "turn") { deliverMail(session); emit mailChanged(); }
     return true;
 }
 }

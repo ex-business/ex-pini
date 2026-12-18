@@ -32,7 +32,11 @@ Item {
         layoutWidth: root.flat ? root.width + 32 : root.width * 0.85
         // 正文首帧直接发布完整富文本，避免持续滚动使可见消息长期空白。
         holdLayout: root.pooled
-        preparationPriority: root.renderPolicy ? root.renderPolicy.priorityForLane(root.preparationLane) : (root.pooled ? -1 : 100)
+        // 连续出队会同时改变视口与占位高度。布局稳定后再更新优先级，避免同步反向触发高度绑定。
+        Binding on preparationPriority {
+            delayed: true
+            value: root.renderPolicy ? root.renderPolicy.priorityForLane(root.preparationLane) : (root.pooled ? -1 : 100)
+        }
         font: messageText.font
         // 负优先级已由准备队列延后执行；避免同一通知反复触发布局绑定。
         mode: RichTextPreparation.User
