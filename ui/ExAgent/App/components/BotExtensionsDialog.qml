@@ -10,6 +10,7 @@ Design.WorkbenchDialog {
  property string errorText
  property int memoryRevision: 0
  property var channels: []
+ Item { Design.BotChannelActivity { id: activity; service: root.service; onChannelChangedByUser: root.refreshChannels() } }
  title: Design.UiText.get("Bot 记忆与连接")
  anchors.centerIn: Overlay.overlay
  sizeClass: Design.WorkbenchDialog.Wide
@@ -29,7 +30,24 @@ Design.WorkbenchDialog {
   contentWidth: availableWidth;clip:true
   ColumnLayout {
    width: root.availableWidth;spacing:12
-   Label {text:root.bot.name||"";font.bold:true;Layout.fillWidth:true}
+   Label {textFormat:Text.PlainText;text:root.bot.name||"";font.bold:true;Layout.fillWidth:true}
+   Label {visible:root.channels.length>0;text:Design.UiText.get("已绑定渠道");font.bold:true}
+   Repeater {
+    model:root.channels
+    delegate:RowLayout {
+     id: channelRow
+     required property var modelData
+     Layout.fillWidth:true
+     ColumnLayout {
+      Layout.fillWidth:true; Layout.minimumWidth:0; spacing:4
+      Design.InterfaceLabel {text:channelRow.modelData.name+" · "+channelRow.modelData.identity;Layout.fillWidth:true;Layout.minimumWidth:0;elide:Text.ElideMiddle;textFormat:Text.PlainText}
+      Design.InterfaceLabel {text:"/bots/"+channelRow.modelData.id;Layout.fillWidth:true;Layout.minimumWidth:0;wrapMode:Text.WrapAnywhere;font.pixelSize:12;color:Design.Theme.secondary;textFormat:Text.PlainText}
+     }
+     Design.DialogAction {text:Design.UiText.get("渠道活动");onClicked:activity.begin(channelRow.modelData)}
+     Label {visible:channelRow.modelData.state===2;text:Design.UiText.get("已撤权");color:Design.Theme.secondary}
+     Design.DialogAction {visible:channelRow.modelData.state!==2;text:Design.UiText.get(channelRow.modelData.state===1?"停用":"启用");onClicked:{if(root.api("channel-set",{channel:channelRow.modelData.id,state:channelRow.modelData.state===1?0:1}))root.refreshChannels()}}
+    }
+   }
    Label {text:Design.UiText.get("长期记忆");font.bold:true}
    Label {Layout.fillWidth:true;wrapMode:Text.Wrap;color:Design.Theme.secondary;text:Design.UiText.get("由你确认的参考资料，随此 Bot 的新旧聊天使用。运行中不可修改，最多4096字符。")}
    Design.DialogTextArea {id:memoryText;Layout.fillWidth:true}
@@ -53,16 +71,6 @@ Design.WorkbenchDialog {
    Design.DialogInput {id:keyFile;Layout.fillWidth:true;placeholderText:Design.UiText.get("私有签名密钥文件绝对路径")}
    Design.DialogInput {id:callback;Layout.fillWidth:true;placeholderText:Design.UiText.get("固定 HTTPS 回复地址（本机可用 HTTP）")}
    Design.DialogAction {text:Design.UiText.get("添加渠道");onClicked:{if(root.api("channel-add",{id:root.bot.id,name:channelName.text,identity:identity.text,keyFile:keyFile.text,callback:callback.text}))root.refreshChannels()}}
-   Repeater {
-    model:root.channels
-    delegate:RowLayout {
-     id: channelRow
-     required property var modelData
-     Layout.fillWidth:true
-     Label {text:channelRow.modelData.name+" · /bots/"+channelRow.modelData.id;Layout.fillWidth:true;wrapMode:Text.Wrap;textFormat:Text.PlainText}
-     Design.DialogAction {text:Design.UiText.get(channelRow.modelData.state===1?"停用":"启用");onClicked:{if(root.api("channel-set",{channel:channelRow.modelData.id,state:channelRow.modelData.state===1?0:1}))root.refreshChannels()}}
-    }
-   }
    Label {text:Design.UiText.get("渠道监听");font.bold:true}
    RowLayout {
     Design.DialogInput {id:address;Layout.fillWidth:true;text:"127.0.0.1"}

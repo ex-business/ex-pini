@@ -16,6 +16,8 @@
 #include <memory>
 namespace exagent::bots {
 namespace {
+// 停用保留恢复能力，撤权是终态，旧入口和积压消息均不得重新启用。
+enum ChannelState { Disabled = 0, Enabled = 1, Revoked = 2 };
 QString uuid() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
 QString digest(const QByteArray &b) {
   return QString::fromLatin1(
@@ -37,6 +39,32 @@ bool callback(const QString &v) {
          (u.scheme() == "https" ||
           (u.scheme() == "http" &&
            (u.host() == "127.0.0.1" || u.host() == "::1")));
+}
+// 仅选取当前渠道的元数据。旧记录无接收时间，按稳定 ID 排在有时间的记录之后。
+QJsonObject activityPage(const QHash<QString, QJsonObject> &events,
+                         const QJsonObject &params, QString *error) {
+  QList<QPair<qint64, QString>> order;
+  for (auto it = events.cbegin(); it != events.cend(); ++it) {
+    if (it.value()["channel"] == params["channel"])
+      order.append({it.value()["receivedAt"].toInteger(), it.key()});
+  }
+  std::sort(order.begin(), order.end(), std::greater<>());
+  QJsonArray ids;
+  for (const auto &entry : order)
+    ids.append(QJsonObject{{"id", entry.second}});
+  auto page = control::paginate(ids, params, error);
+  if (!error->isEmpty())
+    return {};
+  QJsonArray items;
+  for (const auto &entry : page["items"].toArray()) {
+    const auto v = events.value(entry.toObject()["id"].toString());
+    QJsonObject row;
+    for (const auto key : {"id", "event", "receivedAt", "state", "delivery", "attempt"})
+      row[key] = v[key];
+    items.append(row);
+  }
+  page["items"] = items;
+  return page;
 }
 QJsonObject publicChannel(QJsonObject o) {
   o.remove("keyFile");
@@ -96,7 +124,7 @@ Channels::Channels(control::Host &host) : QObject(&host), m_host(host) {
     auto id = c["id"].toString();
     if (QUuid(id).isNull() || ids.contains(id) ||
         QUuid(c["bot"].toString()).isNull() ||
-        !ipc::integer(c["state"], 0, 1) ||
+        !ipc::integer(c["state"], Disabled, Revoked) ||
         !callback(c["callback"].toString()) || !c["identity"].isString() ||
         c["identity"].toString().isEmpty() || c["identity"].toString().size()>128 || !c["keyFile"].isString())
       m_valid = false;
@@ -160,6 +188,8 @@ Channels::Channels(control::Host &host) : QObject(&host), m_host(host) {
   const QList<QPair<QString, QSet<QString>>> methods{
       {"channel-list", {}},
       {"channel-add", {"id", "name", "identity", "keyFile", "callback"}},
+      {"channel-activity", {"channel", "limit", "after"}},
+      {"channel-revoke", {"channel"}},
       {"channel-set", {"channel", "state"}},
       {"channel-start", {"address", "port", "certificate", "key"}},
       {"channel-stop", {}},
@@ -215,6 +245,22 @@ QJsonObject Channels::execute(const QString &a, const QJsonObject &p,
     m_server.stop();
     return {{"state", 0}};
   }
+  if (a == "channel-activity") {
+    for (const auto &item : m_config["items"].toArray()) {
+      const auto c = item.toObject();
+      if (c["id"] != p["channel"])
+        continue;
+      auto page = activityPage(m_events, p, e);
+      if (!e->isEmpty())
+        return {};
+      page["channel"] = QJsonObject{{"id", c["id"]}, {"identity", c["identity"]},
+                                    {"name", c["name"]}, {"state", c["state"]}};
+      page["listening"] = m_server.origin().isEmpty() ? 0 : 1;
+      return page;
+    }
+    *e = QStringLiteral("渠道操作或标识不存在。");
+    return {};
+  }
   if (a == "channel-events") {
     QJsonArray out;
     auto keys = m_events.keys();
@@ -235,6 +281,14 @@ QJsonObject Channels::execute(const QString &a, const QJsonObject &p,
     if (v.isEmpty() || v["delivery"] != Stopped) {
       *e = QStringLiteral("仅停止重试的回调可重新投递。");
       return {};
+    }
+    // 重发必须检查最新渠道授权，只重发原回调，不重建 Agent 任务。
+    for (const auto &item : m_config["items"].toArray()) {
+      const auto channel = item.toObject();
+      if (channel["id"] == v["channel"] && channel["state"] == Revoked) {
+        *e = QStringLiteral("此渠道已撤权，请创建新渠道。");
+        return {};
+      }
     }
     v["delivery"] = Retry;
     v["attempt"] = 0;
@@ -257,7 +311,7 @@ QJsonObject Channels::execute(const QString &a, const QJsonObject &p,
                   {"identity", p["identity"]},
                   {"keyFile", p["keyFile"]},
                   {"callback", p["callback"]},
-                  {"state", 0}};
+                  {"state", Disabled}};
     if (items.size() >= 32 || !p["name"].isString() ||
         p["name"].toString().trimmed().isEmpty() ||
         p["name"].toString().size() > 64 ||
@@ -277,8 +331,9 @@ QJsonObject Channels::execute(const QString &a, const QJsonObject &p,
     m_config = next;
     return publicChannel(c);
   }
-  if (a == "channel-set") {
-    if (!ipc::integer(p["state"], 0, 1)) {
+  if (a == "channel-set" || a == "channel-revoke") {
+    const bool revoke = a == "channel-revoke";
+    if (!revoke && !ipc::integer(p["state"], Disabled, Enabled)) {
       *e = QStringLiteral("渠道状态无效。");
       return {};
     }
@@ -286,7 +341,13 @@ QJsonObject Channels::execute(const QString &a, const QJsonObject &p,
       auto c = items[i].toObject();
       if (c["id"] != p["channel"])
         continue;
-      c["state"] = p["state"];
+      if (c["state"] == Revoked) {
+        if (revoke)
+          return publicChannel(c);
+        *e = QStringLiteral("此渠道已撤权，请创建新渠道。");
+        return {};
+      }
+      c["state"] = revoke ? int(Revoked) : p["state"].toInt();
       items[i] = c;
       auto next = m_config;
       next["items"] = items;
@@ -317,7 +378,7 @@ mobile::Response Channels::receive(const mobile::Request &r) {
   for (auto v : m_config["items"].toArray())
     if (v.toObject()["id"] == channel)
       c = v.toObject();
-  if (c.isEmpty() || c["state"] != 1)
+  if (c.isEmpty() || c["state"] != Enabled)
     return response(403, {});
   auto secret = key(c);
   auto timestamp = r.headers.value("x-ex-timestamp"),
@@ -352,6 +413,7 @@ mobile::Response Channels::receive(const mobile::Request &r) {
   if (m_events.size() >= 4096)
     return response(429, {{"error", "inbox_full"}});
   QJsonObject record{{"version", 1}, {"id", id},
+                     {"receivedAt", QDateTime::currentMSecsSinceEpoch()},
                      {"event", QString::fromUtf8(event)},
                      {"channel", channel},
                      {"bot", c["bot"]},
@@ -391,7 +453,7 @@ void Channels::pump() {
       continue;
     QString error;
     if (state == Waiting) {
-      if (c["state"] != 1)
+      if (c["state"] != Enabled)
         continue;
       auto bot = m_host.invoke("bots.get", {{"id", v["bot"]}}, &error);
       if (!error.isEmpty() || bot["state"] != 1 || bot["running"] != 0)
@@ -451,7 +513,7 @@ void Channels::pump() {
       }
       m_events[id] = v;
     }
-    if (v["state"].toInt() >= Finished && c["state"] == 1 &&
+    if (v["state"].toInt() >= Finished && c["state"] == Enabled &&
         (v["delivery"] == Awaiting || v["delivery"] == Retry) &&
         v["nextAt"].toDouble() <= QDateTime::currentMSecsSinceEpoch() &&
         m_sending.size() < 4)
