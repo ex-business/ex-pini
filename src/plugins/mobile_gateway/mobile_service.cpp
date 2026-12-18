@@ -205,7 +205,11 @@ QJsonObject Service::execute(const QString &a, const QJsonObject &p, QString *e)
         *e=QStringLiteral("待配对邀请不存在或不属于此共享会话。");return {};
     }
     if(a=="close-shared") {
-        if(!p["session"].isString() || m_host.invoke("sessions.show",{{"session",p["session"]}},e).isEmpty())return {};
+        // 关闭只收回指定会话的共享设备，不能以读取正文作为关闭前提。
+        if (!m_host.chat.transfer()->contains(p["session"].toString())) {
+            *e = QStringLiteral("会话不存在。");
+            return {};
+        }
         const auto op=QUuid::createUuid().toString(QUuid::WithoutBraces);QString warning;
         audit(p["session"].toString(),int(sharing::Event::Close),"desktop",p["session"].toString(),int(sharing::Phase::Intent),op,&warning);
         auto next=m_data;auto rows=next["devices"].toArray();int count=0;
@@ -296,7 +300,9 @@ Response Service::serve(const Request &r) {
             return failure(QStringLiteral("设备名称或配对码无效。"));
         const auto key = digest(p["code"].toString());
         const auto offer = m_offers.value(key);
-        if (offer.isEmpty() || offer["expires"].toDouble() <= QDateTime::currentSecsSinceEpoch())
+        // 生成邀请与实际配对之间可能撤权，不能只看配对码的有效期。
+        if (offer.isEmpty() || offer["expires"].toDouble() <= QDateTime::currentSecsSinceEpoch() ||
+            !m_host.chat.transfer()->canRead(offer["session"].toString()))
             return failure(QStringLiteral("配对码无效或已过期。"), 401);
         auto devices = m_data["devices"].toArray();
         if (devices.size() >= 32)
@@ -336,6 +342,9 @@ Response Service::serve(const Request &r) {
         }
     if (device.isEmpty() || (device["sharing"].toInt()==1 && device["expires"].toDouble()<=QDateTime::currentSecsSinceEpoch()))
         return failure(QStringLiteral("设备授权已失效。"), 401);
+    // 设备令牌不能代替原员工线程权限，连已缓存的正文、图片和附件也要逐次复核。
+    if (!m_host.chat.transfer()->canRead(device["session"].toString()))
+        return failure(QStringLiteral("设备授权已失效。"), 403);
     if(r.path.startsWith("/api/upload/")) {
         if(device["scope"].toInt()!=2)return failure(QStringLiteral("只读设备不能上传附件。"),403);
         if(device["sharing"].toInt()==1){
@@ -372,7 +381,11 @@ Response Service::serve(const Request &r) {
             return failure(error);
         result.insert("scope", device["scope"]);
         result.insert("appearance", m_appearance);
-        if(device["sharing"].toInt()==1) result.insert("sharing",m_host.invoke("sharing.access",{{"session",device["session"]},{"device",device["id"]}},&error));
+        if (device["sharing"].toInt() == 1) {
+            const auto access = m_host.invoke("sharing.access", {{"session",device["session"]},{"device",device["id"]}}, &error);
+            if (!error.isEmpty()) return failure(error, 403);
+            result.insert("sharing", access);
+        }
         return json({{"ok", true}, {"result", result}});
     }
     if (r.path == "/api/control") {

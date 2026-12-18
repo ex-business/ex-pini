@@ -1,5 +1,6 @@
 #pragma once
 #include "control_host.h"
+#include "session_access.h"
 #include "plugins/global_navigation/navigation_guard.h"
 #include "plugins/supervision/task_state.h"
 #include <QCryptographicHash>
@@ -17,6 +18,10 @@ inline void registerSessionActions(Host &host) {
                         chat.currentSessionId() != p["session"].toString() ||
                         (!read && NavigationGuard().blocked())) {
                       *error = "请核对当前会话、预览状态及模态窗口。";
+                      return QJsonObject{};
+                    }
+                    if (!chat.transfer()->canRead(p["session"].toString())) {
+                      *error = "会话不存在。";
                       return QJsonObject{};
                     }
                     return call(p, error);
@@ -82,13 +87,13 @@ inline void registerSessionActions(Host &host) {
   rows("sessions.turns", "分页查看会话回合摘要。",
        [&chat] { return chat.transfer()->turns(chat.currentSessionId()); });
   rows("agents.activity", "分页查看工作区执行活动。",
-       [&chat] { return chat.agent()->workspaceActivity(false); });
+       [&chat] { return readableSessionRows(chat, chat.agent()->workspaceActivity(false), {"session"}); });
   rows("mail.targets", "同项目可通信会话。",
-       [&chat] { return chat.agent()->correspondents(); });
+       [&chat] { return readableSessionRows(chat, chat.agent()->correspondents(), {"id"}); });
   rows("mail.list", "分页查看当前会话通信。",
-       [&chat] { return chat.agent()->correspondence(); });
+       [&chat] { return readableSessionRows(chat, chat.agent()->correspondence(), {"from", "to"}); });
   rows("supervision.list", "分页查看当前会话的监督任务。",
-       [&chat] { return chat.agent()->supervisedTasks(); });
+       [&chat] { return readableSessionRows(chat, chat.agent()->supervisedTasks(), {"worker"}); });
   add("reviews.add", "按差异锚点保存行级批注，不发送。",
       {{"anchor", "object"}, {"comment", "string"}},
       [&chat](const QJsonObject &p, QString *error) {
@@ -157,8 +162,8 @@ inline void registerSessionActions(Host &host) {
   confirmed("mail.send", "确认后发送同项目会话消息。",
             {{"target", "string"}, {"text", "string"}},
             [&chat](const QJsonObject &p) {
-              return chat.agent()->sendMail(p["target"].toString(),
-                                            p["text"].toString());
+              return chat.transfer()->canRead(p["target"].toString()) &&
+                     chat.agent()->sendMail(p["target"].toString(), p["text"].toString());
             });
   confirmed("reviews.send", "确认后将已保存的批注发送给 Agent。",
             {{"id", "string"}}, [&chat](const QJsonObject &p) {
@@ -167,8 +172,8 @@ inline void registerSessionActions(Host &host) {
   confirmed("supervision.create", "创建需决策的监督任务，不替用户审批。",
             {{"target", "string"}, {"text", "string"}},
             [&chat](const QJsonObject &p) {
-              return chat.agent()->createSupervisedTask(
-                  p["target"].toString(), p["text"].toString(), true);
+              return chat.transfer()->canRead(p["target"].toString()) &&
+                     chat.agent()->createSupervisedTask(p["target"].toString(), p["text"].toString(), true);
             });
   confirmed("supervision.dispatch", "确认后派发已就绪的监督任务。",
             {{"task", "string"}}, [&chat](const QJsonObject &p) {
@@ -177,7 +182,8 @@ inline void registerSessionActions(Host &host) {
               for (const auto &item : tasks) {
                 const auto row = item.toMap();
                 if (row.value("id").toString() == p["task"].toString() &&
-                    row.value("state", -1).toInt() == supervision::Pending)
+                    row.value("state", -1).toInt() == supervision::Pending &&
+                    chat.transfer()->canRead(row.value("worker").toString()))
                   return chat.agent()->dispatchSupervisedTask(
                       p["task"].toString());
               }

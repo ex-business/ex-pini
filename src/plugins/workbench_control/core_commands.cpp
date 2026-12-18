@@ -58,6 +58,7 @@ bool applyAndSave(ChatController &chat, const std::function<void()> &action, QSt
 }
 QJsonObject row(ChatController &mutableChat, const QString &session)
 {
+    if (!mutableChat.transfer()->canRead(session)) return {};
     for (const auto &value : mutableChat.projects()->rows()) {
         const auto item = value.toMap();
         if (item.value("kind").toInt() != ProjectNavigator::SessionRow || item.value("session") != session) continue;
@@ -70,7 +71,8 @@ QJsonObject row(ChatController &mutableChat, const QString &session)
     return {};
 }
 }
-QJsonObject paginate(const QJsonArray &items, const QJsonObject &params, QString *error)
+static QJsonObject visiblePage(const QJsonArray &items, const QJsonObject &params, QString *error,
+                               ChatController *sessions)
 {
     const auto limit = params.value("limit").toInt(50);
     if (!ipc::integer(params.value("limit").isUndefined() ? QJsonValue(50) : params["limit"], 1, 100)) {
@@ -84,8 +86,18 @@ QJsonObject paginate(const QJsonArray &items, const QJsonObject &params, QString
         ++start;
     }
     QJsonArray output;
-    for (qsizetype i = start; i < items.size() && output.size() < limit; ++i) output.append(items[i]);
-    return {{"items", output}, {"next", start + output.size() < items.size() ? output.last().toObject()["id"] : QJsonValue()}};
+    const auto readable = sessions ? sessions->transfer()->pageReader() : ConversationTransfer::ThreadCheck{};
+    // 从原始游标继续，跳过撤权项，不把隐藏会话用作下一页游标。
+    for (qsizetype i = start; i < items.size(); ++i) {
+        if (readable && !readable(items[i].toObject()["id"].toString())) continue;
+        if (output.size() == limit) return {{"items", output}, {"next", output.last().toObject()["id"]}};
+        output.append(items[i]);
+    }
+    return {{"items", output}, {"next", QJsonValue()}};
+}
+QJsonObject paginate(const QJsonArray &items, const QJsonObject &params, QString *error)
+{
+    return visiblePage(items, params, error, nullptr);
 }
 void registerCore(Host &host)
 {
@@ -113,7 +125,7 @@ void registerCore(Host &host)
                 item.insert("id", item.value(key));
                 items.append(QJsonObject::fromVariantMap(item));
             }
-            return paginate(items, p, error);
+            return visiblePage(items, p, error, kind == ProjectNavigator::SessionRow ? &chat : nullptr);
         });
     }
     host.add("projects.create", {"name"}, [&chat](const QJsonObject &p, QString *error) {
@@ -167,6 +179,9 @@ void registerCore(Host &host)
     });
     host.add("runs.show", {"session", "run"}, [&chat](const QJsonObject &p, QString *error) {
         if (p["run"].toString().isEmpty()) { *error = QStringLiteral("请指定运行 ID。"); return QJsonObject{}; }
+        if (!chat.transfer()->canRead(p["session"].toString())) {
+            *error = QStringLiteral("运行记录不存在。"); return QJsonObject{};
+        }
         const auto info = chat.agent()->executionInfo(p["session"].toString(), p["run"].toString());
         if (info.isEmpty()) *error = QStringLiteral("运行记录不存在。");
         return QJsonObject::fromVariantMap(info);
@@ -174,6 +189,9 @@ void registerCore(Host &host)
     host.add("sessions.send", {"session", "prompt"}, [&chat](const QJsonObject &p, QString *error) {
         const auto prompt = p["prompt"].toString();
         if (prompt.trimmed().isEmpty() || prompt.size() > 65536) { *error = QStringLiteral("消息长度无效。"); return QJsonObject{}; }
+        if (!chat.transfer()->canRead(p["session"].toString())) {
+            *error = QStringLiteral("会话不存在。"); return QJsonObject{};
+        }
         const auto run = chat.agent()->submitIndependent(p["session"].toString(), prompt);
         if (run.isEmpty()) { *error = chat.errorMessage().isEmpty() ? QStringLiteral("目标会话不能派发，请检查账号、权限和活动任务。") : chat.errorMessage(); return QJsonObject{}; }
         return QJsonObject{{"run", run}, {"session", p["session"]}, {"state", 0}};

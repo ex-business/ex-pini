@@ -115,8 +115,13 @@ QJsonObject Service::view(const QString &session) {
 QJsonObject Service::execute(const QString &a, const QJsonObject &p,
                              QString *e) {
   const auto session = p["session"].toString();
+  // 收回共享必须能在员工失去读取权后继续执行。只开放治理信息和收回动作，
+  // 不放开正文、配对或控制权授予，设备归属和租约版本仍由下游核对。
+  const bool manage = a == "status" || a == "invites" || a == "cancel-invite" ||
+                      a == "close" || a == "reclaim" || a == "revoke";
   if (session.isEmpty() ||
-      m_host.invoke("sessions.show", {{"session", session}}, e).isEmpty()) {
+      (manage ? !m_host.chat.transfer()->contains(session)
+              : m_host.invoke("sessions.show", {{"session", session}}, e).isEmpty())) {
     if (e->isEmpty())
       *e = QStringLiteral("共享会话不存在。");
     return {};

@@ -11,6 +11,13 @@
 
 namespace exagent {
 namespace {
+bool employeeThread(const ChatSession &session)
+{
+    const auto extensions = session.history.value("inputExtensions").toMap();
+    return !extensions.value("micro-team").toMap().isEmpty() ||
+           !extensions.value("employee-chat").toMap().isEmpty();
+}
+
 bool startsTurn(const ChatMessage &message)
 {
     return message.startsTurn || message.role == MessageRole::User;
@@ -44,11 +51,38 @@ const ChatSession *ConversationTransfer::find(const QString &id) const
     return nullptr;
 }
 
+bool ConversationTransfer::canRead(const QString &id) const
+{
+    const auto *session = find(id);
+    return session && (!employeeThread(*session) || (m_threadCheck && m_threadCheck(id)));
+}
+
+ConversationTransfer::ThreadCheck ConversationTransfer::pageReader() const
+{
+    // 一次列表请求只遍历一次会话。按需核对实际读到的员工，不跨请求复用授权结果。
+    QHash<QString, bool> threads;
+    for (const auto &session : m_sessions)
+        threads.insert(session.id, employeeThread(session));
+    return [threads, check = m_threadCheck, visited = QHash<QString, bool>{}](const QString &id) mutable {
+        const auto it = threads.constFind(id);
+        if (it == threads.cend()) return false;
+        if (!it.value()) return true;
+        if (!visited.contains(id)) visited.insert(id, check && check(id));
+        return visited.value(id);
+    };
+}
+
+bool ConversationTransfer::pendingReadable() const
+{
+    // 分支和摘出会创建新会话，只有复制和合并另有现存目标。
+    return canRead(m_source.id) && (m_create || canRead(m_target.id));
+}
+
 QVariantList ConversationTransfer::turns(const QString &sessionId) const
 {
     QVariantList result;
     const auto *session = find(sessionId);
-    if (!session) return {};
+    if (!session || !canRead(sessionId)) return {};
     for (const int i : turnStarts(*session)) {
         const auto &m = session->messages[i];
         result.append(QString::number(result.size() + 1) + QStringLiteral(" · ")
@@ -66,7 +100,8 @@ QVariantMap ConversationTransfer::preview(int mode, const QString &sourceId, con
     const auto *source = find(sourceId);
     m_create = mode == Fork || mode == Extract;
     const auto *target = m_create ? nullptr : find(targetId);
-    if (!source || mode < Send || mode > Merge || (!m_create && (!target || target == source || target->projectId != source->projectId)))
+    if (!source || mode < Send || mode > Merge || !canRead(sourceId) ||
+        (!m_create && (!target || target == source || target->projectId != source->projectId || !canRead(targetId))))
         return {{"error", QStringLiteral("请选择同一项目中的另一条会话。")}};
     const auto starts = turnStarts(*source);
     if (mode == Fork) first = 0;
@@ -131,6 +166,10 @@ bool ConversationTransfer::commit()
     // 桌面和 CLI 共用预览缓冲，每次重选或提交都使前一份命令确认失效。
     setProperty("piniTransferPreview", QVariant{});
     m_pending = false;
+    if (!pendingReadable()) {
+        emit failure(QStringLiteral("会话已更新，请重新预览后提交。"));
+        return false;
+    }
     const auto start = m_target.messages.size();
     const auto &messages = std::as_const(m_result.messages);
     const bool hasImages = std::any_of(messages.cbegin() + start, messages.cend(),
@@ -170,7 +209,8 @@ bool ConversationTransfer::publish()
 {
     const auto *source = find(m_source.id);
     const auto *target = m_create ? nullptr : find(m_target.id);
-    if (!source || *source != m_source || (!m_create && (!target || *target != m_target))) {
+    // 附件在后台复制期间可能撤权，授权变动不会改变消息快照。发布前必须再次复核。
+    if (!pendingReadable() || !source || *source != m_source || (!m_create && (!target || *target != m_target))) {
         emit failure(QStringLiteral("会话已更新，请重新预览后提交。"));
         return false;
     }

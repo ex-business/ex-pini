@@ -11,6 +11,7 @@ inline void registerTransferActions(Host &host) {
   struct Operation {
     QString id, source, target, selected, reason;
     Status state = Preview;
+    bool existingTarget = false;
   };
   auto job = std::make_shared<Operation>();
   auto &chat = host.chat;
@@ -64,6 +65,7 @@ inline void registerTransferActions(Host &host) {
             *job = Operation{};
             job->id = QUuid::createUuid().toString(QUuid::WithoutBraces);
             job->source = source;
+            job->existingTarget = mode == ConversationTransfer::Send || mode == ConversationTransfer::Merge;
             // 复制附件期间用户可以切换会话，实际目标与完成时选中项分别返回。
             job->target = result.value("targetId").toString();
             transfer->setProperty("piniTransferPreview", job->id);
@@ -99,7 +101,8 @@ inline void registerTransferActions(Host &host) {
       "最近的历史整理，0 预览、1 复制中、2 已发布、3 失败。",
       {{"id", "string"}},
       [job, transfer](const QJsonObject &p, QString *error) {
-        if (job->id != p["id"] ||
+        if (job->id != p["id"] || !transfer->canRead(job->source) ||
+            ((job->existingTarget || job->state == Published) && !transfer->canRead(job->target)) ||
             (job->state == Preview &&
              transfer->property("piniTransferPreview").toString() != job->id)) {
           *error = "历史整理标识已失效。";

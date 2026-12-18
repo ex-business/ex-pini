@@ -3,6 +3,7 @@
 #include "team_directory.h"
 #include "team_runtime.h"
 #include <QJsonArray>
+#include <QPointer>
 namespace exagent::builtin {
 void registerConversationCommands(control::Host &host, teams::TeamRuntime *runtime);
 void install_team_directory(control::Host &host) {
@@ -10,6 +11,10 @@ void install_team_directory(control::Host &host) {
     directory->setProjects(host.chat.projects());
     auto *runtime = new teams::TeamRuntime(host);
     host.chat.setTeamRuntime(runtime);
+    // 与桌面独立窗口复用同一鉴权入口，插件销毁后旧员工会话不能退回普通会话。
+    host.chat.transfer()->setThreadCheck([guard = QPointer<teams::TeamRuntime>(runtime)](const QString &id) {
+        return guard && guard->employeeThreadAccess(id, {}).value("readable").toBool();
+    });
     registerConversationCommands(host, runtime);
     // 桌面与 CLI 复用同一图执行接口，禁止另开绕过授权的后台派发路径。
     host.add("teams.graph-status", {}, [runtime](const QJsonObject &,QString *){return QJsonObject{{"error",runtime->error()},{"lastError",runtime->property("graphLastError").toString()},{"writable",runtime->writable()?1:0}};});

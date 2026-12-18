@@ -108,7 +108,8 @@ QJsonObject RemotePeer::execute(const QJsonObject &p, QString *e) {
     return {{"server", server}, {"version", 1}};
   if (action == "pair") {
     if (p["expected"] != server || QUuid(p["session"].toString()).isNull() ||
-        m_data["grants"].toArray().size() >= 128) {
+        m_data["grants"].toArray().size() >= 128 ||
+        !m_host.chat.transfer()->canRead(p["session"].toString())) {
       *e = QStringLiteral("服务器身份不匹配或配对容量已满。");
       return {};
     }
@@ -149,6 +150,11 @@ QJsonObject RemotePeer::execute(const QJsonObject &p, QString *e) {
     auto next = m_data;
     next["grants"] = grants;
     return save(next, e) ? QJsonObject{{"state", 0}} : QJsonObject{};
+  }
+  // 已配对的对端也必须复核原会话；撤销配对本身不需要正文权限。
+  if (!m_host.chat.transfer()->canRead(session)) {
+    *e = QStringLiteral("服务器配对无效、已撤销或身份已变化。");
+    return {};
   }
   if (action == "snapshot") {
     auto out =
