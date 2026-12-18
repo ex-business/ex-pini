@@ -107,6 +107,15 @@ QList<ChatSession> ProjectRepository::load(ProjectCatalog &catalog, QString *err
         restored.selectedResource = root["selectedResource"].toString();
         restored.selectedProject = root["selectedProject"].toString();
         restored.selectedWorkspace = root["selectedWorkspace"].toString();
+#ifdef Q_OS_MACOS
+        // 只预热此次恢复的会话，不扫描其他项目。迁移文件仍按原规则完整保存。
+        const auto selected = m_saved.constFind(restored.selectedSession);
+        const int slot = m_generations.value(restored.selectedSession, -1);
+        if (writable && selected != m_saved.cend() && slot >= 0) {
+            const SessionRepository current(sessionDirectory(selected->projectId, selected->id), snapshotName(slot));
+            m_bodies.prepare(current.filePath(), selected.value());
+        }
+#endif
         catalog = std::move(restored);
     }
     if (!writable && error->isEmpty()) *error = QStringLiteral("另一窗口正在使用项目目录，当前以只读方式打开。");
@@ -148,7 +157,7 @@ bool ProjectRepository::save(const ProjectCatalog &catalog, const QList<ChatSess
         if (cached == m_saved.cend() || cached.value() != session) {
             // 总是写入非活动槽位，索引发布前崩溃仍可恢复完整的上一批。
             const int slot = m_generations.value(session.id, -1) == 0 ? 1 : 0;
-            if (!SessionRepository(sessionDirectory(session.projectId, session.id), snapshotName(slot)).save({session}, error)) return false;
+            if (!SessionRepository(sessionDirectory(session.projectId, session.id), snapshotName(slot)).save({session}, error, &m_bodies)) return false;
             generations.insert(session.id, slot);
             saved.insert(session.id, session);
         }
@@ -167,6 +176,7 @@ bool ProjectRepository::save(const ProjectCatalog &catalog, const QList<ChatSess
     index.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner);
     if (index.write(bytes) != bytes.size() || !index.commit()) { *error = QStringLiteral("项目索引保存失败。"); return false; }
     m_savedIndex = bytes;
+    if (!ids.contains(m_bodies.sessionId)) m_bodies = {};
     m_generations = std::move(generations);
     m_saved = std::move(saved);
     return true;

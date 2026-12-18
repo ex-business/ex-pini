@@ -20,6 +20,7 @@ private:
     QString m_directory;
     QLockFile m_lock;
     QHash<QString, ChatSession> m_saved;
+    SessionBodyCache m_bodies;
     QHash<QString, int> m_generations;
     QByteArray m_savedIndex;
 };

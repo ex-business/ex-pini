@@ -393,13 +393,16 @@ void MessageListModel::replacePaged(QList<ChatMessage> latest, int total, int ne
 void MessageListModel::append(ChatMessage message)
 {
     const auto row = rowCount();
+    // 追加普通回复不会改变前面的工具组，避免每个大块到达都刷新整列委托。
+    // 新行不属于已有分组，info() 对末尾未分组的行返回空，后续工具消息仍会完整重建。
+    const bool affectsGroups = message.role != MessageRole::Assistant;
     beginInsertRows({}, row, row);
     m_messages.append(std::move(message));
-    m_groups.rebuild(m_messages, m_firstLoaded);
+    if (affectsGroups) m_groups.rebuild(m_messages, m_firstLoaded);
     endInsertRows();
     if (row > 0 && isInstruction(m_messages, m_firstLoaded + row - 1))
         emit dataChanged(index(row - 1), index(row - 1), {ActivityRole});
-    if (count()) emit dataChanged(index(0), index(count() - 1), {GroupRole});
+    if (affectsGroups && count()) emit dataChanged(index(0), index(count() - 1), {GroupRole});
     emit countChanged();
     emit contentUpdated();
 }
@@ -409,13 +412,25 @@ void MessageListModel::upsertServiceMessage(ChatMessage message)
     for (int row = 0; row < m_messages.size(); ++row) {
         if (m_messages[row].id != message.id) continue;
         // 后台更新不重置展开状态和整份列表，避免打断阅读、滚动和文字选择。
-        const bool groupChanged = message.status != m_messages[row].status || message.title != m_messages[row].title || message.activity.value("kind") != m_messages[row].activity.value("kind") || !ActivityGroupProjection::sameGroup(message, m_messages[row]);
+        const auto &previousMessage = m_messages.at(row);
+        const bool assistant = previousMessage.role == MessageRole::Assistant && message.role == MessageRole::Assistant;
+        const bool groupChanged = !assistant && (message.status != previousMessage.status || message.title != previousMessage.title
+            || message.activity.value("kind") != previousMessage.activity.value("kind")
+            || !ActivityGroupProjection::sameGroup(message, previousMessage));
+        // 完成回执通常仍共享原正文，只需通知状态与活动。人工参与的显示取决于完成状态，
+        // 有摘要或正文发生分离时也必须照常失效，避免旧版内容覆盖新结果。
+        const bool keepBody = assistant && m_participationRequest.isEmpty() && !m_taskSummaries.contains(message.id)
+            && previousMessage.content.size() == message.content.size()
+            && previousMessage.content.constData() == message.content.constData();
         const bool wasInstruction = row > m_firstLoaded && isInstruction(m_messages, row - 1);
         message.expanded = m_messages[row].expanded;
         m_messages[row] = std::move(message);
-        m_blocksCache.remove(m_messages[row].id);
-        if (row >= m_firstLoaded) emit dataChanged(index(row - m_firstLoaded), index(row - m_firstLoaded),
-            {ContentRole, TitleRole, StatusRole, ActivityRole, BlocksRole});
+        if (!keepBody) m_blocksCache.remove(m_messages.at(row).id);
+        if (row >= m_firstLoaded) {
+            const auto current = index(row - m_firstLoaded);
+            if (keepBody) emit dataChanged(current, current, {TitleRole, StatusRole, ActivityRole});
+            else emit dataChanged(current, current, {ContentRole, TitleRole, StatusRole, ActivityRole, BlocksRole});
+        }
         if (row > m_firstLoaded && wasInstruction != isInstruction(m_messages, row - 1)) {
             m_openInstructions.remove(m_messages.at(row - 1).id);
             const auto previous = index(row - m_firstLoaded - 1);

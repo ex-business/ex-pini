@@ -18,6 +18,8 @@ Instantiator {
     }
     readonly property var runtime: controller.teamRuntime
     model: controller.blockViews.windowModel
+    // 模型移除与原生窗口销毁并不同步。收回时直接关闭本代窗口，不等下一帧释放委托。
+    onObjectRemoved: (index, object) => object.retireWindow()
     delegate: Window {
         id: blockWindow
         required property string blockId
@@ -29,22 +31,30 @@ Instantiator {
         readonly property bool mediaWindow: Number(snapshot.rendererKind) === 5 || Number(snapshot.rendererKind) === 6
         transientParent: manager.hostWindow
         property bool revoked: false
+        property bool retired: false
         property bool readyToShow: false
-        visible: readyToShow && !revoked
+        visible: readyToShow && !revoked && !retired
         Component.onCompleted: {
             checkSource()
             readyToShow = !revoked
         }
         function checkSource() {
-            if (revoked || manager.canRead(snapshot)) return
+            if (retired || revoked || manager.canRead(snapshot)) return
             revoked = true
-            // 等待当前信号结束再移除窗口模型，避免边遍历边释放委托。
-            const id = blockId
-            Qt.callLater(() => manager.controller.blockViews.reattach(id))
+            // 先隐藏内容，按窗口身份异步收回，不能影响相同内容的新窗口。
+            manager.controller.blockViews.closeWindow(blockId, viewId)
+            retireWindow()
+        }
+        function retireWindow() {
+            if (retired) return
+            retired = true
+            // 睡眠恢复时原生窗口可能仍在显示，显式关闭以释放窗口，不能只清空内容。
+            blockWindow.hide()
+            blockWindow.close()
         }
         Timer {
             interval: 2000; repeat: true
-            running: !blockWindow.revoked && (!!blockWindow.snapshot.threadSession || !!blockWindow.snapshot.threadArtifact)
+            running: !blockWindow.retired && !blockWindow.revoked && (!!blockWindow.snapshot.threadSession || !!blockWindow.snapshot.threadArtifact)
             onTriggered: blockWindow.checkSource()
         }
         Connections {
@@ -57,7 +67,7 @@ Instantiator {
         y: manager.hostWindow.y + Math.max(32, (manager.hostWindow.height - height) / 2)
         function activateContent() {
             checkSource()
-            if (!visible || revoked) return
+            if (!visible || revoked || retired) return
             blockWindow.raise(); blockWindow.requestActivate()
         }
         Connections {
@@ -65,13 +75,17 @@ Instantiator {
             function onFocusRequested(id: string) {
                 if (id !== blockWindow.blockId) return
                 blockWindow.checkSource()
-                if (blockWindow.revoked) return
+                if (blockWindow.revoked || blockWindow.retired) return
                 blockWindow.show(); blockWindow.raise(); blockWindow.requestActivate()
             }
         }
         title: snapshot.title || Design.BlockRendererRegistry.labelFor(Number(snapshot.rendererKind || 0))
         color: Design.Theme.background
-        onClosing: { const id = blockId; Qt.callLater(() => manager.controller.blockViews.reattach(id)) }
+        onClosing: {
+            if (retired) return
+            retired = true
+            manager.controller.blockViews.closeWindow(blockId, viewId)
+        }
         Design.WindowEntrance {
             anchors.fill: parent
             ready: mediaLoader.status === Loader.Ready || contentLoader.status === Loader.Ready

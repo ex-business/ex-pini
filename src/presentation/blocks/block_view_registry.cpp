@@ -55,6 +55,8 @@ void BlockViewRegistry::detach(const QVariantMap &fallback)
         emit failure(QStringLiteral("独立视图快照过大，请先导出内容")); return;
     }
     if (detachedBlocks().size() >= 16 && m_views.value(id).placement != 2) { emit failure(QStringLiteral("独立内容窗口最多16个")); return; }
+    // 用户在旧窗口的关闭回调执行前重新打开时，用新来源和新窗口身份重新核验。
+    if (m_views.value(id).closing) reattach(id);
     auto *view = ensure(id); if (!view) return;
     // 重复点击预览只唤回已有窗口，不重建播放器或丢失呈现状态。
     if (view->placement == 2) { emit focusRequested(id); return; }
@@ -65,9 +67,23 @@ void BlockViewRegistry::detach(const QVariantMap &fallback)
 void BlockViewRegistry::reattach(const QString &id)
 {
     auto it = m_views.find(id); if (it == m_views.end() || it->placement != 2) return;
-    it->placement = 1; it->visibility = 1; it->block.clear();
+    it->placement = Inline; it->visibility = Visible; it->block.clear();
+    it->closing = false;
+    it->viewId.clear();
     // 只关闭呈现窗口，不取消任务；播放位置保留，返回内嵌后从同一位置显示。
     touch(); m_windows.remove(id); emit viewsChanged();
+}
+void BlockViewRegistry::closeWindow(const QString &id, const QString &viewId)
+{
+    auto it = m_views.find(id);
+    if (it == m_views.end() || it->placement != Windowed || it->viewId != viewId || it->closing) return;
+    it->closing = true;
+    // 原生关闭和撤权可能在同一帧到达。只收回发起关闭的那一代，避免误关刚重开的窗口。
+    QMetaObject::invokeMethod(this, [this, id, viewId] {
+        const auto current = m_views.constFind(id);
+        if (current != m_views.cend() && current->closing && current->viewId == viewId)
+            reattach(id);
+    }, Qt::QueuedConnection);
 }
 void BlockViewRegistry::setExpanded(const QString &id, int expansion)
 {

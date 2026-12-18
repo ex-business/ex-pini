@@ -263,7 +263,10 @@ Rectangle {
         clip: true
         pixelAligned: true
         reuseItems: true
-        cacheBuffer: root.lineHeight * 3
+        // 内容切换会先清空行索引，避免上一块异步创建的行在新模型上越界取消。
+        cacheBuffer: 0
+        displayMarginBeginning: root.lineHeight
+        displayMarginEnd: root.lineHeight
         topMargin: 12
         bottomMargin: 12
         boundsBehavior: Flickable.StopAtBounds

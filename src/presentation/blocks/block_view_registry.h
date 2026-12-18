@@ -26,6 +26,7 @@ public:
     Q_INVOKABLE QVariantMap snapshot(const QString &id) const;
     Q_INVOKABLE void detach(const QVariantMap &block);
     Q_INVOKABLE void reattach(const QString &id);
+    Q_INVOKABLE void closeWindow(const QString &id, const QString &viewId);
     Q_INVOKABLE void setExpanded(const QString &id, int expansion);
     Q_INVOKABLE void closeInline(const QString &id);
     Q_INVOKABLE void reopen(const QString &id);
@@ -37,7 +38,12 @@ signals:
     void changed();
     void failure(QString reason);
 private:
-    struct View { int placement = 1, expansion = 1, visibility = 1; QString viewId; QVariantMap block, presentation; };
+    struct View {
+        int placement = 1, expansion = 1, visibility = 1;
+        QString viewId;
+        QVariantMap block, presentation;
+        bool closing = false;
+    };
     View *ensure(const QString &id);
     void touch();
     ContentBlockStore &m_store;
