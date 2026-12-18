@@ -118,7 +118,8 @@ ColumnLayout {
             onClicked: {
                 if (classic) {
                     if (!highlighted) rail.stepRequested(modelData.workflow, modelData.task, modelData.acceptance)
-                } else if (pending || modelData.hasRun !== 1) rail.homeRequested(true)
+                } else if (modelData.hasRun !== 1) rail.homeRequested(true)
+                // 待确认属于交付状态，已有执行的员工行始终定位原任务，审批留在主会话。
                 else if (!highlighted) rail.delivery.inspect(modelData.id, false)
             }
         }

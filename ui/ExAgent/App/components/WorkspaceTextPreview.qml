@@ -69,7 +69,15 @@ Flickable {
         if(!name){contentY=0;return}
         if(prepared.state!==WorkspaceMarkdownModel.Ready || !mappingReady){pendingAnchor=name;return}
         pendingAnchor="";anchorError=""
-        for(let i=0;i<rendered.count;++i){const slot=rendered.itemAt(i);for(const anchor of (slot.modelData.anchors||[]))if(anchor.name===name){if(reveal(i,anchor.position,0,0))anchorLocated(anchor.line);return}}
+        // 文件切换时委托可能仍在加载，锚点来自当前预览的内容模型。
+        const blocks = rendered.model
+        for (let i = 0; i < rendered.count; ++i) {
+            for (const anchor of (blocks[i]?.anchors || [])) {
+                if (anchor.name !== name) continue
+                if (reveal(i, anchor.position, 0, 0)) anchorLocated(anchor.line)
+                return
+            }
+        }
         anchorError=Design.UiText.get("未找到同页锚点")+": "+name
     }
     onContentYChanged: if(markdown && visible && mappingReady && !syncingViewport){const at=sourceLocation();sourceViewportChanged(at.line,at.fraction)}
@@ -137,7 +145,7 @@ Flickable {
                 required property int index
                 Layout.fillWidth: true
                 sourceComponent: modelData.kind===1 ? code : prose
-                Component { id: code; Design.CodeBlock { filePath: preview.workspace.activePath; blockIndex: slot.index; code: slot.modelData.text; knownLineCount: slot.modelData.codeLineCount === undefined ? -1 : slot.modelData.codeLineCount; language: slot.modelData.language; controller: preview.controller; maximumCodeHeight: Math.max(160,preview.height-90); outerWheel: wheel; onSourceViewportChanged: { if(!preview.syncingViewport){const at=preview.sourceLocation();preview.sourceViewportChanged(at.line,at.fraction)} } } }
+                Component { id: code; Design.CodeBlock { fileWorkspace: preview.workspace; filePath: preview.workspace.activePath; blockIndex: slot.index; code: slot.modelData.text; knownLineCount: slot.modelData.codeLineCount === undefined ? -1 : slot.modelData.codeLineCount; language: slot.modelData.language; controller: preview.controller; maximumCodeHeight: Math.max(160,preview.height-90); outerWheel: wheel; onSourceViewportChanged: { if(!preview.syncingViewport){const at=preview.sourceLocation();preview.sourceViewportChanged(at.line,at.fraction)} } } }
                 Component {
                     id: prose
                     Design.MarkdownText {

@@ -12,6 +12,8 @@ ColumnLayout {
     required property var controller
     property string source: ""
     property string identity: ""
+    property string threadArtifact: ""
+    property string threadSession: ""
     property string selectedText: ""
     property int selectedBlock: -1
     // 同一文档宽度变化时模型会暂留旧结果，定位必须等待本轮输入完成。
@@ -101,6 +103,8 @@ ColumnLayout {
                     code: slot.modelData.text
                     language: slot.modelData.language
                     controller: result.controller
+                    threadArtifact: result.threadArtifact
+                    threadSession: result.threadSession
                     messageId: result.identity
                     blockIndex: slot.index
                     maximumCodeHeight: 320

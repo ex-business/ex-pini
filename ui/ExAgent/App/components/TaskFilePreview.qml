@@ -14,7 +14,11 @@ ColumnLayout {
     // 工作区可能恢复旧页签，目标打开失败时不能把前一份内容当成当前文件。
     readonly property bool exact: loaded && !workspaceView.error
         && workspaceView.rootPath === target.directory && workspaceView.activePath === target.file
-    WorkspaceController { id: workspaceView }
+    WorkspaceController {
+        id: workspaceView
+        // 预览插件和文件的独立窗口使用同一份已核验来源。
+        readonly property var threadSource: fileView.target
+    }
     Component.onCompleted: {
         workspaceView.bindReadOnlyFolder(target.directory)
         if (workspaceView.rootPath === target.directory)

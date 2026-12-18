@@ -77,6 +77,63 @@ QVariantMap verifiedOutput(const QJsonObject &data, const QString &version, cons
 }
 } // namespace
 
+QVariantMap TeamRuntime::employeeThreadAccess(const QString &session, const QString &artifact) {
+    const QVariantMap denied{{"readable", false}};
+    // 独立窗口跟随原任务与原会话授权，不能在切换会话后借用新员工的读取权限。
+    if (!artifact.isEmpty()) {
+        const auto task = runtime_detail::find(m_data, "tasks", artifact);
+        const auto member = task["executionSnapshot"].toObject()["member"].toString();
+        // 窗口已固定具体交付任务，轮询只核对该任务，不枚举所有需求的历史版本。
+        const auto binding = runtime_detail::find(m_data, "bindings", task["binding"].toString());
+        LocalAssignmentContext owner;
+        QString error;
+        if (member.isEmpty() || task["state"] != int(TeamTaskState::Complete) || task["result"].toString().isEmpty() ||
+            binding["state"] != 1 || binding["project"] != task["project"] ||
+            binding["workspace"] != task["workspace"] ||
+            !context(binding["assignment"].toString(), binding["grant"].toString(),
+                     task["workspace"].toString(), "artifact.read", &owner, &error) ||
+            owner.projectId != task["project"].toString() || owner.execution.memberId != member)
+            return denied;
+    }
+    const auto allowed = [&] {
+        return QVariantMap{{"readable", true}, {"revision", m_directory.data().value("revision")}};
+    };
+    if (session.isEmpty()) return artifact.isEmpty() ? QVariantMap{} : allowed();
+    const auto agent = m_host.chat.agent();
+    auto extension = agent->sessionExtension(session, "micro-team");
+    const bool personal = extension.isEmpty();
+    if (personal) extension = agent->sessionExtension(session, "employee-chat");
+    if (extension.isEmpty()) return artifact.isEmpty() ? QVariantMap{} : allowed();
+
+    // 普通对话不受影响。专属线程分别核对会话读取权与原始任职，不能由消息索引推断权限。
+    const auto id = extension.value("binding").toString();
+    const auto binding = runtime_detail::find(m_data, "bindings", id);
+    const auto identity = agent->networkSessionIdentity(session);
+    const auto project = binding["project"].toString();
+    const auto workspace = binding["workspace"].toString();
+    if (id.isEmpty() || binding["state"] != 1 || identity.value("project").toString() != project ||
+        identity.value("workspace").toString() != workspace) return denied;
+    LocalAssignmentContext access;
+    QString error;
+    if (personal) {
+        // 快速跳转也按员工工作台的原会话归属和任职有效性检查。
+        if (m_host.chat.employeeConversation(id) != session || !validateBinding(binding, &access, &error) ||
+            access.execution.memberId != extension.value("member").toString()) return denied;
+    } else if (extension.contains("acceptance")) {
+        // 独立验收会话只能由原任务反查，不能视为一般任职会话。
+        const auto task = runtime_detail::find(m_data, "tasks", extension.value("acceptance").toString());
+        if (task["acceptanceSession"] != session || task["binding"] != id ||
+            task["project"] != project || task["workspace"] != workspace) return denied;
+    } else if (binding["session"] != session) {
+        return denied;
+    }
+    if (!context(binding["assignment"].toString(), binding["grant"].toString(), workspace,
+                 "conversation.read", &access, &error) || access.projectId != project ||
+        runtime_detail::identityDigest(access.execution) != binding["identityDigest"].toString())
+        return denied;
+    return allowed();
+}
+
 bool TeamRuntime::taskMessageAccessCurrent(int directoryRevision) {
     // 授权修改会递增目录版本。遇到工作区失效或读取失败，让调用方按原权限链重新解析。
     const auto *workspace = m_host.chat.projects()->catalog.workspace(m_host.chat.currentProjectId(),

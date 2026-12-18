@@ -45,6 +45,7 @@ qt_add_qml_module(ex_agent_workbench
         components/ProjectGroupManageDialog.qml components/ProjectGroupDialog.qml components/FolderWorkspaceDialog.qml components/Sidebar.qml components/ProjectConversationTree.js components/SidebarModeButton.qml components/ProjectTreeRow.qml components/EmployeeWorkbench.qml components/EmployeeDetailsPane.qml components/EmployeeConversationPane.qml components/ScopedConversationPane.qml components/ConversationEntryList.qml components/ConversationStart.qml components/ConfigurationConversationPane.qml components/ConfigurationProposalCard.qml components/TriggerPresentation.js components/TeamConversationDetails.qml components/DeliveryEvidence.qml components/EvidenceReceipt.js components/DeliveryReportFeed.qml components/ConversationProgress.qml components/ConversationDelivery.qml
         components/ThreadSidebar.qml components/ThreadProgress.js components/ThreadProgressPane.qml
         components/ThreadEvidence.qml components/ThreadStage.qml components/ThreadAvatar.qml
+        components/ThreadAccessNotice.qml
         components/ParallelDelivery.qml components/ConversationFlowView.qml components/RequirementConversationWorkspace.qml components/RequirementDocumentContents.qml components/RequirementDocumentReader.qml components/RequirementRelatedConversations.qml components/RequirementDocumentAnnotations.qml components/WorkflowConversationContext.qml
     components/WorkflowDecision.qml components/WorkflowDecisionHistory.qml components/WorkflowSettings.qml
     components/WorkflowTriggerIntroduction.qml

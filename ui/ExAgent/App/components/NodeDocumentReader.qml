@@ -17,6 +17,7 @@ Item {
     property var fileHandler: null
     property bool showExecution: true
     property string memberId: ""
+    property string threadSession: ""
     property var versions: []
     property bool canQuote: false
     property bool showQuoteAction: true
@@ -157,7 +158,17 @@ Item {
                 color: Design.Theme.secondary
                 font.pixelSize: 12
             }
-            Design.ProjectTaskResult { id:prose;onHeadingRequested:name=>dialog.openHeading(name); visible: !dialog.raw; Layout.fillWidth: true;controller: dialog.controller;identity: dialog.taskId + ":" + dialog.document.digest + ":" + dialog.raw;source: dialog.displaySource }
+            Design.ProjectTaskResult {
+                id: prose
+                threadArtifact: dialog.memberId ? dialog.taskId : ""
+                threadSession: dialog.threadSession
+                onHeadingRequested: name => dialog.openHeading(name)
+                visible: !dialog.raw
+                Layout.fillWidth: true
+                controller: dialog.controller
+                identity: dialog.taskId + ":" + dialog.document.digest + ":" + dialog.raw
+                source: dialog.displaySource
+            }
             TextArea {
                 visible: dialog.raw; Layout.fillWidth: true; readOnly: true; selectByMouse: true
                 text: dialog.document.source || ""; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap

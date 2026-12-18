@@ -10,7 +10,7 @@ QVariantMap windowSnapshot(const QVariantMap &stored, const QVariantMap &display
 {
     if (stored.isEmpty()) return display;
     QVariantMap result = stored;
-    for (const auto key : {"shell", "command", "language", "initialPage", "messageStatus"})
+    for (const auto key : {"shell", "command", "language", "initialPage", "messageStatus", "threadSession", "threadArtifact"})
         if (!stored.contains(key) && display.contains(key)) result.insert(key, display.value(key));
     return result;
 }
@@ -48,6 +48,8 @@ void BlockViewRegistry::detach(const QVariantMap &fallback)
 {
     const auto id = fallback.value("blockId").toString();
     auto block = windowSnapshot(m_store.snapshot(id), fallback);
+    // 打开时冻结真实来源。静态块被淘汰、动态内容刷新后，仍按最初会话和任务核对权限。
+    if (const auto *source = m_store.find(id)) block.insert("threadSession", source->conversationId);
     if (!content::identifier(id) || !content::integer(QJsonValue::fromVariant(block.value("rendererKind")), 1, 7)) return;
     if (QJsonDocument::fromVariant(block).toJson(QJsonDocument::Compact).size() > 2 * 1024 * 1024) {
         emit failure(QStringLiteral("独立视图快照过大，请先导出内容")); return;

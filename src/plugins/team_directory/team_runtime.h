@@ -72,6 +72,7 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE QVariantList employeeOverview(const QString &project = {},const QString &team = {});
     Q_INVOKABLE QVariantMap employeeTasks(const QString &member,const QString &project = {},const QString &before = {});
     Q_INVOKABLE bool annotateEmployeeDocument(const QString &member, const QVariantMap &record);
+    Q_INVOKABLE QVariantMap employeeThreadAccess(const QString &session, const QString &artifact);
     Q_INVOKABLE QVariantMap taskMessageIndex();
     Q_INVOKABLE bool canQuoteDocument(const QString &target, const QString &version);
     Q_INVOKABLE QVariantList acceptanceReportVersions(const QString &request);

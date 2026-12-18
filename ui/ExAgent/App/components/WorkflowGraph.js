@@ -112,12 +112,18 @@ function compareRuns(a,b) {
         || String(b.updatedAt).localeCompare(String(a.updatedAt))
 }
 
+// 与 TeamTaskState 一致。拿到调度令牌并不意味着员工已经开始执行。
+var TaskQueued = 1, TaskStarting = 2, TaskRunning = 3
 // 项目概览与运行详情使用相同的令牌、人工等待和中断状态。
 function progressRecords(record, employees, translate) {
         return (record.graph?.nodes || []).map(n => {
             const tokens = (record.tokens || []).filter(t => t.node === n.id && t.state !== 3);
             const events = (record.history || []).filter(e => e.node === n.id);
-            const waiting = tokens.some(t => t.state === 2), running = tokens.some(t => t.state === 1 && [1, 2, 3].includes(t.taskState)), joining = tokens.some(t => t.state === 4);
+            const waiting = tokens.some(t => t.state === 2), joining = tokens.some(t => t.state === 4);
+            const hasTask = state => tokens.some(t => t.state === 1 && t.taskState === state);
+            const executing = hasTask(TaskRunning), starting = hasTask(TaskStarting);
+            const running = executing || starting;
+            const activity = executing ? "执行中" : starting ? "启动中" : hasTask(TaskQueued) ? "排队中" : "";
             const task = tokens.find(t => !!t.task)?.task || [...events].reverse().find(e => !!e.task)?.task || "";
 
             return {
@@ -130,7 +136,9 @@ function progressRecords(record, employees, translate) {
                 attention: waiting,
                 failed: record.state === 5 && record.deliveryOutcome !== Deferred && !!tokens.length,
                 status: record.deliveryGate === n.id && record.deliveryOutcome ? runLabel(record) :
-                    record.state === 5 && tokens.length ? "失败" : record.state === 7 && tokens.length ? "待核对" : record.state === 6 && tokens.length ? (running ? "正在停止" : "已取消") : waiting ? "待审批" : running ? "执行中" : joining ? "等待汇合" : tokens.length ? "等待" : events.length ? "已完成" : record.state === 4 ? "未经过" : "等待"
+                    record.state === 5 && tokens.length ? "失败" : record.state === 7 && tokens.length ? "待核对" : record.state === 6 && tokens.length ? (running ? "正在停止" : "已取消") :
+                    waiting ? "待审批" : activity || (joining ? "等待汇合" : tokens.length ? "等待" :
+                    events.length ? "已完成" : record.state === 4 ? "未经过" : "等待")
             };
         });
     }

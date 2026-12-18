@@ -9,6 +9,10 @@ import ExAgent.App as Design
 Item {
     id: header
     required property var block
+    function windowBlock() {
+        if (detached || controller.previewMode) return block
+        return Object.assign({}, block, {threadSession: controller.currentSessionId})
+    }
     required property var viewState
     required property ChatController controller
     property var outerWheel: null
@@ -35,7 +39,7 @@ Item {
             Layout.fillWidth: true; elide: Text.ElideRight
             text: header.block.title || Design.BlockRendererRegistry.labelFor(Number(header.block.rendererKind))
             color: Design.Theme.secondary; font.pixelSize: 12
-            DragHandler { target: null; enabled: !header.detached; onActiveChanged: if (active) header.controller.blockViews.detach(header.block) }
+            DragHandler { target: null; enabled: !header.detached; onActiveChanged: if (active) header.controller.blockViews.detach(header.windowBlock()) }
         }
         Design.IconButton {
             visible: !header.compact && !header.detached && header.viewState.placement === BlockViewRegistry.Inline
@@ -62,9 +66,9 @@ Item {
     Design.ContextMenu {
         id: menu
         Design.ContextMenuItem { text: header.expanded ? "收起内容" : "展开内容"; iconName: header.expanded ? "minus" : "plus"; visible: !header.detached && header.viewState.placement === BlockViewRegistry.Inline; onTriggered: header.toggleExpanded() }
-        Design.ContextMenuItem { text: header.detached ? "放回聊天" : header.viewState.placement === BlockViewRegistry.Windowed ? "显示独立窗口" : "在独立窗口打开"; iconName: "expand"; onTriggered: { if (header.detached) header.controller.blockViews.reattach(header.block.blockId); else header.controller.blockViews.detach(header.block) } }
+        Design.ContextMenuItem { text: header.detached ? "放回聊天" : header.viewState.placement === BlockViewRegistry.Windowed ? "显示独立窗口" : "在独立窗口打开"; iconName: "expand"; onTriggered: { if (header.detached) header.controller.blockViews.reattach(header.block.blockId); else header.controller.blockViews.detach(header.windowBlock()) } }
         Design.ContextMenuItem { text: "放回聊天"; iconName: "back"; visible: !header.detached && header.viewState.placement === BlockViewRegistry.Windowed; onTriggered: header.controller.blockViews.reattach(header.block.blockId) }
-        Design.ContextMenuItem { text: "导出内容数据…"; iconName: "download"; onTriggered: header.controller.requestBlockExport(header.block) }
+        Design.ContextMenuItem { text: "导出内容数据…"; iconName: "download"; onTriggered: header.controller.requestBlockExport(header.windowBlock()) }
         MenuSeparator { }
         Design.ContextMenuItem { text: "关闭此内容"; iconName: "close"; destructive: true; visible: !header.detached && header.viewState.placement === BlockViewRegistry.Inline; onTriggered: { header.prepareDisclosure(); header.controller.blockViews.closeInline(header.block.blockId) } }
     }

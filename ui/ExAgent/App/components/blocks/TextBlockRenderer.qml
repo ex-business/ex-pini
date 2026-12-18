@@ -23,6 +23,7 @@ Design.BlockRendererContent {
             language: "text"
             sourceBlock: root.block; detached: root.detached
             controller: root.controller
+            threadSession: root.controller.currentSessionId
             messageId: root.messageId; blockIndex: root.blockIndex; outerWheel: root.outerWheel
         }
     }

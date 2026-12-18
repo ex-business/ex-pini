@@ -31,6 +31,7 @@ Design.BlockRendererContent {
                               : root.shellPanel ? (root.outputPage ? "terminal-output" : "shell")
                               : root.block.language || (root.block.data || {}).language || (root.block.rendererKind === 7 ? "diff" : "text")
         controller: root.controller
+        threadSession: root.controller.currentSessionId
         messageId: root.messageId
         blockIndex: root.blockIndex
         outerWheel: root.outputPage ? root.outerWheel : null
@@ -43,8 +44,9 @@ Design.BlockRendererContent {
             readonly property bool compact: width < 320
             // 方向键只在标签间切换，Tab 按工具栏的视觉顺序移动。
             function selectTab(index: int) {
-                const tab = tabs.itemAt((index + tabs.count) % tabs.count)
-                if (tab) { root.page = tab.index; tab.forceActiveFocus(Qt.TabFocusReason) }
+                const target = (index + tabs.count) % tabs.count
+                const tab = tabs.itemAt(target)
+                if (tab) { root.page = target; tab.forceActiveFocus(Qt.TabFocusReason) }
             }
             Row {
                 id: tabRow

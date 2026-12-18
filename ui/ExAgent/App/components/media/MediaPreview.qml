@@ -16,7 +16,11 @@ Item {
             source: preview.session.sourceForFrame(preview.session.frameIndex)
             label: preview.session.frame.label || "图片"
             count: preview.session.sequence ? preview.session.frames.length : 1
-            onActivated: preview.session.controller.blockViews.detach(preview.session.block)
+            onActivated: {
+                const host = preview.session.controller
+                const sessionId = host.previewMode ? "" : host.currentSessionId
+                host.blockViews.detach(Object.assign({}, preview.session.block, {threadSession: sessionId}))
+            }
         }
         RowLayout {
             Layout.fillWidth: true

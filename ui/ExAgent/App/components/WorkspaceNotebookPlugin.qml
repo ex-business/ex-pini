@@ -48,7 +48,7 @@ ColumnLayout {
                 Design.IconButton { iconName: "more"; implicitWidth: 28; tooltip: Design.UiText.get("单元格操作"); onClicked: {root.menuCell=cell.index;cellMenu.popup()} }
             }
             Loader { Layout.fillWidth: true; sourceComponent: cell.cellData.kind===2?prose:code }
-            Component { id: code; Design.CodeBlock { width:cell.width; code:cell.cellData.source; language:cell.cellData.kind===1?cell.cellData.language:"text";controller:root.controller;maximumCodeHeight:420;blockIndex:cell.index } }
+            Component { id: code; Design.CodeBlock { fileWorkspace:root.workspace; width:cell.width; code:cell.cellData.source; language:cell.cellData.kind===1?cell.cellData.language:"text";controller:root.controller;maximumCodeHeight:420;blockIndex:cell.index } }
             Component {
                 id: prose
                 ColumnLayout {
@@ -59,7 +59,7 @@ ColumnLayout {
                         delegate: Loader {
                             id: blockSlot; required property var modelData;Layout.fillWidth:true
                             sourceComponent:modelData.kind===1?fenced:text
-                            Component {id:fenced;Design.CodeBlock {width:cell.width;code:blockSlot.modelData.text;language:blockSlot.modelData.language;controller:root.controller;maximumCodeHeight:420;blockIndex:cell.index}}
+                            Component {id:fenced;Design.CodeBlock {fileWorkspace:root.workspace;width:cell.width;code:blockSlot.modelData.text;language:blockSlot.modelData.language;controller:root.controller;maximumCodeHeight:420;blockIndex:cell.index}}
                             Component {id:text;Design.MarkdownText {id:paragraph;width:cell.width;block:blockSlot.modelData;suppliedPresentation:blockSlot.modelData;selectionView:list;preparation:Design.ProsePreparation {slot:paragraph;source:""} onLinkActivated:link=>root.workspace.openLink(link,root.workspace.rootPath+"/"+root.workspace.activePath)}}
                         }
                     }

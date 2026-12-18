@@ -73,8 +73,10 @@ ColumnLayout {
                 Layout.preferredHeight: stage.shortPane ? 72 : 80
                 padding: stage.shortPane ? 10 : 14
                 Accessible.role: Accessible.Button
-                Accessible.name: [title,status,Design.UiText.get("打开员工会话")].join(" · ")
-                ToolTip.visible: hovered && (caption.truncated || stateText.truncated)
+                // 排队中的节点还没有员工消息，提示与 inspect 的实际跳转保持一致。
+                Accessible.name: [title, status, Design.UiText.get(modelData.hasRun === 1
+                                  ? "打开员工会话" : "打开完整流程图")].join(" · ")
+                ToolTip.visible: hovered && (modelData.hasRun !== 1 || caption.truncated || stateText.truncated)
                 ToolTip.text: Accessible.name.replace(/&/g,"&amp;").replace(/</g,"&lt;")
                 background: Rectangle {
                     radius: 7

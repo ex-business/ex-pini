@@ -222,6 +222,8 @@ Design.WorkbenchWindow {
         const from = conversationSource()
         window.selectSessionSafely(session, () => {
             origin.remember(task && from?.requirement ? Object.assign({}, from, {threadTask: task}) : from)
+            // 同一会话内切换任务不会触发会话变更，先放下旧成果再定位，避免回跳到上一条消息。
+            if (task) sessionReading.closeReader(false)
             sessionContext.selectTask(task)
             if (transcriptContainer.compact) transcriptContainer.closeContext()
             if (anchor) transcript.seekMessage(anchor, task)
@@ -266,6 +268,7 @@ Design.WorkbenchWindow {
             const target = TaskNavigation.forNotice(window.controller.teamRuntime, entry)
             if (!target?.anchor) return
             window.revealConversation()
+            if (target.task) sessionReading.closeReader(false)
             sessionContext.selectTask(target.task)
             transcript.seekMessage(target.anchor, target.task)
         }
@@ -400,7 +403,7 @@ Design.WorkbenchWindow {
             }
         }
     }
-    Design.BlockWindowManager { controller: window.controller; hostWindow: window }
+    Design.BlockWindowManager { id: blockWindows; controller: window.controller; hostWindow: window }
     FileDialog {
         id: imageAttachment; title: "将图片加入会话"
         nameFilters: ["图片 (*.png *.jpg *.jpeg *.webp *.gif *.bmp)"]
@@ -414,12 +417,35 @@ Design.WorkbenchWindow {
         fileMode: FileDialog.SaveFile
         defaultSuffix: "json"
         nameFilters: ["JSON 数据 (*.json)"]
-        onAccepted: window.controller.exportBlock(blockSnapshot, selectedFile)
+        onAccepted: {
+            // 文件选择期间可能撤权。落盘前再次核对，导出内容不包含界面内部的会话与任务标识。
+            if (blockSnapshot.blockId && blockWindows.canRead(blockSnapshot)) {
+                const data = Object.assign({}, blockSnapshot)
+                delete data.threadSession
+                delete data.threadArtifact
+                window.controller.exportBlock(data, selectedFile)
+            }
+            blockSnapshot = ({})
+        }
+        onRejected: blockSnapshot = ({})
+    }
+    Timer {
+        running: exportDialog.visible && (!!exportDialog.blockSnapshot.threadSession || !!exportDialog.blockSnapshot.threadArtifact)
+        interval: 2000; repeat: true
+        onTriggered: {
+            if (blockWindows.canRead(exportDialog.blockSnapshot)) return
+            exportDialog.blockSnapshot = ({})
+            exportDialog.close()
+        }
     }
     MessageDialog { id: exportNotice; title: "内容已导出" }
     Connections {
         target: window.controller
-        function onBlockExportRequested(block: var) { exportDialog.blockSnapshot = block; exportDialog.open() }
+        function onBlockExportRequested(block: var) {
+            if (!blockWindows.canRead(block)) return
+            exportDialog.blockSnapshot = block
+            exportDialog.open()
+        }
         function onBlockExported(path: string) { exportNotice.text = path; exportNotice.open() }
     }
     Design.ImagePreview { id: imagePreview; controller: window.controller }
@@ -637,7 +663,11 @@ Design.WorkbenchWindow {
         Design.WorkflowLibrary {
             id: flowLibrary
             onSessionRequested: session => window.selectSessionSafely(session)
-            onOriginalTaskOpened: task=>{window.revealConversation();sessionContext.selectTask(task)}
+            onOriginalTaskOpened: task => {
+                window.revealConversation()
+                sessionReading.closeReader(false)
+                sessionContext.selectTask(task)
+            }
             notificationsOpen: window.notificationMode
             onTeamSetupRequested: teamWorkspace.begin("")
             onNewProjectRequested: draft => sidebar.createProject(project => {
@@ -737,8 +767,10 @@ Design.WorkbenchWindow {
                               filter: teamWorkbench.projectId, team: teamWorkbench.teamId}
                 window.revealConversation()
                 if (from.member) origin.remember(from)
-                if (teamWorkbench.workMode === 1 && teamWorkbench.taskId)
+                if (teamWorkbench.workMode === 1 && teamWorkbench.taskId) {
+                    sessionReading.closeReader(false)
                     sessionContext.selectTask(teamWorkbench.taskId)
+                }
             }
             onProjectTaskRequested:(project,workflow,task)=>{window.showProject(project,"");projectWorkbench.inspectEmployeeTask(workflow,task)}
             onFileRequested:path=>{if (window.revealFiles()) workspaceController.open(path)}
@@ -761,19 +793,37 @@ Design.WorkbenchWindow {
                         visible: !!window.controller.currentSessionId && !window.controller.previewMode
                         Layout.fillWidth: true
                         inlineSubtitle: !!sessionContext.task.id && !transcript.participation.id
-                        title: sessionContext.heading
+                        title: threadAccess.blocked ? Design.UiText.get("员工会话暂不可读") : sessionContext.heading
                         linked: origin.available
                         subtitle: origin.available ? origin.label : window.controller.projectName
                         backLabel: origin.label
                         contextLabel: Design.UiText.get(transcriptContainer.showImpact ? "执行影响" : "关联会话")
-                        contextEnabled: transcriptContainer.contextEnabled
+                        workspaceEnabled: !threadAccess.blocked
+                        contextEnabled: !threadAccess.blocked && transcriptContainer.contextEnabled
                         contextVisible: transcriptContainer.contextVisible
                         onBackRequested: window.returnFromSession()
                         onWorkspaceRequested: window.toggleFiles()
                         onContextRequested: transcriptContainer.toggle()
                     }
+                    Design.ThreadAccessNotice {
+                        id: threadAccess
+                        controller: window.controller
+                        active: sessionColumn.visible
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        onBlockedChanged: {
+                            if (!blocked || !transcript) return
+                            // 撤权时同时收回仍可复制的选区和当前线程的预览，保留返回来路。
+                            transcript.cancelJump()
+                            transcript.selectionManager.finish()
+                            transcript.selectionDocument.clearSelection()
+                            if (imagePreview.opened) imagePreview.close()
+                        }
+                    }
                     Design.MessageReadingArea {
                         id: sessionReading
+                        visible: !threadAccess.blocked
+                        enabled: visible
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         links: transcript.documentLinks
@@ -819,7 +869,7 @@ Design.WorkbenchWindow {
                                         openParticipation: task => window.openRelatedParticipation(task)
                                         visible: available
                                         Layout.fillWidth: true
-                                        active: sessionColumn.visible
+                                        active: sessionReading.visible
                                         controller: window.controller
                                         request: transcriptContainer.acceptance
                                         onReportRequested: transcript.documentLinks.showAcceptance(transcriptContainer.acceptance, false)

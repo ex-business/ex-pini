@@ -107,7 +107,7 @@ Pane {
                     }
                     const target = d.runtime.verifiedDeliveryFile(d.batch.id,f.task,f.task,f.digest,f.file,f.sha256)
                     panel.failure = target.file ? "" : Design.UiText.get("文件已变化或不可读取，请重新打开成果。")
-                    panel.preview = target.file ? target : null
+                    panel.preview = target.file ? Object.assign({}, target, {threadArtifact: f.task}) : null
                 }
             }
         }

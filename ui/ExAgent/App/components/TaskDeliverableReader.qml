@@ -56,7 +56,10 @@ Pane {
             : listing ? runtime.verifiedAcceptanceFile(entry.request, item)
             : runtime.verifiedTaskFile(entry.message, reader.taskId, reader.document.digest, item.file, item.sha256)
         fileError = target.file ? "" : Design.UiText.get("文件已变化或不可读取，请重新打开成果。")
-        preview = target.file ? target : null
+        preview = target.file ? Object.assign({}, target, {
+            threadArtifact: listing ? item.task : reader.taskId,
+            threadSession: deliveryBatch ? "" : entry.session || ""
+        }) : null
     }
     contentItem: ColumnLayout {
         spacing: 8
@@ -79,6 +82,7 @@ Pane {
             visible: !root.listing && !root.preview
             controller: root.controller
             memberId: root.entry.member || ""
+            threadSession: root.deliveryBatch ? "" : root.entry.session || ""
             sourceTaskId: root.entry.task || ""
             sourceDigest: root.entry.digest || ""
             acceptanceId: root.entry.request || ""

@@ -15,15 +15,27 @@ Rectangle {
     property var sourceBlock: null
     property bool detached: false
     property string filePath: ""
+    property var fileWorkspace: null
+    readonly property var fileSource: fileWorkspace && "threadSource" in fileWorkspace ? fileWorkspace.threadSource : null
+    property string threadArtifact: fileSource?.threadArtifact || ""
+    property string threadSession: fileSource?.threadSession || ""
     property int initialPage: 0
     function openInWindow() {
         // 历史消息和文件预览可能没有块 ID；按会话、消息或文件位置生成稳定标识，重复打开唤回原窗口。
-        const identity = JSON.stringify([controller.currentWorkspaceId, filePath ? "" : controller.currentSessionId,
-                                         filePath || messageId, blockIndex])
+        // 同名文件可分别由多个任务交付，不共用窗口或借用当前会话。
+        if (fileSource && !threadArtifact) return
+        const identity = threadArtifact
+            ? JSON.stringify([threadArtifact, threadSession, fileSource?.directory, fileSource?.file,
+                              filePath || messageId, blockIndex, Qt.md5(code)])
+            : JSON.stringify([controller.currentWorkspaceId, filePath ? "" : controller.currentSessionId,
+                              filePath || messageId, blockIndex])
         const block = Object.assign({ rendererKind: 2, text: code, language: language, shell: shell, command: command }, sourceBlock || {})
         block.blockId = block.blockId || ("code-" + Qt.md5(identity))
         block.title = block.shell ? "Shell" : filePath ? filePath.split("/").pop() : (block.title || languageTitle)
         block.initialPage = initialPage
+        // 无存储块的历史消息也要保留真实来源。工作区、远程命令和普通文件不继承聊天授权。
+        if (threadArtifact) block.threadArtifact = threadArtifact
+        if (threadSession && !controller.previewMode) block.threadSession = threadSession
         controller.blockViews.detach(block)
     }
     property bool shellOutput: shell
