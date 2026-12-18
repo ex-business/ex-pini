@@ -186,6 +186,10 @@ Control {
                 ColumnLayout {
                     anchors.fill: parent
                     anchors.margins: root.width < 850 ? 16 : 24
+                    // 仅切换设置正文，左侧分类和返回按钮始终固定。
+                    id: settingsContent
+                    transform: Design.EntranceMotion { stationary: true; id: settingsMotion; targetItem: settingsContent; contentKey: String(root.category) }
+                    opacity: settingsMotion.contentOpacity
                     // Figma 设置内容最多 944px，宽屏不再把说明与操作拉到两端。
                     anchors.rightMargin: Math.max(root.width < 850 ? 16 : 24, parent.width - 944 - (root.width < 850 ? 16 : 24))
                     spacing: 16

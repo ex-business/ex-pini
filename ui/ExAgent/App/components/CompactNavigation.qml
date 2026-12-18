@@ -18,14 +18,16 @@ Rectangle {
         y: 24
         spacing: 12
         Design.IconButton {
+            navigationButton: true
             iconName: "sidebar"
             iconSize: 0
             tooltip: Design.UiText.get("展开导航")
             onClicked: rail.expandRequested()
             Design.BrandMark { anchors.centerIn: parent; navigationMark: true; width: 28; height: 28 }
         }
-        Design.IconButton { iconName: "search"; tooltip: Design.UiText.get("搜索"); onClicked: rail.searchRequested() }
+        Design.IconButton { navigationButton: true; iconName: "search"; tooltip: Design.UiText.get("搜索"); onClicked: rail.searchRequested() }
         Design.IconButton {
+            navigationButton: true
             iconName: "bell"
             tooltip: Design.UiText.get("通知") + (rail.unread ? " · " + rail.unread : "")
             onClicked: rail.inboxRequested()
@@ -37,6 +39,6 @@ Rectangle {
                 color: Design.Theme.accent; font.pixelSize: 11; font.weight: Font.Medium
             }
         }
-        Design.IconButton { iconName: "settings"; tooltip: Design.UiText.get("设置"); onClicked: rail.settingsRequested() }
+        Design.IconButton { navigationButton: true; iconName: "settings"; tooltip: Design.UiText.get("设置"); onClicked: rail.settingsRequested() }
     }
 }

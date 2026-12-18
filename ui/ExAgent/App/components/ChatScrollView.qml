@@ -8,25 +8,6 @@ import ExAgent.App as Design
 
 ListView {
     id: transcript
-    // 仅在会话身份变化时轻淡入。保留首帧可读性，流式更新、权限刷新均不重播。
-    property string displayedSession: ""
-    Connections {
-        target: transcript.controller
-        function onSessionChanged() {
-            const session = transcript.controller.currentSessionId
-            if (session === transcript.displayedSession) return
-            transcript.displayedSession = session
-            reveal.stop()
-            if (session && transcript.visible && Design.Theme.motionEnabled) reveal.start()
-        }
-    }
-    OpacityAnimator {
-        id: reveal
-        target: transcript
-        from: 0.84; to: 1
-        duration: Design.Theme.motionEnabled ? 120 : 0
-        easing.type: Easing.OutCubic
-    }
     // 边距由容器决定，切换通知或员工身份不应改变正文宽度。
     property int horizontalInset: 24
     // 需求团队回报跟随原消息一起滚动，普通会话不创建额外内容。
@@ -86,7 +67,7 @@ ListView {
         monitoredParticipation = linked ? session : ""
         controller.messages.setParticipationRequest(participation.id || "")
     }
-    Component.onCompleted: { displayedSession = controller.currentSessionId; refreshParticipationPresentation() }
+    Component.onCompleted: refreshParticipationPresentation()
     onParticipationChanged: if (controller && participation) refreshParticipationPresentation()
     Connections {
         target: transcript.controller.messages
@@ -152,6 +133,20 @@ ListView {
     }
     property string pinnedMessage: ""
     property int pinPass: 0
+    function holdInstructionHeader(id: string, viewportY: real, opening: bool) {
+        // 取消上一条消息的延迟定位。仅在用户主动阅读时暂停跟随，收起回到底部再恢复。
+        pinLayout.stop()
+        pinnedMessage = ""
+        followingEnd = false
+        layoutAnchor = {id: id, offset: -viewportY}
+        const pending = layoutAnchor
+        Qt.callLater(function() {
+            if (pending !== transcript.layoutAnchor) return
+            transcript.restoreLayoutAnchor()
+            if (!opening && transcript.atYEnd && !transcript.moving)
+                transcript.followingEnd = Design.ChatPreferences.followMode === 1
+        })
+    }
     function pinMessageAnchor(id: string, viewportY: real) {
         if (followingEnd) return
         layoutAnchor = {id: id, offset: -viewportY}

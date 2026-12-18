@@ -42,6 +42,11 @@ Pane {
     // 生效后只保留作用域及版本回执，完整字段仍可展开核查。
     readonly property int collapsedLimit: applied ? 0 : preview.kind === 6 ? 7 : 8
     property bool expanded: false
+    signal disclosureRequested()
+    function toggleDetails() {
+        disclosureRequested()
+        expanded = !expanded
+    }
     property bool showSource: false
     readonly property bool hasProposal:Object.keys(preview).length>0
     readonly property bool formatted: preview.state === 0 || applied || (preview.state === 2 && !showSource)
@@ -251,7 +256,7 @@ Pane {
         Design.DialogAction {
             visible:!root.applied && (root.preview.nodeContext || []).length>1
             quiet:true;text:Design.UiText.get(root.expanded ? "收起节点属性" : "全部节点属性")
-            onClicked:root.expanded=!root.expanded
+            onClicked: root.toggleDetails()
         }
         RowLayout {
             visible: !root.compact && differences.count > 0 && !root.triggerSummary
@@ -324,7 +329,7 @@ Pane {
             }
             quiet: true
             text: Design.UiText.get(root.expanded ? "收起差异" : "展开完整差异")
-            onClicked: root.expanded = !root.expanded
+            onClicked: root.toggleDetails()
         }
         Design.InterfaceLabel {visible:root.preview.state===0;Layout.fillWidth:true;text:Design.UiText.get(root.preview.launch?"确认后保存需求并启动所列流程，将使用模型额度。":root.preview.kind===7?"仅更新本项目的团队和流程引用，不授予执行权限。":root.preview.kind===6?"新触发器先保存草稿；启用需另行确认，原运行继续使用固定规则。":root.preview.kind===5?"仅保存明确范围的员工技能与记忆；不扩大权限，不修改已有任务。":root.preview.draftOnly?"仅保存流程草稿，不发布、不启动执行。":root.preview.kind===2?"确认后保存为新流程版本；正在执行的批次继续使用原版本。":root.preview.kind>=3?"确认后保存需求草稿；保留当前会话，不自动启动任务。":"仅调整当前团队，不扩大项目权限；模型变更后需在任职配置中重新绑定，原回合不切换。");wrapMode:Text.Wrap;font.pixelSize:12;color:Design.Theme.secondary}
         Design.InterfaceLabel {visible:!!root.preview.error;Layout.fillWidth:true;text:Design.UiText.error(root.preview.error || "");textFormat:Text.PlainText;wrapMode:Text.Wrap;font.pixelSize:13;color:Design.Theme.warning}

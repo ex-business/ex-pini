@@ -14,10 +14,12 @@ AbstractButton {
     readonly property string summary: [Design.UiText.get("团队派发"), employee, taskTitle].filter(Boolean).join(" · ")
     Accessible.name: actionLabel
     Accessible.description: summary
+    hoverEnabled: true
     implicitHeight: 32
     horizontalPadding: 8
     background: Rectangle {
-        color: root.hovered || root.down ? Design.Theme.selected : Design.Theme.sidebar
+        Design.HoverTint on color {}
+        color: root.down ? Design.Theme.selected : root.hovered ? Design.Theme.hover : Design.Theme.sidebar
         radius: Design.Theme.controlRadius
         border.color: root.visualFocus ? Design.Theme.accent : "transparent"
     }
@@ -27,6 +29,7 @@ AbstractButton {
             name: "right"
             implicitWidth: 16; implicitHeight: 16
             rotation: root.expanded ? 90 : 0
+            Design.DisclosureRotation on rotation {}
             color: Design.Theme.secondary
         }
         Label {

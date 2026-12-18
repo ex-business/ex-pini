@@ -50,11 +50,14 @@ Item {
     readonly property bool groupHidden: groupCollapsed && !groupHead
     readonly property bool groupTransition: grouped && outerWheel && outerWheel.view.disclosureGroupId === String(activityGroup.id || "") && !outerWheel.animating
     visible: !auxiliaryMedia && implicitHeight > 0
-    clip: groupTransition
+    clip: groupTransition || rowDisclosure.running
     property bool headAnimating: false
     readonly property bool disclosureAnimating: rowDisclosure.running || headAnimating
     // 每行只保留一层高度补间，防止父层不断追赶子层高度而残留空白。
-    Design.DisclosureHeight on implicitHeight { id: rowDisclosure; allowed: root.groupTransition && !root.groupHead && root.groupCollapsed }
+    Design.DisclosureHeight on implicitHeight { id: rowDisclosure
+        manual: !root.grouped
+        allowed: root.grouped ? root.groupTransition && !root.groupHead && root.groupCollapsed
+                              : !root.pooled && !(root.outerWheel && root.outerWheel.animating) }
     readonly property var bodyContent: body.item
     readonly property Item deliveryItem: isNotice ? fallback.item : bodyContent?.deliveryItem || null
     function messageContent(): Design.MessageContent {
@@ -115,7 +118,7 @@ Item {
     Component {
         id: userBody
         ColumnLayout {
-            readonly property bool layoutReady: !userText.active || !!userText.item?.layoutReady
+            readonly property bool layoutReady: !userText.active || !!textArea.bubble?.layoutReady
             spacing: 8
             Speaker { active: !root.dispatched && !!root.speakerName }
             Design.InterfaceLabel { visible: !!root.activity["human-participation"]; text: Design.UiText.get("人工参与"); color: Design.Theme.accent; font.pixelSize: 12 }
@@ -128,26 +131,53 @@ Item {
                 enabled: root.dispatchDetails.session === root.controller.currentSessionId && root.dispatchDetails.run === root.activity.dispatchRun
                 onClicked: {
                     const view = root.outerWheel?.view
-                    if (view) view.pinMessageAnchor(root.messageId, root.mapToItem(view, 0, 0).y)
+                    // 用户在阅读指令时保留标题位置，不用整行 Contain 把长正文滚进视口。
+                    if (view) view.beginContentDisclosure()
+                    const wasOpen = expanded
+                    textArea.openedBy = wasOpen ? "" : root.messageId
+                    const headerY = view ? root.mapToItem(view, 0, 0).y : 0
                     root.instructionRequested()
-                    if (view) view.settlePinnedMessage()
+                    if (view && expanded !== wasOpen)
+                        view.holdInstructionHeader(root.messageId, headerY, expanded)
                 }
             }
-            Loader {
-                id: userText
+            Item {
+                id: textArea
                 Layout.fillWidth: true
-                active: !root.dispatched || (!!root.activity.instructionOpen && root.dispatchDetails.session === root.controller.currentSessionId)
-                visible: active
-                sourceComponent: Design.UserMessageBubble {
-                    flat: root.dispatched || !!root.speakerName
-                    instruction: root.dispatched
-                    pooled: root.pooled
-                    renderPolicy: root.outerWheel?.view?.renderPolicy ?? null
-                    text: root.content
-                    messageId: root.messageId
-                    selectionManager: root.outerWheel?.selectionManager ?? null
-                    selectionView: root.outerWheel?.view ?? null
-                    onLinkActivated: link => root.openLink(link)
+                // 保持测量宽度独立于展开高度。富文本准备完成前不发布估算高度，也不二次淡入。
+                property string openedBy: ""
+                readonly property Design.UserMessageBubble bubble: userText.item as Design.UserMessageBubble
+                readonly property bool measured: userText.active && !!bubble && (bubble.hasPresentation || bubble.layoutReady)
+                Connections {
+                    target: root
+                    function onPooledChanged() { if (root.pooled) textArea.openedBy = "" }
+                    function onMessageIdChanged() { textArea.openedBy = "" }
+                }
+                visible: root.dispatched ? implicitHeight > 0 : userText.active
+                implicitHeight: root.dispatched && !measured ? 0 : userText.implicitHeight
+                clip: reveal.running
+                Design.DisclosureHeight on implicitHeight {
+                    id: reveal
+                    revealOnly: true
+                    allowed: root.dispatched && textArea.openedBy === root.messageId && !root.pooled
+                             && !(root.outerWheel && root.outerWheel.animating)
+                }
+                Loader {
+                    id: userText
+                    // 折叠时父项尚未参与布局，直接用消息列宽，避免先按零宽排版。
+                    width: root.width
+                    active: !root.dispatched || (!!root.activity.instructionOpen && root.dispatchDetails.session === root.controller.currentSessionId)
+                    sourceComponent: Design.UserMessageBubble {
+                        flat: root.dispatched || !!root.speakerName
+                        instruction: root.dispatched
+                        pooled: root.pooled
+                        renderPolicy: root.outerWheel?.view?.renderPolicy ?? null
+                        text: root.content
+                        messageId: root.messageId
+                        selectionManager: root.outerWheel?.selectionManager ?? null
+                        selectionView: root.outerWheel?.view ?? null
+                        onLinkActivated: link => root.openLink(link)
+                    }
                 }
             }
             Design.MessageAttachments { visible: root.attachments.length > 0; Layout.fillWidth: true; attachments: root.attachments; onImageRequested: (image) => root.imageRequested(image) }
@@ -251,6 +281,7 @@ Item {
                     text: Design.UiText.get(root.expanded ? "收起原文" : "查看原文")
                     onClicked: {
                         const view = root.outerWheel?.view
+                        rowDisclosure.arm()
                         if (view) view.pinMessageAnchor(root.messageId, root.mapToItem(view, 0, 0).y)
                         root.controller.messages.toggleExpanded(root.rowIndex)
                         if (view) view.settlePinnedMessage()
@@ -272,7 +303,11 @@ Item {
                 Layout.fillWidth:true
                 active:root.messageStatus===0 && (root.content.includes("```pini-config") || root.content.includes("```pini-trigger")) && !!root.controller.teamRuntime
                 visible:active && !!item?.hasProposal
-                sourceComponent:Design.ConfigurationProposalCard {controller:root.controller;messageId:root.messageId}
+                sourceComponent: Design.ConfigurationProposalCard {
+                    controller: root.controller
+                    messageId: root.messageId
+                    onDisclosureRequested: rowDisclosure.arm()
+                }
             }
             Design.MessageAttachments { visible: root.attachments.length > 0; Layout.fillWidth: true; attachments: root.attachments; onImageRequested: (image) => root.imageRequested(image) }
             readonly property alias deliveryItem: deliveryLoader.item

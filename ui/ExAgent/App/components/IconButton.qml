@@ -5,6 +5,9 @@ import ExAgent.App as Design
 
 AbstractButton {
     id: root
+    // 导航区沿用系统箭头，项目树由整行绘制悬停底色。
+    property bool navigationButton: false
+    property bool rowHighlight: false
     property url iconSource: ""
     property string iconName: "plus"
     property string tooltip: ""
@@ -14,7 +17,7 @@ AbstractButton {
     implicitHeight: Design.Theme.metrics.iconButtonSize
     transform: Design.PressFeedback { button: root }
     hoverEnabled: true
-    HoverHandler { cursorShape: Qt.PointingHandCursor; enabled: root.enabled }
+    HoverHandler { cursorShape: Qt.PointingHandCursor; enabled: root.enabled && !root.navigationButton }
     Accessible.name: tooltip
     ToolTip.visible: hovered && tooltip.length > 0
     ToolTip.text: tooltip
@@ -22,7 +25,9 @@ AbstractButton {
     background: Rectangle {
         radius: Design.Theme.controlRadius
         border.color: root.visualFocus ? Design.Theme.secondary : "transparent"
-        color: root.down ? Design.Theme.selected : root.hovered ? Design.Theme.hover : "transparent"
+        Design.HoverTint on color { id: tint; tracking: root.navigationButton && !root.rowHighlight && root.hovered }
+        color: root.down ? Design.Theme.selected
+             : (root.navigationButton ? tint.highlighted : root.hovered) ? Design.Theme.hover : Qt.alpha(Design.Theme.hover, 0)
     }
     contentItem: Item {
         Image {

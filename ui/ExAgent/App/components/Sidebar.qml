@@ -361,6 +361,7 @@ Rectangle {
                 Layout.fillWidth: true
             }
             Design.IconButton {
+                navigationButton: true
                 iconName: "plus"
                 tooltip: Design.UiText.get("新建项目")
                 enabled: root.controller.projects.writable

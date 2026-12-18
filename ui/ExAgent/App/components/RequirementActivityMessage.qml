@@ -31,8 +31,9 @@ AbstractButton {
     }
     Accessible.name: entry.name + " · v" + entry.revision + " · " + stateLabel + " " + stamp
     background: Rectangle {
+        Design.HoverTint on color {}
         radius: Design.Theme.controlRadius
-        color: root.hovered ? Design.Theme.hover : "transparent"
+        color: root.down ? Design.Theme.selected : root.hovered ? Design.Theme.hover : Qt.alpha(Design.Theme.hover, 0)
         border.width: root.visualFocus ? 1 : 0
         border.color: Design.Theme.accent
     }

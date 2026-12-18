@@ -34,8 +34,12 @@ ColumnLayout {
             focusPolicy: root.reply ? Qt.NoFocus : Qt.StrongFocus
             Accessible.name: root.summary
             Accessible.description: root.reply ? "" : Design.UiText.get(root.expanded ? "收起内容" : "展开内容")
-            onClicked: if (!root.reply) root.toggleRequested()
-            background: Rectangle { radius: Design.Theme.controlRadius; color: heading.hovered && !root.reply ? Design.Theme.surface : "transparent" }
+            onClicked: if (!root.reply) { detailHeight.arm(); root.toggleRequested() }
+            background: Rectangle {
+                radius: Design.Theme.controlRadius
+                Design.HoverTint on color {}
+                color: heading.hovered && !root.reply ? Design.Theme.hover : Qt.alpha(Design.Theme.hover, 0)
+            }
             contentItem: RowLayout {
                 spacing: 8
                 Design.Icon {
@@ -49,7 +53,14 @@ ColumnLayout {
                     font.pixelSize: 13; font.weight: root.reply ? Font.Medium : Font.Normal
                     color: root.reply ? Design.Theme.text : Design.Theme.secondary
                 }
-                Design.Icon { visible: !root.reply; name: root.expanded ? "down" : "right"; implicitWidth: 12; implicitHeight: 12; color: Design.Theme.muted }
+                Design.Icon {
+                    visible: !root.reply
+                    name: "right"
+                    rotation: root.expanded ? 90 : 0
+                    Design.DisclosureRotation on rotation {}
+                    implicitWidth: 12; implicitHeight: 12
+                    color: Design.Theme.muted
+                }
             }
         }
         Design.InterfaceLabel {
@@ -79,9 +90,13 @@ ColumnLayout {
         font.pixelSize: 13; color: Design.Theme.secondary
     }
     Item {
-        visible: root.reply || root.expanded
+        id: detailViewport
+        visible: root.reply || implicitHeight > 0
+        clip: detailHeight.running
+        enabled: root.reply || root.expanded
+        Design.DisclosureHeight on implicitHeight { id: detailHeight; manual: true }
         Layout.fillWidth: true
-        implicitHeight: root.operation ? Math.min(420, content.implicitHeight) : content.implicitHeight
+        implicitHeight: !root.reply && !root.expanded ? 0 : root.operation ? Math.min(420, content.implicitHeight) : content.implicitHeight
         Rectangle { visible: root.operation; x: 7; width: 1; height: parent.height; color: Design.Theme.border }
         // 工具输出在消息内部滚动，讨论正文保持自然高度，不让一条长输出占满整个会话。
         ScrollView {

@@ -64,6 +64,8 @@ ColumnLayout {
             // 收起时不创建富文本对象，避免隐藏的长代码仍参与排版。
             Loader {
                 Layout.fillWidth: true
+                id: sectionBody
+                Design.DisclosureEntrance { surface: sectionBody; contentKey: root.identity; expanded: part.expanded; contentReady: sectionBody.status === Loader.Ready }
                 active: part.expanded && !!part.modelData.body.trim()
                 sourceComponent: Component {
                     Design.ProjectTaskResult {

@@ -34,6 +34,7 @@ ColumnLayout {
     }
     AbstractButton {
         id: summary
+        onPressedChanged: if (!pressed) deliveryMotion.arm()
         Layout.fillWidth: true
         implicitHeight: names.visible && width < 400 ? 54 : 40
         horizontalPadding: 0
@@ -51,7 +52,7 @@ ColumnLayout {
             spacing: 8
             Design.Icon {
                 name: "right"; rotation: summary.checked ? 90 : 0
-                Behavior on rotation { NumberAnimation { duration: Design.Theme.disclosureDuration; easing.type: Easing.OutCubic } }
+                Design.DisclosureRotation on rotation {}
             }
             GridLayout {
                 Layout.fillWidth: true
@@ -72,15 +73,28 @@ ColumnLayout {
             }
         }
     }
-    Repeater {
-        model: summary.checked ? root.deliveries : []
-        delegate: Design.ConversationRelatedItem {
-            required property var modelData
-            Layout.fillWidth: true
-            Layout.leftMargin: 20
-            text: modelData.title
-            caption: Presentation.delivery(modelData, key => Design.UiText.get(key))
-            onClicked: root.deliveryRequested(modelData.workflow)
+    Item {
+        Layout.fillWidth: true
+        implicitHeight: summary.checked ? deliveryList.implicitHeight : 0
+        visible: implicitHeight > 0
+        clip: true
+        Design.DisclosureHeight on implicitHeight { id: deliveryMotion; manual: true }
+        ColumnLayout {
+            id: deliveryList
+            width: parent.width
+            spacing: 4
+            Repeater {
+                model: summary.checked || deliveryMotion.running ? root.deliveries : []
+                delegate: Design.ConversationRelatedItem {
+                    required property var modelData
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 20
+                    enabled: summary.checked
+                    text: modelData.title
+                    caption: Presentation.delivery(modelData, key => Design.UiText.get(key))
+                    onClicked: root.deliveryRequested(modelData.workflow)
+                }
+            }
         }
     }
     Design.ConversationDocumentCard {

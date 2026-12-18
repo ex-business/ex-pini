@@ -26,7 +26,7 @@ qt_add_qml_module(ex_agent_workbench
         components/SessionMailDialog.qml
         components/docking/LayoutPreferences.qml components/docking/PanelTree.js components/docking/DockSurface.qml components/docking/DockPanel.qml components/docking/PanelMoveDialog.qml components/docking/LegacyPanelLayout.qml
         Main.qml WorkbenchPreferences.qml ChatPreferences.qml Theme.qml UiText.qml InteractionMotion.qml PerformanceTrace.qml BlockRendererRegistry.qml
-        components/PressFeedback.qml components/DisclosureHeight.qml components/DisclosureEntrance.qml components/MotionRegistration.qml components/DisclosureRotation.qml
+        components/PressFeedback.qml components/HoverTint.qml components/DisclosureHeight.qml components/DisclosureEntrance.qml components/MotionRegistration.qml components/DisclosureRotation.qml
         components/WindowEntrance.qml components/BlockHeader.qml components/ActivityGroupHeader.qml
         components/BlockRenderer.qml components/BlockWindowManager.qml
         components/media/MediaSession.qml components/media/MediaButton.qml

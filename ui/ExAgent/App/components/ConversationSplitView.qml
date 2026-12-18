@@ -39,6 +39,7 @@ Item {
         },
         FocusScope {
             id: panel
+            transform: Design.EntranceMotion { targetItem: panel; horizontal: true }
             // 只重挂载同一个面板，不销毁内容；停靠布局不依赖弹层的 position 动画。
             parent: root.compact ? popup.contentItem : root
             x: root.compact ? 0 : root.width - width
@@ -70,7 +71,7 @@ Item {
                 root.narrowOpen = false
                 root.contextClosed()
             }
-            enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Design.Theme.disclosureDuration; easing.type: Easing.OutCubic } }
+            enter: Transition { NumberAnimation { property: "opacity"; from: 0.86; to: 1; duration: Design.Theme.motionEnabled && Design.InteractionMotion.allowed ? 140 : 0; easing.type: Easing.OutCubic } }
             exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Design.Theme.disclosureDuration; easing.type: Easing.OutCubic } }
             background: Rectangle { color: Design.Theme.sidebar }
             contentItem: Item {}

@@ -327,6 +327,8 @@ ColumnLayout {
     property Component startHistory: null
     Loader {
         id: history
+        transform: Design.EntranceMotion { stationary: true; id: historyMotion; targetItem: history; ready: history.status === Loader.Ready; contentKey: root.identityKey }
+        opacity: historyMotion.contentOpacity
         active: root.visible && !root.sessionId && root.setup && !root.showChoices && !!root.startHistory
         visible: active
         Layout.fillWidth: true
@@ -436,7 +438,13 @@ ColumnLayout {
     }
     Design.MessageReadingArea {
         id: messageBody
-        transform: Design.EntranceMotion { targetItem: messageBody }
+        transform: Design.EntranceMotion {
+            stationary: true; id: bodyMotion
+            targetItem: messageBody
+            contentKey: root.sessionId
+            ready: !!root.sessionId && root.controller.currentSessionId === root.sessionId
+        }
+        opacity: bodyMotion.contentOpacity
         visible: !root.conversationDetail && !!root.sessionId && !root.choosing
         Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:0
         links: transcript.documentLinks

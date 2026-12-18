@@ -59,7 +59,7 @@ Item {
     Timer { id: disclosureReset; interval: 16; onTriggered: { if (blockDisclosure.running) restart(); else root.disclosureActive = false } }
     implicitHeight: suppressed?0:contentLayout.implicitHeight
     clip: true
-    Design.DisclosureHeight on implicitHeight { id: blockDisclosure; allowed: root.disclosureActive && !root.showContent && !(root.outerWheel && root.outerWheel.animating) }
+    Design.DisclosureHeight on implicitHeight { id: blockDisclosure; allowed: root.disclosureActive && !(root.outerWheel && root.outerWheel.animating) }
     readonly property bool staticCode: rendererKind === 2 && Number(block.contentMode) !== 2 && showContent && !detached
     // 在异步渲染器开始实例化前启动静态正文排版，动态块和收起的块不占用排版任务。
     Loader {
@@ -147,13 +147,6 @@ Item {
             }
         }
     }
-    }
-    Design.DisclosureEntrance {
-        surface: renderer
-        contentKey: root.blockId
-        expanded: root.showContent
-        contentReady: renderer.status === Loader.Ready
-        allowed: !(root.outerWheel && root.outerWheel.animating)
     }
     Connections {
         target: renderer.item

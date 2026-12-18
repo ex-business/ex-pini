@@ -21,13 +21,11 @@ AbstractButton {
     readonly property bool primaryLink: ["team", "workflow", "link"].includes(iconName)
     leftPadding: outlined ? 10 : primaryLink ? 9 : 8
     rightPadding: outlined ? 10 : 8
-    // 整行导航立即反馈按下状态，文字与图标保持在同一像素位置。
-    HoverHandler {
-        cursorShape: Qt.PointingHandCursor
-    }
+    // 与行间空隙使用同一系统箭头，连续移动不切换手形。
     background: Rectangle {
+        Design.HoverTint on color { id: tint; tracking: root.hovered && root.enabled }
         radius: root.outlined ? 6 : Design.Theme.controlRadius
-        color: root.checked || root.down ? Design.Theme.selected : root.hovered ? Design.Theme.hover : root.outlined ? Qt.tint(Design.Theme.sidebar, Qt.alpha(Design.Theme.secondary, Design.Theme.dark ? 0.12 : 0.065)) : "transparent"
+        color: root.checked || root.down ? Design.Theme.selected : tint.highlighted ? Design.Theme.hover : root.outlined ? Qt.tint(Design.Theme.sidebar, Qt.alpha(Design.Theme.secondary, Design.Theme.dark ? 0.12 : 0.065)) : Qt.alpha(Design.Theme.hover, 0)
         border.color: root.visualFocus ? Design.Theme.accent : "transparent"
     }
     contentItem: RowLayout {

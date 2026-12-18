@@ -63,7 +63,8 @@ ColumnLayout {
         onClicked: if (root.canExpand) root.toggleRequested()
         background: Rectangle {
             radius: Design.Theme.controlRadius
-            color: toggle.hovered && root.canExpand ? Design.Theme.code : "transparent"
+            Design.HoverTint on color {}
+            color: toggle.hovered && root.canExpand ? Design.Theme.hover : Qt.alpha(Design.Theme.hover, 0)
             border.color: toggle.visualFocus ? Design.Theme.secondary : "transparent"
         }
         contentItem: RowLayout {
@@ -87,7 +88,7 @@ ColumnLayout {
                     width: parent.width
                     elide: Text.ElideRight
                     text: ["已运行 Python 脚本", "正在运行 Python 脚本", "Python 脚本执行失败", "已取消 Python 脚本"][root.status] || "运行 Python 脚本"
-                    color: root.status === 2 ? Design.Theme.danger : toggle.hovered ? Design.Theme.text : Design.Theme.secondary
+                    color: root.status === 2 ? Design.Theme.danger : Design.Theme.secondary
                     font.family: Design.Theme.font; font.pixelSize: 13
                 }
                 Text {
@@ -97,7 +98,7 @@ ColumnLayout {
                     text: visible ? root.firstCommandLine(root.summary) : ""
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
-                    color: toggle.hovered ? Design.Theme.text : Design.Theme.secondary
+                    color: Design.Theme.secondary
                     font.family: Design.Theme.monoFont
                     font.pixelSize: 12
                 }
@@ -140,14 +141,7 @@ ColumnLayout {
         implicitHeight: root.expanded ? detailsLayout.implicitHeight : 0
         visible: implicitHeight > 0
         clip: true
-        Design.DisclosureHeight on implicitHeight { id: toolDisclosure; allowed: root.disclosureActive && !root.expanded && !(root.outerWheel && root.outerWheel.animating) }
-        Design.DisclosureEntrance {
-            surface: detailsViewport
-            contentKey: root.messageId
-            expanded: root.expanded
-            contentReady: detailsLoader.status !== Loader.Loading
-            allowed: !(root.outerWheel && root.outerWheel.animating)
-        }
+        Design.DisclosureHeight on implicitHeight { id: toolDisclosure; allowed: root.disclosureActive && !(root.outerWheel && root.outerWheel.animating) }
         ColumnLayout {
             id: detailsLayout
             width: parent.width

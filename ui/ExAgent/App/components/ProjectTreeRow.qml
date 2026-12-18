@@ -27,12 +27,9 @@ Rectangle {
     readonly property bool group: entry.kind === ProjectNavigator.ProjectRow || entry.kind === ProjectNavigator.WorkspaceRow || entry.kind === ProjectNavigator.UnboundRow
     readonly property bool project: entry.kind === ProjectNavigator.ProjectRow
     radius: Design.Theme.controlRadius
-    color: selected ? Design.Theme.selected : hover.hovered ? Design.Theme.hover : "transparent"
+    color: label.down || selected ? Design.Theme.selected : tint.highlighted ? Design.Theme.hover : Qt.alpha(Design.Theme.hover, 0)
     // 仅过渡底色，不改变布局和点击区域。
-    Behavior on color {
-        enabled: Design.Theme.motionEnabled && root.visible
-        ColorAnimation { duration: 90; easing.type: Easing.OutQuad }
-    }
+    Design.HoverTint on color { id: tint; tracking: hover.hovered && root.visible }
     HoverHandler { id: hover }
     RowLayout {
         anchors.fill: parent
@@ -40,13 +37,15 @@ Rectangle {
         anchors.rightMargin: 4
         spacing: root.project ? 8 : 1
         Design.IconButton {
+            navigationButton: true
+            rowHighlight: true
             visible: root.group && !root.entry.taskWorkflow && !root.entry.conversationLeaf
-            // 项目文件夹同时作为展开入口，悬停和键盘聚焦时显示方向。
+            // 项目文件夹保留开合状态，鼠标经过时仍使用原图标。
             implicitWidth: root.project ? 28 : 32; implicitHeight: 32
             iconSource: iconName !== "folder" ? "" : root.collapsed ? "../assets/figma/folder.svg" : "../assets/figma/folder-open.svg"
             iconColor: Design.Theme.navigationInk(iconName, root.selected)
             iconSize: root.project ? 20 : 14
-            iconName: root.project && !hovered && !visualFocus ? (root.projectGroup ? "workspace" : "folder") : root.collapsed ? "right" : "down"
+            iconName: root.project ? (root.projectGroup ? "workspace" : "folder") : root.collapsed ? "right" : "down"
             tooltip: Design.UiText.format(root.collapsed ? "展开 %1" : "收起 %1", [root.entry.title])
             onClicked: root.toggled()
         }
@@ -69,7 +68,6 @@ Rectangle {
                     + "\n" + root.entry.checkpoint.comment : ""
             ].filter(Boolean).join("\n").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br>")
             Accessible.name: root.entry.title
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
             onClicked: root.opened()
             contentItem: RowLayout {
                 spacing: 6
@@ -100,10 +98,13 @@ Rectangle {
             }
         }
         Design.IconButton {
+            navigationButton: true
+            rowHighlight: true
             id: actions
             visible: root.group && root.writable && root.entry.kind !== ProjectNavigator.UnboundRow
-            Layout.preferredWidth: opacity > 0 ? 32 : 1
-            opacity: hover.hovered || actions.activeFocus || menu.visible ? 1 : 0
+            // 给操作按钮保留固定位置，避免文件名在悬停时重新截断。
+            Layout.preferredWidth: 32
+            opacity: tint.highlighted || actions.hovered || actions.down || actions.activeFocus || menu.visible ? 1 : 0
             implicitWidth: 32; implicitHeight: 32
             tooltip: root.entry.title + "操作"; iconName: "dots"
             onClicked: menu.popup()

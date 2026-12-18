@@ -26,6 +26,8 @@ Pane {
     readonly property bool archivedPrompt: stale && !!sessionId
     readonly property string promptKey: request.id || ""
     padding: archivedPrompt ? 14 : root.general ? 0 : 10
+    clip: originalMotion.running
+    Design.DisclosureHeight on implicitHeight { id: originalMotion; manual: true }
     implicitHeight: body.implicitHeight + topPadding + bottomPadding
     background: Rectangle { radius: Design.Theme.controlRadius; color: root.archivedPrompt ? Design.Theme.sidebar : root.general || !root.actionable ? "transparent" : Qt.alpha(Design.Theme.accent, 0.07) }
     contentItem: ColumnLayout {
@@ -37,6 +39,7 @@ Pane {
             Design.InterfaceLabel { Layout.fillWidth: true; text: (root.archivedPrompt && root.request.title ? "" : Presentation.kind(root.request, key => Design.UiText.get(key)) + " · ") + Design.UiText.get(root.request.title || ""); color: root.archivedPrompt ? Design.Theme.text : Design.Theme.accent; font.pixelSize: 13; font.weight: Font.Medium; wrapMode: Text.Wrap; textFormat: Text.PlainText }
             Design.DialogAction {
                 id: original
+                onPressedChanged: if (!pressed) originalMotion.arm()
                 visible: root.archivedPrompt && !!root.request.question
                 quiet: true
                 checkable: true
@@ -62,7 +65,7 @@ Pane {
             color: root.stale ? Design.Theme.warning : Design.Theme.secondary
             font.pixelSize: 12; wrapMode: Text.Wrap
         }
-        Design.InterfaceLabel { Layout.fillWidth: true; visible: !root.archivedPrompt || original.checked; text: Design.UiText.get(root.request.question || ""); color: Design.Theme.text; font.pixelSize: 13; wrapMode: Text.Wrap; textFormat: Text.PlainText }
+        Design.InterfaceLabel { id: originalQuestion; Layout.fillWidth: true; visible: !root.archivedPrompt || original.checked; text: Design.UiText.get(root.request.question || ""); color: Design.Theme.text; font.pixelSize: 13; wrapMode: Text.Wrap; textFormat: Text.PlainText }
         Design.InterfaceLabel { Layout.fillWidth:true; visible:root.stale ? !root.showResult : root.general && [0,5].includes(root.request.state); text:Design.UiText.get(root.stale ? "旧意见已保留，未应用到当前版本。" : root.request.kind === 5 && !!root.sessionId && [0,5].includes(root.request.state) ? "选择只填入草稿，也可以直接输入意见。" : "此询问不阻断其他工作，答复只关联本事项。"); color:Design.Theme.secondary;font.pixelSize:12;wrapMode:Text.Wrap }
         Flow {
             Layout.fillWidth: true

@@ -16,8 +16,9 @@ AbstractButton {
     activeFocusOnTab: true
     Accessible.name: text + " · " + subtitle
     background: Rectangle {
+        Design.HoverTint on color {}
         radius: Design.Theme.messageRadius
-        color: card.hovered || card.down ? Design.Theme.hover : Design.Theme.sidebar
+        color: card.down ? Design.Theme.selected : card.hovered ? Design.Theme.hover : Design.Theme.sidebar
         border.color: card.visualFocus ? Design.Theme.accent : "transparent"
     }
     contentItem: RowLayout {

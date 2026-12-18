@@ -227,18 +227,30 @@ Rectangle {
                     else root.workspace.previewWorkspaceFile(modelData.path)
                 }
                 onDoubleClicked: if (!modelData.directory) { root.workspace.openWorkspaceFile(modelData.path); root.workspace.pinTab(root.workspace.activeTab) }
-                background: Rectangle { radius: 5; color: entry.modelData.path === root.locatedPath || entry.modelData.path === root.workspace.activePath ? Design.Theme.selected : entry.hovered ? Design.Theme.hover : "transparent" }
+                background: Rectangle {
+                    radius: Design.Theme.controlRadius
+                    Design.HoverTint on color {}
+                    color: entry.modelData.path === root.locatedPath || entry.modelData.path === root.workspace.activePath
+                        ? Design.Theme.selected : entry.hovered ? Design.Theme.hover : Qt.alpha(Design.Theme.hover, 0)
+                }
                 contentItem: RowLayout {
                     spacing: 6
                     Design.Icon { name: entry.modelData.directory ? entry.modelData.expanded ? "down" : "right" : "file"; implicitWidth: 16; implicitHeight: 16 }
                     Text { text: entry.modelData.name; textFormat: Text.PlainText; Layout.fillWidth: true; elide: Text.ElideMiddle; font.pixelSize: 13; color: Design.Theme.text }
-                    Design.IconButton {
-                        visible: !entry.modelData.directory && (entry.hovered || entry.activeFocus || activeFocus || root.locatedPath === entry.modelData.path)
-                        implicitWidth: 32; implicitHeight: 32; iconSize: 16
-                        iconName: "branch"; tooltip: Design.UiText.get("查看文件差异")
-                        onClicked: {
-                            gitDialog.open()
-                            changes.showPath(entry.modelData.path)
+                    Item {
+                        // 槽位固定，隐藏的差异按钮不拦截文件点击。
+                        visible: !entry.modelData.directory
+                        implicitWidth: 32; implicitHeight: 32
+                        HoverHandler { id: slotHover }
+                        Design.IconButton {
+                            anchors.fill: parent
+                            visible: entry.hovered || slotHover.hovered || entry.activeFocus || activeFocus || root.locatedPath === entry.modelData.path
+                            iconSize: 16
+                            iconName: "branch"; tooltip: Design.UiText.get("查看文件差异")
+                            onClicked: {
+                                gitDialog.open()
+                                changes.showPath(entry.modelData.path)
+                            }
                         }
                     }
                 }

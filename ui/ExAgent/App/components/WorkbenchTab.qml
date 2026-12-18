@@ -20,7 +20,20 @@ AbstractButton {
         verticalAlignment: Text.AlignVCenter
     }
     background: Item {
-        Rectangle { anchors.left: parent.left; anchors.right: parent.right; anchors.bottom: parent.bottom; height: 2; color: Design.Theme.accent; visible: root.checked }
+        Rectangle {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            id: indicator
+            width: parent.width
+            height: 2
+            color: Design.Theme.accent
+            opacity: root.checked ? 1 : 0
+            transform: Scale { origin.x: indicator.width / 2; xScale: 0.55 + 0.45 * indicator.opacity }
+            Behavior on opacity {
+                enabled: Design.Theme.motionEnabled && Design.InteractionMotion.allowed
+                NumberAnimation { duration: 120; easing.type: Easing.OutCubic }
+            }
+        }
         Rectangle { anchors.fill: parent; color: "transparent"; border.color: root.visualFocus ? Design.Theme.accent : "transparent"; radius: 4 }
     }
 }
