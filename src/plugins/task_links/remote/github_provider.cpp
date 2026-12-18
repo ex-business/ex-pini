@@ -206,6 +206,8 @@ public:
                           {"commit", e["commit_id"].toString()}});
         else
           items.append(QVariantMap{
+              {"id", QString::number(e["id"].toInteger())},
+              {"commit", e["head_sha"].toString()},
               {"name", e["name"].toString()},
               {"statusLabel",
                e["status"].toString() + " / " + e["conclusion"].toString()},

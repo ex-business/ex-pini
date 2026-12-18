@@ -49,6 +49,8 @@ ColumnLayout {
     }
     Design.NativeAgentSettings { id: nativeSettings; controller: root.controller }
     Design.AccountProfilesDialog { id: profileSettings; controller: root.controller }
+    onVisibleChanged: if (!visible && prFollow.following) prFollow.clearFollow()
+    Design.PrFollowDialog { id: prFollow; controller: root.controller }
     Design.ModelRelayDialog { id: relay; controller: root.controller }
     property string failedReturn: ""
     readonly property var relayInfo: controller.currentSessionId ? controller.relayContext() : ({})
@@ -208,6 +210,10 @@ ColumnLayout {
                 onSettingsRequested: { if(root.controller.agent.terminalAgent)nativeSettings.open();else agentSettings.open() }
                 relayAvailable: !!root.relayInfo.session
                 onRelayRequested: relay.begin()
+                employeeChat: prFollow.employeeSession
+                onPrRequested: prFollow.open()
+                followingPr: prFollow.following
+                prDecision: prFollow.decision
                 onProfilesRequested: profileSettings.open()
                 Layout.fillWidth: true
                 hasText: !root.participationBlocked && editor.text.trim().length > 0 && !root.controller.designCaptureBusy

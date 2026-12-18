@@ -624,7 +624,9 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
     // 队首出队、下一条的前置回合以及用户消息共用一次保存，落盘失败一起回滚。
     if (!queuedId.isEmpty() && !consumeNext(*s, queuedId, run)) return false;
     // 团队会话名称承载岗位身份，不能被包含团队上下文的首条长提示覆盖。
-    if (s->messages.isEmpty() && sessionExtension(session, "micro-team").isEmpty())
+    // 员工接收首个自动跟进时保留原岗位标题，不让外部 PR 链接替换员工身份。
+    const bool employeeDispatch = m_teamDispatches.contains(session) && !sessionExtension(session, "employee-chat").isEmpty();
+    if (s->messages.isEmpty() && !employeeDispatch && sessionExtension(session, "micro-team").isEmpty())
         s->title = text.simplified().left(32);
     if (!reviewNote.isEmpty()) user.activity = {{"reviewNote", reviewNote}, {"reviewRunId", run}};
     s->messages.append(user);

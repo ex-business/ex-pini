@@ -14,8 +14,12 @@ RowLayout {
     property bool configurable
     signal settingsRequested()
     signal profilesRequested()
+    signal prRequested()
+    property bool followingPr: false
+    property bool prDecision: false
     signal relayRequested()
     property bool relayAvailable: false
+    property bool employeeChat: false
     property bool canAppend: false
     signal guideRequested()
     property bool hasText: false
@@ -33,12 +37,23 @@ RowLayout {
     // 工具栏仅表达界面意图，由 Composer 连接编辑器和会话控制器。
     Layout.fillWidth: true
     spacing: 8
+    Design.DialogAction {
+        visible: root.followingPr
+        text: Design.UiText.get(root.prDecision ? "PR 待决定" : "PR 跟进中")
+        onClicked: root.prRequested()
+    }
     Design.IconButton {
         id: moreButton
         iconName: "plus"; tooltip: "更多操作"
         onClicked: moreMenu.popup(moreButton, 0, -moreMenu.height)
         Design.ContextMenu {
             id: moreMenu
+            Design.ContextMenuItem {
+                visible: root.relayAvailable || root.employeeChat || root.followingPr
+                text: Design.UiText.get("PR 跟进")
+                iconName: "branch"
+                onTriggered: root.prRequested()
+            }
             Design.ContextMenuItem { text: "粘贴"; iconName: "copy"; shortcutLabel: Qt.platform.os === "osx" ? "⌘V" : ""; enabled: root.canPaste; onTriggered: root.pasteRequested() }
             Design.ContextMenuItem {
                 visible: root.relayAvailable

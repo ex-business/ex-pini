@@ -1,0 +1,68 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import ExAgent.Chat
+import ExAgent.App as Design
+
+Design.WorkbenchDialog {
+    id: dialog
+    required property ChatController controller
+    readonly property bool employeeSession: !!controller.currentSessionId && monitor.isEmployee(controller, controller.currentSessionId)
+    property string ownerSession: ""
+    function clearFollow() { monitor.stop(); address.clear(); close() }
+    readonly property alias following: monitor.following
+    readonly property alias decision: monitor.decision
+    title: Design.UiText.get("PR 跟进")
+    modal: true
+    anchors.centerIn: Overlay.overlay
+    preferredHeight: 326
+    width: Math.min(544, Overlay.overlay ? Overlay.overlay.width-32 : 544)
+    PrFollow { id: monitor }
+    Connections {
+        target: dialog.controller
+        function onSessionChanged() {
+            // 会话切换时收回授权，避免沿用上一会话的配置。
+            if (dialog.ownerSession !== dialog.controller.currentSessionId) dialog.clearFollow()
+        }
+    }
+    onAboutToShow: ownerSession = controller.currentSessionId
+    onOpened: if (!monitor.following) address.forceActiveFocus()
+    contentItem: ColumnLayout {
+        spacing: 10
+        Design.InterfaceLabel { text: Design.UiText.get("GitHub PR 链接") }
+        Design.DialogInput {
+            id: address
+            Layout.fillWidth: true
+            maximumLength: 512
+            readOnly: monitor.following
+            Accessible.name: Design.UiText.get("GitHub PR 链接")
+            placeholderText: "https://github.com/owner/repo/pull/42"
+        }
+        Design.InterfaceLabel {
+            Layout.fillWidth: true; wrapMode: Text.Wrap
+            text: Design.UiText.get("检查失败或请求修改时，自动交给本会话的 Agent 分析。")
+        }
+        Design.InterfaceLabel {
+            Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: 12
+            color: Design.Theme.secondary
+            text: Design.UiText.get("仅限当前只读会话，每个提交自动处理两轮。会使用模型额度，不会自动合并。")
+        }
+        Design.InterfaceLabel {
+            Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
+            color: monitor.decision ? Design.Theme.danger : Design.Theme.secondary
+            text: Design.UiText.get(monitor.notice || "开启后每分钟检查一次，可随时停止。")
+        }
+    }
+    footer: Design.WorkbenchDialogActions {
+        primaryText: Design.UiText.get(!monitor.following ? "开启跟进" : monitor.decision ? "再处理一轮" : "立即检查")
+        secondaryText: monitor.following ? "停止跟进" : ""
+        primaryEnabled: !monitor.loading && !!address.text.trim()
+        onCancelled: dialog.close()
+        onSecondaryRequested: monitor.stop()
+        onPrimaryRequested: {
+            if (monitor.following) monitor.check(monitor.decision)
+            else monitor.start(dialog.controller, address.text)
+        }
+    }
+}

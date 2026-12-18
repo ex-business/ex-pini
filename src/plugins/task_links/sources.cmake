@@ -6,6 +6,8 @@ list(APPEND EX_BUILTIN_PLUGIN_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/remote/linear_provider.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/remote/jira_provider.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/remote/task_remote.h"
+    "${CMAKE_CURRENT_LIST_DIR}/remote/pr_follow.h"
+    "${CMAKE_CURRENT_LIST_DIR}/remote/pr_follow.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/remote/task_remote.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/remote/review_draft.h"
     "${CMAKE_CURRENT_LIST_DIR}/remote/review_draft.cpp"
