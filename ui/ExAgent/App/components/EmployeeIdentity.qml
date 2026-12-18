@@ -31,7 +31,7 @@ RowLayout {
         font.weight: Font.Medium
     }
     Design.InterfaceLabel {
-        visible: !!root.position
+        visible: !!root.position && root.position.trim() !== root.name.trim()
         Layout.maximumWidth: 84
         text: root.position
         textFormat: Text.PlainText

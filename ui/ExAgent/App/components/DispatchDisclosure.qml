@@ -11,15 +11,15 @@ AbstractButton {
     property string taskTitle: ""
     property string employee: ""
     readonly property string actionLabel: Design.UiText.get(!enabled ? "执行指令" : expanded ? "收起执行指令" : "查看执行指令")
-    readonly property string summary: [Design.UiText.get("团队派发"), employee, taskTitle].filter(Boolean).join(" · ")
+    readonly property string summary: [Design.UiText.get("执行记录"), taskTitle || employee].filter(Boolean).join(" · ")
     Accessible.name: actionLabel
-    Accessible.description: summary
+    Accessible.description: [summary, taskTitle ? employee : ""].filter(Boolean).join(" · ")
     hoverEnabled: true
-    implicitHeight: 32
+    implicitHeight: 28
     horizontalPadding: 8
     background: Rectangle {
         Design.HoverTint on color {}
-        color: root.down ? Design.Theme.selected : root.hovered ? Design.Theme.hover : Design.Theme.sidebar
+        color: root.down ? Design.Theme.selected : root.hovered ? Design.Theme.hover : "transparent"
         radius: Design.Theme.controlRadius
         border.color: root.visualFocus ? Design.Theme.accent : "transparent"
     }
@@ -37,6 +37,6 @@ AbstractButton {
             text: root.summary; textFormat: Text.PlainText; elide: Text.ElideRight
             font.pixelSize: 12; color: Design.Theme.secondary
         }
-        Label { text: root.actionLabel; font.pixelSize: 12; color: root.enabled ? Design.Theme.accent : Design.Theme.secondary }
+        Label { text: root.actionLabel; font.pixelSize: 12; color: root.enabled && (root.hovered || root.visualFocus || root.expanded) ? Design.Theme.accent : Design.Theme.secondary }
     }
 }

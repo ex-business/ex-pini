@@ -140,6 +140,9 @@ Rectangle {
         }
         return all
     }
+    // 收起需求后保留当前回合的父级定位，不打开会话、不改变草稿或滚动位置。
+    readonly property string activeParent: selectedStep
+        ? projectRows.find(item => item.stepId === selectedStep && item.project === controller.currentProjectId)?.parentNavigationKey || "" : ""
     readonly property var rows: {
         const all = projectRows
         const query = searchInput.text.trim().toLocaleLowerCase();
@@ -467,11 +470,22 @@ Rectangle {
                         return root.requirementSelection ? entry.requirementId === root.requirementSelection : !!entry.projectHome
                     }
                     if (entry.stepId) return !!root.controller.currentSessionId && entry.stepId === root.selectedStep
+                    if (entry.requirementId && root.selectedStep && root.controller.currentSessionId)
+                        return collapsed && !searchInput.text.trim() && key === root.activeParent
                     if (entry.requirementId) return entry.requirementId === root.requirementSelection && !root.workflowSelection && !root.controller.currentSessionId
                     if (entry.taskWorkflow) return entry.taskWorkflow === root.workflowSelection && !root.controller.currentSessionId
                     if (entry.session) return entry.session === root.controller.currentSessionId
                     if (root.selectedStep && root.controller.currentSessionId) return entry.kind === ProjectNavigator.ProjectRow && root.folded[entry.project] !== false
                     return root.controller.currentWorkspaceId ? entry.kind === ProjectNavigator.WorkspaceRow && entry.workspace === root.controller.currentWorkspaceId : entry.kind === ProjectNavigator.ProjectRow
+                }
+                // 左右键只控制当前分组，叶子节点保持原有回车打开语义。
+                Keys.onRightPressed: event => {
+                    event.accepted = expandable && collapsed
+                    if (event.accepted) toggled()
+                }
+                Keys.onLeftPressed: event => {
+                    event.accepted = expandable && !collapsed
+                    if (event.accepted) toggled()
                 }
                 onToggled: {
                     root.navigationError = ""

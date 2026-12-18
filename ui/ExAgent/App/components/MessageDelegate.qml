@@ -40,6 +40,8 @@ Item {
     readonly property bool completion: isNotice && messageStatus === 0 && activity.serviceId === "codex-agent"
         && activity.taskState === 2 && contentBlocks.length === 1 && !messageTitle
         && content.length <= 96 && !/[\r\n`*_#<>\[\]]/.test(content)
+    // 仅隐藏成功回执的正文，旧回合挂在通知上的成果仍保留独立入口。
+    readonly property bool foldedReceipt: isNotice && activity.foldedReceipt === true
     readonly property bool isTool: messageKind === MessageListModel.Tool
     readonly property bool isNotice: messageKind === MessageListModel.Notice
     // 旧版媒体任务的辅助首帧仍保留在会话里，界面合并进序列预览，不重复占用聊天区域。
@@ -74,15 +76,16 @@ Item {
         key: root.isTool || root.dispatched || !!root.delivery.summary ? "" : "row:" + root.messageId + ":" + Design.Theme.font + ":" + Design.Theme.dark + (root.speakerName ? ":employee" : "") + (root.delivery.task ? ":deliverable" : "")
         contentWidth: root.width
         // 连续命令共享分组标题，行间只保留少量留白。
-        naturalHeight: body.implicitHeight + (fallback.active ? fallback.implicitHeight + 8 : 0) + (root.isTool ? (root.messageTitle === "文件修改" ? 40 : root.grouped && !root.expanded && Number(root.activity.kind) === 2 ? 2 : 8) : root.isUser ? (root.speakerName ? 24 : 42) : root.isNotice ? 12 : 26)
+        naturalHeight: body.implicitHeight + (fallback.active ? fallback.implicitHeight + 8 : 0) + (root.isTool ? (root.messageTitle === "文件修改" ? 40 : root.grouped && !root.expanded && Number(root.activity.kind) === 2 ? 2 : 8) : root.dispatched ? 12 : root.isUser ? (root.speakerName ? 24 : 42) : root.isNotice ? 12 : 26)
         ready: Boolean(root.bodyContent) && root.bodyContent.layoutReady !== false
     }
-    implicitHeight: auxiliaryMedia || groupHidden ? 0 : rowReservation.height
+    implicitHeight: auxiliaryMedia || groupHidden ? 0
+                    : foldedReceipt ? (fallback.active ? fallback.implicitHeight + 12 : 0) : rowReservation.height
 
     // 每条消息只实例化自己的类型，不能用 visible=false 留下其他类型的全文布局。
     Loader {
         id: body
-        active: !root.auxiliaryMedia && (!root.groupHidden || root.groupTransition)
+        active: !root.foldedReceipt && !root.auxiliaryMedia && (!root.groupHidden || root.groupTransition)
         width: root.width
         sourceComponent: root.isUser ? userBody : root.completion ? completionBody : root.isNotice ? noticeBody
                          : root.isTool ? (root.messageTitle === "文件修改" ? filesBody : toolBody) : assistantBody
@@ -100,7 +103,7 @@ Item {
     Deliverable {
         id: fallback
         width: root.width
-        y: body.implicitHeight + 8
+        y: root.foldedReceipt ? 0 : body.implicitHeight + 8
         active: root.isNotice && !!root.delivery.task
     }
     // 员工会话与任务回复复用同一身份行。

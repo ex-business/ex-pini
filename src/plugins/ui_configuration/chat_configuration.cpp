@@ -71,7 +71,8 @@ QJsonObject ChatConfiguration::defaults() {
   return {{"textWidth", 760},
           {"linePercent", 150},
           {"codeFontSize", 13},
-          {"foldMode", 1},
+          // 新用户默认只看工具摘要；已有显示偏好仍按原配置读取。
+          {"foldMode", 2},
           {"followMode", 1}};
 }
 ChatConfiguration *ChatConfiguration::instance() {

@@ -26,6 +26,7 @@ Rectangle {
     property bool canMove
     readonly property bool group: entry.kind === ProjectNavigator.ProjectRow || entry.kind === ProjectNavigator.WorkspaceRow || entry.kind === ProjectNavigator.UnboundRow
     readonly property bool project: entry.kind === ProjectNavigator.ProjectRow
+    readonly property bool expandable: group && !entry.taskWorkflow && !entry.conversationLeaf
     radius: Design.Theme.controlRadius
     color: label.down || selected ? Design.Theme.selected : tint.highlighted ? Design.Theme.hover : Qt.alpha(Design.Theme.hover, 0)
     // 仅过渡底色，不改变布局和点击区域。
@@ -39,7 +40,7 @@ Rectangle {
         Design.IconButton {
             navigationButton: true
             rowHighlight: true
-            visible: root.group && !root.entry.taskWorkflow && !root.entry.conversationLeaf
+            visible: root.expandable
             // 项目文件夹保留开合状态，鼠标经过时仍使用原图标。
             implicitWidth: root.project ? 28 : 32; implicitHeight: 32
             iconSource: iconName !== "folder" ? "" : root.collapsed ? "../assets/figma/folder.svg" : "../assets/figma/folder-open.svg"
@@ -104,7 +105,13 @@ Rectangle {
             visible: root.group && root.writable && root.entry.kind !== ProjectNavigator.UnboundRow
             // 给操作按钮保留固定位置，避免文件名在悬停时重新截断。
             Layout.preferredWidth: 32
-            opacity: tint.highlighted || actions.hovered || actions.down || actions.activeFocus || menu.visible ? 1 : 0
+            // 整行停留后淡入；直接指向操作槽、键盘聚焦时立即显示，避免点击透明按钮。
+            readonly property bool direct: actions.hovered || actions.activeFocus || menu.visible
+            opacity: direct || tint.highlighted ? 1 : 0
+            Behavior on opacity {
+                enabled: !actions.direct && tint.highlighted && Design.Theme.motionEnabled && Design.InteractionMotion.allowed
+                NumberAnimation { duration: 80; easing.type: Easing.OutQuad }
+            }
             implicitWidth: 32; implicitHeight: 32
             tooltip: root.entry.title + "操作"; iconName: "dots"
             onClicked: menu.popup()

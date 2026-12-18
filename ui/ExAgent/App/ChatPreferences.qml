@@ -24,5 +24,8 @@ QtObject {
     function setSpacing(value) { save("linePercent",Math.round(Math.max(120,Math.min(200,value)))) }
     function setFold(value) { if ([1,2].includes(value)) save("foldMode",value) }
     function setFollow(value) { if ([1,2].includes(value)) save("followMode",value) }
-    function reset() { ChatConfiguration.apply(1,"",{textWidth:760,linePercent:150,foldMode:1,followMode:1},ChatConfiguration.revision) }
+    function reset() {
+        const snapshot = ChatConfiguration.snapshot("")
+        ChatConfiguration.apply(1, "", snapshot.defaults, snapshot.revision)
+    }
 }
