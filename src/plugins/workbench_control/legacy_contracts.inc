@@ -202,7 +202,7 @@
 {"teams.graph-save", "project:string record:object revision:integer"},
 {"teams.graph-start", "goal:string project:string version:integer"},
 {"teams.graph-status", ""},
-{"teams.graph-supplement", "goal:string project:string run:string task:string version:integer"},
+{"teams.graph-supplement", "focused:boolean? goal:string project:string run:string task:string version:integer"},
 {"teams.graph-task", "id:string task:string"},
 {"teams.graph-validate", "graph:object"},
 {"teams.information-request", "record:object"},

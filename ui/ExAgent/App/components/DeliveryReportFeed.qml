@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "EvidenceReceipt.js" as Evidence
 import QtQuick.Controls
 import "WorkflowGraph.js" as Graph
 import QtQuick.Layouts
@@ -16,6 +17,16 @@ ColumnLayout {
     readonly property bool readable: visible && delivery.observing &&
         delivery.controller.currentProjectId === delivery.projectId && !!delivery.batch.id
     property var reports: []
+    Design.EvidenceRunDialog {
+        id: supplementDialog
+        runtime: feed.delivery.runtime
+        projectId: feed.delivery.projectId
+        onLaunched: run => feed.delivery.refresh()
+    }
+    Connections {
+        target: feed.delivery
+        function onIdentityChanged() { supplementDialog.close(); feed.offset = 0; feed.reportIndex = 0 }
+    }
     property int offset: 0
     property int reportIndex: 0
     // 先校验权限再计数。每次最多查五条，未读满时可按页继续，不扫描整个批次。
@@ -94,6 +105,7 @@ ColumnLayout {
             required property var modelData
             readonly property string role: feed.delivery.role(modelData)
             readonly property string employee: feed.delivery.name(modelData)
+            property var receipt: null
             property string quote: ""
             property int files: 0
             property bool allowed: false
@@ -106,7 +118,8 @@ ColumnLayout {
                 const doc = source?.document
                 allowed = !!doc?.digest && doc.id === modelData.id &&
                     source.task?.memberId === modelData.member && source.task?.project === d.projectId
-                quote = allowed ? feed.excerpt(doc.source || "") : ""
+                receipt = allowed ? Evidence.read(doc.source) : null
+                quote = allowed ? feed.excerpt(receipt ? receipt.summary : (doc.source || "")) : ""
                 files = allowed ? (doc.outputs?.items?.length || 0) : 0
             }
             Component.onCompleted: reload()
@@ -183,6 +196,18 @@ ColumnLayout {
                     color: artifact.highlighted ? Design.Theme.selected : artifact.hovered ? Design.Theme.hover : Design.Theme.background
                 }
                 onClicked: feed.delivery.inspect(row.modelData.id,true)
+            }
+            Design.DeliveryEvidence {
+                Layout.leftMargin: 36; Layout.fillWidth: true; Layout.minimumWidth: 0
+                visible: row.allowed && (artifact.card || !!row.receipt)
+                delivery: feed.delivery
+                task: row.modelData
+                evidence: row.receipt
+                onSupplement: {
+                    const d = feed.delivery
+                    supplementDialog.show({workflow:d.batch.id,id:row.modelData.id,title:d.taskLabel(row.modelData),
+                        sourceLabel:d.sourceLabel, missing:row.receipt.missing})
+                }
             }
         }
     }

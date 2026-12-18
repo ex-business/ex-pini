@@ -31,7 +31,7 @@ QVariantMap TeamRuntime::conversationDelivery(const QString &project,
         if (record.value("id").toString() == id) {
             dispatched = record.value("dispatchedTasks").toStringList();
             for (auto it = record.cbegin(); it != record.cend(); ++it)
-                if (it.key().startsWith("delivery")) outcome.insert(it.key(),it.value());
+                if (it.key().startsWith("delivery") || it.key()=="sourceLock" || it.key()=="latestRevision") outcome.insert(it.key(),it.value());
         }
     }
     const QSet<QString> allowed(dispatched.cbegin(),dispatched.cend());

@@ -1,4 +1,5 @@
 .pragma library
+.import "EvidenceReceipt.js" as Receipt
 .import "VerdictPresentation.js" as Verdict
 // 未知 JSON 只调整字符串外的空白，不把数值转换为 JS Number，保留大整数及指数原文。
 function literalJson(source) {
@@ -22,6 +23,17 @@ function literalJson(source) {
 }
 // 已知成果按协议排版；未知 JSON 仅美化展示，复制和执行判定仍使用原始 source。
 function format(source, tr) {
+    // 仅对明确标记的末行排版。字段按字面值显示，不能把自报内容变成可点击链接。
+    const receipt = Receipt.read(source)
+    if (receipt?.tagged) {
+        const sections = [receipt.summary.replace(/\s+$/, "")]
+        for (const [key,label] of [["checked","已验"],["missing","未验"],["changes","变更说明"]]) {
+            if (!receipt[key].length) continue
+            sections.push("## " + tr(label),receipt[key].map(s =>
+                "- " + s.replace(/[\\`*_{}[\]()#+.!<>|~-]/g,"\\$&")).join("\n"))
+        }
+        return sections.join("\n\n")
+    }
     let value;
     try { value = JSON.parse(source); } catch (error) { return source; }
     if (!value || typeof value !== "object" || Array.isArray(value)) return source;
@@ -57,6 +69,8 @@ function format(source, tr) {
 
 // 排版生成的标题、编号和状态不是原文。跨段选区也要提示，原文合法性仍由存储层核对。
 function generatedLabel(source, selection, tr) {
+    if (Receipt.read(source)?.tagged)
+        return !source.includes(selection.trim()) && ["已验","未验","变更说明"].some(s => selection.includes(tr(s)))
     let value
     try { value = JSON.parse(source) } catch (e) { return false }
     const text = selection.trim()

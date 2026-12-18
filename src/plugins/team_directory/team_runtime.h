@@ -107,7 +107,7 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE QString bindProjectRoutes(const QString &project,int revision,const QVariantMap &config);
     Q_INVOKABLE QVariantMap requirementRoute(const QString &project,const QString &requirement,int intent);
     Q_INVOKABLE QString runRequirementRoute(const QString &project,const QString &requirement,int intent,const QString &stamp);
-    Q_INVOKABLE QString startEvidenceGraph(const QString &project, int version, const QString &goal, const QString &run, const QString &task);
+    Q_INVOKABLE QString startEvidenceGraph(const QString &project, int version, const QString &goal, const QString &run, const QString &task, bool focused = false);
     Q_INVOKABLE QString startWorkflowGraph(const QString &project, int version, const QString &goal);
     Q_INVOKABLE bool workflowGraphAction(const QString &run, int operation, const QString &approvalToken = {});
     Q_INVOKABLE QVariantMap workflowGraph(const QString &project) const;
@@ -151,7 +151,7 @@ class TeamRuntime final : public QObject {
   private:
     QJsonObject capabilityContext(const QString &project,const QString &workspace,const QString &team,bool local);
     QJsonObject resolveRoute(const QString &project,const QJsonObject &config,int intent,QString *error);
-    QString launchResolvedGraph(const QString &project,int version,const QString &goal,const QJsonObject &graph,const QString &team,const QString &key,const QJsonObject &source = {});
+    QString launchResolvedGraph(const QString &project,int version,const QString &goal,const QJsonObject &graph,const QString &team,const QString &key,const QJsonObject &source = {},bool focused = false);
     friend class orchestration::TriggerRouter;
     QObject *m_triggers = nullptr;
     QJsonObject configurationProposalPlan(const QString &session, const QString &message, QString *error);

@@ -228,16 +228,23 @@ Control {
                     flow: demandProgress.details
                     openParticipation: root.openParticipation
                     onIndexRequested: files => {
-                        delivery.expanded = false
+                        root.deliverySummary.expanded = false
                         root.readingDocument = false
-                        root.employeeDocument = {index:true,files,batch:delivery.batch.id}
+                        root.employeeDocument = {index:true,files,batch:root.deliverySummary.batch.id}
                     }
                 }
+            // 已有交付时不必先创建员工会话。选择收件人时仍可直接核对已授权报告。
+            Loader {
+                active: !conversation.sessionId && conversation.showChoices && delivery.reportCount > 0
+                visible: active
+                Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 0
+                sourceComponent: reportIntroduction
+            }
             Design.ConfigurationConversationPane {
                 id:conversation
                 teamSetupAvailable: true
                 foldRecipients: showActivity
-                startHistory: showActivity ? activity : null
+                startHistory: showActivity ? activity : delivery.reportCount > 0 ? reportIntroduction : null
                 compactStart: !!delivery.batch.id
                 // 仅在无消息的项目会话展示需求版本，回复后由原消息流接替。
                 readonly property bool showActivity: root.browsing && !root.requirementId && root.projectRequirements.length > 0 && !delivery.batch.id

@@ -16,9 +16,9 @@ void install_team_directory(control::Host &host) {
     host.add("teams.graph-get", {"project"}, [runtime](const QJsonObject &p,QString *error){const auto result=runtime->workflowGraph(p["project"].toString());if(result.contains("error"))*error=result.value("error").toString();return QJsonObject::fromVariantMap(result);});
     host.add("teams.graph-save", {"project","record","revision"}, [runtime](const QJsonObject &p,QString *error){if(!ipc::integer(p["revision"],0,999999999)||!p["record"].isObject()||!runtime->saveWorkflowGraph(p["project"].toString(),p["record"].toObject().toVariantMap(),p["revision"].toInt()))*error=runtime->error().isEmpty()?QStringLiteral("图保存参数无效。"):runtime->error();return QJsonObject{{"ok",error->isEmpty()}};});
     host.add("teams.graph-validate", {"graph"}, [runtime](const QJsonObject &p,QString *){return QJsonObject{{"errors",QJsonArray::fromStringList(runtime->validateWorkflowGraph(p["graph"].toObject().toVariantMap()))}};});
-    host.add("teams.graph-supplement", {"project","version","goal","run","task"}, [runtime](const QJsonObject &p,QString *error){
-        if(!ipc::integer(p["version"],1,30)){*error=QStringLiteral("运行参数无效。");return QJsonObject{};}
-        const auto id=runtime->startEvidenceGraph(p["project"].toString(),p["version"].toInt(),p["goal"].toString(),p["run"].toString(),p["task"].toString());
+    host.add("teams.graph-supplement", {"project","version","goal","run","task","focused"}, [runtime](const QJsonObject &p,QString *error){
+        if((p.contains("focused") && !p["focused"].isBool()) || !ipc::integer(p["version"],1,30)){*error=QStringLiteral("运行参数无效。");return QJsonObject{};}
+        const auto id=runtime->startEvidenceGraph(p["project"].toString(),p["version"].toInt(),p["goal"].toString(),p["run"].toString(),p["task"].toString(),p["focused"].toBool());
         if(id.isEmpty())*error=runtime->error();
         return QJsonObject{{"id",id}};
     });

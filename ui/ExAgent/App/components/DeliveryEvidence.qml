@@ -1,0 +1,62 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import ExAgent.App as Design
+import "WorkflowGraph.js" as Graph
+
+ColumnLayout {
+    id: root
+    required property var delivery
+    required property var evidence
+    required property var task
+    signal supplement()
+    property bool expanded: false
+    readonly property var batch: delivery.batch
+    readonly property bool historical: batch.latestRevision > delivery.revision
+    readonly property bool pending: (batch.supplements || []).some(s =>
+        s.sourceTask === task.id && [1,2,7].includes(s.state))
+    spacing: 4
+    Design.InterfaceLabel {
+        Layout.fillWidth: true
+        font.pixelSize: 12; color: Design.Theme.secondary; wrapMode: Text.Wrap
+        text: Design.UiText.format("需求 v%1 · 任务已完成",[root.delivery.revision]) + " · " +
+            Design.UiText.get(root.historical ? "历史版本" :
+                root.batch.deliveryOutcome === Graph.Accepted ? "已验收" :
+                root.batch.deliveryOutcome === Graph.Deferred ? "暂缓交付" : "未确认验收")
+    }
+    Design.InterfaceLabel {
+        Layout.fillWidth: true
+        font.pixelSize: 12; color: Design.Theme.secondary; wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+        text: !root.evidence ? Design.UiText.get("验证范围未记录，请打开报告核对") :
+            Design.UiText.format("员工回报    已验 %1    ·    未验 %2",[
+                root.evidence.checked.join("、") || Design.UiText.get("未列出"),
+                root.evidence.missing.join("、") || Design.UiText.get("未列出")])
+    }
+    Flow {
+        Layout.fillWidth: true
+        spacing: 8
+        visible: !!root.evidence
+        Design.DialogAction {
+            visible: !!root.evidence?.changes.length
+            quiet: true; palette.windowText: Design.Theme.accent; leftPadding: 0
+            text: Design.UiText.get(root.expanded ? "收起差异" : "查看差异")
+            onClicked: root.expanded = !root.expanded
+        }
+        Design.DialogAction {
+            visible: !!root.evidence?.missing.length && !root.historical && !root.batch.sourceLock &&
+                root.batch.latestRevision === root.delivery.revision
+            enabled: !root.pending && root.delivery.runtime.writable
+            quiet: true; palette.windowText: Design.Theme.accent; leftPadding: 0
+            text: Design.UiText.get(root.pending ? "补验进行中" : "仅补验缺项")
+            onClicked: root.supplement()
+        }
+    }
+    Design.InterfaceLabel {
+        Layout.fillWidth: true
+        visible: root.expanded && !!text
+        font.pixelSize: 13; color: Design.Theme.text; wrapMode: Text.Wrap
+        textFormat: Text.PlainText
+        text: root.expanded && root.evidence?.changes.length ? Design.UiText.get("员工回报") + " · " + root.evidence.changes.join("\n") : ""
+    }
+}
