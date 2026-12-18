@@ -32,7 +32,8 @@ private:
     QTimer m_retry, m_tick;
     QHash<QString, Task> m_tasks;
     QList<Event> m_history;
-    qint64 m_sequence = 0, m_acknowledged = 0, m_lastSent = 0;
+    // 重放会回退发送游标，最高已发送序号只在真正进入通信队列后推进。
+    qint64 m_sequence = 0, m_acknowledged = 0, m_lastSent = 0, m_highestSent = 0;
     int m_attempts = 0;
     bool m_ready = false, m_closing = false;
 };

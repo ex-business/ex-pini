@@ -140,7 +140,7 @@ bool ContentBlockStore::applySnapshot(const BlockEvent &input, QString *error)
 {
     const auto &event = input.payload;
     if (input.source != BlockSource::Resource || !identifier(event.value("blockId")) || !identifier(event.value("conversationId"))
-        || !integer(event.value("kind"), 1, 7) || !event.value("text").isString() || event.value("text").toString().size() > 512 * 1024
+        || !integer(event.value("kind"), 1, 7) || !event.value("text").isString() || event.value("text").toString().size() > MaxSnapshotCharacters
         || (event.contains("data") && !event.value("data").isObject()) || event.contains("taskId") || event.contains("taskState"))
         return reject(error, QStringLiteral("静态资源快照字段无效"));
     ContentBlock block;

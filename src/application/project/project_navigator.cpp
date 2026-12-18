@@ -232,9 +232,13 @@ void ProjectNavigator::refresh(const QList<ChatSession> &sessions)
         appendProject(project,0);
         if(project.kind()==ProjectKind::Group)for(const auto &member:catalog.projects)if(member.groupId()==project.id)appendProject(member,1);
     }
-    if (m_rows == next && m_recent == recent) return;
-    m_rows = std::move(next);
-    m_recent = std::move(recent);
-    emit rowsChanged();
+    // 流式回复只更新时间时，不让每个分片都重建项目树并触发通知归属校验。
+    // 两份快照先一起更新，保证同步读取项目和最近会话时看到同一批数据。
+    const bool treeChanged = m_rows != next;
+    const bool recentChanged = m_recent != recent;
+    if (treeChanged) m_rows = std::move(next);
+    if (recentChanged) m_recent = std::move(recent);
+    if (treeChanged) emit rowsChanged();
+    if (recentChanged) emit recentSessionsChanged();
 }
 }

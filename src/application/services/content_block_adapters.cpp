@@ -19,9 +19,12 @@ QVariantList ResourceBlockAdapter::project(const QString &conversationId, const 
         auto view = entry.toMap();
         const auto legacyKind = view.value("kind").toInt();
         if (legacyKind != 0 && legacyKind != 1) { if (error) *error = QStringLiteral("旧资源块类型无效"); return {}; }
+        // 超长单块沿用整条消息的原文展示，避免每个增量都序列化、哈希后再因同一上限失败。
+        const auto text = view.value("text").toString();
+        if (text.size() > ContentBlockStore::MaxSnapshotCharacters) return parsed;
         // Markdown临时kind0/1与正式BlockKind1/2必须显式转换，保留旧渲染接口。
         const auto kind = legacyKind == 1 ? BlockKind::Code : BlockKind::Text;
-        QJsonObject payload{{"conversationId", conversationId}, {"kind", int(kind)}, {"text", view.value("text").toString()},
+        QJsonObject payload{{"conversationId", conversationId}, {"kind", int(kind)}, {"text", text},
             {"data", QJsonObject{{"language", view.value("language").toString()}}}};
         // 静态快照以源身份、顺序和完整内容寻址；同一资源重载保持ID，显式编辑产生新快照。
         QJsonObject identity = payload; identity.insert("messageId", messageId); identity.insert("ordinal", ordinal++);

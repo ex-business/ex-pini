@@ -13,7 +13,7 @@ class ProjectNavigator final : public QObject {
     QML_NAMED_ELEMENT(ProjectNavigator)
     QML_UNCREATABLE("由宿主注入项目导航")
     Q_PROPERTY(QVariantList rows READ rows NOTIFY rowsChanged)
-    Q_PROPERTY(QVariantList recentSessions READ recentSessions NOTIFY rowsChanged)
+    Q_PROPERTY(QVariantList recentSessions READ recentSessions NOTIFY recentSessionsChanged)
     Q_PROPERTY(QVariantList taskProviders READ taskProviders CONSTANT)
     Q_PROPERTY(bool writable READ writable CONSTANT)
 public:
@@ -48,6 +48,7 @@ signals:
     void catalogChanged();
     void taskFieldsReady(int request, QVariantList fields);
     void rowsChanged();
+    void recentSessionsChanged();
     void openGroup(QString projectId, QString workspaceId);
     void failure(QString reason);
 private:

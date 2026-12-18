@@ -11,6 +11,7 @@ using ContentBlock = content::ContentBlock;
 class ContentBlockStore final : public QObject {
     Q_OBJECT
 public:
+    static constexpr qsizetype MaxSnapshotCharacters = 512 * 1024;
     explicit ContentBlockStore(QObject *parent = nullptr) : QObject(parent) {}
     bool prepare(ContentBlock block, QString *error);
     bool applyEvent(const content::BlockEvent &event, QString *error);

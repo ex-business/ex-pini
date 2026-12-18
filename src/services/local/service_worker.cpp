@@ -9,6 +9,11 @@ Q_LOGGING_CATEGORY(workerLog, "exagent.ipc.worker")
 
 namespace exagent {
 using namespace ipc;
+namespace {
+// 传输层无法让心跳应答越过已写入套接字的正文。保留原有缓冲容量，
+// 在桌面逐帧确认后再续发，让控制消息最多等待少量分片。
+constexpr int AgentInFlight = 4;
+}
 ServiceWorker::ServiceWorker(QString socketName, QString token, bool agentMode, QObject *parent, agent::Worker *runtime)
     : QObject(parent), m_socketName(std::move(socketName)), m_token(std::move(token)), m_epoch(newId())
 {
@@ -48,17 +53,20 @@ void ServiceWorker::connectSocket()
         connect(channel, &RpcChannel::requestReceived, this, &ServiceWorker::request);
         connect(channel, &RpcChannel::notificationReceived, this, [this](const QString &method, const QJsonObject &params) {
             if (!m_ready || !m_channel) return;
-            if (method != "stream.ack" || !integer(params.value("sequence"), m_acknowledged, m_sequence)) {
+            if (method != "stream.ack" || !integer(params.value("sequence"), m_acknowledged, m_highestSent)) {
                 m_channel->abort(QStringLiteral("流确认位置无效")); return;
             }
             m_acknowledged = qint64(params.value("sequence").toDouble());
+            // 回退重放时宿主可累计确认此前已处理的帧，但不能跳过尚未发送的记录。
+            m_lastSent = qMax(m_lastSent, m_acknowledged);
             while (m_history.size() > ReplayHistory && m_history.first().sequence <= m_acknowledged) m_history.removeFirst();
             replay();
+            if (m_agent) drainAgent();
         });
         connect(channel, &RpcChannel::responseReceived, this, [this, channel](const QString &id, const QJsonValue &result) {
             if (m_channel != channel || id != m_hello) return;
             const auto object = result.toObject();
-            if (!integer(object.value("version"), Version, Version) || !integer(object.value("afterSequence"), 0, m_sequence)) {
+            if (!integer(object.value("version"), Version, Version) || !integer(object.value("afterSequence"), 0, m_highestSent)) {
                 channel->abort(QStringLiteral("握手应答无效")); return;
             }
             m_ready = true; m_attempts = 0;
@@ -96,8 +104,10 @@ void ServiceWorker::replay()
     if (!m_ready || !m_channel) return;
     for (const auto &event : m_history) {
         if (event.sequence <= m_lastSent) continue;
+        if (m_agent && m_lastSent - m_acknowledged >= AgentInFlight) return;
         if (!m_channel->writable() || !m_channel->notify(event.method, event.payload)) return;
         m_lastSent = event.sequence;
+        m_highestSent = qMax(m_highestSent, m_lastSent);
     }
 }
 bool ServiceWorker::publish(const QString &method, const QString &taskId, Task &task, const QJsonObject &data)
@@ -110,7 +120,8 @@ bool ServiceWorker::publish(const QString &method, const QString &taskId, Task &
 }
 bool ServiceWorker::publishEvent(const QString &method,QJsonObject payload)
 {
-    if (!m_ready || !m_channel || m_sequence - m_acknowledged >= EventWindow || m_lastSent != m_sequence) return false;
+    // 历史队列仍保留完整的待确认窗口。排队未发送的记录不可被确认或被重连跳过。
+    if (!m_ready || !m_channel || m_sequence - m_acknowledged >= EventWindow || (!m_agent && m_lastSent != m_sequence)) return false;
     payload.insert("eventId",newId()); payload.insert("producerEpoch",m_epoch);
     payload.insert("sequence",double(++m_sequence));
     m_history.append({method, payload, m_sequence});
@@ -141,7 +152,7 @@ void ServiceWorker::request(const QString &id, const QString &method, const QJso
         QTimer::singleShot(150, qApp, [] { QCoreApplication::quit(); }); return;
     }
     if (method == "stream.resume") {
-        if (!integer(params.value("afterSequence"), 0, m_sequence)) { channel->reject(id, -32602, QStringLiteral("恢复序列无效")); return; }
+        if (!integer(params.value("afterSequence"), 0, m_highestSent)) { channel->reject(id, -32602, QStringLiteral("恢复序列无效")); return; }
         const auto after = qint64(params.value("afterSequence").toDouble());
         if (!m_history.isEmpty() && after < m_history.first().sequence - 1) { channel->reject(id, -32009, QStringLiteral("恢复位置早于内存重放窗口")); return; }
         channel->respond(id, QJsonObject{{"afterSequence", double(after)}}); resume(after); return;
