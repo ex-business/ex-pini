@@ -88,6 +88,14 @@ QVariantMap TeamRuntime::conversationDelivery(const QString &project,
     for (qsizetype i = 0; i < rows.size(); ++i) {
         auto item = rows[i].toObject();
         const auto t = tasks.value(item["id"].toString());
+        // 线程图只使用当前项目、本次实际派发的前置任务，禁止把外部依赖带入侧栏。
+        QJsonArray dependencies;
+        for (const auto &value : t["dependencies"].toArray()) {
+            const auto parent = value.toString();
+            if (allowed.contains(parent) && tasks.contains(parent))
+                dependencies.append(parent);
+        }
+        item["dependencies"] = dependencies;
         item["report"] = t["state"] == int(TeamTaskState::Complete) && !t["result"].toString().isEmpty() ? 1 : 0;
         item["treeState"] = t["parallel"].toObject()["state"].toInt();
         item["startedAt"] = t["startedAt"];

@@ -35,7 +35,9 @@ Pane {
     function refresh(checkOnly) {
         if (!activeReader) return
         const d = delivery
-        if (!d.observing || d.controller.currentProjectId !== d.projectId || d.batch.state !== 4) {
+        // 已到达终审的文件可在确认前和暂缓后查阅。逐任务和逐文件授权仍由原有入口复核。
+        if (!d.observing || d.controller.currentProjectId !== d.projectId ||
+                (d.batch.state !== 4 && !(filesOnly && d.batch.deliveryTask && (d.gates.length || d.batch.deliveryOutcome)))) {
             closeRequested()
             return
         }

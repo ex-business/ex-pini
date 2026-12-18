@@ -12,6 +12,7 @@ ColumnLayout {
     required property string action
     required property string scope
     property string note: Design.UiText.get("临时草稿仅在本窗口保留，暂未发送。")
+    property bool compactEditor: false
     property bool sendMode: false
     property bool accessEnabled: false
     signal accessRequested()
@@ -48,7 +49,7 @@ ColumnLayout {
     }
     Rectangle {
         Layout.fillWidth: true
-        implicitHeight: 128
+        implicitHeight: root.compactEditor ? 96 : 128
         radius: Design.Theme.composerRadius
         color: Design.Theme.surface
         border.color: editor.activeFocus ? Design.Theme.accent : Design.Theme.border

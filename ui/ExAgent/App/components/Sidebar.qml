@@ -20,6 +20,28 @@ Rectangle {
     onActiveSectionChanged: navigationError = ""
     signal chatCreated()
     property bool inRequirement: false
+    property var threadWorkspace: null
+    property string threadTask: ""
+    signal threadHomeRequested(bool progress)
+    property bool browsingProjects: false
+    readonly property string batchId: {
+        const w = threadWorkspace
+        if (resourceMode || !w || w.projectId !== treeProject) return ""
+        // 从全部项目跳至另一需求时，原页面只作返回来源，不能投影旧线程或待办。
+        if (!inRequirement && (!w.followThread || !threadTask ||
+            !(w.deliverySummary.batch.id ? w.deliverySummary.rows.some(t => t.id === threadTask) :
+                w.classicThreads.some(t => t.task === threadTask)))) return ""
+        return w.threadScope
+    }
+    readonly property bool threads: !!batchId && !browsingProjects
+    onBatchIdChanged: browsingProjects = false
+    onThreadTaskChanged: navigationError = ""
+    Connections {
+        target: root.threadWorkspace?.deliverySummary || null
+        function onFailureChanged() {
+            if (root.threadTask) root.navigationError = root.threadWorkspace.deliverySummary.failure
+        }
+    }
     signal collapseRequested
     signal teamRequested
     signal templatesRequested
@@ -63,7 +85,7 @@ Rectangle {
                 root.navigationMode = 0;
         }
     }
-    readonly property var resources: controller.resourceConversations
+    readonly property var resourceEntries: controller.resourceConversations
     // 同一次导航投影复用同一份运行数据，避免需求与任务分别读取不同修订。
     readonly property var runtime: controller.teamRuntime
     // sessionChanged 也会触发 workspaceChanged，先按实际 ID 去重，避免同项目切换反复重建整棵树。
@@ -122,14 +144,14 @@ Rectangle {
             }
             all = projected;
         }
-        if (resourceMode && Design.WorkbenchPreferences.developerMode === 1 && resources.length) {
+        if (resourceMode && Design.WorkbenchPreferences.developerMode === 1 && resourceEntries.length) {
             all.push({
                 kind: ProjectNavigator.ProjectRow,
                 project: "@resources",
                 workspace: "",
                 title: "历史资源"
             });
-            for (const item of resources)
+            for (const item of resourceEntries)
                 all.push({
                     kind: ProjectNavigator.SessionRow,
                     project: "@resources",
@@ -198,6 +220,7 @@ Rectangle {
         root.navigate(function(){taskLinks.present()});
     }
     function showSearch() {
+        browsingProjects = true
         searchInput.visible = true;
         searchInput.forceActiveFocus();
     }
@@ -326,11 +349,48 @@ Rectangle {
             shortcutLabel: Qt.platform.os === "osx" ? "⌘ K" : "Ctrl K"
             onClicked: root.jumpRequested()
         }
-        Item {
-            Layout.preferredHeight: 1
+        Item { visible: !root.threads; Layout.preferredHeight: 1 }
+        Design.SidebarNavigationItem {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            visible: root.threads && badgeCount > 0
+            badgeCount: root.threads ? root.threadWorkspace.deliverySummary.actionCount : 0
+            text: Design.UiText.get("需要你处理")
+            leftPadding: 30
+            Rectangle {
+                x: 12; anchors.verticalCenter: parent.verticalCenter
+                width: 7; height: 7; radius: 4; color: Design.Theme.warning
+            }
+            badgeColor: Design.Theme.warning
+            background: Rectangle {
+                radius: Design.Theme.controlRadius
+                color: Qt.tint(Design.Theme.sidebar, Qt.alpha(Design.Theme.warning, parent.hovered || parent.visualFocus ? 0.2 : 0.11))
+            }
+            onClicked: root.threadHomeRequested(true)
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            visible: root.threads
+            spacing: 4
+            Design.SidebarNavigationItem {
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                iconName: "team"
+                text: Design.UiText.get("团队")
+                onClicked: root.teamRequested()
+            }
+            Design.IconButton {
+                iconName: "workflow"; tooltip: Design.UiText.get("流程")
+                onClicked: root.templatesRequested()
+            }
+            Design.IconButton {
+                id: threadConnections
+                iconName: "link"; tooltip: Design.UiText.get("连接")
+                onClicked: root.connectionsRequested(threadConnections)
+            }
         }
         Design.SidebarNavigationItem {
             Layout.fillWidth: true
+            visible: !root.threads
             text: Design.UiText.get("团队")
             iconName: "team"
             checked: root.activeSection === 1
@@ -339,6 +399,7 @@ Rectangle {
         }
         Design.SidebarNavigationItem {
             Layout.fillWidth: true
+            visible: !root.threads
             text: Design.UiText.get("流程")
             iconName: "workflow"
             checked: root.activeSection === 2
@@ -347,6 +408,7 @@ Rectangle {
         Design.SidebarNavigationItem {
             id: connections
             Layout.fillWidth: true
+            visible: !root.threads
             text: Design.UiText.get("连接")
             iconName: "link"
             checked: root.activeSection === 3
@@ -362,6 +424,17 @@ Rectangle {
                 font.pixelSize: 12
                 color: Design.Theme.secondary
                 Layout.fillWidth: true
+            }
+            Design.DialogAction {
+                visible: !!root.batchId
+                quiet: true
+                font.pixelSize: 12
+                horizontalPadding: 4
+                text: Design.UiText.get(root.threads ? "全部项目" : "正在协作")
+                onClicked: {
+                    root.browsingProjects = !root.browsingProjects
+                    if (!root.browsingProjects) { searchInput.clear(); searchInput.visible = false }
+                }
             }
             Design.IconButton {
                 navigationButton: true
@@ -391,7 +464,7 @@ Rectangle {
                     Design.ContextMenuItem {
                         iconName: "workspace"
                         text: "工作区工具"
-                        onTriggered: root.workspaceRequested(connections)
+                        onTriggered: root.workspaceRequested(root.threads ? threadConnections : connections)
                     }
                 }
             }
@@ -429,14 +502,28 @@ Rectangle {
             wrapMode: Text.Wrap
             color: Design.Theme.warning
         }
+        Loader {
+            Layout.fillWidth: true; Layout.fillHeight: true
+            Layout.minimumHeight: 0; Layout.minimumWidth: 0
+            active: root.threads
+            visible: active
+            sourceComponent: Design.ThreadSidebar {
+                workspace: root.threadWorkspace
+                taskId: root.threadTask
+                onStepRequested: (workflow,task,acceptance) =>
+                    root.stepRequested(root.treeProject,workflow,task,acceptance)
+                onHomeRequested: progress => root.threadHomeRequested(progress)
+            }
+        }
         ListView {
             id: tree
+            visible: !root.threads
             spacing: 2
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
             reuseItems: true
-            model: root.rows
+            model: root.threads ? [] : root.rows
             property bool pixelWheelEnabled: true
             property bool pixelWheelAnimated: Design.Theme.motionEnabled
             readonly property bool pixelWheelMoving: wheel.kineticRunning

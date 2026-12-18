@@ -18,6 +18,18 @@ ColumnLayout {
     property var batch: ({})
     readonly property string sourceLabel: Graph.batchLabel(batch.id,revision,Design.UiText.format)
     property bool expanded: false
+    property bool followThread: false
+    property bool showingProgress: false
+    signal progressRequested()
+    signal filesRequested()
+    readonly property int actionCount: unresolved ? 1 : gates.length +
+        rows.filter(t => t.signal === 1 || t.state === 7 || t.treeState === 3).length
+    function handleAttention() {
+        if (unresolved) recovery.begin(batch.id)
+        else if (gates.length === 1) participationRequested(batch.id,gates[0].id)
+        else if (gates.length) { if (!showingProgress) progressRequested() }
+        else if (attention) inspect(attention.id,false)
+    }
     property bool usageVisible: false
     required property string goal
     required property string selectedTask
@@ -63,7 +75,7 @@ ColumnLayout {
         return Design.UiText.get(alert || ["待确认","排队中","启动中","执行中","已完成","失败","已取消","待核对","受阻"][row.state] || "待核对")
     }
     function refresh() {
-        if (!observing || !projectId || !requirementId || revision < 1) return
+        if (!(observing || followThread) || !projectId || controller.currentProjectId !== projectId || !requirementId || revision < 1) return
         const next = runtime.conversationDelivery(projectId,requirementId,revision)
         if (JSON.stringify(next) !== JSON.stringify(batch)) batch = next
     }
@@ -73,6 +85,7 @@ ColumnLayout {
     }
     function inspect(task, read) {
         failure = ""
+        if (controller.currentProjectId !== projectId || !(observing || followThread)) return
         if (!rows.some(t => t.id === task && t.hasRun === 1)) {
             flowRequested(batch.id)
             return
@@ -95,11 +108,11 @@ ColumnLayout {
     Component.onCompleted: refresh()
     Connections {
         target: root.runtime
-        function onChanged() { if (root.observing && !update.running) update.start() }
+        function onChanged() { if ((root.observing || root.followThread) && !update.running) update.start() }
     }
     // 审批到达不一定改变任务状态，只在本页有活跃执行时检查。
     Timer { id: update; interval: 150; onTriggered: root.refresh() }
-    Timer { running: root.observing && root.live; interval: 2500; repeat: true; onTriggered: root.refresh() }
+    Timer { running: (root.observing || root.followThread) && root.live; interval: 2500; repeat: true; onTriggered: root.refresh() }
 
     Design.GraphRecoveryDialog {
         id: recovery
@@ -107,6 +120,8 @@ ColumnLayout {
         onInspectRequested: (task, binding) => root.inspect(task, false)
     }
     Design.ConversationProgress {
+        // 正常交付由消息承载。仅在没有回报或异常中断时保留独立处置入口。
+        visible: !root.reportCount || root.unresolved || !!root.attention || root.batch.state === 5
         Layout.fillWidth: true
         expanded: root.expanded
         attention: root.unresolved || root.gates.length > 0 || !!root.attention || root.batch.deliveryOutcome === Graph.Deferred
@@ -115,11 +130,7 @@ ColumnLayout {
         // 图中只统计实际派发，未走到的分支不能算作未完成任务。
         count: root.rows.length ? Design.UiText.format("已完成 %1 项",[root.rows.filter(t => t.state === 4).length]) : ""
         action: root.unresolved ? Design.UiText.get("核对执行") : root.gates.length ? Design.UiText.get("在会话中处理") : root.attention ? Design.UiText.get("查看任务") : ""
-        onActionRequested: {
-            if (root.unresolved) recovery.begin(root.batch.id)
-            else if (root.gates.length) root.participationRequested(root.batch.id,root.gates[0].id)
-            else if (root.attention) root.inspect(root.attention.id,false)
-        }
+        onActionRequested: root.handleAttention()
         onToggleRequested: root.expanded = !root.expanded
     }
     // 分工与用量只在侧栏实例化，避免把任务表和消息流叠在同一个滚动容器里。

@@ -198,7 +198,8 @@ Design.WorkbenchWindow {
     }
     function conversationSource() {
         if (requirementMode) return { project: requirementWorkspace.projectId,
-            requirement: requirementWorkspace.requirementId, browsing: requirementWorkspace.browsing }
+            requirement: requirementWorkspace.requirementId, browsing: requirementWorkspace.browsing,
+            threadRevision: requirementWorkspace.version.revision }
         return origin.available ? origin.source : null
     }
     function openRelatedParticipation(task, preview) {
@@ -206,7 +207,7 @@ Design.WorkbenchWindow {
         const from = conversationSource()
         const result = controller.teamRuntime.openHumanParticipation(task)
         if (!result.error && result.session && result.session === controller.currentSessionId)
-            origin.remember(from)
+            origin.remember(from?.requirement ? Object.assign({}, from, {threadTask: task}) : from)
         // 切换后只展示点击时的原请求。期间用户切走或版本变化时不打开其他轮次。
         if (preview && result.session && result.request === preview.request) Qt.callLater(() => {
             if (controller.currentSessionId !== result.session) return
@@ -220,7 +221,7 @@ Design.WorkbenchWindow {
     function openRelatedConversation(session, task, anchor) {
         const from = conversationSource()
         window.selectSessionSafely(session, () => {
-            origin.remember(from)
+            origin.remember(task && from?.requirement ? Object.assign({}, from, {threadTask: task}) : from)
             sessionContext.selectTask(task)
             if (transcriptContainer.compact) transcriptContainer.closeContext()
             if (anchor) transcript.seekMessage(anchor, task)
@@ -550,6 +551,10 @@ Design.WorkbenchWindow {
         spacing: 0
         Design.CompactNavigation {
             visible: window.compactRail
+            threads: sidebar.threads
+            onTeamRequested: window.showTeams(false)
+            onTemplatesRequested: window.showWorkflowLibrary()
+            onConnectionsRequested: anchor => connectionsMenu.popup(anchor, anchor.width + 6, 0)
             Layout.preferredWidth: 64
             Layout.fillHeight: true
             unread: navigation.unread
@@ -614,6 +619,12 @@ Design.WorkbenchWindow {
                     workflowSelection: projectWorkbench.selectedWorkflow
                     requirementSelection: window.requirementMode ? requirementWorkspace.requirementId : projectWorkbench.selectedRequirement
                     inRequirement: window.requirementMode
+                    threadWorkspace: requirementWorkspace
+                    threadTask: requirementWorkspace.followThread ? origin.source?.threadTask || "" : ""
+                    onThreadHomeRequested: progress => {
+                        if (!window.requirementMode) window.returnFromSession()
+                        if (window.requirementMode) requirementWorkspace.showThreadHome(progress)
+                    }
                     onRequirementRequested: (project, requirement) => window.openProjectRequirement(project, requirement)
                     onWorkflowRequested: (project, workflow, workspace) => window.openProjectExecution(project, workflow, workspace)
                     sleepingWorkspaces: consoleWindow.sleepingWorkspaces
@@ -658,6 +669,12 @@ Design.WorkbenchWindow {
             notificationsOpen: window.notificationMode
             openParticipation: (task,preview) => window.openRelatedParticipation(task,preview)
             pageActive: window.requirementMode
+            // 员工子会话保留当前需求的来路。项目、会话或具体任务改变后不沿用原侧栏。
+            followThread: !window.requirementMode && !window.teamMode && !window.libraryMode &&
+                origin.available && !!origin.source.threadTask && origin.source.project === controller.currentProjectId &&
+                origin.source.requirement === requirementId && origin.source.project === projectId &&
+                origin.source.threadRevision === version.revision &&
+                !window.controller.previewMode
             visible: pageActive && !(window.notificationMode && notificationWorkspace.fullPage)
             anchors.fill:parent
             anchors.rightMargin: visible ? notificationWorkspace.inset : 0

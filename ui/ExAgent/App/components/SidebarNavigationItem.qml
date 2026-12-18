@@ -46,6 +46,7 @@ AbstractButton {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             // 通知直接在铃铛旁显示未读数，辅助功能仍朗读完整入口。
+            textFormat: Text.PlainText
             text: root.compactCount && root.badgeCount > 0 ? String(root.badgeCount) : root.text
             elide: Text.ElideRight
             font.family: Design.Theme.font

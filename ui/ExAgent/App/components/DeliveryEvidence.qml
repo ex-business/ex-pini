@@ -14,6 +14,8 @@ ColumnLayout {
     required property var task
     signal supplement()
     property bool expanded: false
+    property bool condensed: false
+    readonly property bool showSummary: !condensed || historical || !!remaining.length || expanded
     readonly property var batch: delivery.batch
     readonly property bool historical: batch.latestRevision > delivery.revision
     readonly property bool pending: (batch.supplements || []).some(s =>
@@ -22,6 +24,7 @@ ColumnLayout {
     Design.InterfaceLabel {
         Layout.fillWidth: true
         font.pixelSize: 12; color: Design.Theme.secondary; wrapMode: Text.Wrap
+        visible: root.showSummary || (root.task.id === root.batch.deliveryTask && !root.delivery.gates.length)
         text: Design.UiText.format("需求 v%1 · 任务已完成",[root.delivery.revision]) + " · " +
             Design.UiText.get(root.historical ? "历史版本" :
                 root.batch.deliveryTask === root.task.id ? Graph.runLabel(root.batch) :
@@ -32,6 +35,7 @@ ColumnLayout {
         Layout.fillWidth: true
         font.pixelSize: 12; color: Design.Theme.secondary; wrapMode: Text.Wrap
         textFormat: Text.PlainText
+        visible: root.showSummary
         text: !root.evidence ? Design.UiText.get("验证范围未记录，请打开报告核对") :
             Design.UiText.format(root.resolved.length ? "原报告    已验 %1    ·    未验 %2" : "员工回报    已验 %1    ·    未验 %2",[
                 root.evidence.checked.join("、") || Design.UiText.get("未列出"),
@@ -39,7 +43,7 @@ ColumnLayout {
     }
     Design.InterfaceLabel {
         Layout.fillWidth: true
-        visible: !!text
+        visible: !!text && root.showSummary
         font.pixelSize: 12; color: Design.Theme.secondary
         wrapMode: Text.Wrap; textFormat: Text.PlainText
         text: [root.verification.version ? Design.UiText.get("原交付") + " " + root.verification.version.slice(0,8) : "",
@@ -51,9 +55,9 @@ ColumnLayout {
         spacing: 8
         visible: !!root.evidence
         Design.DialogAction {
-            visible: !!root.evidence?.changes.length
+            visible: root.condensed || !!root.evidence?.changes.length
             quiet: true; palette.windowText: Design.Theme.accent; leftPadding: 0
-            text: Design.UiText.get(root.expanded ? "收起差异" : "查看差异")
+            text: Design.UiText.get(root.condensed ? (root.expanded ? "收起依据" : "查看依据") : (root.expanded ? "收起差异" : "查看差异"))
             onClicked: root.expanded = !root.expanded
         }
         Design.DialogAction {

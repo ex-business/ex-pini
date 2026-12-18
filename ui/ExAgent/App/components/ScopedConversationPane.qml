@@ -25,7 +25,9 @@ ColumnLayout {
     // 已有团队树时按需选择执行身份。显式切换员工始终显示授权列表，不自动选人。
     property bool foldRecipients: false
     property bool recipientsOpen: false
-    readonly property bool showChoices: choosing && (!foldRecipients || recipientsOpen || needsSelection)
+    // 授权失效时仍可收起名单阅读其他已授权的交付；必须重新选人，不能退回默认助手发送。
+    readonly property bool deliveryStart: compactStart && !!startHistory
+    readonly property bool showChoices: choosing && (!foldRecipients || recipientsOpen || (needsSelection && !deliveryStart))
 
     property bool inlinePeople: false
     readonly property bool inlineChooser: inlinePeople && inputReady && !!sessionId &&
@@ -44,13 +46,14 @@ ColumnLayout {
     function chooseAgain() {
         releaseSelection()
         needsSelection = true
+        if (compactStart) recipientsOpen = true
         bindingId = ""
         sessionId = ""
         attemptedInitialContext = ""
     }
     // 有历史或已选任职时尊重原选择，新讨论默认使用本机助手。
     readonly property var setupContext: contexts.find(c => c.setup === 1)
-    readonly property bool setup: !!setupContext && (!bindingId || bindingId === setupContext.binding)
+    readonly property bool setup: !(compactStart && needsSelection) && !!setupContext && (!bindingId || bindingId === setupContext.binding)
     readonly property bool choosing: (!compactStart || !setup || needsSelection) && showPeople && !sessionId && contexts.length > 0 && (!setup || contexts.length > 1)
     property bool planningModes: false
     function prepareAccess() {
@@ -329,7 +332,9 @@ ColumnLayout {
         id: history
         transform: Design.EntranceMotion { stationary: true; id: historyMotion; targetItem: history; ready: history.status === Loader.Ready; contentKey: root.identityKey }
         opacity: historyMotion.contentOpacity
-        active: root.visible && !root.sessionId && root.setup && !root.showChoices && !!root.startHistory
+        // 有交付记录时，未选接收人也可先阅读。身份选择与记录共用高度，避免挤掉输入区。
+        active: root.visible && !root.sessionId && (root.setup || root.compactStart) &&
+                !root.showChoices && !!root.startHistory
         visible: active
         Layout.fillWidth: true
         Layout.fillHeight: true
@@ -339,7 +344,8 @@ ColumnLayout {
     Design.ConversationStart {
         id: start
         guide: root.guidePrompt
-        chooserAvailable: root.foldRecipients && root.choosing && !root.needsSelection
+        compactEditor: root.deliveryStart
+        chooserAvailable: root.foldRecipients && root.choosing && (!root.needsSelection || root.deliveryStart)
         chooserVisible: root.showChoices
         onToggleChooser: root.recipientsOpen = !root.recipientsOpen
         visible: root.teamSetupAvailable && !root.sessionId && !!root.identityKey
@@ -347,10 +353,10 @@ ColumnLayout {
         Layout.maximumWidth: Design.ChatPreferences.textWidth
         Layout.alignment: Qt.AlignHCenter
         Layout.fillHeight: !root.showChoices && !history.active
-        Layout.preferredHeight: history.active ? 160 : root.showChoices ? 192 : -1
+        Layout.preferredHeight: root.deliveryStart ? implicitHeight : history.active ? 160 : root.showChoices ? 192 : -1
         scope: root.identityKey
         writable: root.controller.projects.writable
-        title: history.active ? "" : root.emptyConversationTitle || root.heading
+        title: history.active || root.deliveryStart ? "" : root.emptyConversationTitle || root.heading
         hint: root.composerHint || Design.UiText.get("描述你想完成的目标…")
         note: root.setup ? root.setupContext.model + " · " + Design.UiText.get("中等推理")
             : root.choosing ? Design.UiText.get("选择接收人后，在会话中确认发送。")

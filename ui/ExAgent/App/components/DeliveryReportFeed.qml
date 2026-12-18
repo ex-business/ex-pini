@@ -10,8 +10,12 @@ import ExAgent.App as Design
 ColumnLayout {
     id: feed
     required property var delivery
-    spacing: compact ? 16 : 30
+    // 矮窗口只缩短消息间距，不折叠待办或隐藏未验证状态。
+    property bool shortViewport: false
+    spacing: shortViewport ? 10 : compact ? 16 : 20
     property bool compact: false
+    readonly property var batch: delivery.batch
+    readonly property bool terminal: !!batch.deliveryTask
     readonly property var candidates: delivery.rows.filter(t => t.report === 1 && t.hasRun === 1)
         .sort((a,b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")))
     readonly property bool readable: visible && delivery.observing &&
@@ -76,7 +80,7 @@ ColumnLayout {
         Layout.alignment: Qt.AlignRight
         Layout.maximumWidth: Math.min(436,feed.width * 0.86)
         horizontalPadding: 16
-        verticalPadding: 12
+        verticalPadding: feed.shortViewport ? 8 : 12
         Accessible.role: Accessible.Button
         Accessible.name: Design.UiText.get("项目目标") + " · " + original.text
         contentItem: Design.InterfaceLabel {
@@ -88,7 +92,7 @@ ColumnLayout {
             }
             maximumLineCount: 3; wrapMode: Text.Wrap; elide: Text.ElideRight
             textFormat: Text.PlainText; color: Design.Theme.text
-            font.pixelSize: 13; lineHeightMode: Text.FixedHeight; lineHeight: 22
+            font.pixelSize: 14; lineHeightMode: Text.FixedHeight; lineHeight: 24
         }
         background: Rectangle {
             radius: Design.Theme.messageRadius
@@ -97,12 +101,28 @@ ColumnLayout {
         }
         onClicked: feed.delivery.goalRequested()
     }
+    RowLayout {
+        Layout.fillWidth: true; Layout.minimumWidth: 0
+        visible: feed.readable && feed.delivery.reportCount > 0
+        Design.DialogAction {
+            quiet: true; leftPadding: 0; palette.windowText: Design.Theme.accent
+            text: Design.UiText.get(feed.delivery.showingProgress ? "收起进度" : "查看进度")
+            onClicked: feed.delivery.progressRequested()
+        }
+        Design.InterfaceLabel {
+            Layout.fillWidth: true; Layout.minimumWidth: 0
+            text: Design.UiText.format("已完成 %1 项",[feed.delivery.rows.filter(t => t.state === 4).length])
+            color: Design.Theme.secondary; font.pixelSize: 12; elide: Text.ElideRight
+        }
+    }
+    readonly property var displayed: !readable ? [] : compact ? reports.slice(reportIndex, reportIndex+1) : reports
     Repeater {
-        model: !feed.readable ? [] : feed.compact ? feed.reports.slice(feed.reportIndex, feed.reportIndex+1) : feed.reports
+        model: feed.displayed
         delegate: ColumnLayout {
             id: row
             required property int index
             required property var modelData
+            readonly property bool finalCheck: modelData.id === feed.batch.deliveryTask
             readonly property string role: feed.delivery.role(modelData)
             readonly property string employee: feed.delivery.name(modelData)
             property var receipt: null
@@ -113,7 +133,7 @@ ColumnLayout {
             property string quote: ""
             property int files: 0
             property bool allowed: false
-            spacing: 10
+            spacing: feed.shortViewport ? 5 : 8
             Layout.fillWidth: true
             // 只保存授权后的短摘录；切离项目或撤权时不得保留上一位员工的正文。
             function reload() {
@@ -135,16 +155,17 @@ ColumnLayout {
                 visible: row.allowed
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                implicitHeight: 30; padding: 0
+                implicitHeight: feed.shortViewport ? 24 : 30; padding: 0
                 Accessible.role: Accessible.Button
                 Accessible.name: [Design.UiText.get("打开员工会话"), row.employee, row.modelData.title].join(" · ")
                 background: Rectangle { radius: Design.Theme.controlRadius; color: author.hovered || author.visualFocus ? Design.Theme.hover : "transparent" }
                 contentItem: RowLayout {
                     spacing: 10
-                    Rectangle {
-                        implicitWidth: 24; implicitHeight: 24; radius: 12
-                        color: Design.Theme.selected
-                        Design.DefaultAvatar { anchors.fill: parent; identity: row.employee || "AI" }
+                    Design.ThreadAvatar {
+                        implicitWidth: 24; implicitHeight: 24
+                        employee: row.employee
+                        waiting: row.finalCheck && feed.delivery.gates.length > 0
+                        verified: row.modelData.state === 4 && !!row.modelData.treeState
                     }
                     Design.InterfaceLabel { text: "AI"; font.pixelSize: 12; color: Design.Theme.accent }
                     Design.InterfaceLabel {
@@ -155,7 +176,7 @@ ColumnLayout {
                     Design.InterfaceLabel {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
                         Layout.leftMargin: 10
-                        text: row.role; font.pixelSize: 12; color: Design.Theme.secondary
+                        text: row.role !== row.employee ? row.role : ""; font.pixelSize: 12; color: Design.Theme.secondary
                         textFormat: Text.PlainText; elide: Text.ElideRight
                     }
                 }
@@ -164,18 +185,67 @@ ColumnLayout {
             Design.InterfaceLabel {
                 Layout.leftMargin: 36; Layout.fillWidth: true; Layout.minimumWidth: 0
                 text: row.quote; visible: !!text; textFormat: Text.PlainText
-                font.pixelSize: 13; lineHeightMode: Text.FixedHeight; lineHeight: 22
+                font.pixelSize: 14; lineHeightMode: Text.FixedHeight; lineHeight: 24
                 color: Design.Theme.text; maximumLineCount: 2; elide: Text.ElideRight; wrapMode: Text.Wrap
+            }
+            // 组合报告和文件只定位这一轮授权成果。审批仍须在原参与会话里明确确认。
+            Rectangle {
+                Layout.leftMargin: 36; Layout.minimumWidth: 0; Layout.fillWidth: true
+                visible: row.allowed && row.finalCheck
+                radius: Design.Theme.messageRadius
+                color: Design.Theme.background
+                border.color: Design.Theme.border
+                implicitHeight: bundle.implicitHeight + 20
+                GridLayout {
+                    id: bundle
+                    anchors.centerIn: parent
+                    width: Math.max(0,parent.width - 24)
+                    columns: width >= 450 ? 2 : 1
+                    RowLayout {
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                        spacing: 10
+                        Design.Icon { name: "file" }
+                        ColumnLayout {
+                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                            spacing: 4
+                            Design.InterfaceLabel {
+                                Layout.fillWidth: true; Layout.minimumWidth: 0
+                                text: [Design.UiText.get("组合交付"),feed.batch.deliveryVersion?.slice(0,8)].filter(Boolean).join("  ·  ")
+                                textFormat: Text.PlainText; elide: Text.ElideRight
+                                font.weight: Font.Medium; font.pixelSize: 13; color: Design.Theme.text
+                            }
+                            Design.InterfaceLabel {
+                                Layout.fillWidth: true; Layout.minimumWidth: 0
+                                text: [row.employee,row.role !== row.employee ? row.role : ""].filter(Boolean).join("  ·  ")
+                                textFormat: Text.PlainText; elide: Text.ElideRight
+                                font.pixelSize: 12; color: Design.Theme.secondary
+                            }
+                        }
+                    }
+                    RowLayout {
+                        spacing: 2
+                        Design.DialogAction {
+                            quiet: true; palette.windowText: Design.Theme.accent
+                            text: Design.UiText.get("验收报告")
+                            onClicked: feed.delivery.inspect(row.modelData.id,true)
+                        }
+                        Design.DialogAction {
+                            quiet: true; palette.windowText: Design.Theme.accent
+                            text: Design.UiText.get("交付文件")
+                            onClicked: feed.delivery.filesRequested()
+                        }
+                    }
+                }
             }
             ItemDelegate {
                 id: artifact
                 // 普通成果用行内入口，最后一份保留文件卡片。所有入口仍按原任务读取。
-                readonly property bool card: feed.compact || feed.delivery.selectedTask === row.modelData.id ||
-                    row.modelData.id === feed.reports[feed.reports.length-1]?.id
+                readonly property bool card: feed.delivery.selectedTask === row.modelData.id ||
+                    (!feed.terminal && (feed.compact || row.modelData.id === feed.reports[feed.reports.length-1]?.id))
                 Layout.fillWidth: card; Layout.minimumWidth: 0; Layout.leftMargin: 36
                 Layout.maximumWidth: Math.max(0,feed.width - 36)
                 implicitHeight: card ? 60 : 28; horizontalPadding: card ? 12 : 0; verticalPadding: 4
-                visible: row.allowed
+                visible: row.allowed && !row.finalCheck
                 highlighted: feed.delivery.selectedTask === row.modelData.id
                 Accessible.role: Accessible.Button
                 Accessible.name: Design.UiText.get("查看成果") + " · " + row.modelData.title
@@ -202,9 +272,14 @@ ColumnLayout {
                 }
                 onClicked: feed.delivery.inspect(row.modelData.id,true)
             }
+            // 先给出判断入口，再展开验证依据，避免长报告把决策按钮挤出首屏。
+            Decision {
+                attachedToReport: row.finalCheck
+            }
             Design.DeliveryEvidence {
                 Layout.leftMargin: 36; Layout.fillWidth: true; Layout.minimumWidth: 0
-                visible: row.allowed && (artifact.card || !!row.receipt)
+                visible: row.allowed && (artifact.card || row.finalCheck || !!row.receipt)
+                condensed: feed.terminal
                 delivery: feed.delivery
                 task: row.modelData
                 evidence: row.receipt
@@ -215,6 +290,34 @@ ColumnLayout {
                         sourceLabel:d.sourceLabel, missing:row.verification.missing || row.receipt.missing, pin:row.verification.version || ""})
                 }
             }
+        }
+    }
+    Design.DialogAction {
+        // 终审报告撤权或不在当前页时，其他员工已授权的交付文件仍能逐项查看。
+        visible: feed.readable && feed.terminal && !feed.reports.some(t => t.id === feed.batch.deliveryTask)
+        text: Design.UiText.get("交付文件索引")
+        quiet: true
+        onClicked: feed.delivery.filesRequested()
+    }
+    // 终审报告在其他页或者不可读时，保留原有的人工参与路径。
+    Decision {
+        attachedToReport: !feed.displayed.some(t => t.id === feed.batch.deliveryTask)
+    }
+    component Decision: RowLayout {
+        required property bool attachedToReport
+        Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.leftMargin: 36
+        visible: attachedToReport && feed.readable && feed.offset === 0 && feed.delivery.gates.length > 0 &&
+            !feed.delivery.attention && !feed.delivery.unresolved
+        Design.InterfaceLabel {
+            Layout.fillWidth: true; Layout.minimumWidth: 0
+            text: feed.delivery.phase
+            color: feed.batch.deliveryDecision === 1 ? (Design.Theme.dark ? "#65c8aa" : "#12765e") : Design.Theme.warning
+            font.pixelSize: 13; wrapMode: Text.Wrap
+        }
+        Design.DialogAction {
+            primary: true
+            text: Design.UiText.get(feed.delivery.gates.length === 1 ? "在会话中处理" : "查看进度")
+            onClicked: feed.delivery.handleAttention()
         }
     }
     // 仅展示本批次人工节点的真实通过事件。查看记录不重复提交决定。
