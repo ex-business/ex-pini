@@ -168,13 +168,16 @@ void ChatController::setTeamRuntime(QObject *value) {
     emit teamRuntimeChanged();
 }
 QString AgentController::submitTeamDispatch(const QString &session, const QString &text,
-                                            const QString &dispatch) {
+                                            const QString &dispatch, const QString &tree) {
     if (QUuid(dispatch).isNull() || m_teamDispatches.contains(session) ||
         !teamDispatchRun(session, dispatch).isEmpty())
         return {};
     m_teamDispatches.insert(session, dispatch);
     const auto cleanup = qScopeGuard([this, session] { m_teamDispatches.remove(session); });
-    submitIndependent(session, text);
+    // 仅团队调度的本轮执行使用隔离路径，持久会话仍绑定原项目。
+    if (tree.isEmpty()) submitIndependent(session, text);
+    else if (!QFileInfo(tree).canonicalFilePath().isEmpty() && QFileInfo(tree).canonicalFilePath()==tree)
+        submitTo(session,text,tree,{},true);
     return teamDispatchRun(session, dispatch);
 }
 QString AgentController::teamDispatchRun(const QString &session, const QString &dispatch) const {

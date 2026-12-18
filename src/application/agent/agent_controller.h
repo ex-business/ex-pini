@@ -107,7 +107,7 @@ public:
     QVariantMap teamSessionSettings(const QString &session) const;
     bool configureTeamConversation(const QString &session, const QString &adapter, const QString &model,
                                    const QString &profile, bool write, bool tools, QString *error);
-    QString submitTeamDispatch(const QString &session, const QString &text, const QString &dispatch);
+    QString submitTeamDispatch(const QString &session, const QString &text, const QString &dispatch, const QString &tree = {});
     QHash<QString, QVariantMap> teamRunMetrics(const QString &session, const QSet<QString> &runs) const;
     QString teamDispatchRun(const QString &session, const QString &dispatch) const;
     QVariantMap networkWorkerDescriptor(const QString &session) const;

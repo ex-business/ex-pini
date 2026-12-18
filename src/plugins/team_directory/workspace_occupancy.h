@@ -33,6 +33,13 @@ class WorkspaceOccupancy {
         entry.workspace = task["workspace"].toString();
         entry.write = settings.value("write", 1).toInt() != 0;
         auto path = settings.value("executionCwd").toString();
+        // 只对已分配的独立任务目录解除逻辑工作区互斥，物理目录重叠仍互斥。
+        const auto tree = task.value("parallel").toObject();
+        if (!tree.isEmpty()) {
+            if (tree["source"] != path) return entry;
+            path = tree["path"].toString();
+            entry.workspace = path;
+        }
         if (path.isEmpty() || !QDir::isAbsolutePath(path)) return entry;
         // 路径别名及大小写可能不同。比较实际目录身份和逐级父目录，无法识别时保守等待。
         while (true) {

@@ -226,6 +226,9 @@ class TeamRuntime final : public QObject {
     LocalEndpointArbiter m_arbiter;
     QHash<QString, EndpointLease> m_leases;
     QHash<QString, QString> m_inputs;
+    QSet<QString> m_treeJobs;
+    QHash<QString,QJsonObject> m_treeResults;
+    bool parallelStep(QJsonObject &, const QVariantMap &, bool, QString &);
     bool m_pumping = false;
 };
 } // namespace exagent::teams

@@ -4,6 +4,7 @@
 
 namespace exagent::teams::orchestration {
 // 故障分类独立于业务决策，执行失败不得据此判定交付不通过。
+inline constexpr int maxRecoveries = 12;
 enum class FlowFault : int {
   None = 0,
   Execution = 1,
@@ -24,6 +25,7 @@ enum class Recovery : int {
 FlowFault classifyStep(const QJsonObject &task);
 bool validCheckpoints(const QJsonObject &task, QSet<QString> &dispatches);
 QJsonObject recoveryStatus(const QJsonObject &root, const QJsonObject &flow);
+bool retryParallel(QJsonObject &root, const QJsonObject &run, const QString &dispatch, QString *error);
 bool supplementEvidence(QJsonObject &root, QJsonObject task, QString *error);
 bool resumeSteps(QJsonObject &root, QJsonObject &flow, QString *error);
 QString recoveryInstructions(const QJsonObject &task);

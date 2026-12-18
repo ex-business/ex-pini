@@ -1,3 +1,4 @@
+#include "parallel_record.h"
 #include "plugins/network_workers/protocol.h"
 #include "runtime_helpers.h"
 #include "workspace_occupancy.h"
@@ -316,7 +317,8 @@ void TeamRuntime::reconcile() {
             if (validateBinding(binding, &ctx, &issue) &&
                 context(binding["assignment"].toString(), binding["grant"].toString(),
                         binding["workspace"].toString(), "artifact.read", &ctx, &issue)) {
-                const auto cwd = m_host.chat.agent()->teamSessionSettings(session).value("executionCwd").toString();
+                const auto cwd = task.value("parallel").toObject()["path"].toString(
+                    m_host.chat.agent()->teamSessionSettings(session).value("executionCwd").toString());
                 if (issue.isEmpty()) issue = orchestration::verifyDelivery(m_data, task, cwd, true);
             } else if (issue.isEmpty()) {
                 issue = QStringLiteral("授权工作区已失效，或不在当前本地实例运行。");
@@ -324,6 +326,25 @@ void TeamRuntime::reconcile() {
             if (!issue.isEmpty()) {
                 task["state"] = int(TeamTaskState::Failed);
                 task["result"] = (issue + "\n" + task["result"].toString()).left(65536);
+            }
+        }
+        // 只有明确结束的失败回合允许重试，汇总异常和未知派发不能重放模型。
+        if (task["state"]==5 && result==mesh::Failed && task.contains("parallel") &&
+            task.value("checkpoints").toArray().size()<orchestration::maxRecoveries) {
+            auto tree=task["parallel"].toObject();
+            tree["retryDispatch"]=task["dispatch"];
+            task["parallel"]=tree;
+        }
+        // 只有执行及证据检查成功后才汇总。等待解决的分支仍未完成，不放行依赖。
+        if (task["state"] == 4 && task.contains("parallel")) {
+            LocalAssignmentContext allowed;
+            QString issue;
+            if (validateBinding(binding,&allowed,&issue)) {
+                if (!parallelStep(task,m_host.chat.agent()->teamSessionSettings(session),true,issue)) continue;
+            } else if (issue.isEmpty()) issue = QStringLiteral("工作树汇总授权失效。");
+            if (!issue.isEmpty()) {
+                task["state"]=int(TeamTaskState::Failed);
+                task["result"]=issue;
             }
         }
         if (task["state"] != state || task["run"] != find(m_data, "tasks", task["id"].toString())["run"]) {
@@ -372,6 +393,7 @@ void TeamRuntime::pump() {
         const auto dispatch=t["dispatch"].toString();
         if (s != 2 && s != 3 && s != 7) continue;
         const auto binding = find(m_data, "bindings", t["binding"].toString());
+        if (t.value("parallel").toObject()["state"]==Conflict) continue;
         occupancy.reserve(WorkspaceOccupancy::scope(t, m_host.chat.agent()->teamSessionSettings(executionSession(t, binding))));
         if (!m_leases.contains(dispatch)) {
             LocalAssignmentContext owner;
@@ -462,6 +484,13 @@ void TeamRuntime::pump() {
         const auto session = executionSession(task, binding);
         const auto settings = m_host.chat.agent()->teamSessionSettings(session);
         if (settings.value("ready").toInt() != 1) continue;
+        if (!parallelStep(task,settings,false,error)) continue;
+        if (!error.isEmpty()) {
+            task["state"]=int(TeamTaskState::Blocked);
+            task["result"]=error;
+            if (!saveTask(task,1)) return;
+            continue;
+        }
         const auto scope = WorkspaceOccupancy::scope(task, settings);
         if (occupancy.conflicts(scope)) continue;
         const auto prompt = preparePrompt(task, ctx, &error);
@@ -484,7 +513,8 @@ void TeamRuntime::pump() {
         }
         m_leases.insert(lease.dispatchId, lease);
         m_inputs.insert(session, lease.dispatchId);
-        const auto run = m_host.chat.agent()->submitTeamDispatch(session, prompt, lease.dispatchId);
+        const auto run = m_host.chat.agent()->submitTeamDispatch(session, prompt, lease.dispatchId,
+            task.value("parallel").toObject()["path"].toString());
         m_inputs.remove(session);
         task["run"] = run;
         task["state"] = run.isEmpty() ? 5 : 3;

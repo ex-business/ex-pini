@@ -98,6 +98,16 @@ QVariantMap TeamRuntime::employeeTaskDetails(const QString &member,const QString
         document["updatedAt"]=task["updatedAt"].toString();
     }
     QString error=conversationReadable?QString{}:quoteError;QJsonObject conversation;if(conversationReadable && !task["run"].toString().isEmpty())conversation=m_host.chat.conversationRunSnapshot(runtime_detail::executionSession(task, binding),task["run"].toString(),after,&error);
+    // 点击目录时才核对最新成果与源码读取权限，不把物理路径缓存到会话摘要。
+    const auto tree=task["parallel"].toObject();
+    if (artifactReadable && !tree.isEmpty() &&
+        context(binding["assignment"].toString(),binding["grant"].toString(),task["workspace"].toString(),"repository.read",&artifactAccess,&accessError)) {
+        const auto path=tree[tree["state"]==3 ? "conflict" : "candidate"].toString();
+        const auto *workspace=m_host.chat.projects()->catalog.workspace(task["project"].toString(),task["workspace"].toString());
+        if (workspace && QFileInfo(workspace->path).canonicalFilePath()==tree["source"].toString() &&
+            !path.isEmpty() && QFileInfo(path).canonicalFilePath()==path && QFileInfo(path).isDir())
+            row["treeUrl"]=QUrl::fromLocalFile(path).toString();
+    }
     return {{"task",row},{"document",document},{"files",files},{"conversation",conversation.toVariantMap()},{"conversationError",error},{"session",runtime_detail::executionSession(task, binding)}};
 }
 QVariantList TeamRuntime::employeeDocumentVersions(const QString &member,const QString &taskId) {

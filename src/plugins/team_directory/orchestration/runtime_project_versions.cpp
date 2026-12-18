@@ -199,6 +199,13 @@ void TeamRuntime::publishProjectDocuments() {
             QString workspace,error;LocalAssignmentContext context;
             if(this->context(binding["assignment"].toString(),binding["grant"].toString(),task["workspace"].toString(),"artifact.read",&context,&error))
                 if(const auto *w=m_host.chat.projects()->catalog.workspace(task["project"].toString(),task["workspace"].toString()))workspace=w->path;
+            // 并行交付仅从原员工工作树取证，路径丢失或授权变化时不得回退到主目录。
+            if (task.contains("parallel")) {
+                const auto tree=task["parallel"].toObject();
+                const auto path=tree["path"].toString();
+                workspace=!workspace.isEmpty() && tree["source"]==QFileInfo(workspace).canonicalFilePath() &&
+                          QFileInfo(path).canonicalFilePath()==path ? path : QString{};
+            }
             auto outputTask=task;
             const auto position=find(QJsonObject::fromVariantMap(m_directory.data()),"positions",task["executionSnapshot"].toObject()["position"].toString());
             outputTask["outputRole"]=position["name"];

@@ -1,3 +1,4 @@
+#include "flow_recovery.h"
 #include "delivery_lineage.h"
 #include "../project_routes.h"
 #include "../runtime_helpers.h"
@@ -355,6 +356,8 @@ bool TeamRuntime::applyWorkflowGraphAction(QJsonObject &root,const QString &id,i
 
     auto run = find(root, "graphRuns", id);
     const int before = run["state"].toInt();
+    if (operation==6)
+      return orchestration::retryParallel(root,run,approvalToken,error);
     if (run.isEmpty() || operation < 1 || operation > 5 || before == 4 ||
         before == 5 || before == 6) {
       *error = QStringLiteral("图流程不存在、已结束或操作无效。");
@@ -454,6 +457,7 @@ void TeamRuntime::pumpGraphRuns() {
       if (t["state"] == 1) {
         const auto task = find(before, "tasks", t["task"].toString());
         const int state = task["state"].toInt(-1);
+        if (state == 5 && task.value("parallel").toObject()["retryDispatch"]==task["dispatch"]) continue;
         if (state < 0 || state >= 4)
           ready = true;
       }
@@ -503,6 +507,8 @@ void TeamRuntime::pumpGraphRuns() {
                  7);
             break;
           }
+          // 等待人工重试的分支不取消其他并行任务。
+          if (ts == 5 && task.value("parallel").toObject()["retryDispatch"]==task["dispatch"]) continue;
           if (ts != 4) {
             fail(run, QStringLiteral(
                           "节点任务失败或取消，请查看操作记录；未自动重放。"));

@@ -1,3 +1,4 @@
+#include "plugins/git_worktree/parallel_command.h"
 #include <QUuid>
 #include <QSysInfo>
 #include <cstdio>
@@ -40,6 +41,7 @@
 
 int main(int argc, char *argv[])
 {
+    if(argc>=2 && QByteArray(argv[1])=="parallel") return exagent::parallel::command(argc,argv);
     if(argc>=2 && QByteArray(argv[1])=="--remote-host-info") {
         QCoreApplication cli(argc,argv);
         const auto system=QSysInfo::kernelType()=="darwin"?QStringLiteral("Darwin"):

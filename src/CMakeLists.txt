@@ -7,7 +7,7 @@ add_subdirectory(agent)
 add_library(ex_git_worktree STATIC plugins/git_worktree/git_worktree_provider.cpp plugins/git_worktree/git_worktree_resources.cpp)
 target_link_libraries(ex_git_worktree PUBLIC ex_agent_domain Qt6::Concurrent)
 qt_add_resources(ex_git_worktree "worktree_setup" PREFIX "/worktree-setup"
-    BASE "plugins/git_worktree" FILES plugins/git_worktree/prepare_worktree.rb)
+    BASE "plugins/git_worktree" FILES plugins/git_worktree/prepare_worktree.rb plugins/git_worktree/parallel.rb)
 
 # 通信底座只依赖Core/Network，后台模式不创建GUI或加载QML。
 qt_add_library(ex_agent_ipc STATIC

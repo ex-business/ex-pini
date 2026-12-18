@@ -36,6 +36,20 @@ QVariantMap TeamRuntime::conversationDelivery(const QString &project,
     }
     const QSet<QString> allowed(dispatched.cbegin(),dispatched.cend());
     auto summary = batchTelemetry({id}, {}, project, &allowed);
+    // 仅展示当前需求批次内实际派发的写入，冲突优先于正常汇总。
+    QJsonArray trees;
+    for (const auto &v : m_data["tasks"].toArray()) {
+        const auto t = v.toObject();
+        const auto tree = t["parallel"].toObject();
+        if (t["workflow"] != id || t["project"] != project || (tree["mode"] != "write" && !tree.contains("retryDispatch")) ||
+            !allowed.contains(t["id"].toString())) continue;
+        const auto state = tree["state"].toInt();
+        trees.append(QJsonObject{{"state",state},{"commit",tree["commit"]},
+            {"retry",t["state"]==5 ? tree["retryDispatch"].toString() : QString{}},{"title",t["title"]},
+            {"task",t["id"]},
+            {"stamp",tree["order"]}});
+    }
+    summary["trees"] = trees;
     summary["id"] = id;
     for (auto key : {"state", "createdAt", "updatedAt", "detail"})
         summary[key] = run[key];
@@ -75,6 +89,7 @@ QVariantMap TeamRuntime::conversationDelivery(const QString &project,
         auto item = rows[i].toObject();
         const auto t = tasks.value(item["id"].toString());
         item["report"] = t["state"] == int(TeamTaskState::Complete) && !t["result"].toString().isEmpty() ? 1 : 0;
+        item["treeState"] = t["parallel"].toObject()["state"].toInt();
         item["startedAt"] = t["startedAt"];
         item["updatedAt"] = t["updatedAt"];
         item["hasRun"] = t["run"].toString().isEmpty() ? 0 : 1;

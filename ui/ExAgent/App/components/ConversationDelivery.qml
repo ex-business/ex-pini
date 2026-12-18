@@ -33,7 +33,7 @@ ColumnLayout {
     property string failure: ""
     readonly property var rows: batch.tasks || []
     readonly property var gates: batch.gates || []
-    readonly property var attention: rows.find(t => t.signal === 1) || rows.find(t => t.state === 7 || t.state === 5 || t.state === 8)
+    readonly property var attention: rows.find(t => t.signal === 1) || rows.find(t => t.treeState === 3 || t.state === 7 || t.state === 5 || t.state === 8)
     readonly property var active: attention || rows.find(t => [2,3].includes(t.state)) || rows.find(t => t.state === 1)
     readonly property var focusTask: gates.length ? null : active
     readonly property bool live: [1,2,7].includes(batch.state)
@@ -57,6 +57,7 @@ ColumnLayout {
             ? row.title.slice(0,-suffix.length).trim() : row.title
     }
     function status(row) {
+        if (row.treeState === 3) return Design.UiText.get("汇总冲突")
         const alert = ({1:"等待工具审批",2:"重复操作",3:"重复循环",4:"长时间无响应"})[row.signal]
         return Design.UiText.get(alert || ["待确认","排队中","启动中","执行中","已完成","失败","已取消","待核对","受阻"][row.state] || "待核对")
     }
@@ -220,6 +221,19 @@ ColumnLayout {
                             onClicked: root.inspect(line.modelData.id,true)
                         }
                         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
+                    }
+                }
+                Design.ParallelDelivery {
+                    Layout.fillWidth: true
+                    trees: root.batch.trees || []
+                    onOpenRequested: task => {
+                        const detail = root.runtime.workflowGraphTaskDetails(root.batch.id,task)
+                        if (!detail.task?.treeUrl || !Qt.openUrlExternally(detail.task.treeUrl))
+                            root.failure = detail.error || Design.UiText.get("成果当前不可读")
+                    }
+                    onRetryRequested: dispatch => {
+                        if (!root.runtime.workflowGraphAction(root.batch.id,6,dispatch))
+                            root.failure = root.runtime.error
                     }
                 }
                 Design.InterfaceLabel {

@@ -1,3 +1,4 @@
+#include "parallel_record.h"
 #include "runtime_repository.h"
 #include "orchestration/flow_recovery.h"
 #include "employee_configuration_store.h"
@@ -116,6 +117,10 @@ bool valid(const QJsonObject &root) {
     for (const auto &v : root["tasks"].toArray()) {
         const auto r = v.toObject();
         auto legacy=r;legacy.remove("executionSnapshot");
+        if (r.contains("parallel")) {
+            if (!validParallelRecord(r)) return false;
+            legacy.remove("parallel");
+        }
         if (r.contains("acceptanceSession")) {
             const auto session = r["acceptanceSession"].toString();
             if (!uuid(session) || sessions.contains(session) || !acceptanceWorkflows.contains(r["workflow"].toString()) ||
@@ -133,7 +138,7 @@ bool valid(const QJsonObject &root) {
             legacy.remove("evidencePolicy");
         }
         if(r.contains("checkpoints")) {
-            if(!r.contains("plan") || !orchestration::validCheckpoints(r,dispatches))return false;
+            if((!r.contains("plan") && !r.contains("parallel")) || !orchestration::validCheckpoints(r,dispatches))return false;
             legacy.remove("checkpoints");
         }
         if(r.contains("employeeConfiguration")) {

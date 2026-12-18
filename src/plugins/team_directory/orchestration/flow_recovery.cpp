@@ -38,7 +38,7 @@ FlowFault classifyStep(const QJsonObject &task) {
   return FlowFault::None;
 }
 namespace {
-constexpr int maxRecoveries = 12;
+
 bool validId(const QJsonValue &id) {
   const auto u = QUuid(id.toString());
   return !u.isNull() && u.toString(QUuid::WithoutBraces) == id;
@@ -148,6 +148,24 @@ static void requeue(QJsonObject &t) {
     t.remove("receiptDigest");
     t["state"] = int(TeamTaskState::Queued);
     t["updatedAt"] = now();
+}
+
+bool retryParallel(QJsonObject &root, const QJsonObject &run, const QString &dispatch, QString *error) {
+  // 必须仍是原分支正在等待的失败派发；双击或旧页面不能再次重排。
+  if (run["state"]==1 && !dispatch.isEmpty()) {
+    for (auto v : run["tokens"].toArray()) {
+      const auto token=v.toObject();
+      if (token["state"]!=1) continue;
+      auto task=find(root,"tasks",token["task"].toString());
+      if (task["workflow"]!=run["id"] || task["state"]!=5 || task["dispatch"]!=dispatch ||
+          task.value("parallel").toObject()["retryDispatch"]!=dispatch ||
+          task.value("checkpoints").toArray().size()>=maxRecoveries) continue;
+      requeue(task);
+      return replace(root,"tasks",task);
+    }
+  }
+  *error=QStringLiteral("请核对原失败回合、流程状态和剩余重试次数。");
+  return false;
 }
 
 bool supplementEvidence(QJsonObject &root, QJsonObject task, QString *error) {
