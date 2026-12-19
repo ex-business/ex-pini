@@ -1,3 +1,4 @@
+#include "agent/context/engine.h"
 #include "chat_run.h"
 #include "agent/openai/file_tools.h"
 #include "agent/openai/image_input.h"
@@ -43,8 +44,7 @@ void ChatRun::start() {
     return;
   }
   m_messages = m_spec["history"].toArray();
-  if (m_messages.size() > 64 ||
-      QJsonDocument(m_messages).toJson().size() > 131072) {
+  if (!context::historyFits(m_messages)) {
     finish(int(State::Failed),
            QStringLiteral("模型历史超过上下文上限，请拆分会话。"));
     return;

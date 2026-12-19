@@ -1,3 +1,4 @@
+#include "agent/models/request.h"
 #include "agent/cli/session_binding.h"
 #include "agent/codex/thread_input.h"
 #include "agent/runtime_run.h"
@@ -5,7 +6,6 @@
 #include "domain/content/content_block.h"
 #include "plugins/design_mode/design_selection.h"
 #include <QFileInfo>
-#include <QJsonArray>
 #include <QUuid>
 namespace exagent {
 bool AgentController::nativeAvailable() const {
@@ -94,22 +94,11 @@ bool AgentController::submitNative(const QString &session, const QString &text,
   if (m_worker.state() == ipc::ServiceState::Failed && m_worker.processId() > 0)
     return false;
   const auto run = QUuid::createUuid().toString(QUuid::WithoutBraces);
-  const auto engine = source["provider"] == cli::Pi
-                          ? QStringLiteral("Pi")
-                          : QStringLiteral("Claude Code");
-  QJsonObject spec{{"conversationId", session},
-                   {"runId", run},
-                   {"prompt", prompt},
-                   {"cwd", source["cwd"]},
-                   {"account", source["provider"] == cli::Pi
-                                   ? agent::PiNative
-                                   : agent::ClaudeNative},
-                   {"source", source},
-                   {"program", native.value("program").toString()},
-                   {"model", native.value("model").toString()},
-                   {"write", native.value("write").toBool()},
-                   {"fullAccess", native.value("fullAccess").toBool()},
-                   {"engine", engine}};
+  context::Turn turn;
+  turn.prompt = std::move(prompt);
+  const models::Request request{session, run, source["cwd"].toString()};
+  const auto spec = request.native(source, native, turn);
+  const auto engine = spec["engine"].toString();
   ChatMessage user;
   user.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
   user.content = text;

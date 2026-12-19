@@ -1,12 +1,12 @@
 #pragma once
-#include "agent/runtime_run.h"
+#include "agent/models/gateway.h"
 #include <QQueue>
-#include <functional>
+#include <QSet>
 namespace exagent::agent {
 class Worker final : public QObject {
   Q_OBJECT
 public:
-  using Factory = std::function<RuntimeRun *(QJsonObject, QObject *)>;
+  using Factory = models::Gateway::Factory;
   explicit Worker(QObject *parent = nullptr, QHash<int, Factory> adapters = {});
   void registerAdapter(int account, Factory factory);
   bool command(const QString &method, const QJsonObject &params,
@@ -18,7 +18,7 @@ signals:
 
 private:
   QHash<QString, RuntimeRun *> m_runs;
-  QHash<int, Factory> m_factories;
+  models::Gateway m_gateway;
   QSet<QString> m_sessions;
 };
 } // namespace exagent::agent

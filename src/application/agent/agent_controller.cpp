@@ -1,6 +1,7 @@
 #include "agent_controller.h"
 #include "plugins/design_mode/design_selection.h"
 #include "history_context.h"
+#include "agent/models/request.h"
 #include "agent/openai/credentials.h"
 #include "agent/runtime_run.h"
 #include "plugins/session_mail/mail.h"
@@ -9,7 +10,6 @@
 #include "agent/codex/thread_input.h"
 #include "plugins/team_directory/instance_profile.h"
 #include <QDir>
-#include <QJsonArray>
 #include <QFileInfo>
 #include <QUuid>
 #include <QSettings>
@@ -400,7 +400,7 @@ bool AgentController::applyInputPolicies(const ChatSession &session, int channel
         }
         if (!policy->apply(session, channel, text, error)) return false;
     }
-    if (text.size() > 65536) { *error = QStringLiteral("扩展上下文与输入合计超过 64K 字符。"); return false; }
+    if (text.size() > context::PromptLimit) { *error = QStringLiteral("扩展上下文与输入合计超过 64K 字符。"); return false; }
     return true;
 }
 QVariantMap AgentController::sessionExtension(const QString &id, const QString &plugin) const
@@ -440,7 +440,7 @@ QString AgentController::submitWorker(const QString &session, const QString &tex
 QString AgentController::submitIndependent(const QString &session, const QString &text)
 {
     const auto *target = find(session);
-    if (!target || text.size() > 65536) return {};
+    if (!target || text.size() > context::PromptLimit) return {};
     const auto *workspace = m_catalog.workspace(target->projectId, target->workspaceId);
     if (!submitTo(session, text, workspace ? workspace->path : QString{}, {}, true)) return {};
     return m_active.value(session).id;
@@ -459,7 +459,7 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
         emit failure(QStringLiteral("当前执行器无法在此任务绑定的主机运行。"));
         return false;
     }
-    if(s && !s->history.value("terminalSource").toMap().isEmpty() && !text.trimmed().isEmpty() && text.size()<=65536)
+    if(s && !s->history.value("terminalSource").toMap().isEmpty() && !text.trimmed().isEmpty() && text.size()<=context::PromptLimit)
         return submitNative(session,text,reviewNote,worker);
     if (!s || !(worker ? m_repository.writable() : m_writable) || !s->agent.value("account").toInt() || text.trimmed().isEmpty())
         return false;
@@ -485,11 +485,7 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
     const auto selected=m_profiles.route(requested,runConfig.value("model").toString(),runConfig.value("autoAccountSwitch").toInt()==1);
     if(selected.isEmpty()){emit failure(QStringLiteral("所选账号不可用，且没有已验证的限额候选账号。当前消息未派发。"));return false;}
     const auto profile=selected["id"].toString();
-    runConfig.insert("account",selected["kind"].toInt());runConfig.insert("credentialFile",selected["credentialFile"].toString());
-    if(profile!=requested) {
-        for(const auto &key:{"threadId","identity","boundAccount","boundCwd","responseId","apiCwd"})runConfig.remove(key);
-        const auto binding=s->agent.value("profileBindings").toMap().value(profile).toMap();for(auto it=binding.begin();it!=binding.end();++it)runConfig.insert(it.key(),it.value());
-    }
+    models::bindProfile(runConfig, requested, selected);
     if(!codex::threadAvailable(runConfig.value("threadId").toString())){emit failure(QStringLiteral("候选账号的线程正由终端占用。"));return false;}
     QString directory;
     bool planningWrite = false;
@@ -500,20 +496,11 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
             return false;
         }
     }
-    // 配置提案仍需人工确认。文件工具限制随本次实际沙箱生成，后台调用不能继承桌面写入。
     const auto configChat = sessionExtension(session, "configuration-chat");
-    if (!configChat.isEmpty()) {
-        if (!directory.isEmpty()) {
-            effectivePrompt += planningWrite
-                ? QStringLiteral("\n本回合允许工作区写入。用户明确要求文件操作时，使用文件工具在当前工作区实际完成并核对。文件操作不等于应用项目配置。")
-                : QStringLiteral("\n本回合工作区只读。可以使用工具读取当前目录的文件，禁止修改。");
-        } else if (cwd.isEmpty() || configChat["kind"].toInt() == 4 || configChat["kind"].toInt() == 1) {
-            effectivePrompt += QStringLiteral("\n不要调用工具或读取文件。");
-        }
-        if (effectivePrompt.size() > 65536) {
-            emit failure(QStringLiteral("扩展上下文与输入合计超过 64K 字符。"));
-            return false;
-        }
+    policyError = context::applySandboxHint(effectivePrompt, configChat, !directory.isEmpty(), planningWrite, cwd.isEmpty());
+    if (!policyError.isEmpty()) {
+        emit failure(policyError);
+        return false;
     }
     if (!directory.isEmpty()) {
         // 只改变本回合沙箱，保留原账号、模型、线程归属和审批策略。
@@ -546,69 +533,33 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
         return false;
     }
     const auto run = newId();
-    QJsonObject spec { { "conversationId", s->id }, { "runId", run }, { "prompt", effectivePrompt }, { "cwd", directory },
-        { "terminalPolicy",runConfig.value("terminalPolicy",0).toInt() }, { "model", runConfig.value("model").toString() }, { "write", runConfig.value("write").toBool() }, { "fullAccess", runConfig.value("fullAccess").toBool() }, { "account", runConfig.value("account").toInt() } };
-    // 配置助手逐回合指定推理强度，不改全局 Codex 设置或员工任务。
-    if (!configChat.isEmpty() && runConfig.value("account").toInt() <= 2) {
-        spec.insert("configurationEffort", "medium");
-        spec.insert("teamMode", 1);
-    }
-    if(!m_teamDispatches.value(session).isEmpty())spec.insert("teamMode",1);
-    if (runConfig.value("boundAccount").toInt() == runConfig.value("account").toInt() && runConfig.value("boundCwd").toString() == directory)
-        spec.insert("threadId", runConfig.value("threadId").toString());
-    spec.insert("identity", runConfig.value("identity").toString());
-    spec.insert("profileId",profile);spec.insert("accountHome",m_profiles.home(profile));
-    if(runConfig.value("account").toInt()==agent::OpenAIResponses) {
-        spec.remove("threadId");spec.insert("credentialFile",runConfig.value("credentialFile").toString());
-        if(runConfig.value("apiCwd").toString()==directory)spec.insert("responseId",runConfig.value("responseId").toString());
-    }
-    if(runConfig.value("account").toInt()==agent::AcpNative) {
-        spec.insert("acp",selected["acp"]);spec.insert("engine",QStringLiteral("ACP Agent"));
-    }
-    if(runConfig.value("account").toInt()==agent::ModelGateway) {
-        spec.remove("threadId");
-        spec.insert("gateway",selected["gateway"]);
-        spec.insert("credentialFile",selected["credentialFile"]);
-        spec.insert("engine",QStringLiteral("模型 API"));
-        // 仅续传已完成的正文，工具调用不重放；超出预算明确要求拆分。
-        QJsonArray history;
-        for(const auto &message:s->messages) {
-            if(message.status!=MessageStatus::Complete || message.content.isEmpty() ||
-               (message.role!=MessageRole::User && message.role!=MessageRole::Assistant))continue;
-            history.append(QJsonObject{{"role",message.role==MessageRole::User?"user":"assistant"},{"content",message.content}});
-            if(history.size()>64 || QJsonDocument(history).toJson(QJsonDocument::Compact).size()>131072) {
-                emit failure(QStringLiteral("模型历史超过上下文上限，请拆分会话；当前消息未派发。"));return false;
-            }
-        }
-        spec.insert("history",history);
-    }
-    // 批注是独立输入；普通草稿选中的历史和图片只随该草稿派发。
-    const auto ctx = !worker && reviewNote.isEmpty() ? m_contexts.value(s->id) : QVariantMap{};
-    if (!ctx.isEmpty()) {
-        const auto current = previewHistory(ctx.value("first").toInt(), ctx.value("last").toInt());
-        if (current != ctx) {
-            emit failure(QStringLiteral("所选历史已变化，请重新预览。"));
-            return false;
-        }
-        spec.insert("context", ctx.value("text").toString());
-        spec.insert("images", QJsonArray::fromStringList(ctx.value("images").toStringList()));
+    const bool draft = !worker && reviewNote.isEmpty();
+    const auto sessionPath = m_repository.sessionDirectory(s->projectId, s->id);
+    context::Turn turn;
+    turn.prompt = std::move(effectivePrompt);
+    // 批注和独立派发不消费用户为草稿选择的历史与附件。
+    const auto contextError = context::prepare(turn, *s, runConfig["account"].toInt(), sessionPath,
+                                                draft ? m_contexts.value(s->id) : QVariantMap{});
+    if (!contextError.isEmpty()) {
+        emit failure(contextError);
+        return false;
     }
     ChatMessage user;
     user.id = newId();
     user.content = text;
-    if (!worker && reviewNote.isEmpty()) user.activity = inputMessageMetadata(*s);
-    // 页面附件只随普通草稿发送，与批注和手动选择的历史保持各自归属。
-    if (!worker && reviewNote.isEmpty()) {
+    if (draft) {
+        user.activity = inputMessageMetadata(*s);
         QString path;
-        const auto error = design::apply(design::pending(*s), m_repository.sessionDirectory(s->projectId,s->id), user, path);
+        const auto error = design::apply(design::pending(*s), sessionPath, user, path);
         if (!error.isEmpty()) { emit failure(error); return false; }
         if (!path.isEmpty()) {
-            auto images = spec.value("images").toArray();
-            images.append(path);
-            spec.insert("images",images);
-            spec.insert("designElement", QJsonObject::fromVariantMap(user.activity.value("designElement").toMap()));
+            turn.images.append(path);
+            turn.designElement = QJsonObject::fromVariantMap(user.activity.value("designElement").toMap());
         }
     }
+    const models::Request request{s->id, run, directory};
+    const auto spec = request.managed(runConfig, selected, m_profiles.home(profile), !configChat.isEmpty(),
+                                      !m_teamDispatches.value(session).isEmpty(), turn);
     ChatMessage marker;
     marker.id = run;
     marker.role = MessageRole::Notice;
@@ -645,7 +596,7 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
         *s = before;
         return false;
     }
-    if (!worker && reviewNote.isEmpty()) m_contexts.remove(s->id);
+    if (draft) m_contexts.remove(s->id);
     m_latestMarker.insert(s->id, s->messages.size() - 1);
     m_active.insert(s->id, { run, spec, {}, false, {}, {}, false, spec });
     if (!queuedId.isEmpty()) emit mailChanged();
@@ -690,11 +641,9 @@ void AgentController::reconcile()
         const auto thread = m.activity.value("threadId").toString(), turn = m.activity.value("turnId").toString();
         if (thread.isEmpty() || turn.isEmpty())
             break;
-        QJsonObject spec { { "reconcile", true }, { "conversationId", s->id }, { "runId", m.id },
-            { "cwd", m.activity.value("cwd").toString() }, { "identity", m.activity.value("identity").toString() },
-            { "account", m.activity.value("account").toInt() }, { "threadId", thread }, { "turnId", turn } };
-        spec.insert("profileId",m.activity.value("profileId",accounts::reference({{"account",m.activity.value("account")}})).toString());
-        spec.insert("accountHome",m_profiles.home(spec["profileId"].toString()));
+        const auto profile = m.activity.value("profileId", accounts::reference({{"account", m.activity.value("account")}})).toString();
+        const models::Request request{s->id, m.id, m.activity.value("cwd").toString()};
+        const auto spec = request.reconcile(m.activity, profile, m_profiles.home(profile));
         m_active.insert(s->id, { m.id, spec, {}, false, {}, {}, true, spec });
         emit changed();
         if (m_worker.state() == ipc::ServiceState::Ready)

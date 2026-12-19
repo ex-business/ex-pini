@@ -4,18 +4,10 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QImageReader>
-#include <QRegularExpression>
 #include <QSaveFile>
 #include <QUrl>
 
 namespace exagent {
-QString conversationImagePath(const QString &directory, const QString &asset)
-{
-    static const QRegularExpression safe(QStringLiteral("^[0-9a-f]{64}$"));
-    if (!safe.match(asset).hasMatch()) return {};
-    return QDir(directory).filePath("attachments/" + asset);
-}
-
 ImageImport importConversationImage(const QString &source, const QString &directory, const QString &name)
 {
     constexpr qint64 limit = 20 * 1024 * 1024;

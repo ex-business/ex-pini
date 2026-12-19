@@ -1,35 +1,15 @@
 #include "runtime_worker.h"
-#include "codex/codex_run.h"
-#include "cli/cli_run.h"
+#include "agent/context/engine.h"
 #include "domain/ipc/protocol.h"
-#include "openai/responses_run.h"
-#include "plugins/acp_agent/acp_run.h"
-#include "plugins/model_gateway/chat_run.h"
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QTimer>
 namespace exagent::agent {
 Worker::Worker(QObject *parent, QHash<int, Factory> adapters)
-    : QObject(parent), m_factories(std::move(adapters)) {
-  registerAdapter(AcpNative,[](QJsonObject p,QObject *owner){return new acp::Run(std::move(p),owner);});
-  registerAdapter(PiNative,cli::createPi);
-  registerAdapter(ClaudeNative,cli::createClaude);
-  registerAdapter(SystemCodex, [](QJsonObject p, QObject *owner) {
-    return new codex::Run(std::move(p), owner);
-  });
-  registerAdapter(DedicatedCodex, [](QJsonObject p, QObject *owner) {
-    return new codex::Run(std::move(p), owner);
-  });
-  registerAdapter(OpenAIResponses, [](QJsonObject p, QObject *owner) {
-    return new openai::ResponsesRun(std::move(p), owner);
-  });
-  registerAdapter(ModelGateway, [](QJsonObject p, QObject *owner) {
-    return new gateway::ChatRun(std::move(p), owner);
-  });
-}
+    : QObject(parent), m_gateway(std::move(adapters)) {}
 void Worker::registerAdapter(int account, Factory factory) {
-  if (account > 0 && !m_factories.contains(account))
-    m_factories.insert(account, std::move(factory));
+  m_gateway.registerAdapter(account, std::move(factory));
 }
 bool Worker::command(const QString &method, const QJsonObject &p,
                      QString *error) {
@@ -56,15 +36,18 @@ bool Worker::command(const QString &method, const QJsonObject &p,
       !ipc::identifier(session) || run || m_sessions.contains(session) ||
       m_runs.size() >= 8 || !dir.isAbsolute() || !dir.isDir() ||
       dir.canonicalFilePath() != dir.filePath() ||
-      !m_factories.contains(p["account"].toInt()) ||
       (p["reconcile"].toBool() ? (p["threadId"].toString().isEmpty() ||
                                   p["turnId"].toString().isEmpty())
                                : p["prompt"].toString().isEmpty()) ||
-      p["prompt"].toString().size() > 65536) {
+      p["prompt"].toString().size() > context::PromptLimit) {
     *error = QStringLiteral("运行、工作区或审批请求无效。");
     return false;
   }
-  run = m_factories.value(p["account"].toInt())(p, this);
+  run = m_gateway.create(p, this);
+  if (!run) {
+    *error = QStringLiteral("运行、工作区或审批请求无效。");
+    return false;
+  }
   m_runs.insert(id, run);
   m_sessions.insert(session);
   connect(run, &RuntimeRun::produced, this, [this](QJsonObject event) {

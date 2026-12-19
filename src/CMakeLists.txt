@@ -61,8 +61,6 @@ qt_add_qml_module(ex_agent_chat
         infrastructure/storage/history_migration.cpp
         infrastructure/storage/project_repository.h
         infrastructure/storage/project_repository.cpp
-        application/agent/history_context.h
-        application/agent/history_context.cpp
         application/agent/agent_controller.h
         application/agent/agent_controller.cpp
         application/chat/conversation_transfer.h
@@ -142,7 +140,7 @@ if(EX_AGENT_KDE_HIGHLIGHTING)
     target_compile_definitions(ex_agent_chat PUBLIC EX_AGENT_KDE_HIGHLIGHTING)
 endif()
 find_package(yaml-cpp CONFIG REQUIRED)
-target_link_libraries(ex_agent_chat PRIVATE yaml-cpp::yaml-cpp)
+target_link_libraries(ex_agent_chat PRIVATE yaml-cpp::yaml-cpp pini_model_gateway)
 target_link_libraries(ex_agent_chat PUBLIC ex_agent_domain ex_agent_ipc ex_agent_codex ex_agent_openai ex_agent_cli ex_agent_model_gateway ex_agent_acp Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Concurrent Qt6::WebEngineQuick Qt6::Pdf Qt6::Svg)
 target_include_directories(ex_agent_chat PRIVATE plugins/ui_configuration plugins/global_navigation plugins/workspace_browser plugins/design_mode)
 target_include_directories(ex_agent_chat PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
