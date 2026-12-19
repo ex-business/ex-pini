@@ -83,6 +83,12 @@ bool resolveLocalAssignment(const QJsonObject &data, const QString &assignmentId
     next.access = authorizeProject(member, position, profile, teamBinding, grant, request, limits);
     if (!next.access.allowed())
         return fail(next.access.reason);
+    // 同一份任职和授权快照逐项判定，不能从会话发送或任务执行权限推断项目知识权限。
+    request.capability = "knowledge.read";
+    next.readKnowledge = authorizeProject(member, position, profile, teamBinding, grant, request, limits).allowed();
+    request.capability = "knowledge.propose";
+    next.proposeKnowledge = next.readKnowledge &&
+        authorizeProject(member, position, profile, teamBinding, grant, request, limits).allowed();
     // 当前仅解析配置；工具授权由实际派发层进一步解析，不在这里从项目能力猜测工具名。
     if (!resolveExecution(member, position, profile, {}, {}, &next.execution, error))
         return false;

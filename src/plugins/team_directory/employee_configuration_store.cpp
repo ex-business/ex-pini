@@ -1,5 +1,4 @@
 #include "employee_configuration_store.h"
-#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -49,7 +48,7 @@ bool EmployeeConfigurationStore::valid(const QJsonObject &record) {
         || record["skills"].toArray().size() > 32 || !record["memories"].isArray()
         || record["memories"].toArray().size() > 128) return false;
     static const QRegularExpression hash("^[a-f0-9]{64}$");
-    QSet<QString> skills, memories;
+    QSet<QString> skills;
     for (const auto &value : record["skills"].toArray()) {
         const auto skill = value.toObject();
         if (skill.size() != 3 || !text(skill["id"],256) || !text(skill["version"],256)
@@ -57,23 +56,7 @@ bool EmployeeConfigurationStore::valid(const QJsonObject &record) {
             || skills.contains(skill["id"].toString())) return false;
         skills.insert(skill["id"].toString());
     }
-    qsizetype memoryCharacters = 0;
-    for (const auto &value : record["memories"].toArray()) {
-        const auto memory = value.toObject();
-        if (memory.size() != 8 || !identifier(memory["id"].toString())
-            || memories.contains(memory["id"].toString()) || !integer(memory["scope"],1,3)
-            || !identifier(memory["owner"].toString()) || !text(memory["text"],2000)
-            || !text(memory["session"],120) || !text(memory["message"],120)
-            || !memory["source"].isString() || !hash.match(memory["source"].toString()).hasMatch()
-            || !memory["updatedAt"].isString()
-            || !QDateTime::fromString(memory["updatedAt"].toString(),Qt::ISODateWithMs).isValid()) return false;
-        if (memory["scope"] == int(EmployeeMemoryScope::Employee) && memory["owner"] != record["member"]) return false;
-        memories.insert(memory["id"].toString());
-        // 为下一轮沟通和任务保留输入预算，不能保存一个无法再通过会话修复的配置。
-        memoryCharacters += memory["text"].toString().size();
-        if (memoryCharacters > 16000) return false;
-    }
-    return true;
+    return memory::valid(record["memories"].toArray(), record["member"].toString());
 }
 
 QJsonObject EmployeeConfigurationStore::read(const QString &member, QString *error) const {
@@ -115,18 +98,10 @@ bool EmployeeConfigurationStore::save(const QString &member, int revision, const
     return true;
 }
 
-QJsonObject EmployeeConfigurationStore::visible(const QJsonObject &record, const QString &team, const QString &project) {
-    if (!valid(record)) return {};
-    QJsonArray memories;
-    for (const auto &value : record["memories"].toArray()) {
-        const auto memory=value.toObject();
-        const int scope=memory["scope"].toInt();
-        if ((scope==int(EmployeeMemoryScope::Employee) && memory["owner"]==record["member"])
-            || (scope==int(EmployeeMemoryScope::Team) && memory["owner"]==team)
-            || (scope==int(EmployeeMemoryScope::Project) && memory["owner"]==project)) memories.append(memory);
-    }
-    auto result=record;
-    result["memories"]=memories;
+QJsonObject EmployeeConfigurationStore::visible(const QJsonObject &record, const memory::Access &access) {
+    if (!valid(record) || record["member"] != access.member) return {};
+    auto result = record;
+    result["memories"] = memory::visible(record["memories"].toArray(), access);
     return result;
 }
 }

@@ -163,7 +163,7 @@ class TeamRuntime final : public QObject {
         QJsonArray *rows, QString *error);
     QString readSkill(const SkillReference &skill, const LocalAssignmentContext &context, QString *error,
         SkillReference *installed = nullptr);
-    QString employeeConfigurationPrompt(const QJsonObject &configuration, const LocalAssignmentContext &context, QString *error, bool configurationConversation = false);
+    QString employeeConfigurationPrompt(const QJsonObject &configuration, const LocalAssignmentContext &context, QString *error, const QString &session = {});
     QHash<QString,QJsonObject> m_configurationPreviews;
     void publishProjectDocuments();
     QString m_outputRevision;
@@ -212,11 +212,11 @@ class TeamRuntime final : public QObject {
     void reconcile();
     bool saveTask(QJsonObject, int expectedState);
     QString preparePrompt(const QJsonObject &, const LocalAssignmentContext &, QString *error);
-    bool input(const ChatSession &, int, QString &, QString *error);
+    bool input(const ChatSession &, int, QString &, QString *error, bool &readable);
     bool configurationReadContext(const QJsonObject &, LocalAssignmentContext *, QString *);
     bool configurationOwner(int kind, const QString &owner, const LocalAssignmentContext &, QJsonObject *, QString *, bool full = false) const;
     bool configurationInput(const ChatSession &, int, QString &, QString *error);
-    bool employeeInput(const ChatSession &, int, QString &, QString *error);
+    bool employeeInput(const ChatSession &, int, QString &, QString *error, bool &readable);
     // 仅在本次桌面运行期间按会话保存选择，不写入账号或团队默认权限。
     QHash<QString, QVariantMap> m_planningAccess;
     control::Host &m_host;

@@ -34,6 +34,9 @@ QString prepare(Turn &turn, const ChatSession &session, int account,
     turn.reference.clear();
     turn.images.clear();
     turn.designElement = {};
+    // 服务端线程和本地重放使用同一个权限边界，不允许手选历史绕过撤权。
+    if (turn.isolateHistory)
+        return selection.isEmpty() ? QString{} : QStringLiteral("项目知识授权已变化，请取消历史引用后再发送。");
     if (account == agent::ModelGateway) {
         // 仅无状态 API 需要重放正文，工具、审批、失败和未完成的输出不作为历史。
         qsizetype characters = 0;

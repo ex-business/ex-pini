@@ -59,13 +59,14 @@ QVariantList TeamRuntime::employeeConversationContexts(const QString &member, co
         QSet<QString> skillIds;
         for (const auto &skill:valid.execution.skills) skillIds.insert(skill.id);
         for (const auto &value:employeeConfiguration["skills"].toArray()) skillIds.insert(value.toObject()["id"].toString());
-        const auto visibleConfiguration=EmployeeConfigurationStore::visible(employeeConfiguration,valid.execution.teamId,p->id);
+        const auto session = m_host.chat.employeeConversation(binding["id"].toString());
+        const auto visibleConfiguration=EmployeeConfigurationStore::visible(employeeConfiguration,valid.memoryAccess(session));
         rows.append(QVariantMap{{"binding", binding["id"].toString()}, {"project", p->id},
             {"label", p->name + QStringLiteral(" / ") + (w ? QFileInfo(w->path).fileName() : binding["workspace"].toString())},
             {"model", valid.execution.model.modelId}, {"skillCount", skillIds.size()},
             {"memoryCount",visibleConfiguration["memories"].toArray().size()},
             {"configurationError",configurationError},
-            {"session", m_host.chat.employeeConversation(binding["id"].toString())}});
+            {"session", session}});
     }
     return rows;
 }
@@ -103,7 +104,7 @@ QVariantMap TeamRuntime::openEmployeeConversation(const QString &member, const Q
     return {{"session", session}, {"project", ctx.projectId}, {"workspace", ctx.workspaceId}};
 }
 
-bool TeamRuntime::employeeInput(const ChatSession &session, int channel, QString &prompt, QString *error) {
+bool TeamRuntime::employeeInput(const ChatSession &session, int channel, QString &prompt, QString *error, bool &readable) {
     const auto extension = session.history.value("inputExtensions").toMap().value("employee-chat").toMap();
     if (extension.isEmpty()) return true;
     const auto binding = find(m_data, "bindings", extension["binding"].toString());
@@ -135,8 +136,8 @@ bool TeamRuntime::employeeInput(const ChatSession &session, int channel, QString
     const auto position = find(definitions, "positions", ctx.execution.positionId);
     const auto stored=EmployeeConfigurationStore(rootPath()+"/employee-configurations").read(ctx.execution.memberId,error);
     if(stored.isEmpty())return false;
-    const auto configuration=EmployeeConfigurationStore::visible(stored,ctx.execution.teamId,ctx.projectId);
-    const auto references=employeeConfigurationPrompt(configuration,ctx,error,true);
+    const auto configuration=EmployeeConfigurationStore::visible(stored,ctx.memoryAccess(session.id));
+    const auto references=employeeConfigurationPrompt(configuration,ctx,error,session.id);
     if(!error->isEmpty())return false;
     const auto skills=m_host.invoke("skills.list",{{"project",ctx.projectId},{"workspace",ctx.workspaceId}},error);
     if(!error->isEmpty())return false;
@@ -161,11 +162,16 @@ bool TeamRuntime::employeeInput(const ChatSession &session, int channel, QString
         "目录为有界候选列表，未列出的技能不代表不存在。需要变更时输出唯一 pini-config JSON 代码块：schema=1、kind=5、revision=当前配置版本，payload 包含 skills 和 memories。"
         "skills 为完整员工默认技能 ID 数组，不改变职位技能；没有修改技能时沿用现值。"
         "memories 为变更数组，每项仅有 operation、scope、id、text。operation=1 新增或修改，2 删除；"
-        "scope=1 员工偏好、2 当前团队、3 当前项目。新增 id 为空，修改/删除使用现有 id；删除 text 为空。"
+        "scope=1 员工偏好、2 当前团队、3 当前项目、4 仅本次会话（不带入任务）。新增 id 为空，修改/删除使用现有 id；删除 text 为空。"
         "不得移动其他范围记忆，不得保存密码、密钥或凭据。删除须明确列明目标，确认前不生效。"
         "变更只影响以后新建任务和下一轮员工沟通，现有任务使用冻结快照。")
         .arg(QString::fromUtf8(QJsonDocument(configuration).toJson(QJsonDocument::Compact)),
             QString::fromUtf8(QJsonDocument(skillIds).toJson(QJsonDocument::Compact)));
+    readable = ctx.readKnowledge;
+    if (!ctx.readKnowledge)
+        prompt += QStringLiteral("\n当前未授予项目知识读取权限，禁止使用或变更范围 3。");
+    else if (!ctx.proposeKnowledge)
+        prompt += QStringLiteral("\n当前项目知识只读，禁止提出范围 3 变更。");
     return true;
 }
 } // namespace exagent::teams

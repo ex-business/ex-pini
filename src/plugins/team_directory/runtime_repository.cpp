@@ -162,9 +162,11 @@ bool valid(const QJsonObject &root) {
         }
         if(r.contains("employeeConfiguration")) {
             const auto configuration=r["employeeConfiguration"].toObject();
-            if(!EmployeeConfigurationStore::valid(configuration)
-                || configuration["member"]!=r["executionSnapshot"].toObject()["member"]
-                || EmployeeConfigurationStore::visible(configuration,r["team"].toString(),r["project"].toString())!=configuration)return false;
+            // 这里只校验历史快照的结构和归属，执行时必须以实时授权再次过滤。
+            const memory::Access snapshot{r["executionSnapshot"].toObject()["member"].toString(),
+                                          r["team"].toString(), r["project"].toString(), {}, true, false};
+            if (!EmployeeConfigurationStore::valid(configuration)
+                || EmployeeConfigurationStore::visible(configuration, snapshot) != configuration) return false;
             legacy.remove("employeeConfiguration");
         }
         if(r.contains("reviewFeedback")){if(r["kind"]!=2||r["state"]!=4||r["reviewDecision"]!=2||!string(r["reviewFeedback"],4096))return false;legacy.remove("reviewFeedback");}

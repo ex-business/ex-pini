@@ -116,11 +116,19 @@ public:
     enum InputChannel { ChatInput = 1, TerminalInput = 2, MailInput = 3 };
     using InputMetadata = std::function<QVariantMap(const ChatSession &)>;
     using InputPolicy = std::function<bool(const ChatSession &, int, QString &, QString *)>;
+    struct HistoryScope {
+        enum Level { Ordinary = 0, Restricted = 1, Exposed = 2 };
+        Level current = Ordinary;
+        bool isolate(const ChatSession &session) const;
+        void record(ChatSession &session) const;
+    };
+    using ScopedPolicy = std::function<bool(const ChatSession &, int, QString &, QString *, bool &)>;
+    void registerScopedPolicy(const QString &plugin, QObject *owner, ScopedPolicy policy);
     bool canTransferInput(const QString &session) const;
     void reconsiderSessionInput(const QString &session);
     void registerInputPolicy(const QString &plugin, QObject *owner, InputPolicy policy, bool global = false, InputMetadata metadata = {});
     QVariantMap inputMessageMetadata(const ChatSession &session) const;
-    bool applyInputPolicies(const ChatSession &session, int channel, QString &text, QString *error) const;
+    bool applyInputPolicies(const ChatSession &session, int channel, QString &text, QString *error, HistoryScope *scope = nullptr) const;
     QVariantMap sessionExtension(const QString &session, const QString &plugin) const;
     bool setSessionExtension(const QString &session, const QString &plugin, const QVariantMap &value, QString *error);
     Q_PROPERTY(QVariantList supervisedTasks READ supervisedTasks NOTIFY supervisionChanged)
@@ -196,7 +204,7 @@ private:
         QJsonObject snapshot;
         QJsonObject usage = {};
     };
-    struct Policy { QPointer<QObject> owner; InputPolicy apply; bool global = false; InputMetadata metadata; };
+    struct Policy { QPointer<QObject> owner; InputPolicy apply; bool global = false; InputMetadata metadata; ScopedPolicy scoped; };
     QHash<QString, Policy> m_inputPolicies;
     QList<ChatSession> &m_sessions;
     ProjectCatalog &m_catalog;

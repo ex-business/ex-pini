@@ -145,7 +145,7 @@ QJsonObject TeamRuntime::taskRecord(const QJsonObject &p, const QJsonObject &dat
     if(employee.isEmpty())return {};
     // 创建任务时冻结可见配置；后续员工对话修改不会影响已排队或正在运行的任务。
     if(employee["revision"].toInt()>0)
-        task["employeeConfiguration"]=EmployeeConfigurationStore::visible(employee,ctx.execution.teamId,ctx.projectId);
+        task["employeeConfiguration"]=EmployeeConfigurationStore::visible(employee,ctx.memoryAccess());
     return task;
 }
 

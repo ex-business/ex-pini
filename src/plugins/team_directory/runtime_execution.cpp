@@ -22,7 +22,7 @@
 #include <QUuid>
 namespace exagent::teams {
 using namespace runtime_detail;
-bool TeamRuntime::input(const ChatSession &session, int channel, QString &, QString *error) {
+bool TeamRuntime::input(const ChatSession &session, int channel, QString &, QString *error, bool &readable) {
     const auto extension = session.history.value("inputExtensions").toMap().value("micro-team").toMap();
     if (extension.isEmpty())
         return true;
@@ -49,7 +49,9 @@ bool TeamRuntime::input(const ChatSession &session, int channel, QString &, QStr
     }
     const auto binding = find(data, "bindings", extension.value("binding").toString());
     LocalAssignmentContext ctx;
-    return validateBinding(binding, &ctx, error);
+    if (!validateBinding(binding, &ctx, error)) return false;
+    readable = ctx.readKnowledge;
+    return true;
 }
 
 QString TeamRuntime::readSkill(const SkillReference &skill, const LocalAssignmentContext &ctx, QString *error, SkillReference *installed) {

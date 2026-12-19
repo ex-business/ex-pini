@@ -1,6 +1,10 @@
 # 运行契约与注册表独立于各引擎；增加适配器不需要让Codex依赖其实现。
 qt_add_library(ex_agent_runtime_contract STATIC runtime_run.h)
 target_link_libraries(ex_agent_runtime_contract PUBLIC ex_agent_domain Qt6::Core)
+# 记忆策略独立于 UI、模型和存储，由宿主传入已核验的授权范围。
+add_library(pini_memory_engine STATIC memory/engine.cpp memory/engine.h)
+target_link_libraries(pini_memory_engine PUBLIC Qt6::Core)
+target_compile_options(pini_memory_engine PRIVATE -Wall -Wextra -Wpedantic)
 # 上下文只依赖数据类型和 Core，不拉入图像解码、桌面或任何具体模型实现。
 add_library(pini_context_engine STATIC context/engine.cpp context/engine.h
     ../application/agent/history_context.cpp ../application/agent/history_context.h

@@ -369,7 +369,27 @@ void AgentController::reconsiderSessionInput(const QString &session)
 }
 void AgentController::registerInputPolicy(const QString &plugin, QObject *owner, InputPolicy policy, bool global, InputMetadata metadata)
 {
-    m_inputPolicies.insert(plugin, {owner, std::move(policy), global, std::move(metadata)});
+    m_inputPolicies.insert(plugin, {owner, std::move(policy), global, std::move(metadata), {}});
+}
+void AgentController::registerScopedPolicy(const QString &plugin, QObject *owner, ScopedPolicy policy)
+{
+    m_inputPolicies.insert(plugin, {owner, {}, false, {}, std::move(policy)});
+}
+bool AgentController::HistoryScope::isolate(const ChatSession &session) const
+{
+    if (current != Restricted) return false;
+    // 旧会话没有授权水位，已有消息或外部线程时按可能接触过项目知识处理。
+    if (session.history.contains("knowledgeHistory"))
+        return session.history.value("knowledgeHistory").toInt() != Restricted;
+    return !session.messages.isEmpty() || !session.agent.value("threadId").toString().isEmpty()
+        || !session.agent.value("responseId").toString().isEmpty()
+        || !session.agent.value("profileBindings").toMap().isEmpty() || session.history.contains("nativeAgent");
+}
+void AgentController::HistoryScope::record(ChatSession &session) const
+{
+    // 与本轮消息一起持久化。撤权后旧正文仍在本地，不能因为一次隔离派发就允许重放。
+    if (current != Ordinary)
+        session.history.insert("knowledgeHistory", int(isolate(session) ? Exposed : current));
 }
 QVariantMap AgentController::inputMessageMetadata(const ChatSession &session) const
 {
@@ -384,7 +404,7 @@ QVariantMap AgentController::inputMessageMetadata(const ChatSession &session) co
     }
     return result;
 }
-bool AgentController::applyInputPolicies(const ChatSession &session, int channel, QString &text, QString *error) const
+bool AgentController::applyInputPolicies(const ChatSession &session, int channel, QString &text, QString *error, HistoryScope *scope) const
 {
     // 运行期守卫先检查租约，再沿用原有会话绑定策略；默认注册仍只作用于绑定会话。
     for (const auto &guard : m_inputPolicies)
@@ -398,7 +418,16 @@ bool AgentController::applyInputPolicies(const ChatSession &session, int channel
             *error = QStringLiteral("此会话依赖的输入插件尚未就绪：") + it.key();
             return false;
         }
-        if (!policy->apply(session, channel, text, error)) return false;
+        if (policy->scoped) {
+            bool readable = false;
+            if (!policy->scoped(session, channel, text, error, readable)) return false;
+            if (!scope) {
+                *error = QStringLiteral("当前入口无法隔离项目知识，请从原会话发送。");
+                return false;
+            }
+            scope->current = readable && scope->current != HistoryScope::Restricted
+                ? HistoryScope::Exposed : HistoryScope::Restricted;
+        } else if (!policy->apply(session, channel, text, error)) return false;
     }
     if (text.size() > context::PromptLimit) { *error = QStringLiteral("扩展上下文与输入合计超过 64K 字符。"); return false; }
     return true;
@@ -475,7 +504,8 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
         return false;
     }
     QString effectivePrompt = text, policyError;
-    if (!applyInputPolicies(*s, ChatInput, effectivePrompt, &policyError)) {
+    HistoryScope scope;
+    if (!applyInputPolicies(*s, ChatInput, effectivePrompt, &policyError, &scope)) {
         emit failure(policyError); return false;
     }
     if(!m_profiles.usageReady()){emit failure(QStringLiteral("账号用量仍在载入或存在损坏，请核对账号面板后重试。"));return false;}
@@ -486,6 +516,12 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
     if(selected.isEmpty()){emit failure(QStringLiteral("所选账号不可用，且没有已验证的限额候选账号。当前消息未派发。"));return false;}
     const auto profile=selected["id"].toString();
     models::bindProfile(runConfig, requested, selected);
+    const bool isolateHistory = scope.isolate(*s);
+    // 切号可能恢复旧线程，必须在路由之后切断服务端续接。
+    if (isolateHistory) {
+        for (const auto key : {"threadId", "identity", "boundAccount", "boundCwd", "responseId", "apiCwd"})
+            runConfig.remove(key);
+    }
     if(!codex::threadAvailable(runConfig.value("threadId").toString())){emit failure(QStringLiteral("候选账号的线程正由终端占用。"));return false;}
     QString directory;
     bool planningWrite = false;
@@ -537,6 +573,7 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
     const auto sessionPath = m_repository.sessionDirectory(s->projectId, s->id);
     context::Turn turn;
     turn.prompt = std::move(effectivePrompt);
+    turn.isolateHistory = isolateHistory;
     // 批注和独立派发不消费用户为草稿选择的历史与附件。
     const auto contextError = context::prepare(turn, *s, runConfig["account"].toInt(), sessionPath,
                                                 draft ? m_contexts.value(s->id) : QVariantMap{});
@@ -574,6 +611,7 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
     const auto before = *s;
     // 队首出队、下一条的前置回合以及用户消息共用一次保存，落盘失败一起回滚。
     if (!queuedId.isEmpty() && !consumeNext(*s, queuedId, run)) return false;
+    scope.record(*s);
     // 团队会话名称承载岗位身份，不能被包含团队上下文的首条长提示覆盖。
     // 员工接收首个自动跟进时保留原岗位标题，不让外部 PR 链接替换员工身份。
     const bool employeeDispatch = m_teamDispatches.contains(session) && !sessionExtension(session, "employee-chat").isEmpty();

@@ -87,8 +87,14 @@ bool AgentController::submitNative(const QString &session, const QString &text,
         "此CLI适配器目前只发送文本，请先移除附件和手动附带历史。"));
     return false;
   }
-  if (!applyInputPolicies(*s, ChatInput, prompt, &error)) {
+  HistoryScope scope;
+  if (!applyInputPolicies(*s, ChatInput, prompt, &error, &scope)) {
     emit failure(error);
+    return false;
+  }
+  // 原生会话绑定外部进程，不能证明旧上下文已清空时禁止续接。
+  if (scope.isolate(*s)) {
+    emit failure(QStringLiteral("项目知识授权已变化，无法继续原生线程，请新建会话。"));
     return false;
   }
   if (m_worker.state() == ipc::ServiceState::Failed && m_worker.processId() > 0)
@@ -116,6 +122,7 @@ bool AgentController::submitNative(const QString &session, const QString &text,
                      {"nativeSource", source.toVariantMap()},
                      {"requestedModel", native.value("model")}};
   const auto before = *s;
+  scope.record(*s);
   if(!m_teamDispatches.value(session).isEmpty())marker.activity.insert("teamDispatch",m_teamDispatches.value(session));
   s->messages.append(user);
   s->messages.append(marker);

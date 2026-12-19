@@ -38,13 +38,13 @@ TeamRuntime::TeamRuntime(control::Host &host)
         m_owner.setStaleLockTime(0);
         m_owner.tryLock(0);
     }
-    host.chat.agent()->registerInputPolicy(
-        "micro-team", this, [this](const ChatSession &s, int channel, QString &prompt, QString *error) {
-            return input(s, channel, prompt, error);
+    host.chat.agent()->registerScopedPolicy(
+        "micro-team", this, [this](const ChatSession &s, int channel, QString &prompt, QString *error, bool &readable) {
+            return input(s, channel, prompt, error, readable);
         });
-    host.chat.agent()->registerInputPolicy(
-        "employee-chat", this, [this](const ChatSession &s, int channel, QString &prompt, QString *error) {
-            return employeeInput(s, channel, prompt, error);
+    host.chat.agent()->registerScopedPolicy(
+        "employee-chat", this, [this](const ChatSession &s, int channel, QString &prompt, QString *error, bool &readable) {
+            return employeeInput(s, channel, prompt, error, readable);
         });
     host.chat.agent()->registerInputPolicy(
         "configuration-chat", this, [this](const ChatSession &s, int channel, QString &prompt, QString *error) {

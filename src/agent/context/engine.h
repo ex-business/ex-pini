@@ -11,6 +11,7 @@ inline constexpr int HistoryBytes = 131072;
 // 每次派发重新组装，禁止复用上个会话的可变上下文。
 struct Turn {
     QString prompt;
+    bool isolateHistory = false;
     QJsonArray history;
     QString reference;
     QStringList images;

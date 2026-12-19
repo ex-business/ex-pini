@@ -221,6 +221,13 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
   if (routeIntent)
     current = routes::config(library, ctx.projectId);
   else if (kind == 5) {
+    // 历史回执也含旧文本，必须在读回执和重新确认前检查本次项目授权。
+    for (const auto &item : payload["memories"].toArray()) {
+      if (item.toObject()["scope"] == int(memory::Scope::Project) && !ctx.readKnowledge) {
+        *error = QStringLiteral("记忆归属已变化或不在当前授权范围，请重新预览。");
+        return {};
+      }
+    }
     current=EmployeeConfigurationStore(rootPath()+"/employee-configurations").read(owner,error);
     if(current.isEmpty())return {};
   } else if (kind == 1)
