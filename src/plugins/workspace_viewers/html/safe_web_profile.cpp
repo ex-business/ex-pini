@@ -86,3 +86,6 @@ void SafeWebProfile::clear() {
 }
 bool SafeWebProfile::permits(const QUrl &url) const {return url.scheme()=="ex-view" && url.host()==m_handler->host;}
 }
+
+// 保留桌面 QML 类型注册，后台无需链接网页预览的元对象。
+#include "moc_safe_web_profile.cpp"

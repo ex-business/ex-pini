@@ -162,7 +162,7 @@ qt_add_executable(ex-agent-code MACOSX_BUNDLE app/main.cpp app/profiled_applicat
 qt_add_resources(ex-agent-code pini_ui_font PREFIX "/fonts" BASE app/fonts
     FILES app/fonts/NotoSansSC.ttf app/fonts/OFL.txt)
 target_sources(ex-agent-code PRIVATE plugins/computer_use/computer_cli.cpp plugins/computer_use/cua_provider.cpp plugins/computer_use/window_action.cpp)
-target_link_libraries(ex-agent-code PRIVATE ex_git_worktree ex_agent_worker ex_agent_chat ex_agent_chatplugin Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(ex-agent-code PRIVATE pini_runtime ex_agent_chatplugin Qt6::Quick Qt6::QuickControls2)
 if(APPLE)
     target_sources(ex_agent_chat PRIVATE plugins/workspace_viewers/pdf/pdf_process.cpp platform/macos/word_boundaries.cpp platform/macos/activity_notifications.mm)
     set_source_files_properties(platform/macos/activity_notifications.mm plugins/workspace_viewers/pdf/pdf_export_macos.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -186,6 +186,7 @@ set_target_properties(ex-agent-code PROPERTIES
 add_executable(pini plugins/workbench_control/pini.cpp)
 target_link_libraries(pini PRIVATE ex_agent_ipc)
 add_dependencies(ex-agent-code pini)
+add_subdirectory(runtime)
 if(APPLE)
     set_target_properties(pini PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:ex-agent-code>" BUILD_RPATH "@executable_path/../Frameworks" INSTALL_RPATH "@executable_path/../Frameworks")
 else()

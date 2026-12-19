@@ -15,8 +15,12 @@ public:
                          QString *error) const;
   QJsonObject invokeCapability(const QString &, const QString &,
                                const QString &, const QJsonObject &, QString *);
+  void enableDesktopViews();
   Q_INVOKABLE QObject *createView(const QString &id, const QString &hash,
-                                  const QString &panel);
+                                  const QString &panel) {
+    // 只有装配了浏览器的桌面可打开面板，运行时仍可使用非界面插件命令。
+    return m_createView ? (this->*m_createView)(id, hash, panel) : nullptr;
+  }
   QString viewError() const { return m_viewError; }
   control::Host &host() const { return m_host; }
   Q_INVOKABLE QVariantMap operate(const QString &action,
@@ -26,6 +30,8 @@ signals:
   void codeRequestChanged(QString id);
 
 private:
+  QObject *createWebView(const QString &id, const QString &hash, const QString &panel);
+  decltype(&Manager::createWebView) m_createView = nullptr;
   QJsonObject execute(const QString &action, const QJsonObject &params,
                       QString *error);
   bool commit(const QJsonArray &entries, QString *error);

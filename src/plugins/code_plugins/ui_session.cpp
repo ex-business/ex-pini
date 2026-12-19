@@ -245,7 +245,10 @@ void UiSession::release() {
   close();
   QTimer::singleShot(0, this, &QObject::deleteLater);
 }
-QObject *Manager::createView(const QString &id, const QString &hash,
+void Manager::enableDesktopViews() {
+  m_createView = &Manager::createWebView;
+}
+QObject *Manager::createWebView(const QString &id, const QString &hash,
                              const QString &panel) {
   QString error;
   auto manifest = authorized(id, hash, &error);
@@ -276,3 +279,6 @@ QObject *Manager::createView(const QString &id, const QString &hash,
   return new UiSession(*this, id, hash, manifest, entry);
 }
 } // namespace exagent::plugins
+
+// 面板元对象随桌面实现单独链接，避免聚合 MOC 将浏览器带入后台宿主。
+#include "moc_ui_session.cpp"
