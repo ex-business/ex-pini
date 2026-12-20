@@ -45,11 +45,14 @@ Design.WorkbenchWindow {
     // 跨模块返回正文时统一退出团队页，避免已打开的会话被隐藏面板遮住。
     Design.ConversationOrigin {
         id: origin
-        session: window.controller.currentSessionId
+        controller: window.controller
     }
     function returnFromSession() {
         if (!projectWorkbench.canNavigate(() => window.returnFromSession())) return
         const from = origin.available ? origin.source : null
+        return origin.duringTransfer(from, () => restoreSource(from))
+    }
+    function restoreSource(from) {
         origin.clear()
         if (from?.member) {
             // 先核对原团队成员仍可见，再经员工会话原入口恢复授权上下文。
@@ -239,17 +242,21 @@ Design.WorkbenchWindow {
     property string locatingSession: ""
     function openRelatedConversation(session, task, anchor) {
         const from = conversationSource()
+        const source = task && from?.requirement ? Object.assign({}, from, {threadTask: task}) : from
         window.selectSessionSafely(session, () => {
-            origin.remember(task && from?.requirement ? Object.assign({}, from, {threadTask: task}) : from, session)
+            origin.remember(source, session)
             // 同一会话内切换任务不会触发会话变更，先放下旧成果再定位，避免回跳到上一条消息。
             if (task) sessionReading.closeReader(false)
             sessionContext.selectTask(task)
             if (transcriptContainer.compact) transcriptContainer.closeContext()
             if (anchor) transcript.seekMessage(anchor, task)
-        }, anchor && anchor.session === session && !!anchor.message && anchor.position >= 0)
+        }, anchor && anchor.session === session && !!anchor.message && anchor.position >= 0, source)
     }
-    function selectSessionSafely(session, after, locating = false) {
-        if(!projectWorkbench.canNavigate(function(){window.selectSessionSafely(session,after,locating)}))return false;
+    function selectSessionSafely(session, after, locating = false, source = null) {
+        if(!projectWorkbench.canNavigate(function(){window.selectSessionSafely(session,after,locating,source)}))return false;
+        return origin.duringTransfer(source, () => switchSession(session, after, locating))
+    }
+    function switchSession(session, after, locating) {
         // 同一员工的多个任务共享消息模型。授权解析后只定位回复，不清空并重新创建全部消息行。
         if (controller.previewMode || controller.currentSessionId !== session) {
             locatingSession = locating ? session : ""
@@ -682,7 +689,7 @@ Design.WorkbenchWindow {
                     requirementSelection: window.requirementMode ? requirementWorkspace.requirementId : projectWorkbench.selectedRequirement
                     inRequirement: window.requirementMode
                     threadWorkspace: requirementWorkspace
-                    threadTask: requirementWorkspace.followThread ? origin.source?.threadTask || "" : ""
+                    threadTask: requirementWorkspace.followThread ? origin.thread?.threadTask || "" : ""
                     onThreadHomeRequested: progress => {
                         if (!window.requirementMode) window.returnFromSession()
                         if (window.requirementMode) requirementWorkspace.showThreadHome(progress)
@@ -736,10 +743,10 @@ Design.WorkbenchWindow {
             openParticipation: (task,preview) => window.openRelatedParticipation(task,preview)
             pageActive: window.requirementMode
             // 员工子会话保留当前需求的来路。项目、会话或具体任务改变后不沿用原侧栏。
-            followThread: !window.requirementMode && !window.teamMode && !window.libraryMode &&
-                origin.available && !!origin.source.threadTask && origin.source.project === controller.currentProjectId &&
-                origin.source.requirement === requirementId && origin.source.project === projectId &&
-                origin.source.threadRevision === version.revision &&
+            followThread: (!window.requirementMode || !!origin.movingThread) && !window.teamMode && !window.libraryMode &&
+                !!origin.thread?.threadTask && origin.thread.project === controller.currentProjectId &&
+                origin.thread.requirement === requirementId && origin.thread.project === projectId &&
+                origin.thread.threadRevision === version.revision &&
                 !window.controller.previewMode
             visible: pageActive && !(window.notificationMode && notificationWorkspace.fullPage)
             anchors.fill:parent
