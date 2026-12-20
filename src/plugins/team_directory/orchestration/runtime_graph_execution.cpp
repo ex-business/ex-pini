@@ -1,3 +1,4 @@
+#include "delivery_cycle.h"
 #include "runtime/workflow/engine.h"
 #include "flow_recovery.h"
 #include "delivery_lineage.h"
@@ -283,10 +284,11 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
           const auto n = v.toObject();
           if (n["kind"] != 1)
             continue;
-          const bool verifier = delivery::verifier(graph, n["id"].toString());
+          const bool verifier = delivery::cycleCheck(graph, n["id"].toString());
           const auto prompt = deliveryPrompt(focused ? QStringLiteral("仅补验缺项") : goal, n,
                                              !key.isEmpty() || !source.isEmpty(), focused, verifier);
-          if (prompt.size() > 8192) {
+          // 在首个员工开始前计入返工引用和候选任务编号，避免最后一步才发现提示词超限。
+          if (prompt.size() + delivery::reservePrompt(graph,n["id"].toString()) > 8192) {
             *error = QStringLiteral(
                          "目标与节点“%"
                          "1”的合成任务超过8192字符，请缩短目标或节点说明。")
@@ -597,9 +599,23 @@ void TeamRuntime::pumpGraphRuns() {
           auto context = t["context"].toArray();
           context = appendUnique(context, QJsonArray{t["task"]});
           t["context"] = context;
-          history(run, t, 4);
+          // 先校验本轮回执再推进，返工和补验仍使用原批次、需求修订和冻结的任职。
+          const auto normal = links.first().toObject()["to"].toString();
+          const auto route = delivery::advanceCheck(root,run,t,task,normal);
+          if (!route.error.isEmpty()) {
+            history(run,t,5);
+            const auto gate=node(graph,normal);
+            if (gate["purpose"]==int(delivery::ApprovalPurpose::Automatic)) {
+              t["node"]=normal;
+              t["task"]="";
+              history(run,t,5);
+              fail(run,QStringLiteral("自动拒绝：%1").arg(route.error));
+            } else fail(run,route.error);
+            break;
+          }
+          history(run,t,4,route.next==normal ? QString{} : route.next);
           t["task"] = "";
-          t["node"] = links.first().toObject()["to"];
+          t["node"] = route.next;
           t["state"] = 0;
           tokens[ti] = t;
           continue;
@@ -629,9 +645,10 @@ void TeamRuntime::pumpGraphRuns() {
             break;
           }
           QString error;
-          const auto instructions = deliveryPrompt(run["goal"].toString(), n,
+          auto instructions = deliveryPrompt(run["goal"].toString(), n,
               graph.contains("requirementId") || run.contains("evidenceSource"),
-              run.contains("focus"), delivery::verifier(graph,n["id"].toString()));
+              run.contains("focus"), delivery::cycleCheck(graph,n["id"].toString()));
+          instructions += delivery::cyclePrompt(root,run,t);
           auto task = taskRecord(
               {{"binding", run["bindings"].toObject()[n["id"].toString()]},
                {"title", n["name"]},
@@ -704,6 +721,18 @@ void TeamRuntime::pumpGraphRuns() {
         } else if (kind == 5) {
           t["state"] = 2;
           history(run, t, 2);
+          // 只有用户在发布时显式指定的终点能自动验收，禁止借此执行下游工具或扩大授权。
+          if (n["purpose"]==int(delivery::ApprovalPurpose::Automatic)) {
+            QString reason;
+            if (confirmDelivery(root,run,t,true,&reason)) {
+              history(run,t,4);
+              next=links.first().toObject()["to"].toString();
+            } else {
+              history(run,t,5);
+              fail(run,QStringLiteral("自动拒绝：%1").arg(reason));
+              break;
+            }
+          }
         } else if (kind == 6) {
           if (!frames.isEmpty()) {
             fail(run, QStringLiteral("并行分支提前结束且未汇合，停止流程。"));

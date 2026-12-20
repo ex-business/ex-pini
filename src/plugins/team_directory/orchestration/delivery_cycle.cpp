@@ -1,0 +1,158 @@
+#include "delivery_cycle.h"
+#include "../runtime_helpers.h"
+#include "graph_execution.h"
+#include "requirement_flow.h"
+#include <QMap>
+
+namespace exagent::teams::delivery {
+using namespace runtime_detail;
+using orchestration::VerificationDecision;
+
+bool cycleCheck(const QJsonObject &graph, const QString &node) {
+  if (verifier(graph, node))
+    return true;
+  if (graph["requirementId"].toString().isEmpty())
+    return false;
+  // 兼容已发布的并行交付模板，不按员工姓名、标题或报告正文猜测审核结论。
+  for (auto n : graph["nodes"].toArray()) {
+    if (n.toObject()["kind"] != 3 || n.toObject()["join"] != node)
+      continue;
+    for (auto v : graph["edges"].toArray()) {
+      const auto edge = v.toObject();
+      if (edge["from"] == node &&
+          find(graph, "nodes", edge["to"].toString())["kind"] == 5)
+        return true;
+    }
+  }
+  return false;
+}
+
+static QMap<QString, QString> owners(const QJsonObject &root,
+                                     const QJsonObject &run,
+                                     const QJsonObject &token) {
+  QMap<QString, QString> result;
+  const auto graph = run["graph"].toObject();
+  for (auto v : token["context"].toArray()) {
+    auto task = find(root, "tasks", v.toString());
+    const auto id = dispatchedNode(run, task);
+    if (id.isEmpty() || id == token["node"] || task["state"] != 4)
+      continue;
+    // 仅允许退回同批次已经交付且直达本检查点的员工。禁止跳过条件、授权或其他审批。
+    for (auto e : graph["edges"].toArray()) {
+      const auto edge = e.toObject();
+      if (edge["from"] == id && edge["to"] == token["node"]) {
+        // 同节点多轮返工时只提供最近一次有效交付。
+        result.remove(result.key(id));
+        result.insert(v.toString(), id);
+      }
+    }
+  }
+  return result;
+}
+
+int reservePrompt(const QJsonObject &graph, const QString &id) {
+  int reserve = cycleCheck(graph, id) ? 320 : 0;
+  for (auto v : graph["edges"].toArray()) {
+    const auto edge = v.toObject();
+    if (edge["from"] == id && cycleCheck(graph, edge["to"].toString()))
+      reserve = qMax(160, reserve);
+    if (edge["to"] == id && cycleCheck(graph, id))
+      reserve += find(graph, "nodes", edge["from"].toString())["name"]
+                     .toString()
+                     .size() +
+                 38;
+  }
+  return reserve;
+}
+
+QString cyclePrompt(const QJsonObject &root, const QJsonObject &run,
+                    const QJsonObject &token) {
+  const auto graph = run["graph"].toObject();
+  const auto id = token["node"].toString();
+  const auto chain = token["context"].toArray();
+  const auto prior = chain.isEmpty()
+                         ? QJsonObject{}
+                         : find(root, "tasks", chain.last().toString());
+  const auto priorNode = dispatchedNode(run, prior);
+  if (!cycleCheck(graph, id)) {
+    if (!priorNode.isEmpty() && cycleCheck(graph, priorNode) &&
+        receipt(prior)["decision"] == int(VerificationDecision::Rework))
+      return QStringLiteral("\n定向返工：仅修复上次验收报告 %1 指向的原任务 %2 "
+                            "的缺陷，交付后重新测试。")
+          .arg(prior["id"].toString(), receipt(prior)["target"].toString());
+    return {};
+  }
+  QStringList targets;
+  const auto available = owners(root, run, token);
+  for (auto i = available.cbegin(); i != available.cend(); ++i)
+    targets << find(graph, "nodes", i.value())["name"].toString() + "=" +
+                   i.key();
+  QString extra;
+  if (priorNode == id)
+    extra = QStringLiteral("\n补验原报告 %1。保持文件列表不变，checked "
+                           "中逐字列出已补齐的 missing 项。")
+                .arg(prior["id"].toString());
+  return extra +
+         QStringLiteral(
+             "\n交付复核协议：仅输出单个 JSON 对象，decision 整数 1 "
+             "已实际通过、2 有缺陷、3 缺证。"
+             "summary 写明依据和修复建议。evidence 中 "
+             "checked、missing、changes 为字符串数组，files "
+             "列出交付文件相对路径。"
+             "返工时 evidence.target "
+             "必须为以下原任务编号之一：%"
+             "1。缺证复验只补验原缺项，逐项保留已验证依据，不修改文件。")
+             .arg(targets.join("；"));
+}
+
+NextCheck advanceCheck(const QJsonObject &root, const QJsonObject &run,
+                       const QJsonObject &token, const QJsonObject &task,
+                       const QString &next) {
+  const auto graph = run["graph"].toObject();
+  const auto id = token["node"].toString();
+  if (!cycleCheck(graph, id))
+    return {next, {}};
+  const auto report = receipt(task);
+  const auto decision = report["decision"].toInt();
+  const auto deps = task["dependencies"].toArray();
+  if (!deps.isEmpty()) {
+    const auto prior = find(root, "tasks", deps.last().toString());
+    if (dispatchedNode(run, prior) == id) {
+      // 没有原始快照就无法证明本次补验针对相同成果，禁止用新快照覆盖旧缺项。
+      if (version(prior).isEmpty() || version(prior) != version(task))
+        return {{}, versionIssue};
+      for (auto item : receipt(prior)["missing"].toArray())
+        if (!report["checked"].toArray().contains(item) &&
+            !report["missing"].toArray().contains(item))
+          return {{}, QStringLiteral("补验遗漏原缺项，未进入审批。")};
+    }
+  }
+  if (decision == int(VerificationDecision::Passed) &&
+      !report["checked"].toArray().isEmpty() &&
+      report["missing"].toArray().isEmpty() && !version(task).isEmpty())
+    return {next, {}};
+  const bool repair = decision == int(VerificationDecision::Rework);
+  const auto target = report["target"].toString();
+  const auto destination = repair ? owners(root, run, token).value(target) : id;
+  if (destination.isEmpty())
+    return {{},
+            QStringLiteral("返工对象不属于本轮可修复的前置任务，已阻止审批。")};
+  // 按原任务链统计，重启不清零；无效回执、缺证和业务返工独立计数。
+  int attempts = 0;
+  for (auto v : token["context"].toArray()) {
+    if (v == task["id"])
+      continue;
+    const auto prior = find(root, "tasks", v.toString());
+    if (dispatchedNode(run, prior) != id)
+      continue;
+    const auto previous = receipt(prior);
+    if ((previous["decision"] == int(VerificationDecision::Rework)) == repair)
+      ++attempts;
+  }
+  if (attempts >= 2)
+    return {
+        {},
+        QStringLiteral("交付复核两次仍未通过，请核对缺陷和证据，未进入审批。")};
+  return {destination, {}};
+}
+} // namespace exagent::teams::delivery

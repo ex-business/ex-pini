@@ -866,6 +866,8 @@ bool AgentController::consume(const QString &, const QJsonObject &e, QString *er
         msg.activity.insert("identity", e["identity"].toString());
         msg.activity.insert("threadId", e["threadId"].toString());
         msg.activity.insert("model", e["model"].toString());
+        if (e["startRetries"].toInt()>0)
+            msg.activity.insert("startRetries",e["startRetries"].toInt());
     } else if (kind == "turn") {
         it->turn = e["turnId"].toString();
         msg.activity.insert("turnId", it->turn);

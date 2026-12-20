@@ -1,4 +1,5 @@
 #include "runtime_helpers.h"
+#include "orchestration/graph_delivery.h"
 #include "project_routes.h"
 #include "orchestration/graph_execution.h"
 #include "domain/project/project_catalog.h"
@@ -57,7 +58,9 @@ QVariantMap TeamRuntime::conversationDelivery(const QString &project,
     QSet<QString> approvalNodes;
     for (auto value : graph["nodes"].toArray()) {
         const auto node = value.toObject();
-        if (node["kind"] == int(orchestration::GraphNodeKind::Approval)) approvalNodes.insert(node["id"].toString());
+        if (node["kind"] == int(orchestration::GraphNodeKind::Approval) &&
+            node["purpose"] != int(delivery::ApprovalPurpose::Automatic))
+            approvalNodes.insert(node["id"].toString());
     }
     int approved = 0;
     for (auto value : run["history"].toArray()) {
@@ -71,9 +74,21 @@ QVariantMap TeamRuntime::conversationDelivery(const QString &project,
     for (const auto &value : run["tokens"].toArray()) {
         const auto token = value.toObject();
         if (run["state"] == int(orchestration::GraphRunState::Running) &&
-            token["state"] == int(orchestration::GraphTokenState::Approval))
+            token["state"] == int(orchestration::GraphTokenState::Approval)) {
+            const auto context=token["context"].toArray();
+            const auto last=context.isEmpty()?QJsonObject{}:find(m_data,"tasks",context.last().toString());
             gates.append(QJsonObject{{"id", token["id"]},
+                {"reportTask",last["id"]},{"reviewer",last["binding"]},
+                {"purpose",find(graph,"nodes",token["node"].toString())["purpose"].toInt()},
                 {"name", find(graph, "nodes", token["node"].toString())["name"]}});
+        }
+    }
+    // 只有走到指定自动终审节点的事件才显示自动决策，不把一般执行失败误报为拒绝。
+    for (auto event : run["history"].toArray()) {
+        const auto row=event.toObject();
+        if (find(graph,"nodes",row["node"].toString())["purpose"]==int(delivery::ApprovalPurpose::Automatic)
+            && (row["state"]==4 || row["state"]==5))
+            summary["autoDecision"]=row["state"];
     }
     summary["gates"] = gates;
 

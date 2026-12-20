@@ -188,6 +188,18 @@ ColumnLayout {
                 font.pixelSize: 14; lineHeightMode: Text.FixedHeight; lineHeight: 24
                 color: Design.Theme.text; maximumLineCount: 2; elide: Text.ElideRight; wrapMode: Text.Wrap
             }
+            Design.InterfaceLabel {
+                Layout.leftMargin: 36; Layout.fillWidth: true
+                visible: !!text; font.pixelSize: 12; color: Design.Theme.secondary
+                textFormat: Text.PlainText; wrapMode: Text.Wrap
+                text: {
+                    const t = row.modelData
+                    const model = t.actualModel || (t.model ? Design.UiText.get("配置模型") + " · " + t.model : "")
+                    const reason = t.startRetries > 1 && t.actualModel && t.actualModel !== t.model ? "启动超时后接力" : t.startRetries ? "启动超时后恢复" :
+                        t.actualModel && t.model && t.model !== t.actualModel ? "引擎返回模型与配置不同" : ""
+                    return [model,reason ? Design.UiText.get(reason) : ""].filter(Boolean).join(" · ")
+                }
+            }
             // 组合报告和文件只定位这一轮授权成果。审批仍须在原参与会话里明确确认。
             Rectangle {
                 Layout.leftMargin: 36; Layout.minimumWidth: 0; Layout.fillWidth: true
@@ -303,22 +315,71 @@ ColumnLayout {
     Decision {
         attachedToReport: !feed.displayed.some(t => t.id === feed.batch.deliveryTask)
     }
-    component Decision: RowLayout {
+    component Decision: ColumnLayout {
+        id: gate
         required property bool attachedToReport
+        readonly property var pending: feed.delivery.gates.length === 1 ? feed.delivery.gates[0] : null
+        readonly property string identity: [feed.delivery.identity,feed.batch.id,pending?.id,pending?.reportTask].join("/")
+        readonly property bool current: feed.readable && !!pending && !feed.batch.sourceLock &&
+            feed.batch.latestRevision === feed.delivery.revision && feed.delivery.runtime.writable
+        readonly property bool permitted: current && !!pending.reviewer && feed.reports.some(t => t.id === pending.reportTask)
+        property string confirming: ""
+        property string failure: ""
+        onIdentityChanged: { confirming = ""; failure = "" }
+        onVisibleChanged: if (!visible) confirming = ""
         Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.leftMargin: 36
         visible: attachedToReport && feed.readable && feed.offset === 0 && feed.delivery.gates.length > 0 &&
             !feed.delivery.attention && !feed.delivery.unresolved
-        Design.InterfaceLabel {
-            Layout.fillWidth: true; Layout.minimumWidth: 0
-            text: feed.delivery.phase
-            color: feed.batch.deliveryDecision === 1 ? (Design.Theme.dark ? "#65c8aa" : "#12765e") : Design.Theme.warning
-            font.pixelSize: 13; wrapMode: Text.Wrap
+        function decide() {
+            const captured = identity
+            if (!confirming) { confirming = captured; return }
+            // 两次操作之间可能切换了版本或撤权。提交前重新确认令牌和当前可读任职。
+            const d = feed.delivery
+            d.refresh()
+            if (!permitted || identity !== captured || confirming !== captured) { confirming = ""; return }
+            const contexts = d.runtime.graphParticipationContexts(feed.batch.id,pending.id)
+            if (!permitted || identity !== captured || confirming !== captured || !contexts.some(c => c.binding === pending.reviewer)) {
+                confirming = ""; failure = Design.UiText.get("当前没有可读取此节点成果的员工，请先检查团队授权。"); return
+            }
+            confirming = ""
+            if (!d.runtime.workflowGraphAction(feed.batch.id,4,pending.id)) failure = d.runtime.error
+            d.refresh()
         }
-        Design.DialogAction {
-            primary: true
-            text: Design.UiText.get(feed.delivery.gates.length === 1 ? "在会话中处理" : "查看进度")
-            onClicked: feed.delivery.handleAttention()
+        GridLayout {
+            Layout.fillWidth: true
+            columns: width < 390 ? 1 : 2
+            Design.InterfaceLabel {
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                text: gate.failure ? Design.UiText.error(gate.failure) : feed.delivery.phase
+                color: gate.failure ? Design.Theme.danger : Design.Theme.secondary
+                font.pixelSize: 13; wrapMode: Text.Wrap; textFormat: Text.PlainText
+            }
+            RowLayout {
+                Design.DialogAction {
+                    quiet: true
+                    text: Design.UiText.get(gate.confirming ? "取消" : gate.permitted ? "提出意见" : "查看进度")
+                    onClicked: {
+                        if (gate.confirming) { gate.confirming = ""; return }
+                        if (!gate.permitted) { feed.delivery.progressRequested(); return }
+                        feed.delivery.feedbackRequested(gate.pending.reviewer)
+                    }
+                }
+                Design.DialogAction {
+                    visible: gate.permitted && (!gate.pending.purpose || feed.batch.deliveryDecision === 1)
+                    primary: true
+                    text: Design.UiText.get(gate.confirming ? "确认通过" : gate.pending?.purpose ? "确认交付" : "批准流程")
+                    onClicked: gate.decide()
+                }
+            }
         }
+    }
+    Design.InterfaceLabel {
+        Layout.fillWidth: true; Layout.leftMargin: 36
+        visible: feed.readable && !!feed.batch.autoDecision && !feed.offset
+        textFormat: Text.PlainText; wrapMode: Text.Wrap; font.pixelSize: 13
+        color: feed.batch.autoDecision === 4 ? Design.Theme.secondary : Design.Theme.warning
+        text: feed.batch.autoDecision === 4 ? Design.UiText.get("只读验证通过，已自动验收") + " · " + (feed.batch.deliveryVersion || "").slice(0,8)
+            : feed.batch.autoDecision === 5 ? Design.UiText.error(feed.batch.detail) : ""
     }
     // 仅展示本批次人工节点的真实通过事件。查看记录不重复提交决定。
     ColumnLayout {
@@ -335,7 +396,7 @@ ColumnLayout {
             const count = feed.delivery.batch.approvedCount
             const run = feed.delivery.runtime.workflowGraphRunDetails(runId)
             if (!count || run.project !== feed.delivery.projectId || run.id !== runId) return []
-            const names = new Map((run.graph?.nodes || []).filter(n=>n.kind===5).map(n=>[n.id,n.name]))
+            const names = new Map((run.graph?.nodes || []).filter(n=>n.kind===5 && n.purpose!==2).map(n=>[n.id,n.name]))
             return (run.history || []).filter(e=>e.state===4 && names.has(e.node))
                 .map(e=>names.get(e.node) + "  ·  " + Qt.formatDateTime(new Date(e.at),"yyyy-MM-dd hh:mm:ss"))
         }

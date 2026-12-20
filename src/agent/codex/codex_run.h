@@ -36,6 +36,9 @@ private:
     QHash<int, QString> m_mail;
     QHash<QString, QJsonValue> m_approvals;
     QList<QJsonObject> m_output;
+    QJsonObject m_threadOptions;
+    int m_startRetries = 0;
+    bool retryThreadStart();
     int m_id = 0;
     bool m_done = false, m_stopping = false, m_dispatched = false;
 };

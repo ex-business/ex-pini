@@ -53,6 +53,7 @@ ColumnLayout {
     signal conversationRequested(string session, string task, var anchor)
     signal documentRequested(string member, string task, string digest)
     signal flowRequested(string run)
+    signal feedbackRequested(string binding)
     signal participationRequested(string run, string token)
     spacing: 4
     visible: !!batch.id

@@ -22,6 +22,8 @@ AgentController::teamRunMetrics(const QString &session,
     if (marker) {
       stats["dispatch"] = m.activity.value("teamDispatch");
       stats["usage"] = m.activity.value("usage");
+      stats["actualModel"] = m.activity.value("model");
+      stats["startRetries"] = m.activity.value("startRetries");
     }
     stats["last"] =
         qMax(stats.value("last").toLongLong(), m.createdAt.toMSecsSinceEpoch());
@@ -189,6 +191,9 @@ QJsonObject TeamRuntime::batchTelemetry(const QSet<QString> &workflows,
     item["title"] = t["title"];
     item["job"] = titles.value(t["workflow"].toString());
     item["model"] = t["executionSnapshot"].toObject()["model"];
+    // 只有本次派发的真实引擎回执能说明实际模型，配置快照仅表示计划。
+    item["actualModel"] = last.value("actualModel").toString();
+    item["startRetries"] = last.value("startRetries").toInt();
     item["fault"] = int(orchestration::classifyStep(t));
     item["signal"] = int(signal);
     item["state"] = t["state"];

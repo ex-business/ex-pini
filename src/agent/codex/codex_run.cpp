@@ -22,6 +22,7 @@ Run::Run(QJsonObject spec, QObject *parent)
     m_deadline.setInterval(30000);
     connect(&m_deadline, &QTimer::timeout, this, [this] {
         // 仅记录协议阶段，不输出提示词或凭据，便于区分启动、认证与派发超时。
+        if (retryThreadStart()) return;
         const auto stage=m_pending.isEmpty()?QStringLiteral("进程启动"):QStringList(m_pending.values()).join(", ");
         finish(int(State::Interrupted), QStringLiteral("引擎应答超时（%1），未自动重新派发。").arg(stage));
     });
@@ -37,6 +38,29 @@ Run::Run(QJsonObject spec, QObject *parent)
                 QJsonObject {
                     { "name", "ex_agent_code" }, { "title", "Pini Agent" }, { "version", "0.1" } } } });
     });
+}
+bool Run::retryThreadStart()
+{
+    // 只重试未发送 turn/start 的线程握手。已派发、取消、对账和未知回合一律不重放。
+    if (m_done || m_stopping || m_dispatched || m_spec["teamMode"]!=1 ||
+        m_spec["reconcile"].toBool() || m_startRetries>=2 || m_threadOptions.isEmpty()) return false;
+    auto id=m_pending.key("thread/start",-1);
+    if (id<0) id=m_pending.key("thread/resume",-1);
+    if (id<0) return false;
+    if (m_startRetries==1) {
+        // 接力由宿主显式配置，限同一账号、同一沙箱。模型和用户输入均不能指定备用路由。
+        const auto routes=QJsonDocument::fromJson(qgetenv("PINI_CODEX_START_FALLBACKS")).object();
+        const auto original=m_spec["model"].toString();
+        const auto substitute=routes[original].toString();
+        static const QRegularExpression safe(QStringLiteral("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$"));
+        if (original.isEmpty() || substitute==original || !safe.match(substitute).hasMatch()) return false;
+        m_threadOptions["model"]=substitute;
+    }
+    // 丢弃旧请求编号，迟到的响应不会再次启动回合。
+    const auto method=m_pending.take(id);
+    ++m_startRetries;
+    request(method,m_threadOptions);
+    return true;
 }
 void Run::report(int status)
 {
@@ -214,6 +238,7 @@ void Run::result(const QString &method, const QJsonObject &value)
             finish(int(State::Failed), QStringLiteral("线程输入已被占用，请先退出交互终端。"));
             return;
         }
+        m_threadOptions=options;
         request(bound.isEmpty() ? "thread/start" : "thread/resume", options);
     } else if (method == "thread/read") {
         const auto thread = value["thread"].toObject();
@@ -257,7 +282,7 @@ void Run::result(const QString &method, const QJsonObject &value)
             return;
         }
         emitEvent({ { "kind", "thread" }, { "identity", m_spec["identity"] }, { "threadId", m_thread },
-            { "model", value["model"] } });
+            { "model", value["model"] }, {"startRetries",m_startRetries} });
         m_dispatched = true;
         QJsonArray input;
         if (!m_spec["context"].toString().isEmpty())

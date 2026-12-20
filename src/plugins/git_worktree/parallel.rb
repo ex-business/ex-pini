@@ -84,6 +84,12 @@ class ParallelTrees
     # 同一层从相同提交派生，下游任务只能看到已成功汇总的版本。
     parents.each { |key| raise '上游版本尚未就绪' unless @data['tasks'].dig(key,'state')==2 }
     base = parents.empty? ? @data['base'] : @data['head']
+    # 容量受限时，同组第二名员工可能在第一份成果汇总后才获派。沿用同组写任务的起点，
+    # 防止把同级员工刚写入的内容误当成共同上游。只读复核仍读取最新组合版本。
+    if mode=='write' && !parents.empty?
+      sibling = @data['tasks'].values.find { |t| t['mode']=='write' && t['parents']==parents }
+      base = sibling.fetch('base') if sibling
+    end
     path = directory(id,base)
     clean(path)
     raise '工作树基线变化' unless git(path,'rev-parse','HEAD') == base

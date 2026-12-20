@@ -1,4 +1,5 @@
 #include "parallel_record.h"
+#include "orchestration/delivery_cycle.h"
 #include "orchestration/graph_delivery.h"
 #include "orchestration/delivery_lineage.h"
 #include "team_runtime.h"
@@ -24,7 +25,7 @@ bool TeamRuntime::parallelStep(QJsonObject &task, const QVariantMap &settings, b
         return true;
     }
     const auto pin = run["focus"].toObject();
-    if (!pin.isEmpty() || delivery::verifier(run["graph"].toObject(),node)) {
+    if (!pin.isEmpty() || delivery::cycleCheck(run["graph"].toObject(),node)) {
         const auto receiver = find(m_data,"bindings",task["binding"].toString());
         if (receiver["workspace"]!=task["workspace"] || !checkVerifier(receiver,&error)) {
             if (error.isEmpty()) error=delivery::versionIssue;

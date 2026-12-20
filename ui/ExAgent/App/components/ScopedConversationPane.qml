@@ -44,6 +44,7 @@ ColumnLayout {
         finally { selecting = previous }
     }
     function chooseAgain() {
+        feedbackBinding = ""
         releaseSelection()
         needsSelection = true
         if (compactStart) recipientsOpen = true
@@ -73,13 +74,23 @@ ColumnLayout {
                 root.controller.currentSessionId === target && composer.enabled) composer.openPlanningAccess()
         })
     }
+    // 用户先在主会话输入意见，只有点击发送后才进入该需求的已授权对话。
+    property string feedbackBinding: ""
+    function prepareFeedback(binding) {
+        if (!visible || !controller.projects.writable || !binding) return
+        recipientsOpen = false
+        feedbackBinding = binding
+        start.focusEditor()
+    }
     function sendSetup() {
-        if (!setup || !visible || !controller.projects.writable || !start.draft.trim()) return
+        if ((!setup && !feedbackBinding) || !visible || !controller.projects.writable || !start.draft.trim()) return
         const key = identityKey
         const text = start.draft
         // 点击发送才创建首个模型会话。并发恢复到有历史或已有草稿的会话时只允许手动合入。
-        choosePerson(setupContext.binding)
-        if (!visible || identityKey !== key || !setup || !sessionId || controller.currentSessionId !== sessionId ||
+        const recipient = feedbackBinding || setupContext.binding
+        feedbackBinding = ""
+        choosePerson(recipient)
+        if (!visible || identityKey !== key || bindingId !== recipient || !sessionId || controller.currentSessionId !== sessionId ||
                 controller.draft || controller.messages.totalCount || !inputReady || !controller.agent.account) return
         controller.draft = text
         if (controller.draft !== text) return
@@ -236,6 +247,7 @@ ColumnLayout {
         } finally { selecting=false }
     }
     onIdentityKeyChanged: {
+        feedbackBinding = ""
         recipientsOpen = false
         if (migratingIdentity) return
         if (showPeople) releaseSelection()
@@ -246,12 +258,13 @@ ColumnLayout {
         else contexts = []
     }
     onVisibleChanged: {
+        if (!visible) feedbackBinding = ""
         authorizationRefresh.stop()
         if (visible) refresh()
     }
     // 每个渲染实例独立清理旧选区、锚点与惯性，切换员工不能沿用上一会话的滚动状态。
     onSessionIdChanged: {
-        if (sessionId) recipientsOpen = false
+        if (sessionId) { recipientsOpen = false; feedbackBinding = "" }
         Qt.callLater(()=>transcript.resetForSession())
     }
     Connections {
@@ -358,14 +371,14 @@ ColumnLayout {
         writable: root.controller.projects.writable
         title: history.active || root.deliveryStart ? "" : root.emptyConversationTitle || root.heading
         hint: root.composerHint || Design.UiText.get("描述你想完成的目标…")
-        note: root.setup ? root.setupContext.model + " · " + Design.UiText.get("中等推理")
+        note: root.feedbackBinding ? Design.UiText.get("意见仅用于讨论，不会批准流程") : root.setup ? root.setupContext.model + " · " + Design.UiText.get("中等推理")
             : root.choosing ? Design.UiText.get("选择接收人后，在会话中确认发送。")
             : Design.UiText.get("临时草稿仅在本窗口保留，暂未发送。")
-        action: root.setup ? Design.UiText.get("发送") : root.choosing ? "" : Design.UiText.get("配置项目团队")
-        sendMode: root.setup
+        action: root.feedbackBinding || root.setup ? Design.UiText.get("发送") : root.choosing ? "" : Design.UiText.get("配置项目团队")
+        sendMode: !!root.feedbackBinding || root.setup
         accessEnabled: root.planningModes && root.setup
         onAccessRequested: root.prepareAccess()
-        onRequested: root.setup ? root.sendSetup() : root.teamRequested()
+        onRequested: root.feedbackBinding || root.setup ? root.sendSetup() : root.teamRequested()
     }
     Design.ConversationEntryList {
         visible: root.showChoices

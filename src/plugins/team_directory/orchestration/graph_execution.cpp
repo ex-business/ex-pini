@@ -11,7 +11,7 @@ namespace exagent::teams::delivery {
 using namespace orchestration;
 bool finalGate(const QJsonObject &node) {
     return node["kind"] == int(GraphNodeKind::Approval) &&
-           node["purpose"] == int(ApprovalPurpose::Acceptance);
+           (node["purpose"] == int(ApprovalPurpose::Acceptance) || node["purpose"] == int(ApprovalPurpose::Automatic));
 }
 
 }
@@ -68,7 +68,7 @@ static QStringList validateGraph(const QJsonObject &graph, bool draft) {
       errors << QStringLiteral("节点标识、名称、类型或循环上限无效。");
     if (n["kind"] == 1 && !(draft && n["employee"] == "") && !uuid(n["employee"]))
       errors << n["name"].toString() + QStringLiteral("：需要配置数字员工。");
-    if (n.contains("purpose") && (n["kind"] != int(GraphNodeKind::Approval) || !integer(n["purpose"],0,1)))
+    if (n.contains("purpose") && (n["kind"] != int(GraphNodeKind::Approval) || !integer(n["purpose"],0,2)))
       errors << QStringLiteral("审批用途无效。");
     if (n.contains("prompt") && !bounded(n["prompt"], 4096, true))
       errors << QStringLiteral("节点任务说明超过4096字符。");

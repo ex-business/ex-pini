@@ -29,6 +29,7 @@ ColumnLayout {
     property bool chooserVisible: false
     signal toggleChooser()
     signal requested()
+    function focusEditor() { if (visible && writable) editor.forceActiveFocus() }
     function save(key, value) {
         if (!key || (drafts[key] || "") === value) return
         const next = Object.assign({}, drafts)

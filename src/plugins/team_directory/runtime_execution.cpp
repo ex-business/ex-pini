@@ -1,4 +1,5 @@
 #include "parallel_record.h"
+#include "orchestration/delivery_cycle.h"
 #include "plugins/network_workers/protocol.h"
 #include "runtime_helpers.h"
 #include "workspace_occupancy.h"
@@ -372,7 +373,7 @@ void TeamRuntime::reconcile() {
                 delivery::captureFiles(m_data,task,m_host.chat.agent()->teamSessionSettings(session).value("executionCwd").toString());
         }
         if (task["state"] == 4 && (task.contains("parallel") ||
-            (!node.isEmpty() && (graph.contains("focus") || delivery::verifier(graph["graph"].toObject(),node))))) {
+            (!node.isEmpty() && (graph.contains("focus") || delivery::cycleCheck(graph["graph"].toObject(),node))))) {
             LocalAssignmentContext allowed;
             QString issue;
             if (validateBinding(binding,&allowed,&issue)) {

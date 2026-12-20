@@ -8,6 +8,7 @@ list(APPEND EX_BUILTIN_PLUGIN_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/delivery_evidence.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/graph_delivery.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/graph_verdict.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/orchestration/delivery_cycle.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/flow_recovery.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/flow_telemetry.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/employee_conversation.cpp"

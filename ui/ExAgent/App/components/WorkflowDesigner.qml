@@ -660,8 +660,8 @@ Control {
                             visible: root.node.kind === 5
                             Layout.fillWidth: true
                             Accessible.name: Design.UiText.get("审批用途")
-                            model: [Design.UiText.get("普通审批"), Design.UiText.get("整体验收")]
-                            currentIndex: root.node.purpose === 1 ? 1 : 0
+                            model: [Design.UiText.get("普通审批"), Design.UiText.get("整体验收"), Design.UiText.get("按证据自动验收")]
+                            currentIndex: root.node.purpose || 0
                             onActivated: i => root.patch({purpose: i})
                         }
                         Label {
@@ -670,7 +670,7 @@ Control {
                             font.pixelSize: 12
                             wrapMode: Text.Wrap
                             color: Design.Theme.secondary
-                            text: Design.UiText.get(root.node.purpose === 1
+                            text: Design.UiText.get(root.node.purpose === 2 ? "仅用于低风险终点。核对只读证据与固定版本后自动验收，越权或复核耗尽则拒绝。" : root.node.purpose === 1
                                 ? "前接只读验证，后接结束。核对固定交付版本并补齐缺项后，由你确认。"
                                 : "普通审批只放行流程，不代表已验收。")
                         }

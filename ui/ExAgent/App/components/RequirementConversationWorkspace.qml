@@ -269,6 +269,12 @@ Control {
                         if (conversationLayout.compact) root.hideProgress()
                         flowView.show(run)
                     }
+                    onFeedbackRequested: binding => {
+                        // 原需求输入框保留草稿，意见只是消息，绝不代替明确放行。
+                        root.hideProgress()
+                        if (conversation.sessionId) conversation.focusDraft(conversation.sessionId)
+                        else conversation.prepareFeedback(binding)
+                    }
                     onParticipationRequested: (run,token) => {
                         if (conversationLayout.compact) root.hideProgress()
                         decision.show(run,token)

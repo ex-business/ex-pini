@@ -167,6 +167,30 @@ QJsonObject focus(const QJsonObject &root, const QJsonObject &run, const QJsonOb
     QJsonObject pin{{"version", version(task)}, {"report", reportKey(task)}};
     // 补验是原报告的附加证据。按发生顺序逐项抵扣，不能用另一版本、同名任务或普通补证消除缺口。
     if (!missing.isEmpty() && !version(task).isEmpty()) {
+        // 同批次补验必须紧接原报告、同一验证节点、同一文件版本，返工后的新版本不抵扣旧证据。
+        auto previous=task;
+        auto outstanding=missing;
+        const auto node=dispatchedNode(run,task);
+        for (auto event : run["history"].toArray()) {
+            const auto row=event.toObject();
+            if (row["state"]!=4 || node.isEmpty() || row["node"]!=node) continue;
+            const auto follow=find(root,"tasks",row["task"].toString());
+            const auto deps=follow["dependencies"].toArray();
+            if (deps.isEmpty() || deps.last()!=previous["id"] || version(follow)!=version(task)
+                || follow["binding"]!=task["binding"] || follow["executionSnapshot"]!=task["executionSnapshot"]) continue;
+            const auto evidence=receipt(follow);
+            if (evidence["decision"]!=int(VerificationDecision::Missing) &&
+                evidence["decision"]!=int(VerificationDecision::Passed)) break;
+            QJsonArray left;
+            for (auto item : outstanding)
+                if (!evidence["checked"].toArray().contains(item)) left.append(item);
+            outstanding=left;
+            if (evidence["decision"]==int(VerificationDecision::Passed) && evidence["missing"].toArray().isEmpty()) {
+                missing=outstanding;
+                break;
+            }
+            previous=follow;
+        }
         const QJsonObject ref{{"run", run["id"]}, {"task", task["id"]}};
         for (const auto &v : root["graphRuns"].toArray()) {
             const auto child = v.toObject();
