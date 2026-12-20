@@ -87,6 +87,17 @@ QStringList TeamRuntime::validateWorkflowGraph(const QVariantMap &graph) const {
   return orchestration::validateExecutionGraph(
       QJsonObject::fromVariantMap(graph));
 }
+QVariantMap TeamRuntime::workflowGraphTaskTarget(const QString &runId,
+                                                  const QString &taskId) {
+  const auto run = find(m_data, "graphRuns", runId),
+             task = find(m_data, "tasks", taskId);
+  if (run.isEmpty() || task.isEmpty() || task["workflow"] != runId ||
+      task["project"] != run["project"])
+    return {{"error", QStringLiteral("执行不属于当前流程批次。")}};
+  // 只返回本批次冻结员工的消息起点，实际成果仍通过详情入口独立授权。
+  return projectEmployeeTask(task["executionSnapshot"].toObject()["member"].toString(),
+                             taskId, {}, true);
+}
 QVariantMap TeamRuntime::workflowGraphTaskDetails(const QString &runId,
                                                   const QString &taskId) {
   const auto run = find(m_data, "graphRuns", runId),

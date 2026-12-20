@@ -24,9 +24,11 @@ struct Client::State final : Link {
   QHash<int, Replica *> views;
   std::unique_ptr<plugins::ViewClient> panels;
   QList<List> pending;
-  // 一个通知会同步唤醒多组 QML 绑定。只复用这轮分发的导航标量，正文、授权与方法结果始终实时获取。
-  QSet<int> navigationProperties;
-  QHash<int, QVariant> navigationReads;
+  // 一个通知会同步唤醒多组 QML 绑定。仅在本次分发内复用导航标量及团队只读投影，正文、授权与方法结果始终实时获取。
+  using ReadKey = QPair<int, int>;
+  QSet<ReadKey> navigationProperties;
+  QHash<ReadKey, QVariant> navigationReads;
+  int followKey = -1;
   bool waiting = false, dispatching = false;
   ~State() {
     QObject::disconnect(&socket, nullptr, nullptr, nullptr);
@@ -40,9 +42,10 @@ struct Client::State final : Link {
     QScopedValueRollback active(dispatching, true);
     for (;;) {
       auto r = pending.isEmpty() ? take(socket) : pending.takeFirst();
+      // 分发结束即释放团队快照，即使没有下一条通知也不跨事件保留。
+      navigationReads.clear();
       if (r.isEmpty())
         return;
-      navigationReads.clear();
       if (r.first() == DesktopCall) {
         auto reply = window.invoke(r.value(1).toString(), r.value(2).toMap());
         send(socket, {DesktopReply, reply});
@@ -116,15 +119,18 @@ struct Client::State final : Link {
     return {};
   }
   QVariant request(const List &message) override {
-    const bool navigation = dispatching && !waiting && message.size() == 3 &&
-        message[0] == Read && message[1].toInt() == 1 &&
-        navigationProperties.contains(message[2].toInt());
+    // 不同副本可能使用同一属性编号，必须连同对象编号区分。
+    ReadKey key;
+    const bool reading = dispatching && !waiting && message.size() == 3 && message[0] == Read;
+    if (reading)
+      key = {message[1].toInt(), message[2].toInt()};
+    const bool navigation = reading && navigationProperties.contains(key);
     // 主动操作可能在回复前切换会话。不能把操作前的属性带给新会话，也不能重放写请求。
     if (message[0] != Read && message[0] != Rows && message[0] != Selection)
       navigationReads.clear();
-    if (navigation && navigationReads.contains(message[2].toInt()) &&
+    if (navigation && navigationReads.contains(key) &&
         socket.state() == QLocalSocket::ConnectedState && !socket.bytesAvailable())
-      return navigationReads.value(message[2].toInt());
+      return navigationReads.value(key);
     auto packet = message;
     if (packet[0] == Write || packet[0] == Invoke)
       packet.append(session);
@@ -132,7 +138,7 @@ struct Client::State final : Link {
       return {};
     auto result = reply();
     if (navigation && result.isValid())
-      navigationReads.insert(message[2].toInt(), result);
+      navigationReads.insert(key, result);
     return result;
   }
   QObject *resolve(int key) override {
@@ -147,13 +153,22 @@ struct Client::State final : Link {
       return nullptr;
     if (key == 1) {
       session = spec["session"].toString();
-      // 使用宿主描述中的属性编号，不依赖某个版本的元对象排列。
-      for (const auto &item : spec["props"].toList()) {
-        const auto property = item.toList();
-        const auto name = property.value(1).toByteArray();
-        if (name == "currentSessionId" || name == "currentProjectId" || name == "previewMode")
-          navigationProperties.insert(property.value(0).toInt());
-      }
+      followKey = spec.value("prFollow", -1).toInt();
+    }
+    // 只合并布局用的只读值。每个信号独立失效，写入、方法调用及新事件也会清除快照。
+    for (const auto &item : spec["props"].toList()) {
+      const auto property = item.toList();
+      const auto name = property.value(1).toByteArray();
+      if (property.value(4).toBool() || property.value(5).toBool())
+        continue;
+      if ((key == 1 && (name == "currentSessionId" || name == "currentProjectId" ||
+                        name == "currentWorkspaceId" || name == "previewMode")) ||
+          (key == followKey && name == "following") ||
+          (spec.contains("identityRole") &&
+           (name == "count" || name == "totalCount" || name == "hasOlder")) ||
+          (spec.value("teamProjection").toBool() && name == "data") ||
+          (spec.value("agentControls").toBool() && (name == "busy" || name == "terminalAgent")))
+        navigationProperties.insert({key, property[0].toInt()});
     }
     Replica *view;
     if (spec.contains("roles"))

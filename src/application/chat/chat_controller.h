@@ -96,7 +96,7 @@ public:
     QString publishSharedAttachment(const QString &session, const QString &message, const QVariantMap &attachment, QString *error);
     QString conversationDirectory(const QString &session) const;
     bool projectInUse(const QString &project) const;
-    QJsonObject conversationRunSnapshot(const QString &session, const QString &run, const QString &after, QString *error) const;
+    QJsonObject conversationRunSnapshot(const QString &session, const QString &run, const QString &after, QString *error, bool anchorOnly = false) const;
     QJsonObject conversationSnapshot(const QString &session, const QString &before, QString *error) const;
     QJsonObject conversationInfo(const QString &session, QString *error) const;
     QJsonArray conversationRows(const QString &session, const QSet<QString> &messages, QString *error) const;

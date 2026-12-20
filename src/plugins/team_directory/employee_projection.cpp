@@ -66,16 +66,30 @@ QVariantMap TeamRuntime::employeeTasks(const QString &member,const QString &proj
     return {{"current",current},{"items",rows},{"next",start+rows.size()<tasks.size() && !rows.isEmpty()?rows.last().toMap()["id"].toString():QString{}}};
 }
 QVariantMap TeamRuntime::employeeTaskDetails(const QString &member,const QString &taskId,const QString &after) {
+    return projectEmployeeTask(member,taskId,after,false);
+}
+
+QVariantMap TeamRuntime::projectEmployeeTask(const QString &member, const QString &taskId,
+                                            const QString &after, bool targetOnly) {
     m_directory.reload();if(!m_directory.error().isEmpty())return {{"error",m_directory.error()}};
     const auto configuration=QJsonObject::fromVariantMap(m_directory.data());const auto members=index(configuration,"members"),assignments=index(configuration,"assignments"),bindings=index(m_data,"bindings");const auto task=runtime_detail::find(m_data,"tasks",taskId);
     if(!members.contains(member) || task.isEmpty() || employee(task,bindings,assignments)!=member || !m_host.chat.projects()->catalog.find(task["project"].toString()))return {{"error",QStringLiteral("此执行不属于所选数字员工。")}};
     const auto binding=bindings.value(task["binding"].toString());if(binding.isEmpty() || binding["project"]!=task["project"])return {{"error",QStringLiteral("员工执行会话归属不匹配。")}};
+    LocalAssignmentContext conversationAccess;QString quoteError;
+    const bool conversationReadable=context(binding["assignment"].toString(),binding["grant"].toString(),task["workspace"].toString(),"conversation.read",&conversationAccess,&quoteError);
+    // 导航和详情必须经过相同的员工、任务、项目和会话授权。只定位时不读取文件、批注和引用权限。
+    const auto session = runtime_detail::executionSession(task, binding);
+    QString error = conversationReadable ? QString{} : quoteError;
+    QJsonObject conversation;
+    if (conversationReadable && !task["run"].toString().isEmpty())
+        conversation = m_host.chat.conversationRunSnapshot(session, task["run"].toString(), after, &error, targetOnly);
+    if (targetOnly)
+        return {{"session", conversationReadable ? session : QString{}}, {"conversation", conversation.toVariantMap()},
+                {"conversationError", error}};
     auto row=taskRow(task,bindings,members,reviewLimits(m_data));row["memberId"]=member;row["member"]=members.value(member)["name"].toString();
     LocalAssignmentContext artifactAccess;QString accessError;
     // 成果、版本与批注共用实时授权，撤权后的已打开窗口也必须清空旧内容。
     const bool artifactReadable=context(binding["assignment"].toString(),binding["grant"].toString(),task["workspace"].toString(),"artifact.read",&artifactAccess,&accessError);
-    LocalAssignmentContext conversationAccess;QString quoteError;
-    const bool conversationReadable=context(binding["assignment"].toString(),binding["grant"].toString(),task["workspace"].toString(),"conversation.read",&conversationAccess,&quoteError);
     const bool canQuote=artifactReadable && conversationReadable && context(binding["assignment"].toString(),binding["grant"].toString(),task["workspace"].toString(),"conversation.send",&conversationAccess,&quoteError);
     const auto source=task["result"].toString(),digest=QString::fromLatin1(QCryptographicHash::hash(source.toUtf8(),QCryptographicHash::Sha256).toHex());
     QVariantMap document;QVariantList files;
@@ -97,7 +111,6 @@ QVariantMap TeamRuntime::employeeTaskDetails(const QString &member,const QString
         document["canQuote"]=canQuote;document["annotations"]=notes; document["annotationError"]=noteError;
         document["updatedAt"]=task["updatedAt"].toString();
     }
-    QString error=conversationReadable?QString{}:quoteError;QJsonObject conversation;if(conversationReadable && !task["run"].toString().isEmpty())conversation=m_host.chat.conversationRunSnapshot(runtime_detail::executionSession(task, binding),task["run"].toString(),after,&error);
     // 点击目录时才核对最新成果与源码读取权限，不把物理路径缓存到会话摘要。
     const auto tree=task["parallel"].toObject();
     if (artifactReadable && !tree.isEmpty() &&

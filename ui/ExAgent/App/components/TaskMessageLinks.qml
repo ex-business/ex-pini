@@ -28,7 +28,17 @@ Item {
         return !!current && current.session === entry.session && current.member === entry.member
             && current.task === entry.task && current.run === entry.run && current.digest === entry.digest
     }
+    // 显式定位会同步核验一次成果。只消耗它之前排队的刷新，后续权限变化仍重新读取。
+    property bool refreshPending: false
+    function scheduleRefresh() {
+        refreshPending = true
+        Qt.callLater(flushRefresh)
+    }
+    function flushRefresh() {
+        if (refreshPending) refresh()
+    }
     function refresh() {
+        refreshPending = false
         // 不可见的消息流不随宿主事件反复取索引，也不能保留上一会话的成果入口。
         if (!visible) {
             if (session) { index = ({}); session = ""; revision = -1; monitorAccess = false }
@@ -56,27 +66,27 @@ Item {
                             digest: source.reportDigest, round: source.round, listing: files,
                             directoryRevision: source.directoryRevision })
     }
-    Component.onCompleted: Qt.callLater(refresh)
-    onVisibleChanged: Qt.callLater(refresh)
+    Component.onCompleted: scheduleRefresh()
+    onVisibleChanged: scheduleRefresh()
     Connections {
         target: links.controller.messages
-        function onModelReset() { Qt.callLater(links.refresh) }
-        function onRowsInserted() { Qt.callLater(links.refresh) }
-        function onRowsRemoved() { Qt.callLater(links.refresh) }
+        function onModelReset() { links.scheduleRefresh() }
+        function onRowsInserted() { links.scheduleRefresh() }
+        function onRowsRemoved() { links.scheduleRefresh() }
     }
     Connections {
         target: links.controller.teamRuntime
-        function onChanged() { Qt.callLater(links.refresh) }
+        function onChanged() { links.scheduleRefresh() }
     }
     Connections {
         target: links.controller
-        function onTeamRuntimeChanged() { Qt.callLater(links.refresh) }
+        function onTeamRuntimeChanged() { links.scheduleRefresh() }
         function onSessionChanged() {
             if (!links.visible) return
             if (links.controller.previewMode || links.session !== links.controller.currentSessionId) {
                 links.index = ({})
             }
-            Qt.callLater(links.refresh)
+            links.scheduleRefresh()
         }
     }
     Timer {

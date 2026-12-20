@@ -183,9 +183,12 @@ ScrollView {
     readonly property var repositories: allRows.filter(row => row.kind === ProjectNavigator.ProjectRow && !row.sampleGroup && row.project !== "inbox" && (root.gallery ? !row.parentGroup : row.parentGroup === controller.currentProjectId))
     readonly property bool firstProject: gallery && !repositories.length && !projectSearch.text.trim()
     readonly property var visibleRepositories: repositories.filter(row => (row.title || "").toLowerCase().includes(projectSearch.text.trim().toLowerCase()))
-    readonly property var workspaces: allRows.filter(row => row.kind === ProjectNavigator.WorkspaceRow && row.project === controller.currentProjectId)
-    readonly property var taskSessions: new Set((controller.teamRuntime ? controller.teamRuntime.data.bindings || [] : []).filter(b => b.project === controller.currentProjectId).map(b => b.session))
-    readonly property var conversations: allRows.filter(row => row.kind === ProjectNavigator.SessionRow && !taskSessions.has(row.session) && !row.sample && row.project === controller.currentProjectId && (!controller.currentWorkspaceId || row.workspace === controller.currentWorkspaceId))
+    // 同工作区切换会话也会发出工作区通知。先比较标识，避免重建项目索引和逐行跨进程读取。
+    readonly property string listingProject: controller.currentProjectId
+    readonly property string listingWorkspace: controller.currentWorkspaceId
+    readonly property var workspaces: allRows.filter(row => row.kind === ProjectNavigator.WorkspaceRow && row.project === root.listingProject)
+    readonly property var taskSessions: new Set((controller.teamRuntime ? controller.teamRuntime.data.bindings || [] : []).filter(b => b.project === root.listingProject).map(b => b.session))
+    readonly property var conversations: allRows.filter(row => row.kind === ProjectNavigator.SessionRow && !taskSessions.has(row.session) && !row.sample && row.project === root.listingProject && (!root.listingWorkspace || row.workspace === root.listingWorkspace))
     property alias selectedWorkflow: taskPane.selectedWorkflow
     property alias selectedRequirement: taskPane.selectedRequirement
     readonly property bool taskActive: (!!taskPane.selectedWorkflow || !!taskPane.selectedRequirement) && !root.gallery && !root.group

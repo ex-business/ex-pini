@@ -91,7 +91,9 @@ ColumnLayout {
             flowRequested(batch.id)
             return
         }
-        const item = runtime.workflowGraphTaskDetails(batch.id, task)
+        // 老宿主没有轻量定位入口时兼容原详情协议，阅读成果仍取完整详情。
+        const item = !read && typeof runtime.workflowGraphTaskTarget === "function"
+            ? runtime.workflowGraphTaskTarget(batch.id, task) : runtime.workflowGraphTaskDetails(batch.id, task)
         if (item.error) { failure = item.error; return }
         if (read) {
             if (!item.document?.digest || !item.task?.memberId) { failure = "成果当前不可读"; return }

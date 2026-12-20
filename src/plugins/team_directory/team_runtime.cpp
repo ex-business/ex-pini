@@ -53,8 +53,9 @@ TeamRuntime::TeamRuntime(control::Host &host)
     host.chat.agent()->registerInputPolicy("human-participation",this,
         [this](const ChatSession &s,int channel,QString &prompt,QString *error){return participationInput(s,channel,prompt,error);},
         false,[this](const ChatSession &s){return participationTag(s.id);});
-    connect(&m_outputWatcher, &QFutureWatcher<QString>::finished, this, [this] {
-        const auto error=m_outputWatcher.result();
+    connect(&m_outputWatcher, &QFutureWatcher<OutputPublication>::finished, this, [this] {
+        const auto [error, reused] = m_outputWatcher.result();
+        m_outputPending = false;
         if(!error.isEmpty()) {
             m_versionError=error;
             m_outputSeen.remove(m_outputWatcher.property("outputKey").toString());
@@ -62,7 +63,8 @@ TeamRuntime::TeamRuntime(control::Host &host)
             // 磁盘或锁忙只延后产物收集，不重跑Agent；避免每秒重复重试。
             m_outputWatcher.setProperty("retryAfter",QDateTime::currentMSecsSinceEpoch()+5000);
         }
-        emit changed();
+        // 启动时逐个核对历史成果不改变界面。新成果和失败仍逐次通知。
+        if (!reused || !error.isEmpty()) emit changed();
         publishProjectDocuments();
     });
     connect(&m_timer, &QTimer::timeout, this, [this] { pump(); });

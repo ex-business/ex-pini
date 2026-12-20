@@ -145,6 +145,10 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE bool action(const QString &task, int action);
     Q_INVOKABLE QString sendMessage(const QVariantMap &request);
     Q_INVOKABLE bool acknowledge(const QString &message, const QString &recipient);
+    // 导航按需解析单个目标，不向桌面发送整份成果、会话历史或其他员工的任职。
+    Q_INVOKABLE QVariantMap workflowGraphTaskTarget(const QString &run, const QString &task);
+    Q_INVOKABLE bool taskSessionReadable(const QString &session, const QString &project, const QString &task);
+    Q_INVOKABLE bool hasSessionParticipation(const QString &session) const;
   signals:
     void projectRoutesChanged();
     void planningAccessChanged();
@@ -152,6 +156,8 @@ class TeamRuntime final : public QObject {
     void participationOpened();
 
   private:
+    QVariantMap projectEmployeeTask(const QString &member, const QString &task, const QString &after, bool targetOnly);
+    QVariantList conversationContexts(const QString &member, const QString &project, const QString &onlyBinding);
     QJsonObject capabilityContext(const QString &project,const QString &workspace,const QString &team,bool local);
     QJsonObject resolveRoute(const QString &project,const QJsonObject &config,int intent,QString *error);
     QString launchResolvedGraph(const QString &project,int version,const QString &goal,const QJsonObject &graph,const QString &team,const QString &key,const QJsonObject &source = {},bool focused = false);
@@ -167,7 +173,9 @@ class TeamRuntime final : public QObject {
     QHash<QString,QJsonObject> m_configurationPreviews;
     void publishProjectDocuments();
     QString m_outputRevision;
-    QFutureWatcher<QString> m_outputWatcher;
+    struct OutputPublication { QString error; bool reused = false; };
+    QFutureWatcher<OutputPublication> m_outputWatcher;
+    bool m_outputPending = false;
     QList<QPair<QJsonObject,QString>> m_outputQueue;
     QSet<QString> m_outputSeen;
     void pumpGraphRuns();

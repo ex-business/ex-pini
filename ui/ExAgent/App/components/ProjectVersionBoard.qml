@@ -18,7 +18,9 @@ ColumnLayout {
     property var rows: []
     property var options: []
     readonly property var selected: rows.find(r => r.id===selectedId) || ({})
-    readonly property var requirements: Tasks.requirements(controller.teamRuntime?.data || {},controller.currentProjectId)
+    // 版本面板只在项目真正变化时重新索引需求，会话切换不改变项目范围。
+    readonly property string boardProject: controller.currentProjectId
+    readonly property var requirements: Tasks.requirements(controller.teamRuntime?.data || {}, boardProject)
     readonly property var taskStates:["待开始","排队中","正在启动","执行中","已完成","失败","已取消","结果待核对","已阻塞"]
     readonly property var cards: {
         const value=(selected.tasks || []).filter(t => t.current===1).map(t => Object.assign({},t,{

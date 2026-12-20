@@ -96,6 +96,12 @@ ColumnLayout {
         }
         if (!candidate) { task = ({}); return }
         // 只使用已授权的员工上下文展示任务信息；权限变化后隐藏关联区，不扩大原导航权限。
+        if (typeof runtime.taskSessionReadable === "function") {
+            const next = runtime.taskSessionReadable(session, project, candidate.id) ? candidate : ({})
+            if (JSON.stringify(task) !== JSON.stringify(next)) task = next
+            return
+        }
+        // 兼容旧宿主，不能因缺少新方法放宽任职核对。
         const owners = runtime.employeeNotificationContexts()
         const owner = owners[session + "/" + (candidate.run || "")] || ({})
         const readable = owner.member && runtime.employeeConversationContexts(owner.member, project).some(c => c.binding === candidate.binding)

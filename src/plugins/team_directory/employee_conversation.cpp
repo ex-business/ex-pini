@@ -35,15 +35,48 @@ QVariantMap TeamRuntime::employeeNotificationContexts() const {
     return result;
 }
 
+bool TeamRuntime::taskSessionReadable(const QString &session, const QString &project, const QString &taskId) {
+    // 保留会话与执行轮次的冻结归属，只核对本次任务使用的绑定。
+    if (session.isEmpty() || project.isEmpty() || taskId.isEmpty()) return false;
+    const auto task = find(m_data, "tasks", taskId);
+    const auto id = task["binding"].toString();
+    const auto binding = find(m_data, "bindings", id);
+    if (id.isEmpty() || task["project"] != project || binding["project"] != project ||
+        binding["session"] != session) return false;
+    const auto run = task["run"].toString();
+    auto member = task["executionSnapshot"].toObject()["member"].toString();
+    // 唯一运行直接使用派发时的身份。旧数据、重复运行或人工请求同名时，沿用完整索引的覆盖顺序。
+    bool ambiguous = run.isEmpty() || member.isEmpty() || run.contains('/') || session.contains('/');
+    if (!ambiguous) {
+        for (const auto &value : m_data["tasks"].toArray()) {
+            const auto other = value.toObject();
+            if (other["run"] == run && other["id"] != taskId) { ambiguous = true; break; }
+        }
+    }
+    if (!ambiguous) {
+        for (const auto &value : m_data["participations"].toArray()) {
+            if (value.toObject()["id"] == run) { ambiguous = true; break; }
+        }
+    }
+    if (ambiguous)
+        member = employeeNotificationContexts().value(session + "/" + run).toMap().value("member").toString();
+    return !member.isEmpty() && !conversationContexts(member, project, id).isEmpty();
+}
+
 QVariantList TeamRuntime::employeeConversationContexts(const QString &member, const QString &project) {
+    return conversationContexts(member, project, {});
+}
+
+QVariantList TeamRuntime::conversationContexts(const QString &member, const QString &project, const QString &onlyBinding) {
     m_directory.reload();
     const auto definitions = QJsonObject::fromVariantMap(m_directory.data());
     QVariantList rows;
     if (!m_directory.error().isEmpty() || find(definitions, "members", member).isEmpty()) return rows;
     QString configurationError;
-    const auto employeeConfiguration=EmployeeConfigurationStore(rootPath()+"/employee-configurations").read(member,&configurationError);
+    const auto employeeConfiguration=onlyBinding.isEmpty() ? EmployeeConfigurationStore(rootPath()+"/employee-configurations").read(member,&configurationError) : QJsonObject{};
     for (const auto &value : m_data["bindings"].toArray()) {
         const auto binding = value.toObject();
+        if (!onlyBinding.isEmpty() && binding["id"] != onlyBinding) continue;
         if (binding["state"] != 1 || (!project.isEmpty() && binding["project"] != project)) continue;
         const auto assignment = find(definitions, "assignments", binding["assignment"].toString());
         if (assignment["memberId"] != member) continue;
@@ -55,6 +88,8 @@ QVariantList TeamRuntime::employeeConversationContexts(const QString &member, co
                      "conversation.read", &readable, &error)) continue;
         const auto *p = m_host.chat.projects()->catalog.find(binding["project"].toString());
         if (!p) continue;
+        // 权限核验无需展开记忆和技能，沿用上面的完整读取检查。
+        if (!onlyBinding.isEmpty()) return {QVariantMap{{"binding", onlyBinding}}};
         const auto *w = m_host.chat.projects()->catalog.workspace(p->id, binding["workspace"].toString());
         QSet<QString> skillIds;
         for (const auto &skill:valid.execution.skills) skillIds.insert(skill.id);

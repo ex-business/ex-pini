@@ -157,6 +157,12 @@ int Session::expose(QObject *obj) {
   record.spec = {{"key", key}, {"props", props}, {"methods", methods}};
   if (qobject_cast<ssh::RemoteWorkspace *>(obj))
     record.spec["remoteEditor"] = true;
+  // 标明聊天输入工具栏的数据来源，桌面端不能按同名属性猜测其他插件的语义。
+  if (obj == host.chat.agent())
+    record.spec["agentControls"] = true;
+  // 团队投影按通知发布，只允许桌面端在同一次分发内复用。
+  if (obj == host.chat.teamRuntime())
+    record.spec["teamProjection"] = true;
   if (obj == host.chat.plugins())
     record.spec["panels"] = true;
   if (obj == &host.chat)

@@ -33,13 +33,18 @@ QJsonObject nodeOutputs(const QString &root,const QString &task,const QString &d
     for(const auto &v:o["items"].toArray()){auto a=v.toObject();const auto name=a["file"].toString();if(name.isEmpty() || name.contains('/') || name.contains('\\') || name=="." || name=="..")return {};const auto file=QFileInfo(QFileInfo(path).dir().filePath(name));if(!file.isFile() || file.isSymLink() || file.size()!=a["bytes"].toInteger(-1) || !QRegularExpression("^[0-9a-f]{64}$").match(a["sha256"].toString()).hasMatch())return {};a["url"]=QUrl::fromLocalFile(file.absoluteFilePath()).toString();items.append(a);}
     auto out=o;out["items"]=items;return out;
 }
-QJsonObject publishNodeOutputs(const QString &root,const QJsonObject &task,const QString &workspace,QString *error) {
+QJsonObject publishNodeOutputs(const QString &root,const QJsonObject &task,const QString &workspace,QString *error,bool &reused) {
+    reused = false;
     const auto source=task["result"].toString();const auto digest=hash(source.toUtf8());const auto id=task["id"].toString();
     if(task["state"]!=4 || source.isEmpty())return {};
     if(!safeDir(root,id,digest)){*error=QStringLiteral("节点产物目录无效。");return {};}
     if(!QDir().mkpath(root+"/outputs/"+id)){*error=QStringLiteral("无法创建节点产物目录。");return {};}
     QLockFile lock(root+"/outputs/"+id+"/publish.lock");if(!lock.tryLock(0)){*error=QStringLiteral("节点产物正在发布，请稍后重试。");return {};}
-    const auto previous=nodeOutputs(root,id,digest);if(!previous.isEmpty())return previous;
+    const auto previous=nodeOutputs(root,id,digest);if (!previous.isEmpty()) {
+        // 只有锁内确认同一摘要的产物可读，才允许跳过桌面刷新。
+        reused = true;
+        return previous;
+    }
     const auto directory=root+"/outputs/"+id+"/"+digest;
     if(!QDir().mkpath(directory)){*error=QStringLiteral("无法创建节点产物目录。");return {};}
     QString body=source;const auto json=QJsonDocument::fromJson(source.toUtf8());

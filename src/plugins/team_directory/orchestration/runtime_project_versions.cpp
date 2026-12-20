@@ -182,7 +182,7 @@ QVariantMap TeamRuntime::projectVersionDocument(const QString &release,const QSt
     return QJsonObject{{"versions",QJsonArray::fromVariantList(versions)},{"session",readable ? runtime_detail::executionSession(task,binding) : QString{}},{"canQuote",canQuote},{"annotationError",annotationError},{"id",taskId},{"title",title},{"source",source},{"digest",hash},{"updatedAt",task["updatedAt"]},{"annotations",notes},{"outputs",orchestration::nodeOutputs(rootPath(),taskId,hash)}}.toVariantMap();
 }
 void TeamRuntime::publishProjectDocuments() {
-    if(!writable() || m_outputWatcher.isRunning() || m_outputWatcher.property("retryAfter").toLongLong()>QDateTime::currentMSecsSinceEpoch())return;
+    if(!writable() || m_outputPending || m_outputWatcher.property("retryAfter").toLongLong()>QDateTime::currentMSecsSinceEpoch())return;
     const auto signature=QString::number(m_data["revision"].toInt())+":"+digest(m_versionData);
     if(m_outputQueue.isEmpty() && signature!=m_outputRevision) {
         QSet<QString> projects,ids;
@@ -217,9 +217,13 @@ void TeamRuntime::publishProjectDocuments() {
     if(m_outputQueue.isEmpty())return;
     const auto work=m_outputQueue.takeFirst();const auto directory=rootPath();
     // 单后台队列只接收冻结值，不访问QObject；GUI仅发布完成通知，停止与审批不等待磁盘复制。
+    // 工作线程完成到主线程接收结果之间仍占用队列，防止定时器覆盖尚未消费的回执。
+    m_outputPending = true;
     m_outputWatcher.setProperty("outputKey",work.first["outputKey"].toString());
     m_outputWatcher.setFuture(QtConcurrent::run([directory,work] {
-        QString error;orchestration::publishNodeOutputs(directory,work.first,work.second,&error);return error;
+        OutputPublication result;
+        orchestration::publishNodeOutputs(directory, work.first, work.second, &result.error, result.reused);
+        return result;
     }));
 }
 } // namespace exagent::teams

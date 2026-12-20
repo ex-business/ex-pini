@@ -308,6 +308,14 @@ QVariantMap TeamRuntime::openParticipationRequest(const QString &taskId,const QS
     emit participationOpened();
     return {{"session",session},{"request",id}};
 }
+// 桌面只需知道是否应该监听撤权与恢复，不为每次切换传输完整团队账本。
+bool TeamRuntime::hasSessionParticipation(const QString &session) const {
+    if (session.isEmpty()) return false;
+    for (const auto &value : m_data.value("participations").toArray())
+        if (value.toObject()["session"] == session) return true;
+    return false;
+}
+
 QVariantMap TeamRuntime::participationContext(const QString &session) {
     if(session.isEmpty())return {};
     for(const auto &value:m_data.value("participations").toArray()) {

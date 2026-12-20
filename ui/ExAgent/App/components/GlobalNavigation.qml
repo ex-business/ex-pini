@@ -10,12 +10,22 @@ Item {
     required property WorkspaceController workspace
     required property Design.SessionConsoleWindow terminals
     property var beforeNavigate: null
-    function visibleNotices() {
+    function visibleNotices(countOnly = false) {
         if (!notices.entries.length || !chat.teamRuntime) return []
         return Projection.project(notices.entries, chat.teamRuntime.employeeInboxContexts(notices.entries),
-                                  chat.projects.rows, chat.teamRuntime.data.participations, chat.agent, notices, hub.terminals.activityRows)
+                                  chat.projects.rows, chat.teamRuntime.data.participations, countOnly ? null : chat.agent, notices,
+                                  countOnly ? [] : hub.terminals.activityRows)
     }
-    readonly property int unread: visibleNotices().filter(row => !row.read).length
+    // 未读只看授权归属和已读标记。审批队首、终端待输入仅影响待办状态，打开通知时再实时核对。
+    property int directoryRevision: 0
+    Connections {
+        target: hub.teams
+        function onChanged() { ++hub.directoryRevision }
+    }
+    readonly property int unread: {
+        const revision = directoryRevision
+        return visibleNotices(true).filter(row => !row.read).length
+    }
     readonly property NotificationCenter notificationCenter: notices
     property string notificationError:""
     signal revealChat()

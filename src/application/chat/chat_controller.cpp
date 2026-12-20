@@ -258,7 +258,7 @@ QJsonObject ChatController::conversationSnapshot(const QString &id, const QStrin
     }
     *error = QStringLiteral("会话不存在。"); return {};
 }
-QJsonObject ChatController::conversationRunSnapshot(const QString &id,const QString &run,const QString &after,QString *error) const {
+QJsonObject ChatController::conversationRunSnapshot(const QString &id,const QString &run,const QString &after,QString *error,bool anchorOnly) const {
     // 只发布指定执行的真实消息；下轮输入不属于当前节点，不按时间猜测归属。
     for(const auto &session:m_sessions)if(session.id==id) {
         qsizetype marker=-1;
@@ -267,6 +267,9 @@ QJsonObject ChatController::conversationRunSnapshot(const QString &id,const QStr
         qsizetype first=marker>0 && session.messages[marker-1].role==MessageRole::User?marker-1:marker,end=session.messages.size();
         for(qsizetype i=marker+1;i<end;++i)if(session.messages[i].role==MessageRole::Notice && session.messages[i].activity.value("serviceId")=="codex-agent") {end=i>first && session.messages[i-1].role==MessageRole::User?i-1:i;break;}
         if(!after.isEmpty()) {bool found=false;for(qsizetype i=first;i<end;++i)if(session.messages[i].id==after){first=i+1;found=true;break;}if(!found){*error=QStringLiteral("讨论位置已变化，请重新加载。");return {};}}
+        // 跳转沿用原执行边界和消息 ID，只返回起点，不构造长消息预览。
+        if (anchorOnly && first < end)
+            return {{"items", QJsonArray{QJsonObject{{"id",session.messages[first].id},{"position",int(first)}}}}};
         QJsonArray rows;qsizetype bytes=0,next=first;
         for(;next<end && rows.size()<20;++next){const auto &message=session.messages[next];auto row=sharedRow(message,int(next));
             // 单条超长内容保留明确截断提示，完整消息仍可在原执行会话查看。

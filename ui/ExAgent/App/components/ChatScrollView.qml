@@ -68,7 +68,10 @@ ListView {
         // 首次打开时若权限已失效，仍按会话 ID 复核恢复，不把未授权内容放入控件。
         if (!visible) return
         const session = controller.currentSessionId
-        const linked = session && (controller.teamRuntime?.data.participations || []).some(r => r.session === session)
+        const runtime = controller.teamRuntime
+        const linked = session && (typeof runtime?.hasSessionParticipation === "function"
+            ? runtime.hasSessionParticipation(session)
+            : (runtime?.data.participations || []).some(r => r.session === session))
         monitoredParticipation = linked ? session : ""
         controller.messages.setParticipationRequest(participation.id || "")
     }
@@ -112,6 +115,8 @@ ListView {
         sessionPositioned = true
         // 后台派发也可能通知会话更新。同一会话尚在加载目标页时，不打断已授权的定位。
         if (jumpMessageId && !controller.previewMode && jumpSessionId === controller.currentSessionId) {
+            // 分离宿主先返回跳转请求再发重置通知，阅读记录也必须归到新会话。
+            reading.session = jumpSessionId
             if (visible && !alignmentPass) positionPendingMessage()
             return
         }
@@ -137,7 +142,8 @@ ListView {
         onLayoutChangeFinished: Qt.callLater(transcript.restoreLayoutAnchor)
     }
     function captureLayoutAnchor() {
-        if (followingEnd || layoutAnchor || loadingOlder || moving) return
+        // 显式定位期间只保留目标消息，不再捕获重排经过的临时首行。
+        if (jumpMessageId || followingEnd || layoutAnchor || loadingOlder || moving) return
         const message = topMessage()
         if (!message) return
         const block = message.readingBlock()
@@ -265,9 +271,12 @@ ListView {
     clip: true
     pixelAligned: true
     reuseItems: true
-    displayMarginBeginning: renderPolicy.layoutMargin
-    displayMarginEnd: renderPolicy.layoutMargin
-    cacheBuffer: renderPolicy.preloadPixels - renderPolicy.layoutMargin
+    // 跳转期间先排版可见行，屏幕外的委托由 ListView 分帧预建。总缓冲范围不变。
+    readonly property int immediateMargin: jumpMessageId ? 0 : renderPolicy.layoutMargin
+    displayMarginBeginning: immediateMargin
+    displayMarginEnd: immediateMargin
+    // 锚点未落定时避免异步创建旧位置的行。落定后恢复完整缓存。
+    cacheBuffer: jumpMessageId && !alignmentPass ? 0 : renderPolicy.preloadPixels - immediateMargin
     // ListView 对零高度项仍会累加间隔。只给实际可见行留白，收起长组不留空洞。
     spacing: 0
     topMargin: 24
@@ -414,6 +423,18 @@ ListView {
         onTriggered: {
             if (transcript.jumpMessageId && (transcript.controller.previewMode || transcript.jumpSessionId !== transcript.controller.currentSessionId)) {
                 transcript.cancelJump()
+                return
+            }
+            // 已落到真实回复时只校正视口。反复分页查询和强制布局会让列表回到估算位置。
+            const item = transcript.landingRow
+            if (transcript.alignmentPass && item && !item.pooled && item.height > 0 &&
+                    item.messageId === transcript.jumpMessageId && transcript.visible && !transcript.moving) {
+                const minY = transcript.originY - transcript.topMargin
+                const maxY = transcript.originY + transcript.contentHeight - transcript.height + transcript.bottomMargin
+                const y = Math.max(minY, Math.min(maxY, item.y))
+                if (Math.abs(transcript.contentY - y) >= 1) transcript.contentY = y
+                if (++transcript.alignmentPass <= 6) restart()
+                else transcript.cancelJump()
                 return
             }
             const first = transcript.controller.messages.totalCount - transcript.controller.messages.count
