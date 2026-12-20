@@ -10,9 +10,13 @@ Rectangle {
     required property ApplicationWindow windowHandle
     required property WorkspaceController workspace
     required property string sessionTitle
+    property alias headingHost: host
+    property bool settingsOpen: false
+    property bool notificationsOpen: false
+    readonly property bool pageActive: host.visibleChildren.length > 0
     property string projectHeading
     property bool workspaceOpen: false
-    readonly property bool projectMode: !!projectHeading
+    readonly property bool projectMode: !!projectHeading && !pageActive
     signal projectFilesRequested()
     signal projectToolsRequested(Item anchor)
     property real navigationWidth: 375
@@ -38,7 +42,7 @@ Rectangle {
         spacing: 0
         RowLayout {
             Layout.preferredWidth: root.navigationWidth
-            Layout.minimumWidth: Qt.platform.os === "osx" ? 182 : 110
+            Layout.minimumWidth: Qt.platform.os === "osx" ? 122 : 48
             Layout.maximumWidth: Math.max(Layout.minimumWidth, root.navigationWidth)
             Layout.fillWidth: false
             spacing: 5
@@ -51,10 +55,19 @@ Rectangle {
             Layout.leftMargin: 12
             Layout.rightMargin: 8
             spacing: 6
-            Design.Icon { visible: root.projectMode || !!root.workspace.rootPath; name: "folder"; implicitWidth: 14; implicitHeight: 14 }
-            Design.IconButton { visible: !root.projectMode && !root.workspace.rootPath; iconName: "folder"; tooltip: Design.UiText.get("打开目录"); enabled: root.canOpenWorkspace; implicitWidth: 26; onClicked: root.openWorkspaceRequested() }
+            Item {
+                id: host
+                Layout.fillWidth: root.pageActive
+                Layout.fillHeight: true
+                Layout.minimumWidth: 0
+                Layout.preferredWidth: 0
+                clip: true
+            }
+            Design.Icon { visible: !root.pageActive && (root.projectMode || !!root.workspace.rootPath); name: "folder"; implicitWidth: 14; implicitHeight: 14 }
+            Design.IconButton { visible: !root.settingsOpen && !root.notificationsOpen && !root.projectMode && !root.workspace.rootPath && (!root.pageActive || root.canOpenWorkspace); iconName: "folder"; tooltip: Design.UiText.get("打开目录"); enabled: root.canOpenWorkspace; implicitWidth: 26; onClicked: root.openWorkspaceRequested() }
             Item {
                 id: titleSpace
+                visible: !root.pageActive
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 Layout.fillHeight: true
@@ -87,10 +100,10 @@ Rectangle {
                 iconName: "dots"; tooltip: Design.UiText.get("更多工具")
                 onClicked: root.projectToolsRequested(this)
             }
-            Design.IconButton { visible: !root.projectMode; iconName: "files"; tooltip: Design.UiText.get("显示或收起文件面板"); onClicked: root.filesRequested(); implicitWidth: 26 }
-            Design.IconButton { visible: root.conversationVisible; iconName: "dots"; tooltip: Design.UiText.get("项目会话操作"); onClicked: root.menuRequested(); implicitWidth: 26 }
+            Design.IconButton { visible: !root.projectMode && !root.pageActive; iconName: "files"; tooltip: Design.UiText.get("显示或收起文件面板"); onClicked: root.filesRequested(); implicitWidth: 26 }
+            Design.IconButton { visible: root.conversationVisible && !root.settingsOpen && !root.notificationsOpen; iconName: root.pageActive ? "chat" : "dots"; tooltip: Design.UiText.get("项目会话操作"); onClicked: root.menuRequested(); implicitWidth: 26 }
         }
-        Design.WorkspaceTabs { visible: root.filesWidth > 0; Layout.preferredWidth: root.filesWidth; Layout.maximumWidth: root.filesWidth; Layout.fillWidth: false; Layout.fillHeight: true; workspace: root.workspace; windowHandle: root.windowHandle }
+        Design.WorkspaceTabs { visible: root.filesWidth > 0 && !root.settingsOpen && !root.notificationsOpen; Layout.preferredWidth: root.filesWidth; Layout.maximumWidth: root.filesWidth; Layout.fillWidth: false; Layout.fillHeight: true; workspace: root.workspace; windowHandle: root.windowHandle }
     }
     Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1; color: Design.Theme.divider }
 }

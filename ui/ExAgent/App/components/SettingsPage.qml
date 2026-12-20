@@ -98,38 +98,13 @@ Control {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
-        Item {
+        Design.WindowHeadingRow {
+            settings: true
             Layout.fillWidth: true
-            Layout.preferredHeight: 64
-            RowLayout {
-                anchors.fill: parent
-                anchors.leftMargin: 24
-                anchors.rightMargin: 24
-                spacing: 12
-                Design.InterfaceLabel {
-                    text: Design.UiText.get("设置")
-                    color: Design.Theme.text
-                    font.pixelSize: 18
-                    font.weight: Font.Medium
-                }
-                Design.InterfaceLabel {
-                    text: Design.UiText.get("此设备")
-                    color: Design.Theme.secondary
-                    font.pixelSize: 12
-                }
-                Item {
-                    Layout.fillWidth: true
-                }
-                Design.DialogAction {
-                    text: Design.UiText.get("返回工作台")
-                    onClicked: root.finish()
-                }
-            }
-        }
-        Rectangle {
-            Layout.fillWidth: true
-            implicitHeight: 1
-            color: Design.Theme.border
+            Design.InterfaceLabel { text: Design.UiText.get("设置"); color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium }
+            Design.InterfaceLabel { text: Design.UiText.get("此设备"); color: Design.Theme.secondary; font.pixelSize: 12 }
+            Item { Layout.fillWidth: true }
+            Design.DialogAction { text: Design.UiText.get("返回工作台"); onClicked: root.finish() }
         }
         RowLayout {
             Layout.fillWidth: true

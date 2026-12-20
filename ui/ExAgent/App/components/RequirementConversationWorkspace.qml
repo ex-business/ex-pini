@@ -156,8 +156,6 @@ Control {
             title: projectHome ? Design.UiText.get("项目主会话") : root.version.name || Design.UiText.get("需求与计划")
             // 项目首页保留两层归属，具体需求与交付仍沿用原有标题。
             readonly property bool projectHome: root.browsing && !root.requirementId
-            inlineSubtitle: !projectHome
-            horizontalPadding: projectHome && width >= 760 ? 24 : 16
             subtitle: projectHome ? (root.controller.projects.rows.find(r =>
                 r.kind === ProjectNavigator.ProjectRow && r.project === root.projectId)?.title || "")
                 : root.version.name ? Design.UiText.get("需求与计划") : ""
@@ -535,8 +533,8 @@ Control {
     }
     Design.ContextMenu {
         id:requirementMenu
-        Design.ContextMenuItem { visible: heading.projectIndexEnabled && heading.width < 760; text: Design.UiText.get("项目需求"); onTriggered: root.backRequested() }
-        Design.ContextMenuItem { visible: heading.deliveryEnabled && heading.width < 600; text: Design.UiText.get("全部成果"); onTriggered: root.resultsRequested() }
+        Design.ContextMenuItem { visible: heading.projectIndexEnabled && heading.lineWidth < 760; text: Design.UiText.get("项目需求"); onTriggered: root.backRequested() }
+        Design.ContextMenuItem { visible: heading.deliveryEnabled && heading.lineWidth < 600; text: Design.UiText.get("全部成果"); onTriggered: root.resultsRequested() }
         Design.ContextMenuItem {
             visible: heading.deliveryEnabled && (delivery.batch.state === 4 || !!delivery.batch.deliveryTask)
             text: Design.UiText.get("交付文件索引")

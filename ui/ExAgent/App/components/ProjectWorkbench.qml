@@ -239,23 +239,21 @@ ScrollView {
     clip: true; contentWidth: availableWidth
     ColumnLayout {
         width: Math.max(0, root.availableWidth - 48); x: 24; spacing: 16
-        Item { visible: !root.headerInWindow; implicitHeight: 6 }
-        GridLayout {
-            visible: !root.headerInWindow && !root.taskActive && !root.nodeActive; Layout.fillWidth: true; columns: root.availableWidth < 700 ? 1 : 2; columnSpacing: 18; rowSpacing: 12
-            Design.WorkbenchPageHeader { Layout.fillWidth: true; heading: root.gallery ? Design.UiText.get("项目") : (root.project.title || "") }
-            Flow {
-                // 项目级工具在版本看板同样可达，避免新项目无法配置流程。
-                visible: true
-                Layout.alignment: root.availableWidth < 700 ? Qt.AlignLeft : Qt.AlignRight; spacing: 8
-                Layout.preferredWidth: more.implicitWidth + (primaryAction.visible ? primaryAction.implicitWidth + spacing : 0)
-                Layout.minimumWidth: 0; Layout.maximumWidth: Math.max(0, root.availableWidth - 36)
-                Design.DialogAction {
-                    id: primaryAction; visible: !root.firstProject; primary: root.gallery || root.group; text: Design.UiText.get(root.gallery ? "新建项目" : root.group ? "文件夹工作区…" : "打开工作区")
-                    enabled: root.controller.projects.writable
-                    onClicked: { if(root.gallery)root.newProjectRequested(); else if(root.controller.workspacePath)root.filesRequested(); else root.addWorkspace() }
-                }
-                Design.DialogAction { id: more; quiet: true; text: Design.UiText.get("更多工具"); onClicked: root.openProjectTools(more) }
+        Design.WindowHeadingRow {
+            visible: !root.headerInWindow && !root.taskActive && !root.nodeActive
+            Layout.fillWidth: true
+            Design.InterfaceLabel {
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                text: root.gallery ? Design.UiText.get("项目") : (root.project.title || "")
+                font.pixelSize: 14; font.weight: Font.Medium; color: Design.Theme.text
+                elide: Text.ElideRight; textFormat: Text.PlainText
             }
+            Design.DialogAction {
+                id: primaryAction; visible: !root.firstProject; primary: root.gallery || root.group; text: Design.UiText.get(root.gallery ? "新建项目" : root.group ? "文件夹工作区…" : "打开工作区")
+                enabled: root.controller.projects.writable
+                onClicked: { if(root.gallery)root.newProjectRequested(); else if(root.controller.workspacePath)root.filesRequested(); else root.addWorkspace() }
+            }
+            Design.DialogAction { id: more; quiet: true; text: Design.UiText.get("更多工具"); onClicked: root.openProjectTools(more) }
         }
         Design.InterfaceLabel { visible: !!root.controller.errorMessage; text: Design.UiText.error(root.controller.errorMessage); Layout.fillWidth: true; wrapMode: Text.Wrap; color: Design.Theme.warning; textFormat: Text.PlainText }
         RowLayout {

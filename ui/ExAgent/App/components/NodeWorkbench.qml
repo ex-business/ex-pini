@@ -35,7 +35,7 @@ ColumnLayout {
     Connections {target:root.controller.teamRuntime;function onChanged(){if(root.visible)Qt.callLater(root.refresh)}}
     Timer {interval:2000;repeat:true;running:root.visible && !!root.taskId;onTriggered:root.refresh()}
     spacing:10
-    RowLayout {
+    Design.WindowHeadingRow {
         visible: !root.embedded
         Layout.fillWidth:true
         Design.DialogAction {quiet:true;text:Design.UiText.get("返回版本看板");onClicked:root.backRequested()}

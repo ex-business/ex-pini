@@ -43,7 +43,8 @@ ColumnLayout {
         id: editor; runtime: pane.controller.teamRuntime; project: pane.controller.currentProjectId
         onSaved: requirement => { pane.selectedRequirement = requirement; pane.selectedRevision = 0; pane.conversationRequested(requirement) }
     }
-    RowLayout {
+    Design.WindowHeadingRow {
+        promote: !!pane.selected.id
         visible: !!pane.selected.id || pane.requirements.length > 0
         Layout.maximumWidth: pane.selected.id ? Infinity : Design.ChatPreferences.textWidth
         Layout.alignment: Qt.AlignHCenter

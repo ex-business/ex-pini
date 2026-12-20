@@ -30,7 +30,9 @@ Pane {
     }
     contentItem: ColumnLayout {
         spacing: 12
-        RowLayout {
+        Design.WindowHeadingRow {
+            promote: root.fullPage
+            notifications: true
             Layout.fillWidth: true
             spacing: 8
             Design.IconButton {

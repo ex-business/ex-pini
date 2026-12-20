@@ -76,9 +76,9 @@ ColumnLayout {
     }
     ColumnLayout {
         visible: !!pane.selected.id; Layout.fillWidth: true; spacing: 16
-        RowLayout {
+        Design.WindowHeadingRow {
             Layout.fillWidth: true; spacing: 8
-            Design.DialogAction { quiet: true; text: pane.projectTitle; Accessible.name: Design.UiText.get("返回项目概览"); onClicked: { pane.selectedWorkflow = ""; pane.selectedStep = ""; requirementsPane.selectedRequirement = "" } }
+            Design.DialogAction { quiet: true; Layout.maximumWidth: pane.width * 0.3; text: pane.projectTitle; Accessible.name: Design.UiText.get("返回项目概览"); onClicked: { pane.selectedWorkflow = ""; pane.selectedStep = ""; requirementsPane.selectedRequirement = "" } }
             Design.Icon { name: "right"; implicitWidth: 12; implicitHeight: 12 }
             Design.DialogAction { visible: !!pane.requirement.id; Layout.maximumWidth: Math.max(70,pane.width * 0.28); quiet: true; text: pane.requirement.name || ""; onClicked: { requirementsPane.selectedRequirement = pane.requirement.id; pane.selectedWorkflow = ""; pane.selectedStep = "" } }
             Design.Icon { visible: !!pane.requirement.id; name: "right"; implicitWidth: 12; implicitHeight: 12 }

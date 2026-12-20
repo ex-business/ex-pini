@@ -64,6 +64,7 @@ Control {
         anchors.fill: parent
         z: 2
         sourceComponent: Design.WorkflowOverview {
+            useWindowHeading: true
             record: root.graphRecord
             employees: root.controller.teamRuntime.employeeOverview(root.projectId, "")
             runs: root.runs
@@ -163,8 +164,6 @@ Control {
         spacing: 0
         Design.ConversationHeaderTitle {
             Layout.fillWidth: true
-            horizontalPadding: root.width >= 600 ? 24 : 16
-            verticalPadding: 10
             subtitle: Design.UiText.get("流程")
             breadcrumb: root.projects.length ? projectPath : null
             Component {

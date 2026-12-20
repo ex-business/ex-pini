@@ -8,6 +8,8 @@ import ExAgent.App as Design
 Pane {
     id: root
     required property var record
+    // 只有独立流程页使用窗口顶栏，模态流程图的返回操作必须留在弹层内。
+    property bool useWindowHeading: false
     required property var employees
     required property var runs
     signal backRequested()
@@ -39,6 +41,7 @@ Pane {
     contentItem: ColumnLayout {
         spacing: 12
         Design.ConversationHeaderTitle {
+            promote: root.useWindowHeading
             Layout.fillWidth: true
             subtitle: Design.UiText.get("流程") + "  /  " + Design.UiText.get("只读") + "  ·  v" + (root.record.revision || 0)
             title: (root.graph.name ? root.graph.name + " · " : "") + Design.UiText.get("流程总览")

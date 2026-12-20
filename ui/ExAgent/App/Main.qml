@@ -492,6 +492,8 @@ Design.WorkbenchWindow {
         workspace: workspaceController
         // 切换面板时控制器仍保留原会话，窗口标题不沿用后台会话的名称。
         sessionTitle: "Pini Agent"
+        settingsOpen: settingsPage.visible
+        notificationsOpen: window.notificationMode && notificationWorkspace.fullPage
         projectHeading: projectWorkbench.headerInWindow ? projectWorkbench.project.title || "" : ""
         workspaceOpen: projectWorkbench.workspaceActive
         onProjectToolsRequested: anchor => projectWorkbench.openProjectTools(anchor)
@@ -502,7 +504,9 @@ Design.WorkbenchWindow {
         }
         navigationWidth: window.compactRail ? 64 : navSlot.visible ? navSlot.width : 0
         filesWidth: !dock.customized && fileSlot.visible ? fileSlot.width + dock.splitGap : 0
-        conversationVisible: !!window.controller.currentSessionId || window.controller.previewMode
+        // 切页时后台会话可能仍有 ID，只有当前页面所属的会话才显示操作菜单。
+        conversationVisible: window.scopedConversation ? window.canShowConversationFiles
+            : !!window.controller.currentSessionId || window.controller.previewMode
         arranging: dock.arranging
         onArrangeRequested: { if (dock.arranging) dock.arranging = false; else window.showSettings(1) }
         onMoveRequested: dock.chooseMove()
@@ -848,7 +852,6 @@ Design.WorkbenchWindow {
                     Design.ConversationPageHeader {
                         visible: !!window.controller.currentSessionId && !window.controller.previewMode
                         Layout.fillWidth: true
-                        inlineSubtitle: !!sessionContext.task.id && !transcript.participation.id
                         title: threadAccess.blocked ? Design.UiText.get("员工会话暂不可读") : sessionContext.heading
                         linked: origin.available
                         subtitle: origin.available ? origin.label : window.controller.projectName
@@ -991,8 +994,8 @@ Design.WorkbenchWindow {
                                 Design.ProjectWorkbench {
                                     id: projectWorkbench
                                     headerInWindow: visible && !gallery && !group && !taskActive && !nodeActive
-                                        && !!project.title && !dock.arranging && !dock.customized
-                                        && !window.scopedConversation && !window.notificationMode && !settingsPage.visible
+                                        && !!project.title && !dock.arranging
+                                        && !window.scopedConversation && !titleBar.notificationsOpen && !settingsPage.visible
                                     // 工作区数据可能在窗口创建后才就绪。只接管普通项目的默认落点，保留显式历史和详情。
                                     readonly property bool defaultLanding: visible && !indexRequested && showRequirements
                                         && !showDeliverables && !taskActive && !workspaceActive && !nodeActive
