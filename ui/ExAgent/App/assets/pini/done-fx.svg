@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<defs>
+<linearGradient id="coat" x1="0%" y1="0%" x2="16%" y2="100%">
+<stop stop-color="#83baff"/>
+<stop offset="1" stop-color="#3666eb"/>
+</linearGradient>
+<linearGradient id="boot" x1="0%" y1="0%" x2="16%" y2="100%">
+<stop stop-color="#4a82ff"/>
+<stop offset="1" stop-color="#2245b7"/>
+</linearGradient>
+<linearGradient id="screen" x1="0%" y1="0%" x2="16%" y2="100%">
+<stop stop-color="#213e80"/>
+<stop offset="1" stop-color="#0d1d47"/>
+</linearGradient>
+<linearGradient id="glass" x1="0%" y1="0%" x2="16%" y2="100%">
+<stop stop-color="#fcffff"/>
+<stop offset="1" stop-color="#b3d9ff"/>
+</linearGradient>
+</defs>
+<path transform="translate(13 41) scale(1)" d="M0 -10 Q1 -1 9 0 Q1 1 0 10 Q-1 1 -9 0 Q-1 -1 0 -10" fill="#ffb634"/>
+<path transform="translate(108 23) scale(1)" d="M0 -10 Q1 -1 9 0 Q1 1 0 10 Q-1 1 -9 0 Q-1 -1 0 -10" fill="#ffc247"/>
+<path transform="translate(114 52) scale(0.6)" d="M0 -10 Q1 -1 9 0 Q1 1 0 10 Q-1 1 -9 0 Q-1 -1 0 -10" fill="#22bc91"/>
+<circle cx="12" cy="65" r="3" fill="#39c9bc"/>
+<circle cx="56" cy="7" r="3" fill="#ffbd55"/>
+</svg>

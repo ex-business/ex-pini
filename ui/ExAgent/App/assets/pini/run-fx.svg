@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+<defs>
+<linearGradient id="coat" x1="0%" y1="0%" x2="16%" y2="100%">
+<stop stop-color="#83baff"/>
+<stop offset="1" stop-color="#3666eb"/>
+</linearGradient>
+<linearGradient id="boot" x1="0%" y1="0%" x2="16%" y2="100%">
+<stop stop-color="#4a82ff"/>
+<stop offset="1" stop-color="#2245b7"/>
+</linearGradient>
+<linearGradient id="screen" x1="0%" y1="0%" x2="16%" y2="100%">
+<stop stop-color="#213e80"/>
+<stop offset="1" stop-color="#0d1d47"/>
+</linearGradient>
+<linearGradient id="glass" x1="0%" y1="0%" x2="16%" y2="100%">
+<stop stop-color="#fcffff"/>
+<stop offset="1" stop-color="#b3d9ff"/>
+</linearGradient>
+</defs>
+<path d="M5 75H22M3 84H14M5 100H14" fill="none" stroke="#5d99ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M107 33H122M110 42H118" fill="none" stroke="#86c9ff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

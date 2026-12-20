@@ -540,6 +540,8 @@ Design.WorkbenchWindow {
     readonly property bool scopedConversation: requirementMode || teamMode || libraryMode
     readonly property bool canShowConversationFiles: requirementMode ? requirementWorkspace.hasConversation
         : teamMode ? teamWorkbench.hasConversation : libraryMode ? flowLibrary.hasConversation : true
+    // 尚未打开当前范围的会话时，不展示上一个会话的忙碌状态。
+    readonly property var mascotAgent: canShowConversationFiles ? controller.agent : null
     onCanShowConversationFilesChanged: if (!canShowConversationFiles) filesContext = ""
     function revealFiles() {
         if (notificationMode) notificationMode = false
@@ -630,6 +632,8 @@ Design.WorkbenchWindow {
         anchors.topMargin: titleBar.height
         spacing: 0
         Design.CompactNavigation {
+            agent: window.mascotAgent
+            delivery: window.requirementMode ? requirementWorkspace.deliverySummary : null
             visible: window.compactRail
             onTeamRequested: anchor => teamNavigationMenu.present(anchor)
             onTemplatesRequested: window.showWorkflowLibrary()
@@ -666,6 +670,7 @@ Design.WorkbenchWindow {
             Design.DockPanel {
                 id: navSlot; host: dock; panelId: "navigation"
                 Design.Sidebar {
+                    mascotAgent: window.mascotAgent
                     id: sidebar; anchors.fill: parent
                     beforeNavigate:action=>projectWorkbench.canNavigate(action)
                     activeSection: connectionsMenu.visible ? 3 : window.notificationMode ? 4 : window.libraryMode ? 2 : window.teamMode ? 1 : 0

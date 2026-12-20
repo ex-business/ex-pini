@@ -11,6 +11,7 @@ import "ProjectConversationTree.js" as Conversations
 Rectangle {
     id: root
     required property QtObject controller
+    required property var mascotAgent
     signal contextRequested(string project, string workspace)
     signal sessionRequested(string session)
     signal homeRequested(string project)
@@ -340,6 +341,8 @@ Rectangle {
             spacing: 8
             Design.BrandMark {
                 navigationMark: true
+                agent: root.mascotAgent
+                delivery: root.inRequirement ? root.threadWorkspace?.deliverySummary : null
                 Layout.preferredWidth: 28
                 Layout.preferredHeight: 28
             }

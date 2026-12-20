@@ -5,6 +5,7 @@ qt_add_qml_module(ex_agent_workbench
     VERSION 1.0
     RESOURCES assets/figma/avatar-0.svg assets/figma/avatar-1.svg assets/figma/avatar-2.svg assets/figma/avatar-3.svg assets/figma/avatar-4.svg assets/figma/avatar-5.svg
         assets/figma/human-participation-dark.svg assets/figma/human-participation.svg assets/figma/notification.svg assets/figma/notification-dark.svg assets/figma/team-dark.svg assets/figma/branch-dark.svg assets/figma/folder-dark.svg assets/figma/settings-dark.svg assets/figma/link-dark.svg assets/pini.png assets/figma/team.svg assets/figma/branch.svg assets/figma/folder.svg assets/figma/folder-open.svg assets/figma/settings.svg assets/figma/link.svg assets/figma/search.svg assets/figma/logo.svg
+        assets/pini/idle-body.svg assets/pini/idle-fx.svg assets/pini/work-body.svg assets/pini/work-fx.svg assets/pini/run-body.svg assets/pini/run-fx.svg assets/pini/run-legs.svg assets/pini/done-body.svg assets/pini/done-fx.svg
     QML_FILES
         components/InterfaceLabel.qml components/WorkbenchTab.qml components/WorkflowProgressPane.qml components/ProjectDeliverables.qml components/EvidenceRunDialog.qml components/ProjectRunPanel.qml components/SidebarNavigationItem.qml components/WorkflowDesigner.qml components/GraphRecoveryDialog.qml components/WorkflowGraphRunPane.qml components/WorkflowRunMessageFeed.qml components/GraphParticipationDialog.qml components/WorkflowConnectionEditor.qml components/ProjectContextSummary.qml components/ProjectRoutingDialog.qml components/WorkflowLibrary.qml components/WorkflowGraph.js
         components/WorkbenchPageHeader.qml components/WorkbenchEmptyState.qml components/TeamOverviewCard.qml components/TeamOverview.js
@@ -37,7 +38,7 @@ qt_add_qml_module(ex_agent_workbench
         components/blocks/TextBlockRenderer.qml components/blocks/CodeBlockRenderer.qml
         components/blocks/ChartBlockRenderer.qml components/blocks/ImageBlockRenderer.qml
         components/blocks/ImageSequenceRenderer.qml components/blocks/UnknownBlockRenderer.qml
-        components/DefaultAvatar.qml components/EntranceMotion.qml components/BrandMark.qml components/Icon.qml components/IconButton.qml
+        components/DefaultAvatar.qml components/EntranceMotion.qml components/BrandMark.qml components/PiniMascot.qml components/Icon.qml components/IconButton.qml
         components/ContextMenu.qml components/ContextMenuItem.qml
         components/ConversationSplitView.qml components/ConversationContextHeading.qml components/ConversationPageHeader.qml components/WindowHeadingRow.qml components/ConversationHeaderTitle.qml components/ConversationOrigin.qml components/ConversationRelatedItem.qml components/SessionConversationContext.qml components/DesktopCommands.js components/WorkspaceCommands.js components/ConversationTaskNavigation.js components/RequirementConversationPresentation.js
         components/ContentTransitionLoader.qml
