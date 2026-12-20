@@ -1,3 +1,5 @@
+#include <QLoggingCategory>
+#include <QElapsedTimer>
 #include "workspace_preview.h"
 #include "image_codec.h"
 #include "markdown_positions.h"
@@ -113,12 +115,12 @@ void installWorkspaceViewers(QQmlEngine &engine) {
     else
         qWarning().noquote() << "工作区图片读取器初始化失败：" << component.errorString();
 }
+Q_LOGGING_CATEGORY(markdownTrace, "pini.workspace.markdown", QtWarningMsg)
 WorkspaceMarkdownModel::WorkspaceMarkdownModel(QObject *parent) : QObject(parent) {
-    auto imageChanged=[this]{m_imagesDirty=true;++m_generation;if(m_active)m_delay.start();};
-    connect(&m_imageWatch,&QFileSystemWatcher::fileChanged,this,imageChanged);
-    connect(&m_imageWatch,&QFileSystemWatcher::directoryChanged,this,imageChanged);
+    auto imageChanged=[this]{m_imagesDirty=true;++m_generation;if(m_active)m_delay.start(120);};
+    m_imageWatch.changed = imageChanged;
     m_delay.setSingleShot(true);
-    m_delay.setInterval(120);
+
     connect(this, &WorkspaceMarkdownModel::inputChanged, this, [this] {
         ++m_generation;
         // 换文件立即撤下旧预览；同一文档的连续输入则保留上一份完整结果。
@@ -127,11 +129,13 @@ WorkspaceMarkdownModel::WorkspaceMarkdownModel(QObject *parent) : QObject(parent
             m_shownRoot = m_root;
             releaseImages();
             m_blocks.clear();
+            m_error.clear();
             m_state=Idle;
             emit changed();
         }
         if (m_active)
-            m_delay.start();
+            // 初次打开或切换文件只合并本轮绑定变化，编辑同一文件时再防抖。
+            m_delay.start(m_state == Idle ? 0 : 120);
         else
             m_delay.stop();
     });
@@ -140,9 +144,13 @@ WorkspaceMarkdownModel::WorkspaceMarkdownModel(QObject *parent) : QObject(parent
         if (!m_active)
             return;
         if (m_running != m_generation) {
+            // 旧任务结束后仅处理最新输入，避免定时器重复启动同一份解析。
+            m_delay.stop();
             prepare();
             return;
         }
+        QElapsedTimer timer;
+        if (markdownTrace().isDebugEnabled()) timer.start();
         auto blocks = m_job.result();
         QHash<QString, QVariantMap> nextImages;
         QList<QUrl> imageUrls;
@@ -227,24 +235,23 @@ WorkspaceMarkdownModel::WorkspaceMarkdownModel(QObject *parent) : QObject(parent
         for (const auto &url : m_images)
             if (!imageUrls.contains(url))
                 WorkspaceImageProvider::release(url);
-        if(!m_imageWatch.files().isEmpty())m_imageWatch.removePaths(m_imageWatch.files());
-        if(!m_imageWatch.directories().isEmpty())m_imageWatch.removePaths(m_imageWatch.directories());
-        for(const auto &path:watchedFiles)if(QFileInfo::exists(path))m_imageWatch.addPath(path);
-        for(const auto &path:watchedDirs)m_imageWatch.addPath(path);
+        for (const auto &path : watchedFiles)
+            if (QFileInfo::exists(path)) watchedDirs.insert(path);
+        m_imageWatch.sync(watchedDirs);
         m_imagesDirty=false;
         m_images = imageUrls;
         m_cachedImages = nextImages;
         m_blocks = blocks;
         m_state = Ready;
         emit changed();
+        if (timer.isValid()) qCDebug(markdownTrace) << "预览已发布，毫秒" << timer.elapsed();
     });
 }
 WorkspaceMarkdownModel::~WorkspaceMarkdownModel() { releaseImages(); }
 void WorkspaceMarkdownModel::releaseImages() {
     for (const auto &url : m_images)
         WorkspaceImageProvider::release(url);
-    if(!m_imageWatch.files().isEmpty())m_imageWatch.removePaths(m_imageWatch.files());
-    if(!m_imageWatch.directories().isEmpty())m_imageWatch.removePaths(m_imageWatch.directories());
+    m_imageWatch.sync({});
     m_images.clear();
     m_cachedImages.clear();
 }

@@ -108,7 +108,13 @@ ColumnLayout {
     Design.EditorDisplayBinding { id: displayBinding; textEditor: editor; viewport: scroll }
     ScrollView {
         id: scroll
-        contentWidth: EditorDisplayPreferences.values.wrapMode===1 ? availableWidth : Math.max(availableWidth,editor.contentWidth+editor.leftPadding+editor.rightPadding)
+        // 文档装载可能同步触发文本宽度变化。布局后再回填，断开视口与编辑器宽度互相触发的环。
+        readonly property real targetWidth: editor.wrapMode === TextEdit.NoWrap
+            ? Math.max(availableWidth, Math.ceil(editor.contentWidth) + editor.leftPadding + editor.rightPadding)
+            : availableWidth
+        function publishWidth() { contentWidth = Math.max(0, targetWidth) }
+        onTargetWidthChanged: Qt.callLater(publishWidth)
+        Component.onCompleted: Qt.callLater(publishWidth)
         visible: !root.document || !root.document.largeFile
         Layout.fillWidth: true; Layout.fillHeight: true
         clip: true

@@ -2,23 +2,16 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import ExAgent.App as Design
 
+// 未注册内容不解释、不运行，也不把底层载荷回退为可见正文。
 Design.BlockRendererContent {
-    id: root
-    implicitHeight: warning.implicitHeight + body.implicitHeight + 16
+    implicitHeight: warning.implicitHeight + 18
+    Rectangle { anchors.fill: parent; color: Design.Theme.surface; radius: Design.Theme.controlRadius }
     Text {
         id: warning
-        width: parent.width
-        text: "此内容类型暂不支持：" + (root.block.rendererKind || "未知")
-        wrapMode: Text.Wrap; textFormat: Text.PlainText; color: Design.Theme.secondary
-    }
-    Design.SelectableText {
-        id: body
-        y: warning.implicitHeight + 8
-        width: parent.width
-        text: root.block.text || ""
-        textFormat: TextEdit.PlainText
-        messageId: root.messageId; blockIndex: root.blockIndex
-        selectionManager: root.outerWheel ? root.outerWheel.selectionManager : null
-        selectionView: root.outerWheel ? root.outerWheel.view : null
+        x: 12; y: 9; width: Math.max(0, parent.width - 24)
+        text: Design.UiText.get("暂不支持此内容 · 未找到可用的渲染插件")
+        font.family: Design.Theme.font
+        font.pixelSize: 12; wrapMode: Text.Wrap; textFormat: Text.PlainText
+        color: Design.Theme.secondary
     }
 }

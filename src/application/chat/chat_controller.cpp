@@ -275,7 +275,14 @@ QJsonObject ChatController::conversationRunSnapshot(const QString &id,const QStr
             // 单条超长内容保留明确截断提示，完整消息仍可在原执行会话查看。
             auto preview=message.content.left(65536);if(preview.size()<message.content.size() && !preview.isEmpty() && preview.back().isHighSurrogate() && message.content[preview.size()].isLowSurrogate())preview.chop(1);
             row["text"]=preview;row["truncated"]=message.content.size()>preview.size()?1:0;
-            row.remove("attachments");row["title"]=message.title.left(512);const auto size=QJsonDocument(row).toJson(QJsonDocument::Compact).size();if(!rows.isEmpty() && bytes+size>512*1024)break;bytes+=size;rows.append(row);}
+            // 跨会话只传图片存在标记，原执行会话重新校验访问权限并提供预览。
+            for (const auto &attachment : row.take("attachments").toArray()) {
+                if (attachment.toObject().value("kind").toInt() == 1) {
+                    row["hasImages"] = true;
+                    break;
+                }
+            }
+            row["title"]=message.title.left(512);const auto size=QJsonDocument(row).toJson(QJsonDocument::Compact).size();if(!rows.isEmpty() && bytes+size>512*1024)break;bytes+=size;rows.append(row);}
         return {{"items",rows},{"next",next<end && !rows.isEmpty()?rows.last().toObject()["id"]:QJsonValue()}, {"session",id},{"run",run}};
     }
     *error=QStringLiteral("此执行暂无可读取的会话记录。");return {};

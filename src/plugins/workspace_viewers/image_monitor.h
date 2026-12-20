@@ -1,5 +1,5 @@
 #pragma once
-#include <QFileSystemWatcher>
+#include "plugins/workspace_viewers/workspace_path_watch.h"
 #include <QObject>
 #include <QTimer>
 #include <QVariantMap>
@@ -32,6 +32,6 @@ private:
   QVariantMap m_info;
   int m_state = Idle;
   QTimer m_delay;
-  QFileSystemWatcher m_watch;
+  WorkspacePathWatch m_watch;
 };
 } // namespace exagent

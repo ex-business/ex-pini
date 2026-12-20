@@ -168,8 +168,7 @@ EditorDocument::EditorDocument(QString path, QByteArray bytes, bool readOnly, QO
     connect(&m_document, &QTextDocument::undoAvailable, this, [this] { emit historyChanged(); });
     connect(&m_document, &QTextDocument::redoAvailable, this, [this] { emit historyChanged(); });
     connect(&m_document, &QTextDocument::modificationChanged, this, [this] { emit stateChanged(); });
-    connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this] { m_watchTimer.start(); });
-    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_watchTimer.start(); });
+    m_watcher.changed = [this] { m_watchTimer.start(); };
     connect(qApp, &QCoreApplication::aboutToQuit, this, &EditorDocument::flushDraft);
     watch();
 }
@@ -189,10 +188,10 @@ EditorDocument::~EditorDocument() {
 }
 void EditorDocument::watch() {
     const auto parent = QFileInfo(m_path).absolutePath();
-    if (QFileInfo(parent).isDir() && !m_watcher.directories().contains(parent))
-        m_watcher.addPath(parent);
-    if (QFileInfo::exists(m_path) && !m_watcher.files().contains(m_path))
-        m_watcher.addPath(m_path);
+    QSet<QString> paths;
+    if (QFileInfo(parent).isDir()) paths.insert(parent);
+    if (QFileInfo::exists(m_path)) paths.insert(m_path);
+    m_watcher.sync(paths);
 }
 QByteArray EditorDocument::readDisk(bool *ok) const {
     *ok = false;

@@ -19,15 +19,28 @@ Item {
     function prepareDisclosure() { if (outerWheel) outerWheel.view.beginContentDisclosure() }
     function toggleExpanded() {
         prepareDisclosure()
-        controller.blockViews.setExpanded(block.blockId, expanded ? BlockViewRegistry.Collapsed : BlockViewRegistry.Expanded)
+        // 在当前阅读位置展开，不让列表的自动跟随把标题推离视口。
+        const view = format && !detached ? outerWheel?.view : null
+        const row = view?.holdInstructionHeader && view.selectionDocument ? view.itemAtIndex(view.selectionDocument.orderOf(parent.messageId)) : null
+        const before = row ? row.mapToItem(view, 0, 0).y : 0
+        const opening = !expanded
+        controller.blockViews.setExpanded(block.blockId, opening ? BlockViewRegistry.Expanded : BlockViewRegistry.Collapsed)
+        if (row && expanded === opening) view.holdInstructionHeader(parent.messageId, before, opening)
     }
+    property string format: ""
     property bool compact: false
+    Design.FlowDisclosure {
+        anchors.left: parent.left; anchors.right: parent.right; anchors.rightMargin: 56
+        visible: !!header.format && !header.detached
+        label: header.format; expanded: header.expanded
+        onClicked: header.toggleExpanded()
+    }
     property bool detached: false
     property bool hovered: false
     readonly property bool expanded: viewState.expansion === BlockViewRegistry.Expanded
-    implicitHeight: compact ? 38 : 30
+    implicitHeight: compact ? 38 : format ? 34 : 30
     RowLayout {
-        anchors.left: header.compact ? undefined : parent.left
+        anchors.left: header.compact || (!!header.format && !header.detached) ? undefined : parent.left
         anchors.right: parent.right
         anchors.rightMargin: header.compact ? 110 : 0
         y: header.compact ? 3 : 0
@@ -35,14 +48,14 @@ Item {
         spacing: 8
         opacity: !header.compact || header.hovered || actions.activeFocus || menu.opened ? 1 : 0
         Text {
-            visible: !header.compact
+            visible: !header.compact && (!header.format || header.detached)
             Layout.fillWidth: true; elide: Text.ElideRight
-            text: header.block.title || Design.BlockRendererRegistry.labelFor(Number(header.block.rendererKind))
+            text: header.format || header.block.title || Design.BlockRendererRegistry.labelFor(Number(header.block.rendererKind))
             color: Design.Theme.secondary; font.pixelSize: 12
             DragHandler { target: null; enabled: !header.detached; onActiveChanged: if (active) header.controller.blockViews.detach(header.windowBlock()) }
         }
         Design.IconButton {
-            visible: !header.compact && !header.detached && header.viewState.placement === BlockViewRegistry.Inline
+            visible: !header.format && !header.compact && !header.detached && header.viewState.placement === BlockViewRegistry.Inline
             iconName: "right"
             rotation: header.expanded ? 90 : 0
             Design.DisclosureRotation on rotation {}

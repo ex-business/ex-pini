@@ -3,6 +3,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.App as Design
+import "FlowFormats.js" as Formats
 import "MessageFlowPresentation.js" as Presentation
 
 // 消息仍保留在原时间线中；折叠只影响阅读，复制始终取完整原文。
@@ -15,47 +16,52 @@ ColumnLayout {
     property bool showActions: true
     property bool collapsible: true
     property var opened: ({})
-    readonly property var sections: Presentation.sections(Presentation.message(source, text => Design.UiText.get(text)))
-    onIdentityChanged: opened = ({})
+    readonly property var sections: Formats.parts(Presentation.message(source, text => Design.UiText.get(text)))
+    readonly property bool supported: sections.every(item => Design.BlockRendererRegistry.messageKind(item.format) !== 0)
+    readonly property bool showRaw: raw && supported
+    property bool externalRaw: false
+    onIdentityChanged: { opened = ({}); if (!externalRaw) raw = false }
     function toggle(index) {
         const next = Object.assign({}, opened);
         next[index] = !next[index]; opened = next;
     }
     spacing: 12
     RowLayout {
-        visible: root.showActions && (root.source.length > 1600 || root.sections.length > 1)
+        visible: root.supported && root.showActions && (root.source.length > 1600 || root.sections.length > 1)
         Layout.fillWidth: true
         Item { Layout.fillWidth: true }
         Design.DialogAction { quiet: true; text: Design.UiText.get(root.raw ? "排版阅读" : "查看原文"); onClicked: root.raw = !root.raw }
         Design.IconButton { iconName: "copy"; tooltip: Design.UiText.get("复制完整消息"); onClicked: root.controller.copyText(root.source) }
     }
     TextArea {
-        visible: root.raw
+        visible: root.showRaw
         Layout.fillWidth: true
-        text: root.source; readOnly: true; selectByMouse: true
+        text: root.showRaw ? root.source : ""; readOnly: true; selectByMouse: true
         textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap
         color: Design.Theme.text; font.family: Design.Theme.monoFont
         background: Rectangle { color: Design.Theme.surface; radius: Design.Theme.controlRadius }
     }
     Repeater {
-        model: root.raw ? [] : root.sections
+        model: root.showRaw ? [] : root.sections
         delegate: ColumnLayout {
             id: part
             required property var modelData
             required property int index
+            readonly property int pluginKind: Design.BlockRendererRegistry.messageKind(modelData.format)
+            readonly property bool unsupported: pluginKind === 0
+            readonly property bool formatted: modelData.format === "Markdown" || modelData.format === "JSON"
             readonly property bool longBody: root.collapsible && modelData.body.length > 1600
-            readonly property bool expanded: !longBody || !!root.opened[index]
+            readonly property bool expanded: (formatted || longBody) ? (longBody === !!root.opened[index]) : true
             Layout.fillWidth: true
             spacing: 10
-            // 标题同样进入可选择文本路径，不能因结构化排版丢失拖选复制能力。
-            Design.SelectableText {
-                visible: !!part.modelData.title
+            Design.FlowDisclosure {
+                visible: part.formatted && !part.unsupported
                 Layout.fillWidth: true
-                text: part.modelData.title; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap
-                color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium
+                label: part.modelData.format; expanded: part.expanded
+                onClicked: root.toggle(part.index)
             }
             Design.InterfaceLabel {
-                visible: !part.expanded
+                visible: !part.expanded && !part.formatted && !part.unsupported
                 Layout.fillWidth: true
                 text: part.modelData.body.slice(0, 240).trim() + "…"
                 textFormat: Text.PlainText; wrapMode: Text.Wrap; maximumLineCount: 4; elide: Text.ElideRight
@@ -66,8 +72,22 @@ ColumnLayout {
                 Layout.fillWidth: true
                 id: sectionBody
                 Design.DisclosureEntrance { surface: sectionBody; contentKey: root.identity; expanded: part.expanded; contentReady: sectionBody.status === Loader.Ready }
-                active: part.expanded && !!part.modelData.body.trim()
-                sourceComponent: Component {
+                active: (part.expanded || part.unsupported) && !!part.modelData.body.trim()
+                sourceComponent: part.unsupported ? unavailable : part.pluginKind === 2 ? jsonPlugin : markdownPlugin
+                Component { id: unavailable; Design.UnknownBlockRenderer {} }
+                Component {
+                    id: jsonPlugin
+                    Design.CodeBlock {
+                        controller: root.controller
+                        messageId: root.identity
+                        blockIndex: part.index
+                        language: "json"
+                        code: Formats.displayBlock({text:part.modelData.body}, "JSON").text
+                        maximumCodeHeight: 320
+                    }
+                }
+                Component {
+                    id: markdownPlugin
                     Design.ProjectTaskResult {
                         controller: root.controller
                         source: Presentation.readable(part.modelData.body)
@@ -76,7 +96,7 @@ ColumnLayout {
                 }
             }
             Design.DialogAction {
-                visible: part.longBody
+                visible: part.longBody && !part.formatted && !part.unsupported
                 quiet: true
                 text: Design.UiText.get(part.expanded ? "收起内容" : "展开完整内容")
                 onClicked: root.toggle(part.index)

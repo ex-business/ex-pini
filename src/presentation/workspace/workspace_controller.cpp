@@ -12,9 +12,12 @@
 #include <QStandardPaths>
 #include <QUrl>
 #include <QSettings>
+#include <QLoggingCategory>
+#include <QElapsedTimer>
 #include <QCryptographicHash>
 
 namespace exagent {
+Q_LOGGING_CATEGORY(fileSwitchTrace, "pini.workspace.switch", QtWarningMsg)
 namespace {
 QString tabKey(const QString &path)
 {
@@ -145,6 +148,9 @@ void WorkspaceController::pinTab(int index)
 }
 void WorkspaceController::previewWorkspaceFile(const QString &relative)
 {
+    // 仅在显式开启诊断时记录耗时，不记录工作区路径与文档内容。
+    QElapsedTimer timing;
+    if (fileSwitchTrace().isDebugEnabled()) timing.start();
     bool existing = false;
     QString previous;
     for (const auto &file : m_files) {
@@ -153,7 +159,9 @@ void WorkspaceController::previewWorkspaceFile(const QString &relative)
     }
     // 先成功打开目标，再回收旧临时页签；失败时保留原文件与未保存内容。
     openWorkspaceFile(relative);
-    if (activePath() != relative || existing) return;
+    if (activePath() != relative) return;
+    if (timing.isValid()) qCDebug(fileSwitchTrace) << "文件已打开，毫秒" << timing.elapsed() << "复用页签" << existing;
+    if (existing) return;
     if (!document() || document()->state() == EditorDocument::Clean) m_files[m_active].tabMode = PreviewTab;
     for (int i = 0; i < m_files.size(); ++i) {
         const auto &file = m_files[i];
@@ -161,6 +169,7 @@ void WorkspaceController::previewWorkspaceFile(const QString &relative)
             (!file.document || file.document->state() == EditorDocument::Clean)) { closeTab(i); break; }
     }
     emit previewChanged();
+    if (timing.isValid()) qCDebug(fileSwitchTrace) << "文件切换完成，毫秒" << timing.elapsed();
 }
 void WorkspaceController::openWorkspaceFile(const QString &relative)
 {

@@ -28,7 +28,9 @@ FocusScope {
         const source = editor.text
         return source.length ? editor.getText(0, editor.length).replace(/[\u2028\u2029]/g, "\n") : ""
     }
-    implicitWidth: editor.implicitWidth
+    // 已由预览栏确定宽度时，避免先对整份富文本做一次不换行的自然宽度测量。
+    property bool fixedViewport: false
+    implicitWidth: fixedViewport ? 0 : editor.implicitWidth
     implicitHeight: editor.implicitHeight
     activeFocusOnTab: true
     signal linkActivated(string link)

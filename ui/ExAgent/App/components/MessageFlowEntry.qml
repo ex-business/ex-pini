@@ -17,7 +17,7 @@ ColumnLayout {
     readonly property bool reply: record.role === 2
     readonly property bool operation: record.role === 3 || record.role === 4
     readonly property string summary: operation
-        ? (record.title || record.text || Design.UiText.get("执行记录")).replace(/\s+/g, " ").trim()
+        ? (record.title || (content.supported ? record.text : "") || Design.UiText.get("执行记录")).replace(/\s+/g, " ").trim()
         : reply ? (employee || Design.UiText.get("AI 回复")) : Design.UiText.get("任务指令")
     signal toggleRequested()
     signal executionRequested()
@@ -68,6 +68,7 @@ ColumnLayout {
             font.pixelSize: 12; color: Design.Theme.muted
         }
         Design.IconButton {
+            visible: content.supported
             iconName: "copy"; tooltip: Design.UiText.get("复制完整消息")
             implicitWidth: 28; implicitHeight: 28
             // 保留键盘焦点入口；悬停或聚焦后显现，不让每条记录常驻一排按钮。
@@ -76,6 +77,7 @@ ColumnLayout {
         }
         Design.IconButton {
             id: options
+            visible: content.supported
             iconName: "dots"; tooltip: Design.UiText.get("更多操作")
             implicitWidth: 28; implicitHeight: 28
             opacity: hover.hovered || activeFocus || menu.visible ? 1 : 0
@@ -109,6 +111,7 @@ ColumnLayout {
                 id: content
                 width: output.availableWidth
                 controller: root.controller; source: root.record.text || ""; identity: root.identity
+                externalRaw: true
                 raw: root.raw
                 showActions: false
                 collapsible: root.reply
@@ -116,8 +119,8 @@ ColumnLayout {
         }
     }
     Design.DialogAction {
-        visible: root.record.truncated === 1
-        quiet: true; text: Design.UiText.get("内容较长，查看原执行会话")
+        visible: root.record.truncated === 1 || !!root.record.hasImages
+        quiet: true; text: Design.UiText.get(root.record.hasImages ? "在原执行会话查看图片" : "内容较长，查看原执行会话")
         onClicked: root.executionRequested()
     }
     Design.ContextMenu {
