@@ -1,4 +1,5 @@
 #include "local_service_process.h"
+#include "runtime/peer.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -12,7 +13,13 @@ using namespace ipc;
 LocalServiceProcess::LocalServiceProcess(QObject *parent) : LocalServiceProcess(ServiceLaunch{}, parent) {}
 LocalServiceProcess::LocalServiceProcess(ServiceLaunch launch, QObject *parent) : QObject(parent), m_launch(std::move(launch))
 {
-    if (m_launch.program.isEmpty()) m_launch.program = QCoreApplication::applicationFilePath();
+    // 只替换内置服务入口，保留外部服务显式指定的程序。认证材料仍走标准输入。
+    if (m_launch.program.isEmpty()) {
+        // 局域网等插件有自己的启动协议，仍由原宿主分发。
+        const auto command = m_launch.arguments.value(0);
+        m_launch.program = command == "--agent-worker" || command == "--ipc-service"
+            ? runtime::peer("pini-runtime") : QCoreApplication::applicationFilePath();
+    }
     m_server.setSocketOptions(QLocalServer::UserAccessOption);
     m_server.setMaxPendingConnections(4);
     connect(&m_server, &QLocalServer::newConnection, this, &LocalServiceProcess::acceptConnection);

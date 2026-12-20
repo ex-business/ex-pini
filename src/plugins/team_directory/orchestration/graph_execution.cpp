@@ -7,6 +7,14 @@
 #include <QUuid>
 #include <cmath>
 #include <functional>
+namespace exagent::teams::delivery {
+using namespace orchestration;
+bool finalGate(const QJsonObject &node) {
+    return node["kind"] == int(GraphNodeKind::Approval) &&
+           node["purpose"] == int(ApprovalPurpose::Acceptance);
+}
+
+}
 namespace exagent::teams::orchestration {
 namespace {
 bool integer(const QJsonValue &v, int low, int high) {
@@ -323,7 +331,8 @@ bool graphCondition(const QString &text, const QJsonObject &output,
   }
   return true;
 }
-bool validGraphRuns(const QJsonObject &root) {
+bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJsonObject &)) {
+  if (!validDelivery) return false;
   if (!root.contains("graphRuns"))
     return true;
   if (root["version"] != 5 || !root["graphRuns"].isArray() ||
@@ -359,7 +368,7 @@ bool validGraphRuns(const QJsonObject &root) {
       if (source.size() != 2 || !uuid(source["run"]) || !uuid(source["task"])) return false;
       fields.insert("evidenceSource");
     }
-    if (!delivery::validRecords(r)) return false;
+    if (!validDelivery(r)) return false;
     for (auto key : {"deliveryPolicy","deliveryVerdict","focus"})
       if (r.contains(key)) fields.insert(key);
     if (r.size() != fields.size())

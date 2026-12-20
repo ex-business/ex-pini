@@ -1,13 +1,26 @@
-# 独立宿主与桌面共享实例、命令和工作进程装配，不把桌面 QML 模块带进独立目标。
+# 完整宿主负责工作台存储及历史插件，核心不链接该目标。
 add_library(pini_runtime STATIC entry.cpp entry.h pini_runtime.cpp pini_runtime.h)
-target_link_libraries(pini_runtime PUBLIC ex_agent_chat PRIVATE ex_git_worktree ex_agent_worker)
+target_link_libraries(pini_runtime PUBLIC ex_agent_chat PRIVATE ex_git_worktree)
 target_compile_options(pini_runtime PRIVATE -Wall -Wextra -Wpedantic)
-
-# 单独构建和安装，避免桌面包再携带一份静态链接的业务实现。
-add_executable(pini-runtime EXCLUDE_FROM_ALL main.cpp)
-target_link_libraries(pini-runtime PRIVATE pini_runtime)
+add_executable(pini-workbench-host EXCLUDE_FROM_ALL main.cpp)
+target_link_libraries(pini-workbench-host PRIVATE pini_runtime)
 if(APPLE)
-    target_link_options(pini-runtime PRIVATE -Wl,-dead_strip,-dead_strip_dylibs)
+    target_link_options(pini-workbench-host PRIVATE -Wl,-dead_strip,-dead_strip_dylibs)
 endif()
-add_dependencies(pini-runtime pini)
-install(TARGETS pini-runtime pini RUNTIME DESTINATION bin COMPONENT PiniRuntime EXCLUDE_FROM_ALL)
+
+# JS 只在单独的插件进程内解释，能力授权和预算仍由调用方控制。
+add_executable(pini-plugin-host plugin_main.cpp ../plugins/code_plugins/script_worker.cpp
+    ../plugins/code_plugins/script_worker.h)
+target_link_libraries(pini-plugin-host PRIVATE ex_agent_ipc Qt6::Qml)
+qt_add_resources(pini-plugin-host plugin_sdk PREFIX "/pini/sdk" BASE sdk FILES sdk/ex-sdk.js)
+install(FILES sdk/ex-sdk.d.ts DESTINATION share/pini/sdk COMPONENT PiniRuntime EXCLUDE_FROM_ALL)
+add_executable(pini-image-probe image_main.cpp)
+target_link_libraries(pini-image-probe PRIVATE Qt6::Gui)
+add_dependencies(pini-runtime pini-workbench-host pini-plugin-host pini-image-probe pini)
+install(TARGETS pini-workbench-host pini-plugin-host pini-image-probe pini
+        RUNTIME DESTINATION bin COMPONENT PiniRuntime EXCLUDE_FROM_ALL)
+if(APPLE)
+    foreach(helper pini-runtime pini-plugin-host pini-image-probe)
+        set_target_properties(${helper} PROPERTIES BUILD_RPATH "@executable_path/../Frameworks" INSTALL_RPATH "@executable_path/../Frameworks")
+    endforeach()
+endif()

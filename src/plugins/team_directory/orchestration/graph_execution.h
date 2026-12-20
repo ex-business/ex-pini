@@ -30,6 +30,7 @@ enum class GraphTokenState : int {
 QStringList validateDraftGraph(const QJsonObject &graph);
 QStringList validateExecutionGraph(const QJsonObject &graph);
 bool validGraphRuns(const QJsonObject &root);
+bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJsonObject &));
 // 分支仅比较前序结构化产出，不执行表达式、脚本或 Shell。
 bool graphCondition(const QString &rule, const QJsonObject &output,
                     bool *matches, QString *error);

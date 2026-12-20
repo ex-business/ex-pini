@@ -6,8 +6,6 @@ list(APPEND EX_BUILTIN_PLUGIN_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/acquisition.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/package.h"
     "${CMAKE_CURRENT_LIST_DIR}/package.cpp"
-    "${CMAKE_CURRENT_LIST_DIR}/script_worker.h"
-    "${CMAKE_CURRENT_LIST_DIR}/script_worker.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/worker_session.h"
     "${CMAKE_CURRENT_LIST_DIR}/worker_session.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/ui_session.h"

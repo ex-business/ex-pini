@@ -1,4 +1,4 @@
-#include "runtime_worker.h"
+#include "engine.h"
 #include "agent/context/engine.h"
 #include "domain/ipc/protocol.h"
 #include <QCoreApplication>
@@ -6,12 +6,23 @@
 #include <QJsonDocument>
 #include <QTimer>
 namespace exagent::agent {
-Worker::Worker(QObject *parent, QHash<int, Factory> adapters)
+Engine::Engine(QObject *parent, QHash<int, Factory> adapters)
     : QObject(parent), m_gateway(std::move(adapters)) {}
-void Worker::registerAdapter(int account, Factory factory) {
+void Engine::registerAdapter(int account, Factory factory) {
   m_gateway.registerAdapter(account, std::move(factory));
 }
-bool Worker::command(const QString &method, const QJsonObject &p,
+// 只有 IPC 接受事件后才能移除队首，断线或背压期间保留原顺序与预算。
+void Engine::drain(const std::function<bool(const QJsonObject &)> &publish) {
+  while (!events.isEmpty()) {
+    auto next = events.head();
+    const auto bytes = next.take("_bytes").toInteger();
+    if (!publish(next))
+      return;
+    queuedBytes -= bytes;
+    events.dequeue();
+  }
+}
+bool Engine::command(const QString &method, const QJsonObject &p,
                      QString *error) {
   const auto id = p["runId"].toString();
   const auto session = p["conversationId"].toString();

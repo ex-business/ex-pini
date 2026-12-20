@@ -1,3 +1,4 @@
+#include "runtime/workflow/engine.h"
 #include "flow_recovery.h"
 #include "delivery_lineage.h"
 #include "../project_routes.h"
@@ -12,6 +13,7 @@
 #include <QLoggingCategory>
 namespace exagent::teams {
 using namespace runtime_detail;
+using workflow::token;
 namespace {
 QJsonObject node(const QJsonObject &graph, const QString &id) {
   for (const auto &v : graph["nodes"].toArray())
@@ -26,19 +28,7 @@ QJsonArray exits(const QJsonObject &graph, const QString &id) {
       out.append(v);
   return out;
 }
-QJsonObject token(const QString &id, const QJsonArray &context = {},
-                  const QJsonObject &loops = {},
-                  const QJsonArray &frames = {}) {
-  return {{"id", uuid()},    {"node", id},         {"state", 0},
-          {"task", ""},      {"context", context}, {"loops", loops},
-          {"frames", frames}};
-}
-QJsonArray appendUnique(QJsonArray values, const QJsonArray &extra) {
-  for (const auto &v : extra)
-    if (!values.contains(v))
-      values.append(v);
-  return values;
-}
+using workflow::appendUnique;
 void history(QJsonObject &run, const QJsonObject &t, int state, const QString &target = {}) {
   auto rows = run["history"].toArray();
   QJsonObject event{{"node", t["node"]},
@@ -614,38 +604,9 @@ void TeamRuntime::pumpGraphRuns() {
           tokens[ti] = t;
           continue;
         }
-        // 到达最内层并行汇合点后等待所有分支，汇合只推进一次。
-        auto frames = t["frames"].toArray();
-        if (!frames.isEmpty()) {
-          const auto frame = frames.last().toObject();
-          auto fork = forks[frame["id"].toString()].toObject();
-          if (fork["join"] == t["node"]) {
-            auto arrived = fork["arrived"].toObject();
-            arrived[QString::number(frame["branch"].toInt())] = t["context"];
-            fork["arrived"] = arrived;
-            forks[frame["id"].toString()] = fork;
-            t["state"] = 3;
-            tokens[ti] = t;
-            if (arrived.size() == fork["expected"].toInt()) {
-              for (qsizetype pi = 0; pi < tokens.size(); ++pi) {
-                auto parent = tokens[pi].toObject();
-                if (parent["id"] != fork["parent"])
-                  continue;
-                QJsonArray context = parent["context"].toArray();
-                for (auto it = arrived.begin(); it != arrived.end(); ++it)
-                  context = appendUnique(context, it.value().toArray());
-                parent["context"] = context;
-                parent["node"] = fork["join"];
-                parent["state"] = 0;
-                tokens[pi] = parent;
-                fork["state"] = 1;
-                forks[frame["id"].toString()] = fork;
-                break;
-              }
-            }
-            continue;
-          }
-        }
+        const auto frames = t["frames"].toArray();
+        if (workflow::join(t, ti, tokens, forks))
+          continue;
         QString next;
         const int kind = n["kind"].toInt();
         if (kind == 1) {
@@ -765,67 +726,21 @@ void TeamRuntime::pumpGraphRuns() {
             fail(run, error);
             break;
           }
-          QString fallback;
-          int matches = 0;
-          for (const auto &v : links) {
-            const auto e = v.toObject();
-            if (e["label"] == "default") {
-              fallback = e["to"].toString();
-              continue;
-            }
-            bool match = false;
-            if (!orchestration::graphCondition(e["label"].toString(), output,
-                                               &match, &error))
-              break;
-            if (match) {
-              next = e["to"].toString();
-              ++matches;
-            }
-          }
-          if (!error.isEmpty() || matches > 1) {
-            fail(run, error.isEmpty()
-                          ? QStringLiteral(
-                                "多个分支条件同时命中，需调整规则后新建批次。")
-                          : error);
+          next = workflow::branch(links, output, &error);
+          if (!error.isEmpty()) {
+            fail(run, error);
             break;
           }
-          if (next.isEmpty())
-            next = fallback;
           history(run, t, 4, next);
         } else if (kind == 4) {
-          auto loops = t["loops"].toObject();
-          const int count = loops[n["id"].toString()].toInt();
-          const QString label = count < n["limit"].toInt() ? "body" : "done";
-          if (label == "body")
-            loops[n["id"].toString()] = count + 1;
-          else
-            loops.remove(n["id"].toString());
-          t["loops"] = loops;
-          for (const auto &v : links)
-            if (v.toObject()["label"] == label)
-              next = v.toObject()["to"].toString();
+          next = workflow::loop(n, links, t);
           history(run, t, 4, next);
         } else if (kind == 3) {
-          if (tokens.size() + links.size() > 128 || forks.size() >= 128 ||
-              frames.size() >= 16) {
-            fail(run, QStringLiteral("并行令牌或嵌套层数超过上限。"));
+          QString error;
+          if (!workflow::fork(n, links, t, tokens, forks, &error)) {
+            fail(run, error);
             break;
           }
-          const auto fid = uuid();
-          forks[fid] = QJsonObject{{"parent", t["id"]},
-                                   {"join", n["join"]},
-                                   {"expected", links.size()},
-                                   {"arrived", QJsonObject{}},
-                                   {"state", 0}};
-          int branch = 0;
-          for (const auto &v : links) {
-            auto stack = frames;
-            stack.append(QJsonObject{{"id", fid}, {"branch", branch++}});
-            tokens.append(token(v.toObject()["to"].toString(),
-                                t["context"].toArray(), t["loops"].toObject(),
-                                stack));
-          }
-          t["state"] = 4;
           history(run, t, 4);
         }
         if (!next.isEmpty()) {

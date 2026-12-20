@@ -1,16 +1,20 @@
-include("${CMAKE_SOURCE_DIR}/cmake/CalendarEngine.cmake")
+
 add_library(ex_agent_domain INTERFACE)
 target_include_directories(ex_agent_domain INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(ex_agent_domain INTERFACE Qt6::Core)
 
 add_subdirectory(agent)
+if(NOT PINI_CORE_ONLY)
+include("${CMAKE_SOURCE_DIR}/cmake/CalendarEngine.cmake")
 add_library(ex_git_worktree STATIC plugins/git_worktree/git_worktree_provider.cpp plugins/git_worktree/git_worktree_resources.cpp)
 target_link_libraries(ex_git_worktree PUBLIC ex_agent_domain Qt6::Concurrent)
 qt_add_resources(ex_git_worktree "worktree_setup" PREFIX "/worktree-setup"
     BASE "plugins/git_worktree" FILES plugins/git_worktree/prepare_worktree.rb plugins/git_worktree/parallel.rb)
 
+endif()
 # 通信底座只依赖Core/Network，后台模式不创建GUI或加载QML。
 qt_add_library(ex_agent_ipc STATIC
+    plugins/team_directory/instance_profile.cpp
     domain/content/content_block.h
     domain/ipc/protocol.h
     infrastructure/ipc/rpc_channel.h infrastructure/ipc/rpc_channel.cpp
@@ -25,7 +29,11 @@ target_link_libraries(ex_agent_ipc PUBLIC Qt6::Core Qt6::Network)
 target_compile_options(ex_agent_ipc PRIVATE -Wall -Wextra -Wpedantic)
 
 qt_add_library(ex_agent_worker STATIC services/local/service_worker.h services/local/service_worker.cpp)
-target_link_libraries(ex_agent_worker PUBLIC ex_agent_ipc ex_agent_runtime)
+target_link_libraries(ex_agent_worker PUBLIC ex_agent_ipc pini_agent_engine)
+include(runtime/core.cmake)
+if(PINI_CORE_ONLY)
+    return()
+endif()
 
 qt_add_library(ex_agent_chat STATIC)
 file(GLOB calendar_vendor_licenses "${ex_libical_SOURCE_DIR}/LICENSES/*.txt")
@@ -140,7 +148,7 @@ if(EX_AGENT_KDE_HIGHLIGHTING)
     target_compile_definitions(ex_agent_chat PUBLIC EX_AGENT_KDE_HIGHLIGHTING)
 endif()
 find_package(yaml-cpp CONFIG REQUIRED)
-target_link_libraries(ex_agent_chat PRIVATE yaml-cpp::yaml-cpp pini_model_gateway pini_memory_engine)
+target_link_libraries(ex_agent_chat PRIVATE pini_workflow_engine yaml-cpp::yaml-cpp pini_model_gateway pini_memory_engine)
 target_link_libraries(ex_agent_chat PUBLIC ex_agent_domain ex_agent_ipc ex_agent_codex ex_agent_openai ex_agent_cli ex_agent_model_gateway ex_agent_acp Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Concurrent Qt6::WebEngineQuick Qt6::Pdf Qt6::Svg)
 target_include_directories(ex_agent_chat PRIVATE plugins/ui_configuration plugins/global_navigation plugins/workspace_browser plugins/design_mode)
 target_include_directories(ex_agent_chat PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}"
@@ -185,6 +193,20 @@ add_executable(pini plugins/workbench_control/pini.cpp)
 target_link_libraries(pini PRIVATE ex_agent_ipc)
 add_dependencies(ex-agent-code pini)
 add_subdirectory(runtime)
+# 构建目录和安装目录均以主程序旁的固定文件名定位子进程。
+add_dependencies(ex-agent-code pini-runtime)
+if(APPLE)
+    add_custom_target(pini_desktop_helpers
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:ex-agent-code>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:pini-runtime>" "$<TARGET_FILE:pini-plugin-host>" "$<TARGET_FILE:pini-image-probe>" "$<TARGET_FILE_DIR:ex-agent-code>"
+        DEPENDS pini-runtime pini-plugin-host pini-image-probe VERBATIM)
+    add_dependencies(ex-agent-code pini_desktop_helpers)
+else()
+    foreach(helper pini-runtime pini-plugin-host pini-image-probe pini-workbench-host)
+        set_target_properties(${helper} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    endforeach()
+    install(TARGETS pini-runtime pini-plugin-host pini-image-probe RUNTIME DESTINATION bin)
+endif()
 if(APPLE)
     set_target_properties(pini PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:ex-agent-code>" BUILD_RPATH "@executable_path/../Frameworks" INSTALL_RPATH "@executable_path/../Frameworks")
 else()
@@ -193,7 +215,7 @@ endif()
 install(TARGETS ex-agent-code BUNDLE DESTINATION . RUNTIME DESTINATION bin)
 if(APPLE)
     # 先复制完整bundle，再安装辅助程序，避免bundle副本覆盖INSTALL_RPATH。
-    install(TARGETS ex-pdf-worker pini RUNTIME DESTINATION "ex-agent-code.app/Contents/MacOS")
+    install(TARGETS ex-pdf-worker pini pini-runtime pini-plugin-host pini-image-probe RUNTIME DESTINATION "ex-agent-code.app/Contents/MacOS")
 endif()
 
 qt_add_resources(ex_agent_chat viewer_assets PREFIX "/workspace-viewers" BASE plugins/workspace_viewers/mermaid/assets FILES plugins/workspace_viewers/mermaid/assets/mermaid.js plugins/workspace_viewers/mermaid/assets/mermaid.js.LEGAL.txt plugins/workspace_viewers/mermaid/assets/LICENSE.txt plugins/workspace_viewers/mermaid/assets/THIRD_PARTY_NOTICES.txt plugins/workspace_viewers/mermaid/assets/provenance.json)

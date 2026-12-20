@@ -6,20 +6,6 @@
 #include <QLocalSocket>
 #include <QTimer>
 namespace exagent::plugins {
-namespace {
-constexpr auto Bootstrap = R"JS((function(native,global){
-'use strict';const stringify=JSON.stringify,parse=JSON.parse,P=Promise, calls=new Map;let serial=0;
-const api=Object.freeze({
- register:(id,handler)=>native.add(id,handler),
- call:(method,params)=>new P((resolve,reject)=>{const id=String(++serial);calls.set(id,{resolve,reject});try{native.call(id,method,stringify(params===undefined?{}:params))}catch(e){calls.delete(id);reject(e)}})
-});
-Object.defineProperty(global,'ex',{value:api,writable:false,configurable:false});
-return {
- invoke:(job,handler,params)=>{let value;try{value=handler(parse(params))}catch(e){native.finish(job,false,stringify({value:String(e)}));return}
- P.resolve(value).then(value=>native.finish(job,true,stringify({value:value===undefined?null:value})),e=>native.finish(job,false,stringify({value:String(e)})))},
- deliver:(id,ok,json)=>{const callback=calls.get(id);if(!callback)return;calls.delete(id);const body=parse(json);ok?callback.resolve(body.value):callback.reject(new Error(body.error||'宿主能力请求失败'))}
-};})(__native,this))JS";
-}
 ScriptBridge::ScriptBridge(QJSEngine &engine, ipc::RpcChannel &channel,
                            QObject *parent)
     : QObject(parent), m_engine(engine), m_channel(channel) {
@@ -99,7 +85,13 @@ void ScriptBridge::request(const QString &id, const QString &method,
       m_commands.insert(value.toString());
     QJSEngine::setObjectOwnership(this, QJSEngine::CppOwnership);
     m_engine.globalObject().setProperty("__native", m_engine.newQObject(this));
-    m_api = m_engine.evaluate(QString::fromUtf8(Bootstrap), "ex-sdk.js");
+    // SDK 取自宿主内嵌资源，不能由插件目录覆盖。
+    QFile sdk(":/pini/sdk/ex-sdk.js");
+    if (!sdk.open(QIODevice::ReadOnly)) {
+      m_channel.reject(id, -32030, QStringLiteral("插件 SDK 不可用。"));
+      return;
+    }
+    m_api = m_engine.evaluate(QString::fromUtf8(sdk.readAll()), "ex-sdk.js");
     m_engine.globalObject().deleteProperty("__native");
     auto result = m_engine.evaluate(script, "plugin.js");
     m_initialized = true;

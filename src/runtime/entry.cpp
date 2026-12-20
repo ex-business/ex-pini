@@ -3,11 +3,10 @@
 #include "agent/cli/session_binding.h"
 #include "agent/codex/thread_input.h"
 #include "plugins/automation/background.h"
-#include "plugins/code_plugins/script_worker.h"
 #include "plugins/lan_nodes/http_worker.h"
 #include "plugins/team_directory/instance_profile.h"
 #include "plugins/workbench_control/control_cli.h"
-#include "services/local/service_worker.h"
+#include "forward.h"
 #include <QGuiApplication>
 #include <QJsonDocument>
 #include <QSysInfo>
@@ -81,9 +80,12 @@ std::optional<int> dispatch(int argc, char **argv)
         fwrite(info.constData(), 1, size_t(info.size()), stdout);
         return 0;
     }
-    // 工作进程使用当前程序路径回调，同一分发逻辑同时服务桌面和独立运行时。
+    // 旧调用方可继续使用主程序入口，插件与执行请求转交配套进程。
     if (command == "--lan-http-worker") return lan::runHttpWorker(argc, argv);
-    if (command == "--plugin-worker") return plugins::runPluginWorker(argc, argv);
+    if (command == "--plugin-worker") {
+        QCoreApplication app(argc, argv);
+        return forwardTo("pini-plugin-host", argv);
+    }
     if (command == "control" || command == "--automation-supervisor" || command == "automation-background") {
         QCoreApplication cli(argc, argv);
         cli.setOrganizationName("EX Business");
@@ -106,7 +108,10 @@ std::optional<int> dispatch(int argc, char **argv)
     }
     for (int i = 1; i < argc; ++i)
         if (QByteArray(argv[i]) == "--ipc-service" || QByteArray(argv[i]) == "--agent-worker")
-            return runServiceWorker(argc, argv);
+        {
+            QCoreApplication app(argc, argv);
+            return forwardTo("pini-runtime", argv);
+        }
     // 迁移是一次性操作，保留桌面原有的迁移优先级，不能意外启动常驻宿主。
     for (int i = 1; i < argc; ++i)
         if (QByteArray(argv[i]) == "--migrate-history") return {};

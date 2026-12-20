@@ -1,5 +1,6 @@
 #include "worker_session.h"
 #include "package.h"
+#include "runtime/peer.h"
 #include <QCoreApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -89,7 +90,7 @@ void WorkerSession::start() {
   }
   m_deadline.start(5000);
   m_budget.start();
-  m_process.start(QCoreApplication::applicationFilePath(), {"--plugin-worker"});
+  m_process.start(runtime::peer("pini-plugin-host"), {"--plugin-worker"});
   m_process.write(
       QJsonDocument(QJsonObject{{"socket", name}, {"token", m_secret}})
           .toJson(QJsonDocument::Compact) +

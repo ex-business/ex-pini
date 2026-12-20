@@ -1,8 +1,8 @@
 #include "image_input.h"
 #include <QFile>
-#include <QBuffer>
+#include "runtime/peer.h"
 #include <QFileInfo>
-#include <QImageReader>
+#include <QProcess>
 #include <QJsonObject>
 #ifdef Q_OS_UNIX
 #include <fcntl.h>
@@ -30,14 +30,23 @@ bool imageInput(const QJsonArray &paths,QJsonArray &content,QString &error) {
 #endif
         const auto bytes=file.read(8*1024*1024+1);total+=bytes.size();
         if(bytes.isEmpty() || bytes.size()>8*1024*1024 || total>20*1024*1024){error=QStringLiteral("图片单张限8MiB，总计限20MiB。");return false;}
-        QBuffer buffer;buffer.setData(bytes);buffer.open(QIODevice::ReadOnly);
-        QImageReader reader(&buffer);const auto format=reader.format().toLower();
-        // MIME由实际图片格式确定；不依据文件扩展名上传伪装内容。
-        QString mime;
-        if(format=="png")mime="image/png";else if(format=="jpeg" || format=="jpg")mime="image/jpeg";else if(format=="webp")mime="image/webp";
-        else {error=QStringLiteral("API图片仅支持PNG、JPEG、WebP。");return false;}
-        const auto size=reader.size();
-        if(!reader.canRead() || !size.isValid() || qint64(size.width())*size.height()>64000000){error=QStringLiteral("图片格式损坏或尺寸过大。");return false;}
+        // 图片能力单独部署。缺少检查器时拒绝附件，不能回退到根据文件名推断类型。
+        QProcess probe;
+        probe.start(runtime::peer("pini-image-probe"), QStringList{});
+        if (!probe.waitForStarted(2000) || probe.write(bytes)!=bytes.size()) {
+            error=QStringLiteral("图片检查程序不可用。");return false;
+        }
+        probe.closeWriteChannel();
+        if (!probe.waitForFinished(5000) || probe.exitStatus()!=QProcess::NormalExit || probe.exitCode()!=0) {
+            error=probe.exitStatus()==QProcess::NormalExit && probe.exitCode()==3
+                ? QStringLiteral("API图片仅支持PNG、JPEG、WebP。") : QStringLiteral("图片格式损坏或尺寸过大。");
+            return false;
+        }
+        const auto format=probe.readAllStandardOutput();
+        if (format!="png" && format!="jpeg" && format!="webp") {
+            error=QStringLiteral("图片格式损坏或尺寸过大。");return false;
+        }
+        const auto mime=QStringLiteral("image/")+QString::fromLatin1(format);
         images.append(QJsonObject{{"type","input_image"},{"image_url","data:"+mime+";base64,"+QString::fromLatin1(bytes.toBase64())},{"detail","auto"}});
     }
     for(const auto &image:images)content.append(image);

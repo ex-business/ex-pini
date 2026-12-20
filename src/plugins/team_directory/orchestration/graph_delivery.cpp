@@ -11,11 +11,6 @@ namespace exagent::teams::delivery {
 using namespace runtime_detail;
 using namespace orchestration;
 
-bool finalGate(const QJsonObject &node) {
-    return node["kind"] == int(GraphNodeKind::Approval) &&
-           node["purpose"] == int(ApprovalPurpose::Acceptance);
-}
-
 bool verifier(const QJsonObject &graph, const QString &id) {
     if (id.isEmpty())
         return false;
@@ -241,3 +236,10 @@ bool validRecords(const QJsonObject &run) {
     return true;
 }
 } // namespace exagent::teams::delivery
+
+namespace exagent::teams::orchestration {
+// 工作台恢复时必须同时校验交付证据，不能仅凭图结构恢复执行。
+bool validGraphRuns(const QJsonObject &root) {
+    return validGraphRunsWith(root, delivery::validRecords);
+}
+}

@@ -14,13 +14,13 @@ namespace {
 // 在桌面逐帧确认后再续发，让控制消息最多等待少量分片。
 constexpr int AgentInFlight = 4;
 }
-ServiceWorker::ServiceWorker(QString socketName, QString token, bool agentMode, QObject *parent, agent::Worker *runtime)
+ServiceWorker::ServiceWorker(QString socketName, QString token, bool agentMode, QObject *parent, agent::Engine *runtime)
     : QObject(parent), m_socketName(std::move(socketName)), m_token(std::move(token)), m_epoch(newId())
 {
     if (agentMode) {
-        m_agent = runtime ? runtime : new agent::Worker(this);
+        m_agent = runtime ? runtime : new agent::Engine(this);
         m_agent->setParent(this);
-        connect(m_agent,&agent::Worker::available,this,&ServiceWorker::drainAgent);
+        connect(m_agent,&agent::Engine::available,this,&ServiceWorker::drainAgent);
     }
     m_retry.setSingleShot(true);
     connect(&m_retry, &QTimer::timeout, this, &ServiceWorker::connectSocket);
@@ -132,13 +132,7 @@ bool ServiceWorker::publishEvent(const QString &method,QJsonObject payload)
 void ServiceWorker::drainAgent()
 {
     if (!m_agent) return;
-    while (!m_agent->events.isEmpty()) {
-        auto next = m_agent->events.head();
-        const auto bytes = next.take("_bytes").toInteger();
-        if (!publishEvent("agent.event",next)) return;
-        m_agent->queuedBytes -= bytes;
-        m_agent->events.dequeue();
-    }
+    m_agent->drain([this](const QJsonObject &next) { return publishEvent("agent.event", next); });
 }
 void ServiceWorker::request(const QString &id, const QString &method, const QJsonObject &params)
 {

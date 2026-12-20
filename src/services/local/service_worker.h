@@ -1,6 +1,6 @@
 #pragma once
 #include "infrastructure/ipc/rpc_channel.h"
-#include "agent/runtime_worker.h"
+#include "agent/engine.h"
 #include <QHash>
 #include <QPointer>
 
@@ -8,9 +8,9 @@ namespace exagent {
 class ServiceWorker final : public QObject {
     Q_OBJECT
 public:
-    ServiceWorker(QString socketName, QString token, bool agentMode, QObject *parent = nullptr, agent::Worker *runtime = nullptr);
+    ServiceWorker(QString socketName, QString token, bool agentMode, QObject *parent = nullptr, agent::Engine *runtime = nullptr);
 private:
-    agent::Worker *m_agent = nullptr;
+    agent::Engine *m_agent = nullptr;
     bool publishEvent(const QString &method, QJsonObject payload);
     void drainAgent();
     struct Task {

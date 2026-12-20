@@ -13,7 +13,7 @@ target_link_libraries(pini_context_engine PUBLIC ex_agent_domain)
 target_compile_options(pini_context_engine PRIVATE -Wall -Wextra -Wpedantic)
 qt_add_library(ex_agent_openai STATIC openai/credentials.cpp openai/credentials.h
     openai/shell_tool.cpp openai/shell_tool.h openai/image_input.cpp openai/image_input.h openai/file_tools.cpp openai/file_tools.h openai/responses_run.cpp openai/responses_run.h)
-target_link_libraries(ex_agent_openai PUBLIC ex_agent_runtime_contract Qt6::Network Qt6::Gui)
+target_link_libraries(ex_agent_openai PUBLIC ex_agent_runtime_contract Qt6::Network)
 target_compile_options(ex_agent_openai PRIVATE -Wall -Wextra -Wpedantic)
 qt_add_library(ex_agent_model_gateway STATIC
     ../plugins/model_gateway/connection.cpp ../plugins/model_gateway/connection.h
@@ -43,6 +43,6 @@ add_library(pini_model_gateway STATIC models/gateway.cpp models/gateway.h models
 target_link_libraries(pini_model_gateway PUBLIC ex_agent_runtime_contract pini_context_engine
     PRIVATE ex_agent_codex ex_agent_openai ex_agent_cli ex_agent_model_gateway ex_agent_acp)
 target_compile_options(pini_model_gateway PRIVATE -Wall -Wextra -Wpedantic)
-qt_add_library(ex_agent_runtime STATIC runtime_worker.cpp runtime_worker.h)
-target_link_libraries(ex_agent_runtime PUBLIC pini_model_gateway)
-target_compile_options(ex_agent_runtime PRIVATE -Wall -Wextra -Wpedantic)
+qt_add_library(pini_agent_engine STATIC engine.cpp engine.h)
+target_link_libraries(pini_agent_engine PUBLIC pini_model_gateway)
+target_compile_options(pini_agent_engine PRIVATE -Wall -Wextra -Wpedantic)
