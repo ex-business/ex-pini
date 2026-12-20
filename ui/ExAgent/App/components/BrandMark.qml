@@ -1,13 +1,11 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
 import ExAgent.App as Design
 
 Item {
     id: root
     property bool navigationMark: false
-    property var agent: null
-    property var delivery: null
+    property Design.PiniMascot mascot
     implicitWidth: 48
     implicitHeight: 48
     Accessible.name: "Pini Agent"
@@ -19,27 +17,36 @@ Item {
         mipmap: true
     }
 
-    // 短暂经过不弹出。浮层位于图标下方，不抢焦点，也不改变导航布局。
-    HoverHandler { id: hover; enabled: root.navigationMark; blocking: false }
-    readonly property bool showing: visible && navigationMark && hover.hovered && !!Window.window?.active
-    onShowingChanged: {
-        if (showing) dwell.restart()
+    // 轻点仍交给收起栏的展开按钮，只有拖过系统阈值才把助手带出。
+    HoverHandler {
+        id: hover
+        enabled: root.navigationMark && !!root.mascot?.enabled
+        blocking: false
+        cursorShape: Qt.OpenHandCursor
+    }
+    DragHandler {
+        id: pull
+        enabled: hover.enabled
+        target: null
+        acceptedButtons: Qt.LeftButton
+        cursorShape: Qt.ClosedHandCursor
+        onActiveChanged: {
+            if (active) root.mascot.pull(root.mapToGlobal(centroid.position))
+            else if (root.mascot) root.mascot.release()
+        }
+        onActiveTranslationChanged: if (active) root.mascot.pull(root.mapToGlobal(centroid.position))
+    }
+    readonly property bool hovering: visible && hover.hovered && !pull.active && !!Window.window?.active
+    onHoveringChanged: {
+        if (hovering) dwell.restart()
         else {
             dwell.stop()
-            preview.active = false
+            if (mascot) mascot.leaveLogo()
         }
     }
-    Timer { id: dwell; interval: 10000; onTriggered: preview.active = root.showing }
-    Loader {
-        id: preview
-        parent: root.Overlay.overlay
-        active: false
-        z: 1
-        x: parent ? Math.round(Math.max(6, Math.min(parent.width - width - 6, root.mapToItem(parent, 0, 0).x))) : 0
-        y: parent ? Math.round(root.mapToItem(parent, 0, root.height).y + 6) : 0
-        sourceComponent: Design.PiniMascot {
-            agent: root.agent
-            delivery: root.delivery
-        }
+    Timer {
+        id: dwell
+        interval: 10000
+        onTriggered: if (root.hovering && root.mascot) root.mascot.preview(root.mapToGlobal(0, root.height + 4))
     }
 }

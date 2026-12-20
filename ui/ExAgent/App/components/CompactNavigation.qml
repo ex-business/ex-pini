@@ -7,8 +7,7 @@ import ExAgent.App as Design
 Rectangle {
     id: rail
     required property int unread
-    required property var agent
-    required property var delivery
+    required property Design.PiniMascot mascot
     signal teamRequested(var anchor)
     signal templatesRequested()
     signal connectionsRequested(var anchor)
@@ -31,7 +30,7 @@ Rectangle {
             // 短提示先结束，避免与长悬停吉祥物重叠。
             ToolTip.timeout: 2500
             onClicked: rail.expandRequested()
-            Design.BrandMark { anchors.centerIn: parent; navigationMark: true; agent: rail.agent; delivery: rail.delivery; width: 28; height: 28 }
+            Design.BrandMark { anchors.centerIn: parent; navigationMark: true; mascot: rail.mascot; width: 28; height: 28 }
         }
         // 收窄后全局入口保持固定，不随左栏模式跳动，极矮窗口仍可通过品牌按钮展开完整导航。
         Design.IconButton {

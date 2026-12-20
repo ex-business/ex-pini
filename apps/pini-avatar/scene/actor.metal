@@ -1,0 +1,97 @@
+#include <metal_stdlib>
+using namespace metal;
+
+struct Frame { float4x4 bones[23]; float face[8]; float4 coat; float4 effects; float4 dynamics; };
+struct Pixel { float4 position [[position]]; float2 uv; };
+vertex Pixel avatarVertex(uint id [[vertex_id]]) {
+    float2 uv=float2((id<<1)&2,id&2);
+    return {float4(uv.x*2-1,1-uv.y*2,0,1),uv};
+}
+fragment float4 overlay(Pixel in [[stage_in]],texture2d<float> image [[texture(0)]]) {
+    constexpr sampler sample2d(filter::linear);
+    return image.sample(sample2d,in.uv);
+}
+float oval(float2 p,float x,float y) {return (length(p/float2(x,y))-1)*min(x,y);}
+void ink(thread float4 &c,float d,float3 rgb,float aa) {
+    c=mix(c,float4(rgb,1.),1.-smoothstep(-aa,aa,d));
+}
+constant float3 ice=float3(.63,.97,1.);
+fragment float4 character(Pixel in [[stage_in]],constant Frame &f [[buffer(0)]]) {
+    float2 p=in.uv*float2(180,210)-float2(28,48);
+    float aa=max(.35f,fwidth(p.x)*.6f);
+    float4 c=float4(0.);
+    float2 ground=p-float2(62,119);
+    float shadow=oval(ground,29.-.43*f.effects.y,4.);
+    c=float4(.04,.09,.24,.18*(1.-smoothstep(-1.,1.,shadow)));
+    // 粒子随落地时刻产生，按速度和重力散开，不需要纹理或粒子常驻对象。
+    float k=f.effects.x;
+    if(k>=0. && k<1.) {
+        for(int i=0;i<10;i++){
+            float n=float(i/2);
+            float2 spark=ground-float2((i%2==0?1.:-1.)*(16.+k*(32.+10.*n)),k*(78.*k-54.-n*16.));
+            float size=(1.-k)*3.6;
+            float d=min(oval(spark,size*1.5,size*.45),oval(spark,size*.45,size*1.5));
+            ink(c,d,i%3==0?ice:float3(1.,.76,.19),aa);
+        }
+    }
+    if (f.effects.z>0.) {
+        float d=abs(length(ground*float2(1.,3.))-(34.+f.effects.z*8.));
+        ink(c,d-1.5,ice,aa);
+    }
+    return c;
+}
+// 网格布局与构建期 pack_model.py 一致，静态网格只上传一次。
+struct Vertex {
+    packed_float3 point, normal;
+    uchar4 joints;
+    half weights[4];
+    uint material;
+    int offset;
+    uint eyelid;
+};
+static_assert(sizeof(Vertex)==48, "vertex stride");
+struct Sample {
+    float4 position [[position]];
+    float3 normal;
+    uint material [[flat]];
+};
+vertex Sample skin(uint id [[vertex_id]],device const Vertex *vertices [[buffer(0)]],
+                   device const packed_float3 *morphs [[buffer(1)]],
+                   constant Frame &f [[buffer(2)]]) {
+    Vertex v=vertices[id];
+    float3 p=v.point;
+    if(v.offset>=0)
+        for(int i=0;i<8;i++){
+            float weight=v.eyelid?mix(f.face[i],i==1?1.f:0.f,f.dynamics.w):f.face[i];
+            p+=float3(morphs[v.offset+i])*weight;
+        }
+    float4x4 m=f.bones[v.joints.x]*float(v.weights[0]);
+    for(int i=1;i<4;i++)m+=f.bones[v.joints[i]]*float(v.weights[i]);
+    p=(m*float4(p,1)).xyz;
+    float3 n=(m*float4(float3(v.normal),0)).xyz;
+    float a=-f.dynamics.x;
+    float2x2 turn=float2x2(cos(a),sin(a),-sin(a),cos(a));
+    p.y*=1.+f.dynamics.y*.32+f.dynamics.z*.008;
+    p.xy=turn*(p.xy-float2(0,1.8))+float2(-.12,1.8);
+    n.xy=turn*n.xy;
+    float y=167.-p.y*39.-f.effects.y;
+    return {float4(p.x*39./90.,1.-y/105.,.5-p.z*.16,1.),n,v.material};
+}
+fragment float4 paint(Sample v [[stage_in]],constant Frame &f [[buffer(0)]]) {
+    float3 n=normalize(v.normal);
+    float3 key=normalize(float3(-.48,.84,.65));
+    float diffuse=.78+.25*dot(n,key);
+    float rim=pow(1.-abs(n.z),3.);
+    float spec=pow(max(0.,dot(n,normalize(float3(-.46,.6,1.)))),32.);
+    float3 color=f.coat.rgb;
+    switch(v.material) {
+        case 0:color=float3(.57,.74,1.);break;
+        case 1:color=float3(1.,.98,1.);break;
+        case 2:return float4(.97,.36,.45,1.);
+        case 3:return float4(float3(.054,.09,.24)+.06*n.y+.35*spec+.12*rim,1.);
+        case 4:return float4(1.,.985,.91,1.);
+        case 6:return float4(1.,.51,.47,1.);
+        case 7:color=float3(.14,.21,.53);break;
+    }
+    return float4(color*diffuse+float3(.19,.21,.34)*rim+spec*.13,1.);
+}

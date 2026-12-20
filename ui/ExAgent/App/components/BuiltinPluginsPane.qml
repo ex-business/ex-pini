@@ -16,6 +16,12 @@ ColumnLayout {
             return item ? Design.UiText.get(item.name) : id;
         }).join(" · ");
     }
+    // 动画插件属于这台桌面，不把安装及进程状态写入共享 Runtime。
+    readonly property var avatar: Design.AvatarPlugin
+    onVisibleChanged: if (visible) Design.AvatarPlugin.refresh()
+    readonly property string avatarInfo: avatar.state === Design.AvatarPlugin.Missing ? "请先安装 ~/Applications/Pini Avatar.app" :
+        avatar.state === Design.AvatarPlugin.Failed ? "助手未能正常运行，请检查安装后重试。" :
+        "仅共享当前需求的员工显示名、任务数和状态。只启用本机可信的应用，本次会话有效。"
     Design.PluginEntryModel {
         id: pluginRows
         entries: pane.entries.filter(p => (p.name + " " + p.id + " " + p.description).toLowerCase().includes(filter.text.trim().toLowerCase()))
@@ -42,6 +48,56 @@ ColumnLayout {
         spacing: 18
         reuseItems: true
         model: pluginRows
+        // 本地插件使用固定表头，避免宿主异步返回时池化出重复的无障碍节点。
+        readonly property bool showAvatar: ("pini avatar pini_avatar " + pane.avatarInfo).toLowerCase().includes(filter.text.trim().toLowerCase())
+        header: ColumnLayout {
+            width: list.width - 14
+            height: list.showAvatar ? implicitHeight : 0
+            visible: list.showAvatar
+            spacing: 8
+            RowLayout {
+                Layout.fillWidth: true
+                Design.InterfaceLabel { Layout.fillWidth: true; text: "Pini Avatar"; font.weight: Font.Medium }
+                Design.PluginRuntimeStatus { runtimeState: pane.avatar.state }
+            }
+            Design.InterfaceLabel {
+                Layout.fillWidth: true
+                text: Design.UiText.get(pane.avatarInfo)
+                color: Design.Theme.secondary
+                wrapMode: Text.Wrap
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 6
+                Design.DialogAction {
+                    visible: pane.avatar.state === Design.AvatarPlugin.Running
+                    text: Design.UiText.get("显示助手")
+                    onClicked: pane.avatar.present(Design.AvatarPlugin.Pinned)
+                }
+                Design.DialogAction {
+                    visible: pane.avatar.state === Design.AvatarPlugin.Running
+                    text: Design.UiText.get("切换员工")
+                    onClicked: pane.avatar.present(Design.AvatarPlugin.Team)
+                }
+                Design.DialogAction {
+                    enabled: pane.avatar.state !== Design.AvatarPlugin.Changing
+                    text: Design.UiText.get(pane.avatar.state === Design.AvatarPlugin.Missing ? "重新检查" :
+                        pane.avatar.state === Design.AvatarPlugin.Running ? "停用插件" : "启用插件")
+                    Accessible.name: text + " · Pini Avatar"
+                    onClicked: {
+                        if (pane.avatar.state === Design.AvatarPlugin.Missing) pane.avatar.refresh()
+                        else if (pane.avatar.state === Design.AvatarPlugin.Running) pane.avatar.stop()
+                        else pane.avatar.start()
+                    }
+                }
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.bottomMargin: 18
+                color: Design.Theme.divider
+                implicitHeight: 1
+            }
+        }
         ScrollBar.vertical: ScrollBar {}
         delegate: ColumnLayout {
             id: row
@@ -152,7 +208,7 @@ ColumnLayout {
             }
         }
         Label {
-            visible: list.count === 0
+            visible: list.count === 0 && !list.showAvatar
             width: list.width
             text: Design.UiText.get("没有匹配的内置插件")
             horizontalAlignment: Text.AlignHCenter

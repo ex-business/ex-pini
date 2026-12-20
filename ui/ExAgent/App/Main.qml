@@ -541,7 +541,12 @@ Design.WorkbenchWindow {
     readonly property bool canShowConversationFiles: requirementMode ? requirementWorkspace.hasConversation
         : teamMode ? teamWorkbench.hasConversation : libraryMode ? flowLibrary.hasConversation : true
     // 尚未打开当前范围的会话时，不展示上一个会话的忙碌状态。
-    readonly property var mascotAgent: canShowConversationFiles ? controller.agent : null
+    // 宽窄导航共享同一只桌面助手，切换布局时保留位置。
+    Design.PiniMascot {
+        id: desktopPet
+        agent: window.canShowConversationFiles ? window.controller.agent : null
+        delivery: window.requirementMode ? requirementWorkspace.deliverySummary : null
+    }
     onCanShowConversationFilesChanged: if (!canShowConversationFiles) filesContext = ""
     function revealFiles() {
         if (notificationMode) notificationMode = false
@@ -586,6 +591,7 @@ Design.WorkbenchWindow {
             event.accepted=false; editorExit.open(); return
         }
         saveWindowLayout()
+        desktopPet.putAway()
         consoleWindow.hide()
     }
     Design.WorkbenchConfirmDialog {
@@ -632,8 +638,7 @@ Design.WorkbenchWindow {
         anchors.topMargin: titleBar.height
         spacing: 0
         Design.CompactNavigation {
-            agent: window.mascotAgent
-            delivery: window.requirementMode ? requirementWorkspace.deliverySummary : null
+            mascot: desktopPet
             visible: window.compactRail
             onTeamRequested: anchor => teamNavigationMenu.present(anchor)
             onTemplatesRequested: window.showWorkflowLibrary()
@@ -670,7 +675,7 @@ Design.WorkbenchWindow {
             Design.DockPanel {
                 id: navSlot; host: dock; panelId: "navigation"
                 Design.Sidebar {
-                    mascotAgent: window.mascotAgent
+                    mascot: desktopPet
                     id: sidebar; anchors.fill: parent
                     beforeNavigate:action=>projectWorkbench.canNavigate(action)
                     activeSection: connectionsMenu.visible ? 3 : window.notificationMode ? 4 : window.libraryMode ? 2 : window.teamMode ? 1 : 0

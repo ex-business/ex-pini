@@ -5,7 +5,7 @@ qt_add_qml_module(ex_agent_workbench
     VERSION 1.0
     RESOURCES assets/figma/avatar-0.svg assets/figma/avatar-1.svg assets/figma/avatar-2.svg assets/figma/avatar-3.svg assets/figma/avatar-4.svg assets/figma/avatar-5.svg
         assets/figma/human-participation-dark.svg assets/figma/human-participation.svg assets/figma/notification.svg assets/figma/notification-dark.svg assets/figma/team-dark.svg assets/figma/branch-dark.svg assets/figma/folder-dark.svg assets/figma/settings-dark.svg assets/figma/link-dark.svg assets/pini.png assets/figma/team.svg assets/figma/branch.svg assets/figma/folder.svg assets/figma/folder-open.svg assets/figma/settings.svg assets/figma/link.svg assets/figma/search.svg assets/figma/logo.svg
-        assets/pini/idle-body.svg assets/pini/idle-fx.svg assets/pini/work-body.svg assets/pini/work-fx.svg assets/pini/run-body.svg assets/pini/run-fx.svg assets/pini/run-legs.svg assets/pini/done-body.svg assets/pini/done-fx.svg
+    SOURCES ${CMAKE_SOURCE_DIR}/src/plugins/avatar/avatar_plugin.h ${CMAKE_SOURCE_DIR}/src/plugins/avatar/avatar_plugin.cpp
     QML_FILES
         components/InterfaceLabel.qml components/WorkbenchTab.qml components/WorkflowProgressPane.qml components/ProjectDeliverables.qml components/EvidenceRunDialog.qml components/ProjectRunPanel.qml components/SidebarNavigationItem.qml components/WorkflowDesigner.qml components/GraphRecoveryDialog.qml components/WorkflowGraphRunPane.qml components/WorkflowRunMessageFeed.qml components/GraphParticipationDialog.qml components/WorkflowConnectionEditor.qml components/ProjectContextSummary.qml components/ProjectRoutingDialog.qml components/WorkflowLibrary.qml components/WorkflowGraph.js
         components/WorkbenchPageHeader.qml components/WorkbenchEmptyState.qml components/TeamOverviewCard.qml components/TeamOverview.js
@@ -78,3 +78,5 @@ qt_add_qml_module(ex_agent_workbench
 )
 target_link_libraries(ex_agent_workbench PUBLIC ex_agent_chat Qt6::Quick Qt6::QuickControls2)
 target_link_libraries(ex-agent-code PRIVATE ex_agent_workbenchplugin)
+
+target_include_directories(ex_agent_workbench PRIVATE "${CMAKE_SOURCE_DIR}/src/plugins/avatar")
