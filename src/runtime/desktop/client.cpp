@@ -24,6 +24,9 @@ struct Client::State final : Link {
   QHash<int, Replica *> views;
   std::unique_ptr<plugins::ViewClient> panels;
   QList<List> pending;
+  // 一个通知会同步唤醒多组 QML 绑定。只复用这轮分发的导航标量，正文、授权与方法结果始终实时获取。
+  QSet<int> navigationProperties;
+  QHash<int, QVariant> navigationReads;
   bool waiting = false, dispatching = false;
   ~State() {
     QObject::disconnect(&socket, nullptr, nullptr, nullptr);
@@ -39,6 +42,7 @@ struct Client::State final : Link {
       auto r = pending.isEmpty() ? take(socket) : pending.takeFirst();
       if (r.isEmpty())
         return;
+      navigationReads.clear();
       if (r.first() == DesktopCall) {
         auto reply = window.invoke(r.value(1).toString(), r.value(2).toMap());
         send(socket, {DesktopReply, reply});
@@ -54,6 +58,37 @@ struct Client::State final : Link {
       else if (r.first() == ModelChange)
         view->modelChange(r);
     }
+  }
+  // 同步跳转时，宿主有时已在首屏重置后补齐目标所在的上一页。此时旧行号已失效，
+  // 只合并仍未送达界面的消息快照，保留通知顺序及普通滚动时的增量插入。
+  bool foldIntoReset(const List &event) {
+    if (event.size() < 6 || event[0] != ModelChange)
+      return false;
+    const int change = event[2].toInt();
+    if (change != 0 && change != 1)
+      return false;
+    for (auto it = pending.rbegin(); it != pending.rend(); ++it) {
+      auto &reset = *it;
+      if (reset.first() == Notify)
+        continue;
+      if (reset.size() != 5 || reset[0] != ModelChange || reset[1] != event[1] ||
+          reset[2].toInt() != 3)
+        break;
+      auto ids = reset[4].toStringList();
+      if (ids.isEmpty() || ids.size() != reset[3].toInt())
+        break;
+      // 还没创建委托，纯角色刷新会由首次读取覆盖。身份变化必须按原协议处理。
+      if (change == 0)
+        return event.size() == 7 && event[6].toStringList().isEmpty();
+      const auto earlier = event[5].toStringList();
+      if (event[3].toInt() != 0 || earlier.isEmpty() ||
+          earlier.size() - 1 != event[4].toInt())
+        break;
+      reset[3] = int(earlier.size() + ids.size());
+      reset[4] = earlier + ids;
+      return true;
+    }
+    return false;
   }
   QVariant reply() {
     QDeadlineTimer deadline(15000);
@@ -72,19 +107,33 @@ struct Client::State final : Link {
           session = r[2].toString();
         return r.value(1);
       }
-      pending.append(r);
+      navigationReads.clear();
+      if (!foldIntoReset(r))
+        pending.append(r);
     }
     // 断开后不能判断写入是否成功，绝不重发。
     socket.abort();
     return {};
   }
   QVariant request(const List &message) override {
+    const bool navigation = dispatching && !waiting && message.size() == 3 &&
+        message[0] == Read && message[1].toInt() == 1 &&
+        navigationProperties.contains(message[2].toInt());
+    // 主动操作可能在回复前切换会话。不能把操作前的属性带给新会话，也不能重放写请求。
+    if (message[0] != Read && message[0] != Rows && message[0] != Selection)
+      navigationReads.clear();
+    if (navigation && navigationReads.contains(message[2].toInt()) &&
+        socket.state() == QLocalSocket::ConnectedState && !socket.bytesAvailable())
+      return navigationReads.value(message[2].toInt());
     auto packet = message;
     if (packet[0] == Write || packet[0] == Invoke)
       packet.append(session);
     if (waiting || !send(socket, packet))
       return {};
-    return reply();
+    auto result = reply();
+    if (navigation && result.isValid())
+      navigationReads.insert(message[2].toInt(), result);
+    return result;
   }
   QObject *resolve(int key) override {
     if (key <= 0)
@@ -96,8 +145,16 @@ struct Client::State final : Link {
     auto spec = request({Describe, key}).toMap();
     if (spec.value("key").toInt() != key)
       return nullptr;
-    if (key == 1)
+    if (key == 1) {
       session = spec["session"].toString();
+      // 使用宿主描述中的属性编号，不依赖某个版本的元对象排列。
+      for (const auto &item : spec["props"].toList()) {
+        const auto property = item.toList();
+        const auto name = property.value(1).toByteArray();
+        if (name == "currentSessionId" || name == "currentProjectId" || name == "previewMode")
+          navigationProperties.insert(property.value(0).toInt());
+      }
+    }
     Replica *view;
     if (spec.contains("roles"))
       view = new RowsView(*this, spec);

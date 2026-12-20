@@ -960,8 +960,9 @@ Design.WorkbenchWindow {
                                     // 从全局通知回到原聊天时也保留真实员工身份；不借用后来切换的任职。
                                     speakerName: {
                                         const session = window.controller.currentSessionId
-                                        const revision = window.controller.teamRuntime?.data.revision
-                                        if (!session || !window.controller.teamRuntime) return ""
+                                        // 员工身份随会话和授权刷新，避免为修订号跨进程读取整个目录。
+                                        const revision = transcript.accessVersion
+                                        if (!transcript.visible || !session || !window.controller.teamRuntime) return ""
                                         const owners = window.controller.teamRuntime.employeeInboxContexts([{session:session}])
                                         return owners[session]?.name || ""
                                     }

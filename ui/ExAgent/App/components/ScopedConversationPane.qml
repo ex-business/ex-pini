@@ -474,13 +474,16 @@ ColumnLayout {
         }
         Design.ChatScrollView {
         id: transcript
+        // 嵌入页只装载自己的会话。临时隐藏仍保留同一会话的阅读位置，不重复创建其他员工的消息行。
+        readonly property bool ownsSession: !!root.sessionId && root.controller.currentSessionId === root.sessionId
+        model: ownsSession ? root.controller.messages : null
         reportFeed: root.reportFeed
         horizontalInset: 0
         speakerName: root.speakerName
         speakerPosition: root.speakerPosition
         clip:true
         anchors.fill:parent
-        visible: !!root.sessionId && root.controller.currentSessionId === root.sessionId && (root.controller.messages.totalCount>0 || root.introduction===null)
+        visible: ownsSession && (root.controller.messages.totalCount>0 || root.introduction===null)
         controller: root.controller
         onFileRequested: path => root.fileRequested(path)
         onImageRequested: image => root.imageRequested(image)

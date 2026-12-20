@@ -61,11 +61,31 @@ ColumnLayout {
         return (flow.planning || []).map(workflow => Presentation.stage(lookup, workflow, "review") || {})
     }
 
+    // 切换时先更新目标，合并可见性、选中项和宿主通知产生的重复查询。失权通知仍立即核验。
+    property bool refreshPending: false
+    function flushRefresh() {
+        if (refreshPending) refreshTask()
+    }
+    function scheduleRefresh() {
+        if (selectedSessionId !== controller.currentSessionId) {
+            selectedSessionId = controller.currentSessionId
+            selectedTaskId = ""
+            failure = ""
+            // 参与请求和会话通知到达顺序不固定，直接替换授权结果，不先收起再展开分栏。
+            refreshTask()
+            return
+        }
+        if (!active || request.kind === 2) task = ({})
+        refreshPending = active
+        if (active) Qt.callLater(flushRefresh)
+    }
     function refreshTask() {
+        refreshPending = false
+        if (!active) { task = ({}); return }
         // 桌面副本读取属性要往返宿主，每次刷新只取一次会话和项目，避免逐任务重复跨进程读取。
         const session = controller.currentSessionId
         const project = controller.currentProjectId
-        if (!active || controller.previewMode || !session || request.kind === 2) { task = ({}); return }
+        if (controller.previewMode || !session || request.kind === 2) { task = ({}); return }
         const bindings = (runtimeData.bindings || []).filter(b => b.session === session && b.project === project)
         const ids = new Set(bindings.map(b => b.id))
         let candidate = null
@@ -82,19 +102,14 @@ ColumnLayout {
         const next = readable ? candidate : ({})
         if (JSON.stringify(task) !== JSON.stringify(next)) task = next
     }
-    onActiveChanged: refreshTask()
-    onRequestChanged: refreshTask()
-    Component.onCompleted: refreshTask()
+    onActiveChanged: scheduleRefresh()
+    onRequestChanged: scheduleRefresh()
+    Component.onCompleted: scheduleRefresh()
     Connections {
         target: root.controller
         function onSessionChanged() {
             // 保存草稿也会发送 sessionChanged；仅真实切换会话才清除用户选定的任务。
-            if (root.selectedSessionId !== root.controller.currentSessionId) {
-                root.selectedSessionId = root.controller.currentSessionId
-                root.selectedTaskId = ""
-                root.failure = ""
-            }
-            root.refreshTask()
+            root.scheduleRefresh()
         }
     }
     Connections { target: root.runtime; function onChanged() { root.refreshTask() } }
