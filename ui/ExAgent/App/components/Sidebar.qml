@@ -23,7 +23,7 @@ Rectangle {
     property var threadWorkspace: null
     property string threadTask: ""
     signal threadHomeRequested(bool progress)
-    property bool browsingProjects: false
+    property bool browsingProjects: true
     readonly property string batchId: {
         const w = threadWorkspace
         if (resourceMode || !w || w.projectId !== treeProject) return ""
@@ -33,8 +33,12 @@ Rectangle {
                 w.classicThreads.some(t => t.task === threadTask)))) return ""
         return w.threadScope
     }
-    readonly property bool threads: !!batchId && !browsingProjects
-    onBatchIdChanged: browsingProjects = false
+    // 左栏模式由用户决定。异步加载、刷新批次和重选当前需求都不能改写用户的选择。
+    readonly property var collaborationEntries: conversationIndex.entries.filter(row => !!row.requirementId)
+    readonly property bool canBrowseThreads: !!batchId || collaborationEntries.length > 0
+    readonly property bool threads: !browsingProjects && canBrowseThreads
+    onTreeProjectChanged: browsingProjects = true
+    onResourceModeChanged: browsingProjects = true
     // 通过按钮、搜索结果或会话恢复进入协作时均收起只属于项目树的筛选框。
     onThreadsChanged: if (threads && searchInput.visible) {
         searchInput.clear()
@@ -48,7 +52,7 @@ Rectangle {
         }
     }
     signal collapseRequested
-    signal teamRequested
+    signal teamRequested(var anchor)
     signal templatesRequested
     signal jumpRequested
     signal connectionsRequested(var anchor)
@@ -361,7 +365,8 @@ Rectangle {
             iconName: "team"
             checked: root.activeSection === 1
             badgeCount: root.pendingCount
-            onClicked: root.teamRequested()
+            id: teamsButton
+            onClicked: root.teamRequested(teamsButton)
         }
         Design.SidebarNavigationItem {
             Layout.fillWidth: true
@@ -384,29 +389,23 @@ Rectangle {
             Layout.preferredHeight: 40
             Design.SidebarModeButton {
                 Layout.minimumWidth: 0
-                Layout.preferredWidth: 60
+                Layout.fillWidth: true
+                Layout.preferredWidth: 74
                 captionSize: 12
                 text: Design.UiText.get("项目")
-                checked: !!root.batchId && !root.threads
-                visible: !!root.batchId
+                checked: !root.threads
                 onClicked: root.browsingProjects = true
             }
             Design.SidebarModeButton {
                 Layout.minimumWidth: 0
                 Layout.fillWidth: true
+                Layout.preferredWidth: 74
                 captionSize: 12
                 text: Design.UiText.get("正在协作")
                 checked: root.threads
-                visible: !!root.batchId
+                enabled: root.canBrowseThreads
+                opacity: enabled ? 1 : 0.5
                 onClicked: root.browsingProjects = false
-            }
-            Design.InterfaceLabel {
-                visible: !root.batchId
-                Layout.leftMargin: 8
-                Layout.fillWidth: true
-                text: Design.UiText.get("项目")
-                font.pixelSize: 12
-                color: Design.Theme.secondary
             }
             Design.IconButton {
                 navigationButton: true
@@ -479,15 +478,34 @@ Rectangle {
             Layout.minimumHeight: 0; Layout.minimumWidth: 0
             // 同批次切换只隐藏列表；离开批次后释放，避免继续展示旧项目员工。
             active: !!root.batchId
-            visible: root.threads
+            visible: root.threads && active
             opacity: visible ? 1 : 0.88
             Behavior on opacity { enabled: Design.Theme.motionEnabled; NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
             sourceComponent: Design.ThreadSidebar {
+                onProjectsRequested: root.browsingProjects = true
                 workspace: root.threadWorkspace
                 taskId: root.threadTask
                 onStepRequested: (workflow,task,acceptance) =>
                     root.stepRequested(root.treeProject,workflow,task,acceptance)
                 onHomeRequested: progress => root.threadHomeRequested(progress)
+            }
+        }
+        // 尚未打开具体需求时，先从当前项目的授权目录选取，不能回放上个项目的员工。
+        ListView {
+            visible: root.threads && !root.batchId
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: 0
+            clip: true
+            spacing: 2
+            model: visible ? root.collaborationEntries : []
+            delegate: Design.SidebarNavigationItem {
+                required property var modelData
+                width: ListView.view.width
+                text: modelData.searchTitle || modelData.title
+                iconName: "chat"
+                checked: root.inRequirement && root.requirementSelection === modelData.requirementId
+                onClicked: if (!checked) root.requirementRequested(modelData.project, modelData.requirementId)
             }
         }
         ListView {
@@ -571,9 +589,8 @@ Rectangle {
                     if (entry.requirementId) {
                         const project = entry.project, requirement = entry.requirementId
                         if (collapsed) root.toggle(key)
-                        if (root.batchId && root.inRequirement && root.requirementSelection === requirement &&
+                        if (root.inRequirement && root.requirementSelection === requirement &&
                                 root.treeProject === project && root.activeSection === 0) {
-                            root.browsingProjects = false
                             return
                         }
                         root.requirementRequested(project, requirement)

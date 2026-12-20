@@ -97,8 +97,8 @@ Design.WorkbenchWindow {
         requirementWorkspace.projectId = project
         requirementWorkspace.requirementId = requirementWorkspace.resumeTarget(project)
         requirementWorkspace.rememberTarget()
-        requirementContext = currentContext()
         requirementMode = true
+        requirementContext = currentContext()
     }
     function showRequirementConversation(project,requirement, browsing = false, fromActivity = false) {
         if(!projectWorkbench.canNavigate(function(){window.showRequirementConversation(project,requirement,browsing,fromActivity)}))return;
@@ -111,8 +111,9 @@ Design.WorkbenchWindow {
         requirementWorkspace.projectId=project;
         requirementWorkspace.requirementId=requirement;
         requirementWorkspace.rememberTarget()
-        requirementContext=currentContext();
         requirementMode=true;
+        // 显示需求页会同步恢复其原会话。以恢复后的宿主上下文为准，避免迟到的通知将页面关闭。
+        requirementContext=currentContext();
         dock.showPanel("chat");
     }
     property bool notificationMode:false
@@ -164,9 +165,21 @@ Design.WorkbenchWindow {
         if (teamMode && teamWorkbench.conversationSelecting) { teamContext=currentContext(); return }
         if (teamMode && teamContext !== currentContext()) teamMode=false
     }
-    function showTeams(projectOnly) {
-        if (!projectWorkbench.canNavigate(function(){ window.showTeams(projectOnly) })) return
+    function showTeams(projectOnly, chosenTeam = "") {
+        if (!projectWorkbench.canNavigate(function(){ window.showTeams(projectOnly, chosenTeam) })) return
         const target = projectOnly ? controller.currentProjectId : ""
+        if (chosenTeam) {
+            // 菜单打开后团队可能已被移除，确认目标仍有效再离开当前页面。
+            const directory = controller.directory
+            directory.reload()
+            if (directory.error || !(directory.data.teams || []).some(t => t.id === chosenTeam)) {
+                sidebar.navigationError = directory.error || "原会话当前不可用"
+                return
+            }
+            if (teamMode && !notificationMode && !libraryMode && teamWorkbench.teamId === chosenTeam &&
+                    teamWorkbench.projectId === target && teamWorkbench.workMode === 3 && !teamWorkbench.membersOpen) return
+            teamWorkbench.selectTeam(chosenTeam)
+        }
         requirementMode = false
         notificationMode = false
         libraryMode = false
@@ -175,7 +188,8 @@ Design.WorkbenchWindow {
         teamMode = true
         dock.showPanel("chat")
         dock.showPanel("navigation")
-        teamWorkbench.begin()
+        teamWorkbench.begin(!!chosenTeam)
+        teamContext = currentContext()
     }
     function showProject(project, workspace) {
         if (!projectWorkbench.canNavigate(() => window.showProject(project, workspace))) return
@@ -210,7 +224,7 @@ Design.WorkbenchWindow {
         const from = conversationSource()
         const result = controller.teamRuntime.openHumanParticipation(task)
         if (!result.error && result.session && result.session === controller.currentSessionId)
-            origin.remember(from?.requirement ? Object.assign({}, from, {threadTask: task}) : from)
+            origin.remember(from?.requirement ? Object.assign({}, from, {threadTask: task}) : from, result.session)
         // 切换后只展示点击时的原请求。期间用户切走或版本变化时不打开其他轮次。
         if (preview && result.session && result.request === preview.request) Qt.callLater(() => {
             if (controller.currentSessionId !== result.session) return
@@ -226,7 +240,7 @@ Design.WorkbenchWindow {
     function openRelatedConversation(session, task, anchor) {
         const from = conversationSource()
         window.selectSessionSafely(session, () => {
-            origin.remember(task && from?.requirement ? Object.assign({}, from, {threadTask: task}) : from)
+            origin.remember(task && from?.requirement ? Object.assign({}, from, {threadTask: task}) : from, session)
             // 同一会话内切换任务不会触发会话变更，先放下旧成果再定位，避免回跳到上一条消息。
             if (task) sessionReading.closeReader(false)
             sessionContext.selectTask(task)
@@ -386,6 +400,12 @@ Design.WorkbenchWindow {
         else if(route==="tasks")sidebar.showTasks()
     }
     Design.NodeNetworkDialog { id: nodeDialog; controller: window.controller; onCollaborationRequested: networkWorkersDialog.open() }
+    Design.TeamNavigationMenu {
+        id: teamNavigationMenu
+        directory: window.controller.directory
+        onChosen: teamId => window.showTeams(false, teamId)
+        onManageRequested: teamWorkspace.begin("")
+    }
     Design.ConnectionsMenu {
         id: connectionsMenu; controller: window.controller
         onMobileRequested: mobileDialog.begin()
@@ -587,8 +607,7 @@ Design.WorkbenchWindow {
         spacing: 0
         Design.CompactNavigation {
             visible: window.compactRail
-            threads: sidebar.threads
-            onTeamRequested: window.showTeams(false)
+            onTeamRequested: anchor => teamNavigationMenu.present(anchor)
             onTemplatesRequested: window.showWorkflowLibrary()
             onConnectionsRequested: anchor => connectionsMenu.popup(anchor, anchor.width + 6, 0)
             Layout.preferredWidth: 64
@@ -653,7 +672,7 @@ Design.WorkbenchWindow {
                     onSessionRequested: session => window.selectSessionSafely(session)
                     onChatCreated: window.revealConversation()
                     onJumpRequested: navigation.begin(false)
-                    onTeamRequested: window.showTeams(false)
+                    onTeamRequested: anchor => teamNavigationMenu.present(anchor)
                     onTemplatesRequested: window.showWorkflowLibrary()
                     onConnectionsRequested: anchor => connectionsMenu.popup(anchor, anchor.width + 6, 0)
                     onWorkspaceRequested: anchor => workspaceMenu.popup(anchor, anchor.width + 6, 0)
@@ -740,7 +759,7 @@ Design.WorkbenchWindow {
             // 审批会话已由插件打开，同步切换后只补返回来源，不能再次选择会话。
             onDecisionOpened: (session,project,requirement,browsing) => {
                 if (session === window.controller.currentSessionId)
-                    origin.remember({project,requirement,browsing})
+                    origin.remember({project,requirement,browsing}, session)
             }
             onDetailsRequested:(project,requirement)=>{window.showProject(project, "");projectWorkbench.openRequirement(requirement)}
             onConversationRequested: (session, task, anchor) => window.openRelatedConversation(session, task, anchor)

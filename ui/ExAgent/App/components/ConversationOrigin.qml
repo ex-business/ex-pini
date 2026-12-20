@@ -13,7 +13,8 @@ QtObject {
         : Design.UiText.get("返回需求与计划")
     onSessionChanged: if (source && source.target !== session) clear()
     function clear() { source = null }
-    function remember(from) {
-        if (session && from) source = Object.assign({}, from, {target: session})
+    // 桌面副本的属性通知可能晚于宿主切换回执，已核对的目标不能被旧绑定覆盖。
+    function remember(from, target = session) {
+        if (target && from) source = Object.assign({}, from, {target})
     }
 }

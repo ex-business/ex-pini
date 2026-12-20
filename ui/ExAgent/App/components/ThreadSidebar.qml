@@ -10,6 +10,7 @@ ColumnLayout {
     required property var workspace
     required property string taskId
     readonly property var delivery: workspace.deliverySummary
+    signal projectsRequested()
     signal homeRequested(bool progress)
     signal stepRequested(string workflow, string task, bool acceptance)
     spacing: 6
@@ -18,14 +19,15 @@ ColumnLayout {
         Layout.minimumWidth: 0
         iconName: "folder"
         text: rail.workspace.projectTitle
-        checked: true
-        onClicked: rail.workspace.projectHomeRequested()
+        onClicked: rail.projectsRequested()
     }
     Design.SidebarNavigationItem {
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         Layout.leftMargin: 20
         text: rail.workspace.version.name || Design.UiText.get("需求与计划")
+        iconName: "chat"
+        checked: !rail.taskId
         onClicked: rail.homeRequested(false)
     }
     RowLayout {

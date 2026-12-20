@@ -145,20 +145,23 @@ Control {
     readonly property var teamOptions:[{id:"",name:Design.UiText.get("全部团队")}].concat(directory.data.teams || [])
     readonly property var filteredEmployees:employees.filter(e=>(e.name+" "+e.position+" "+e.teamName).toLowerCase().includes(search.text.trim().toLowerCase()))
     readonly property var directory: root.controller.directory
-    function begin(){
+    function begin(directoryCurrent = false){
         // 先核对目录并选定团队，再读取一次对应的任务，避免先取全部团队后紧接着重查。
-        directory.reload()
+        if (!directoryCurrent) directory.reload()
         const teams=teamOptions.filter(t=>!!t.id)
         if(!teamId && teams.length===1)teamId=teams[0].id
         if(teamId){workMode=3;membersOpen=false}
         else membersOpen=true
         refresh(true)
     }
-    function filterTeam(team) {
+    function selectTeam(team) {
         search.clear()
         participationOpen=false
         teamId=team
         if (teamId) workMode=3
+    }
+    function filterTeam(team) {
+        selectTeam(team)
         refresh()
         membersOpen=!teamId
     }

@@ -6,8 +6,7 @@ import ExAgent.App as Design
 Rectangle {
     id: rail
     required property int unread
-    property bool threads: false
-    signal teamRequested()
+    signal teamRequested(var anchor)
     signal templatesRequested()
     signal connectionsRequested(var anchor)
     signal expandRequested()
@@ -29,20 +28,21 @@ Rectangle {
             onClicked: rail.expandRequested()
             Design.BrandMark { anchors.centerIn: parent; navigationMark: true; width: 28; height: 28 }
         }
-        // 收窄时保留员工线程的三个导航入口，极矮窗口仍可通过品牌按钮展开完整导航。
+        // 收窄后全局入口保持固定，不随左栏模式跳动，极矮窗口仍可通过品牌按钮展开完整导航。
         Design.IconButton {
-            visible: rail.threads && rail.height >= 352
+            visible: rail.height >= 352
             navigationButton: true; iconName: "team"; tooltip: Design.UiText.get("团队")
-            onClicked: rail.teamRequested()
+            id: teamsButton
+            onClicked: rail.teamRequested(teamsButton)
         }
         Design.IconButton {
-            visible: rail.threads && rail.height >= 352
+            visible: rail.height >= 352
             navigationButton: true; iconName: "workflow"; tooltip: Design.UiText.get("流程")
             onClicked: rail.templatesRequested()
         }
         Design.IconButton {
             id: links
-            visible: rail.threads && rail.height >= 352
+            visible: rail.height >= 352
             navigationButton: true; iconName: "link"; tooltip: Design.UiText.get("连接")
             onClicked: rail.connectionsRequested(links)
         }
