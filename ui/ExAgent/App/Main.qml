@@ -541,13 +541,18 @@ Design.WorkbenchWindow {
         } else dock.showPanel("files")
         return true
     }
-    function toggleFiles() {
+    // 显式关闭只收起文件区，保留编辑页签与草稿，重复触发也不会反向打开。
+    function dismissFiles() {
         if (projectWorkbench.visible && projectWorkbench.workspaceActive) { projectWorkbench.openSection(2); return }
         if (fileSlot.visible) {
             filesContext = ""
             dock.hidePanel("files")
             dock.showPanel("chat")
-        } else revealFiles()
+        }
+    }
+    function toggleFiles() {
+        if ((projectWorkbench.visible && projectWorkbench.workspaceActive) || fileSlot.visible) dismissFiles()
+        else revealFiles()
     }
     function saveWindowLayout() {
         dock.store()
@@ -1111,6 +1116,7 @@ Design.WorkbenchWindow {
                     }
                     Design.FilePanel {
                         id: filePanel
+                        onCloseRequested: window.dismissFiles()
                         Layout.fillWidth: true; Layout.fillHeight: true
                         workspace: workspaceController; controller: window.controller
                     }

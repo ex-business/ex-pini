@@ -26,6 +26,7 @@ public:
 signals:
   void changed();
   void ready();
+  void semanticRefresh();
   void diagnostics(QJsonObject params);
 
 private:

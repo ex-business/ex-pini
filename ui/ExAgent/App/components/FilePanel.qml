@@ -9,6 +9,7 @@ import ExAgent.App as Design
 
 Rectangle {
     id: root
+    signal closeRequested()
     function openChanges() { gitDialog.open(); return {requested:true} }
     function readChanges() {
         if (!gitDialog.visible || changes.cliModel.folder !== changes.gitFolder)
@@ -128,12 +129,18 @@ Rectangle {
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
-        RowLayout {
+        GridLayout {
+            id: fileTools
             Layout.fillWidth: true
-            visible: !!root.workspace.rootPath
             Layout.margins: 9
-            spacing: 5
+            // 未绑定目录也可退出；窄面板把路径与工具拆为两行。
+            readonly property bool compact: width < 440
+            columns: compact ? 2 : 3
+            columnSpacing: 5
+            rowSpacing: 2
             Design.FileBreadcrumbs {
+                Layout.row: 0; Layout.column: 0; Layout.minimumWidth: 0
+                visible: !!root.workspace.rootPath
                 Layout.fillWidth: true
                 parts: [root.workspace.rootPath.split("/").pop() || Design.UiText.get("工作区")].concat(root.breadcrumbSegments)
                 hasFile: root.showingFilePath
@@ -142,14 +149,31 @@ Rectangle {
                     else root.navigateDirectory(root.breadcrumbSegments.slice(0,index).join("/"))
                 }
             }
-            Design.IconButton { iconName: "sidebar"; tooltip: Design.UiText.get(root.directoryExpanded ? "收起目录" : "展开目录"); enabled: root.hasPreview; onClicked: root.toggleDirectory() }
-            Design.IconButton { iconName: "back"; tooltip: Design.UiText.get("返回浏览位置"); enabled: root.historyIndex > 0; onClicked: root.travelDirectory(-1) }
-            Design.IconButton { iconName: "forward"; tooltip: Design.UiText.get("前进浏览位置"); enabled: root.historyIndex + 1 < root.directoryHistory.length; onClicked: root.travelDirectory(1) }
-            Design.IconButton { iconName: "arrow"; tooltip: Design.UiText.get("上一级目录"); enabled: !!root.directoryPath; onClicked: root.navigateDirectory(root.directoryPath.split("/").slice(0,-1).join("/")) }
-            Design.IconButton { iconName: "locate"; tooltip: Design.UiText.get("定位当前文件"); enabled: root.hasPreview; onClicked: root.locateCurrent() }
-            Design.IconButton { iconName: "branch"; tooltip: Design.UiText.get("工作区变更"); enabled: !!root.workspace.rootPath; onClicked: gitDialog.open() }
-            Design.IconButton { id: editorMenuButton; visible: root.hasPreview && !!root.workspace.document && root.workspace.document.editable && !!filePreview.currentPlugin && filePreview.currentPlugin.codeActionsAvailable === true; iconName: "dots"; tooltip: Design.UiText.get("编辑器操作"); onClicked: filePreview.showCodeActions(editorMenuButton) }
-            Design.IconButton { visible: root.hasPreview && root.workspace.viewer.sourceToggle===true; iconName: "code"; tooltip: Design.UiText.get("切换源码和预览"); onClicked: filePreview.togglePreview() }
+            Label {
+                visible: !root.workspace.rootPath
+                Layout.fillWidth: true; Layout.row: 0; Layout.column: 0
+                text: Design.UiText.get("工作区"); color: Design.Theme.secondary
+            }
+            RowLayout {
+                visible: !!root.workspace.rootPath
+                Layout.row: fileTools.compact ? 1 : 0
+                Layout.column: fileTools.compact ? 0 : 1
+                Layout.columnSpan: fileTools.compact ? 2 : 1
+                Layout.alignment: Qt.AlignRight
+                spacing: 2
+                Design.IconButton { iconName: "sidebar"; tooltip: Design.UiText.get(root.directoryExpanded ? "收起目录" : "展开目录"); enabled: root.hasPreview; onClicked: root.toggleDirectory() }
+                Design.IconButton { iconName: "back"; tooltip: Design.UiText.get("返回浏览位置"); enabled: root.historyIndex > 0; onClicked: root.travelDirectory(-1) }
+                Design.IconButton { iconName: "forward"; tooltip: Design.UiText.get("前进浏览位置"); enabled: root.historyIndex + 1 < root.directoryHistory.length; onClicked: root.travelDirectory(1) }
+                Design.IconButton { iconName: "arrow"; tooltip: Design.UiText.get("上一级目录"); enabled: !!root.directoryPath; onClicked: root.navigateDirectory(root.directoryPath.split("/").slice(0,-1).join("/")) }
+                Design.IconButton { iconName: "locate"; tooltip: Design.UiText.get("定位当前文件"); enabled: root.hasPreview; onClicked: root.locateCurrent() }
+                Design.IconButton { iconName: "branch"; tooltip: Design.UiText.get("工作区变更"); enabled: !!root.workspace.rootPath; onClicked: gitDialog.open() }
+                Design.IconButton { id: editorMenuButton; visible: root.hasPreview && !!root.workspace.document && root.workspace.document.editable && !!filePreview.currentPlugin && filePreview.currentPlugin.codeActionsAvailable === true; iconName: "dots"; tooltip: Design.UiText.get("编辑器操作"); onClicked: filePreview.showCodeActions(editorMenuButton) }
+                Design.IconButton { visible: root.hasPreview && root.workspace.viewer.sourceToggle===true; iconName: "code"; tooltip: Design.UiText.get("切换源码和预览"); onClicked: filePreview.togglePreview() }
+            }
+            Design.DeliveryFilePicker.PanelClose {
+                Layout.row: 0; Layout.column: fileTools.compact ? 1 : 2
+                onClicked: root.closeRequested()
+            }
         }
         // 当前文件已在可点击路径中突出显示，不再占一行重复文件名。
         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }

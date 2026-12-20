@@ -17,10 +17,16 @@ ColumnLayout {
     function clearSelection() { content.deselect() }
     function locate() { if (ready && page) page.locate(document.cursorStart) }
     spacing: 4
-    function attachPage() { if (ready && page && content.textDocument) { const desired=document.cursorStart; page.attach(content.textDocument); displayBinding.refresh(); page.locate(desired) } }
+    function attachPage() { if (ready && page && content.textDocument) { const desired=document.cursorStart; page.attach(content.textDocument); document.attach(content.textDocument, Design.Theme.dark); displayBinding.refresh(); page.locate(desired) } }
     Component.onCompleted: { ready=true; attachPage() }
     Component.onDestruction: { ready=false; displayBinding.active=false }
     onPageChanged: attachPage()
+    Connections {
+        target: Design.Theme
+        function onDarkChanged() {
+            if (root.ready && root.page) root.document.attach(content.textDocument, Design.Theme.dark)
+        }
+    }
     Connections {
         target: root.page
         function onWindowChanged() {

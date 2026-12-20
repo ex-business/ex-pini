@@ -1,4 +1,5 @@
 #include "lsp_session.h"
+#include "semantic_tokens.h"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDebug>
@@ -56,6 +57,7 @@ void LspSession::start() {
         {"general", QJsonObject{{"positionEncodings", QJsonArray{"utf-16"}}}},
         {"textDocument",
          QJsonObject{
+             {"semanticTokens", lsp::semanticCapabilities()},
              {"synchronization",
               QJsonObject{{"dynamicRegistration", false}, {"didSave", true}}},
              {"completion",
@@ -67,6 +69,7 @@ void LspSession::start() {
              {"publishDiagnostics", QJsonObject{{"versionSupport", true}}}}},
         {"workspace",
          QJsonObject{{"applyEdit", false},
+                     {"semanticTokens", QJsonObject{{"refreshSupport", true}}},
                      {"workspaceFolders", true},
                      {"configuration", true},
                      {"workspaceEdit",
@@ -213,7 +216,10 @@ void LspSession::dispatch(QJsonObject o) {
     }
     if (o.contains("id")) {
       QJsonValue result;
-      if (method == "workspace/configuration") {
+      if (method == "workspace/semanticTokens/refresh") {
+        result = QJsonValue(QJsonValue::Null);
+        emit semanticRefresh();
+      } else if (method == "workspace/configuration") {
         QJsonArray a;
         for (auto unused :
              o.value("params").toObject().value("items").toArray()) {

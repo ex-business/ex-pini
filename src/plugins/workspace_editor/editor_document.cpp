@@ -1,5 +1,6 @@
 #include "editor_view_document.h"
 #include "editor_document.h"
+#include "semantic_highlighter.h"
 #include "editor_page.h"
 #include "presentation/code/syntax_highlighter.h"
 #include <QCoreApplication>
@@ -19,6 +20,7 @@
 #include <QStandardPaths>
 #include <QStringDecoder>
 #include <QSyntaxHighlighter>
+#include <QMap>
 #include <QTextBlock>
 #include <QTextCursor>
 #include "plugins/language_services/language_document.h"
@@ -43,10 +45,12 @@ QString draftFor(const QString &path) {
     return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/editor-drafts/" +
            digest(path.toUtf8()) + ".json";
 }
-class LexicalHighlighter final : public QSyntaxHighlighter {
+class LexicalHighlighter : public QSyntaxHighlighter {
   public:
-    LexicalHighlighter(QTextDocument *document, QString language, bool dark)
-        : QSyntaxHighlighter(document), m_language(std::move(language)), m_dark(dark) {}
+    LexicalHighlighter(QTextDocument *document, QString language, bool dark, EditorDocument *source = nullptr)
+        : QSyntaxHighlighter(document), m_language(std::move(language)), m_dark(dark), m_source(source) {
+        if (source) connect(source, &EditorDocument::contentChanged, this, [this] { m_pageStates.clear(); });
+    }
     void setDark(bool dark) {
         m_dark = dark;
         rehighlight();
@@ -54,22 +58,54 @@ class LexicalHighlighter final : public QSyntaxHighlighter {
 
   protected:
     void highlightBlock(const QString &text) override {
-        const auto result =
-            SyntaxHighlighter::scan(text, m_language, qMax(0, previousBlockState()), m_dark, true);
+        QVector<SyntaxHighlighter::Span> spans;
+        QString prefix;
+        int state = qMax(0, previousBlockState());
+        if (m_source && currentBlock().blockNumber() == 0) {
+            const int offset = document()->property("sourcePageOffset").toInt();
+            const int first = m_source->lineOffset(m_source->lineAt(offset));
+            state = pageState(first);
+            // 只格式化本页。超长单行的页外部分仅推进跨行状态，避免产生海量颜色片段。
+            if (offset - first <= 32768) prefix = m_source->rangeText(first, offset);
+            else state = SyntaxHighlighter::scan(m_source->rangeText(first, offset), m_language, state, m_dark, false).endState;
+        }
+        const int skip = int(prefix.size());
+        const auto result = SyntaxHighlighter::scan(skip ? prefix + text : text, m_language, state, m_dark, true, &spans);
         setCurrentBlockState(result.endState);
-        QTextDocument formatted;
-        formatted.setHtml(QStringLiteral("<pre>") + result.html + QStringLiteral("</pre>"));
-        const auto fragment = formatted.firstBlock();
-        for (auto it = fragment.begin(); !it.atEnd(); ++it) {
-            const auto run = it.fragment();
-            if (run.isValid())
-                setFormat(run.position(), run.length(), run.charFormat());
+        for (const auto &span : spans) {
+            const int end = span.start + span.length - skip;
+            const int begin = qMax(0, span.start - skip);
+            if (end > begin) setFormat(begin, end - begin, QColor(span.color));
         }
     }
 
   private:
+    // 按完整行缓存已访问页的起始状态，向后翻页无须重新扫描全部前文。
+    int pageState(int first) {
+        if (first <= 0) return 0;
+        int start = 0, state = 0;
+        auto previous = m_pageStates.upperBound(first);
+        if (previous != m_pageStates.begin()) {
+            --previous;
+            start = previous.key();
+            state = previous.value();
+        }
+        if (first == start) return state;
+        const auto source = m_source->rangeText(start, first);
+        QStringView remaining(source);
+        while (!remaining.isEmpty()) {
+            const auto end = remaining.indexOf(u'\n');
+            if (end < 0) break;
+            state = SyntaxHighlighter::scan(remaining.first(end), m_language, state, m_dark, false).endState;
+            remaining = remaining.sliced(end + 1);
+        }
+        m_pageStates.insert(first, state);
+        return state;
+    }
+    QMap<int, int> m_pageStates;
     QString m_language;
     bool m_dark;
+    QPointer<EditorDocument> m_source;
 };
 } // namespace
 EditorDocument::EditorDocument(QString path, QByteArray bytes, bool readOnly, QObject *parent, bool newFile)
@@ -340,8 +376,18 @@ bool EditorDocument::reload() {
 }
 void EditorDocument::attach(QQuickTextDocument *view, bool dark) {
     // Qt Quick 的文本控件始终需要有效文档；解绑时交回空文档，编辑文档由插件保留。
-    if (!view || m_large)
+    if (!view) return;
+    if (m_large) {
+        // 大文件仅处理当前分页，不为整个缓冲开启排版或向语言服务发送正文。
+        auto *pageText = view->textDocument();
+        if (!pageText || pageText == &m_document) return;
+        auto *lexer = dynamic_cast<LexicalHighlighter *>(pageText->findChild<QSyntaxHighlighter *>());
+        if (!lexer) {
+            lexer = new LexicalHighlighter(pageText, SyntaxHighlighter::normalizeLanguage(QFileInfo(m_path).suffix()), dark, this);
+            lexer->rehighlight();
+        } else lexer->setDark(dark);
         return;
+    }
     const bool changedView = m_view != view || view->textDocument() != &m_document;
     const bool changedTheme = m_dark != dark;
     if (!changedView && !changedTheme && m_highlighter)
@@ -372,11 +418,12 @@ void EditorDocument::highlight(bool dark) {
 #ifdef EX_AGENT_KDE_HIGHLIGHTING
     static KSyntaxHighlighting::Repository repository;
     if (!m_highlighter) {
-        auto *created = new KSyntaxHighlighting::SyntaxHighlighter(&m_document);
+        auto *created = new SemanticHighlighter<KSyntaxHighlighting::SyntaxHighlighter>(m_language, dark, &m_document);
         created->setDefinition(repository.definitionForFileName(m_path));
         m_highlighter = created;
     }
-    auto *highlighter = static_cast<KSyntaxHighlighting::SyntaxHighlighter *>(m_highlighter);
+    auto *highlighter = static_cast<SemanticHighlighter<KSyntaxHighlighting::SyntaxHighlighter> *>(m_highlighter);
+    highlighter->setSemanticDark(dark);
     auto theme = repository.theme(dark ? "VSCodium Dark" : "GitHub Light");
     if (!theme.isValid())
         theme = repository.defaultTheme(dark ? KSyntaxHighlighting::Repository::DarkTheme
@@ -385,10 +432,13 @@ void EditorDocument::highlight(bool dark) {
     m_highlighter = highlighter;
 #else
     if (!m_highlighter)
-        m_highlighter = new LexicalHighlighter(
+        m_highlighter = new SemanticHighlighter<LexicalHighlighter>(m_language, dark,
             &m_document, SyntaxHighlighter::normalizeLanguage(QFileInfo(m_path).suffix()), dark);
-    else
-        static_cast<LexicalHighlighter *>(m_highlighter)->setDark(dark);
+    else {
+        auto *highlighter = static_cast<SemanticHighlighter<LexicalHighlighter> *>(m_highlighter);
+        highlighter->setSemanticDark(dark);
+        highlighter->setDark(dark);
+    }
 #endif
 }
 bool EditorDocument::applyTextEdits(const QString &expected,const QVector<lsp::Edit> &edits) {

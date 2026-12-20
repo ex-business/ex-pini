@@ -23,9 +23,9 @@ QString languageFor(QString path) {
     return "cpp";
   if (ext == "py")
     return "python";
-  if (ext == "ts" || ext == "tsx")
+  if (ext == "ts" || ext == "tsx" || ext == "mts" || ext == "cts")
     return "typescript";
-  if (ext == "js" || ext == "jsx")
+  if (ext == "js" || ext == "jsx" || ext == "mjs" || ext == "cjs")
     return "javascript";
   if (ext == "rs")
     return "rust";
@@ -43,7 +43,11 @@ LanguageDocument::LanguageDocument(EditorDocument *d, LanguageWorkspace *w)
     observedText = doc->text();
   changes.setSingleShot(true);
   changes.setInterval(180);
-  connect(&changes, &QTimer::timeout, this, &LanguageDocument::sync);
+  connect(&changes, &QTimer::timeout, this, [this] {
+    // 防抖期间撤销回原文时无须发送 didChange，但此前失效的语义结果需要恢复。
+    if (synchronized()) pullTokens();
+    else sync();
+  });
   connect(doc, &EditorDocument::contentChanged, this, [this] {
     if (doc->largeFile())
       return;
@@ -54,6 +58,8 @@ LanguageDocument::LanguageDocument(EditorDocument *d, LanguageWorkspace *w)
     updateSnippet(now);
     observedText = now;
     ++revision;
+    // 编辑立即作废旧位置；新请求沿用正文同步的防抖窗口。
+    if (!tokens.isEmpty()) { tokens.clear(); emit semanticChanged(); }
     diagnosticRows.clear();
     completionRows.clear();
     completionItems = {};
@@ -144,7 +150,11 @@ void LanguageDocument::connectServer(const QString &program,
   connection=workspace->session(command,args,host.isEmpty()?QString():QDir::cleanPath(remoteRoot));
   error.clear();
   connect(connection.get(), &LspSession::changed, this,
-          [this] { emit changed(); });
+          [this] {
+            if (connection && connection->state() == LspSession::Failed) resetTokens();
+            emit changed();
+          });
+  connect(connection.get(), &LspSession::semanticRefresh, this, &LanguageDocument::pullTokens);
   connect(connection.get(), &LspSession::ready, this,
           &LanguageDocument::opened);
   connect(connection.get(), &LspSession::diagnostics, this,
@@ -156,6 +166,7 @@ void LanguageDocument::connectServer(const QString &program,
   emit changed();
 }
 void LanguageDocument::disconnectServer() {
+  resetTokens();
   cancelSnippet();
   ++diagnosticSerial;
   changes.stop();
@@ -188,15 +199,19 @@ void LanguageDocument::opened() {
                                                    {"version", revision},
                                                    {"text", lastText}}}});
   pullDiagnostics();
+  pullTokens();
   emit changed();
 }
 void LanguageDocument::sync() {
+  const bool pendingEdit = changes.isActive();
   changes.stop();
   if (!connection || !isOpen || connection->state() != LspSession::Ready)
     return;
   const auto now = doc->text();
-  if (now == lastText)
+  if (now == lastText) {
+    if (pendingEdit) pullTokens();
     return;
+  }
   const int kind = connection->syncKind();
   if (kind != 1 && kind != 2) {
     announce(QStringLiteral("语言服务未声明文档同步能力。"));
@@ -214,7 +229,43 @@ void LanguageDocument::sync() {
        {"contentChanges", QJsonArray{change}}});
   lastText = now;
   pullDiagnostics();
+  pullTokens();
 }
+void LanguageDocument::resetTokens() {
+  ++tokenSerial;
+  tokenPending = tokenQueued = false;
+  if (!tokens.isEmpty()) { tokens.clear(); emit semanticChanged(); }
+}
+
+void LanguageDocument::pullTokens() {
+  if (!synchronized() || doc->largeFile()) return;
+  const auto provider = connection->capabilities()["semanticTokensProvider"].toObject();
+  const auto legend = provider["legend"].toObject()["tokenTypes"].toArray();
+  const auto supported = [](QJsonValue v) { return v.toBool() || v.isObject(); };
+  const bool full = supported(provider["full"]);
+  if (legend.isEmpty() || (!full && !supported(provider["range"]))) return;
+  // 每份文档最多一个在途请求。连续刷新只补发最新版本，不占满补全请求队列。
+  if (tokenPending) { tokenQueued = true; return; }
+  tokenPending = true;
+  const auto serial = ++tokenSerial;
+  const int version = revision;
+  QJsonObject params{{"textDocument", QJsonObject{{"uri",uri}}}};
+  if (!full) params.insert("range", QJsonObject{{"start", lsp::position(lastText, 0)},
+                                               {"end", lsp::position(lastText, lastText.size())}});
+  connection->request(full ? "textDocument/semanticTokens/full" : "textDocument/semanticTokens/range",
+      params, this, [this, serial, version, legend](QJsonValue value, QString reason) {
+        if (serial != tokenSerial) return;
+        tokenPending = false;
+        if (version == revision && synchronized()) {
+          auto next = reason.isEmpty()
+              ? lsp::decodeTokens(value.toObject()["data"].toArray(), legend, lastText)
+              : lsp::SemanticLines{};
+          if (tokens != next) { tokens = std::move(next); emit semanticChanged(); }
+        }
+        if (tokenQueued) { tokenQueued = false; pullTokens(); }
+      });
+}
+
 bool LanguageDocument::synchronized() const {
   return connection && connection->state() == LspSession::Ready && isOpen &&
          lastText == doc->text();

@@ -71,17 +71,23 @@ QString SyntaxHighlighter::normalizeLanguage(const QString &language)
     auto name = language.trimmed().toLower();
     if (name == "c++" || name == "cxx" || name == "cc" || name == "hpp" || name == "h") return "cpp";
     if (name == "golang") return "go";
-    if (name == "js" || name == "jsx") return "javascript";
-    if (name == "ts" || name == "tsx") return "typescript";
+    // 工作区、只读交付和消息代码块共用语言别名，模块格式不改变语法类别。
+    if (name == "js" || name == "jsx" || name == "mjs" || name == "cjs") return "javascript";
+    if (name == "ts" || name == "tsx" || name == "mts" || name == "cts") return "typescript";
+    if (name == "rs") return "rust";
+    if (name == "pyi" || name == "pyw") return "python";
+    if (name == "hh" || name == "hxx" || name == "ipp") return "cpp";
     if (name == "py") return "python";
     if (name == "sh" || name == "zsh" || name == "bash" || name == "ksh" || name == "dash") return "shell";
     if (name == "ps1" || name == "pwsh") return "powershell";
+    if (name == "jsonl" || name == "ndjson") return "json";
+    if (name == "patch") return "diff";
     if (name == "yml") return "yaml";
     return name;
 }
 
 SyntaxHighlighter::Result SyntaxHighlighter::scan(QStringView line, const QString &language,
-                                                 int startState, bool dark, bool produceHtml)
+                                                 int startState, bool dark, bool produceHtml, QVector<Span> *spans)
 {
     Result result;
     int state = startState;
@@ -93,17 +99,26 @@ SyntaxHighlighter::Result SyntaxHighlighter::scan(QStringView line, const QStrin
             || trimmed.startsWith(u"cmake ") || trimmed.startsWith(u"$ "));
     const bool shell = language == "shell" || echoedCommand;
     const bool powershell = language == "powershell";
-    const bool hashComments = powershell || language == "python" || shell || language == "yaml";
-    const bool slashComments = language == "cpp" || language == "c" || language == "java"
+    // 没有专用语法的代码仍提供基础着色；正文、日志和原始终端输出保持原样。
+    static const QSet<QString> plain = {"", "txt", "text", "plain", "plaintext", "log", "md", "markdown",
+        "mdown", "csv", "tsv", "rst", "output", "console"};
+    static const QSet<QString> hashes = {"rb","ruby","pl","perl","r","jl","toml","ini","conf","env","dockerfile","makefile","cmake","tf","graphql","gql","php","ex","exs","cr"};
+    static const QSet<QString> slashes = {"cs","csharp","kt","kts","kotlin","swift","scala","php","dart","m","mm","groovy","gradle","zig","proto","jsonc","json5","scss","less","vue","svelte","sol","hcl","tf"};
+    static const QSet<QString> tags = {"html","htm","xml","xhtml","svg","vue","svelte","plist","xaml"};
+    static const QSet<QString> common = {"abstract","as","async","await","break","case","catch","class","const","continue","def","default","do","else","end","enum","export","extends","false","final","finally","fn","for","foreach","from","fun","func","function","if","import","in","interface","let","match","module","namespace","new","nil","null","package","private","protected","public","return","static","struct","switch","this","throw","true","try","type","using","val","var","void","when","while","yield"};
+    const bool markup = tags.contains(language);
+    const bool hashComments = hashes.contains(language) || powershell || language == "python" || shell || language == "yaml";
+    const bool slashComments = slashes.contains(language) || language == "cpp" || language == "c" || language == "java"
         || language == "javascript" || language == "typescript" || language == "go" || language == "rust"
         || language == "css" || language == "qml";
     const bool python = language == "python";
     const bool templateStrings = language == "go" || language == "qml" || language == "javascript" || language == "typescript";
-    const bool sql = language == "sql";
-    const bool known = slashComments || hashComments || sql || language == "json";
+    const bool sql = language == "sql" || language == "lua" || language == "hs";
+    const bool known = echoedCommand || (!terminal && !plain.contains(language));
     // 索引阶段只需行尾状态。普通行没有跨行起始符，可以直接沿用默认状态；
     // 带候选符号或承接上一行的内容仍由完整词法逻辑判断字符串和注释边界。
     if (!produceHtml && startState == 0
+        && (!markup || !line.contains(u"<!--"))
         && (!(slashComments || sql) || !line.contains(u"/*"))
         && (!templateStrings || !line.contains(u'`'))
         && (!python || (!line.contains(u"'''") && !line.contains(u"\"\"\""))))
@@ -117,6 +132,11 @@ SyntaxHighlighter::Result SyntaxHighlighter::scan(QStringView line, const QStrin
     const QString commentColor = dark ? "#7f8b97" : "#6b7280";
     auto append = [&](qsizetype start, qsizetype length, const QString &color = QString()) {
         if (!produceHtml || length <= 0) return;
+        // 编辑器直接使用原文坐标，不经 HTML 往返或把制表符误算为四个字符。
+        if (spans) {
+            if (!color.isEmpty()) spans->append({int(start), int(length), color});
+            return;
+        }
         auto escaped = line.mid(start, length).toString().toHtmlEscaped();
         escaped.replace('\t', "    ");
         escaped.replace(' ', "&nbsp;");
@@ -155,11 +175,17 @@ SyntaxHighlighter::Result SyntaxHighlighter::scan(QStringView line, const QStrin
     while (i < line.size()) {
         const auto start = i;
         if (state != 0) {
-            const QString delimiter = state == 1 ? "*/" : state == 2 ? "'''" : state == 3 ? "\"\"\"" : "`";
+            const QString delimiter = state == 5 ? "-->" : state == 1 ? "*/" : state == 2 ? "'''" : state == 3 ? "\"\"\"" : "`";
             const auto end = line.indexOf(delimiter, i);
             i = end < 0 ? line.size() : end + delimiter.size();
-            append(start, i - start, state == 1 ? commentColor : stringColor);
+            append(start, i - start, (state == 1 || state == 5) ? commentColor : stringColor);
             if (end >= 0) state = 0;
+            continue;
+        }
+        if (markup && line.mid(i, 4) == "<!--") {
+            state = 5;
+            i += 4;
+            append(start, 4, commentColor);
             continue;
         }
         if ((slashComments && line.mid(i, 2) == "//") || (hashComments && line[i] == '#' && (!shell || i == 0 || line[i-1].isSpace() || QStringView(u";|&()").contains(line[i-1])))
@@ -250,6 +276,9 @@ SyntaxHighlighter::Result SyntaxHighlighter::scan(QStringView line, const QStrin
             else if (shell && i < line.size() && line[i] == '=') color = typeColor;
             else if ((vocabulary != vocabularies.cend() && vocabulary->keywords.contains(powershell ? word.toLower() : word)) || (sql && sqlKeywords.contains(word.toUpper()))) color = keywordColor;
             else if (vocabulary != vocabularies.cend() && vocabulary->types.contains(word)) color = typeColor;
+            else if (markup && start > 0 && (line[start-1] == '<' || (start > 1 && line.mid(start-2,2) == "</"))) color = keywordColor;
+            else if (markup && after < line.size() && line[after] == '=') color = typeColor;
+            else if (vocabulary == vocabularies.cend() && !shell && !sql && common.contains(word)) color = keywordColor;
             else if (after < line.size() && line[after] == '(') color = functionColor;
             append(start, i - start, color);
             continue;

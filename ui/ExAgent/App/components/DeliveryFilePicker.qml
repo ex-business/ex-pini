@@ -10,6 +10,13 @@ ColumnLayout {
     required property var controller
     property var target: null
     property bool hasReport: false
+    property bool closable: false
+    signal closeRequested()
+    // 关闭面板与取消文件选择分开，避免把关闭误作返回上级。
+    component PanelClose: Design.IconButton {
+        iconName: "close"
+        tooltip: Design.UiText.get("关闭文件面板")
+    }
     property alias report: body.data
     property string scope: ""
     property bool directoryOpen: true
@@ -124,6 +131,7 @@ ColumnLayout {
                 browser.select(browser.images[(i+1) % browser.images.length])
             }
         }
+        PanelClose { visible: browser.closable; onClicked: browser.closeRequested() }
     }
     RowLayout {
         visible: browser.showTree

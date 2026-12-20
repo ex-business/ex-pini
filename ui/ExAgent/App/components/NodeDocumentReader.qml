@@ -83,6 +83,7 @@ Item {
     }
     Connections {target:dialog.viewport;function onMovementStarted(){dialog.cancelNavigation()}}
     onRawChanged:cancelNavigation()
+    readonly property bool showFilesWithDirectory: showFiles && !!document.digest && !!document.outputs?.items?.length
     property bool raw: false
     property var fileTarget: null
     property var localFile: null
@@ -125,6 +126,8 @@ Item {
             target: dialog.fileHandler ? dialog.fileTarget : dialog.localFile
             scope: dialog.documentKey
             hasReport: true
+            closable: dialog.closable
+            onCloseRequested: dialog.closeRequested()
             onRequested: item => dialog.chooseOutput(item)
             report: ColumnLayout {
                 anchors.fill:parent;spacing:12
@@ -138,7 +141,7 @@ Item {
             noteCount: (dialog.document.annotations || []).length
             expanded: dialog.expanded
             canResize: dialog.canResize
-            closable: dialog.closable
+            closable: dialog.closable && !dialog.showFilesWithDirectory
             copyEnabled: !!dialog.document.digest
             hasOptions: true
             contentsEnabled: !dialog.raw

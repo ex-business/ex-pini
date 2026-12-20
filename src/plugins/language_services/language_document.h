@@ -1,5 +1,6 @@
 #pragma once
 #include "lsp_session.h"
+#include "semantic_tokens.h"
 #include "snippet.h"
 #include <QJsonArray>
 #include <QSharedPointer>
@@ -42,6 +43,7 @@ public:
   QVariantList locations() const { return locationRows; }
   QVariantList renamePreview;
   EditorDocument *document() const { return doc; }
+  const lsp::SemanticLines &semanticLines() const { return tokens; }
   int version() const { return revision; }
   bool isConnected() const { return isOpen; }
   LspSession *sessionIdentity() const { return connection.get(); }
@@ -65,6 +67,7 @@ public:
   Q_INVOKABLE void selectDiagnostic(int index);
   void announce(const QString &reason);
 signals:
+  void semanticChanged();
   void changed();
   void completionsReady();
   void snippetChoicesReady();
@@ -78,6 +81,11 @@ private:
   void updateSnippet(const QString &text);
   void opened();
   void pullDiagnostics();
+  void pullTokens();
+  void resetTokens();
+  lsp::SemanticLines tokens;
+  quint64 tokenSerial = 0;
+  bool tokenPending = false, tokenQueued = false;
   quint64 diagnosticSerial=0;
   void sync();
   bool usable(const QString &capability);

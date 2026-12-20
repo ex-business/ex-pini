@@ -79,6 +79,8 @@ void EditorPage::load(int index, int globalCursor) {
   if (document->lowSurrogateAt(end))
     ++end;
   baseline = document->rangeText(start, end);
+  // 页首可能落在注释、字符串或行中间。先传递原文偏移，再触发本页排版。
+  window.setProperty("sourcePageOffset", start);
   window.setPlainText(baseline);
   window.setModified(false);
   localCursor = globalCursor < 0

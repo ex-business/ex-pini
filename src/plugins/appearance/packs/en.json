@@ -4,6 +4,7 @@
   "id": "en",
   "name": "English",
   "strings": {
+    "关闭文件面板": "Close file panel",
     "管理": "Manage",
     "意见仅用于讨论，不会批准流程": "Feedback does not approve this step",
     "只读验证通过，已自动验收": "Read-only checks passed · Automatically accepted",

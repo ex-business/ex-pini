@@ -2,15 +2,17 @@
 
 #include <QString>
 #include <QStringView>
+#include <QVector>
 
 namespace exagent {
 
 // 词法着色与视图分离，后续可替换为完整语言语法引擎。
 class SyntaxHighlighter {
 public:
+    struct Span { int start; int length; QString color; };
     struct Result { QString html; int endState = 0; };
     static Result scan(QStringView line, const QString &language, int startState,
-                       bool dark, bool produceHtml);
+                       bool dark, bool produceHtml, QVector<Span> *spans = nullptr);
     static QString normalizeLanguage(const QString &language);
 };
 

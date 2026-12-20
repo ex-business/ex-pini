@@ -77,9 +77,11 @@ Pane {
                 color: Design.Theme.text; font.pixelSize: 13; font.weight: Font.Medium
             }
             Design.DialogAction {
-                quiet: true; text: Design.UiText.get(panel.preview ? "返回文件索引" : "关闭")
-                onClicked: if (panel.preview) panel.preview = null; else panel.closeRequested()
+                visible: !!panel.preview
+                quiet: true; text: Design.UiText.get("返回文件索引")
+                onClicked: panel.preview = null
             }
+            Design.DeliveryFilePicker.PanelClose { onClicked: panel.closeRequested() }
         }
         Label {
             visible: !!text; Layout.fillWidth: true; wrapMode: Text.Wrap

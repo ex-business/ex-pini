@@ -22,7 +22,7 @@ ColumnLayout {
             text: Design.UiText.get("交付文件索引")
             color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium
         }
-        Design.DialogAction { quiet: true; text: Design.UiText.get("关闭"); onClicked: root.closeRequested() }
+        Design.DeliveryFilePicker.PanelClose { onClicked: root.closeRequested() }
     }
     Label {
         visible: !root.items.length
