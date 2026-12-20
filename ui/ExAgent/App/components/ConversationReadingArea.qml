@@ -46,7 +46,9 @@ Item {
             height: area.height
             hoverEnabled: true
             cursorShape: Qt.SplitHCursor
-            activeFocusOnTab: visible
+            // 隐藏项由 Qt 自动跳过，收起时不可在焦点转移前撤销 Tab 属性。
+            activeFocusOnTab: true
+            onVisibleChanged: if (!visible && focus) focus = false
             Accessible.role: Accessible.Slider
             Accessible.name: Design.UiText.get("调整阅读区宽度")
             Accessible.onIncreaseAction: area.resizeReader(area.dockWidth + 16)
