@@ -35,6 +35,11 @@ Rectangle {
     }
     readonly property bool threads: !!batchId && !browsingProjects
     onBatchIdChanged: browsingProjects = false
+    // 通过按钮、搜索结果或会话恢复进入协作时均收起只属于项目树的筛选框。
+    onThreadsChanged: if (threads && searchInput.visible) {
+        searchInput.clear()
+        searchInput.visible = false
+    }
     onThreadTaskChanged: navigationError = ""
     Connections {
         target: root.threadWorkspace?.deliverySummary || null
@@ -67,9 +72,11 @@ Rectangle {
         target: root.controller
         function onWorkspaceChanged() {
             root.navigationError = "";
-            taskDirectory.reload();
+            Qt.callLater(root.refreshDirectory)
         }
     }
+    // 合并同一轮项目与会话变化引发的重复读取。派发及访问权限仍由运行时即时校验。
+    function refreshDirectory() { taskDirectory.reload() }
     property alias searchField: searchInput
     property var sleepingWorkspaces: []
     property var folded: ({})
@@ -346,48 +353,10 @@ Rectangle {
             shortcutLabel: Qt.platform.os === "osx" ? "⌘ K" : "Ctrl K"
             onClicked: root.jumpRequested()
         }
-        Item { visible: !root.threads; Layout.preferredHeight: 1 }
+        // 全局入口常驻，项目与员工视图只在下方切换，避免指针下的目标改变。
+        Item { Layout.preferredHeight: 1 }
         Design.SidebarNavigationItem {
             Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            visible: root.threads && badgeCount > 0
-            badgeCount: root.threads ? root.threadWorkspace.deliverySummary.actionCount : 0
-            text: Design.UiText.get("需要你处理")
-            leftPadding: 30
-            Rectangle {
-                x: 12; anchors.verticalCenter: parent.verticalCenter
-                width: 7; height: 7; radius: 4; color: Design.Theme.warning
-            }
-            badgeColor: Design.Theme.warning
-            background: Rectangle {
-                radius: Design.Theme.controlRadius
-                color: Qt.tint(Design.Theme.sidebar, Qt.alpha(Design.Theme.warning, parent.hovered || parent.visualFocus ? 0.2 : 0.11))
-            }
-            onClicked: root.threadHomeRequested(true)
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            visible: root.threads
-            spacing: 4
-            Design.SidebarNavigationItem {
-                Layout.fillWidth: true; Layout.minimumWidth: 0
-                iconName: "team"
-                text: Design.UiText.get("团队")
-                onClicked: root.teamRequested()
-            }
-            Design.IconButton {
-                iconName: "workflow"; tooltip: Design.UiText.get("流程")
-                onClicked: root.templatesRequested()
-            }
-            Design.IconButton {
-                id: threadConnections
-                iconName: "link"; tooltip: Design.UiText.get("连接")
-                onClicked: root.connectionsRequested(threadConnections)
-            }
-        }
-        Design.SidebarNavigationItem {
-            Layout.fillWidth: true
-            visible: !root.threads
             text: Design.UiText.get("团队")
             iconName: "team"
             checked: root.activeSection === 1
@@ -396,7 +365,6 @@ Rectangle {
         }
         Design.SidebarNavigationItem {
             Layout.fillWidth: true
-            visible: !root.threads
             text: Design.UiText.get("流程")
             iconName: "workflow"
             checked: root.activeSection === 2
@@ -405,7 +373,6 @@ Rectangle {
         Design.SidebarNavigationItem {
             id: connections
             Layout.fillWidth: true
-            visible: !root.threads
             text: Design.UiText.get("连接")
             iconName: "link"
             checked: root.activeSection === 3
@@ -413,25 +380,33 @@ Rectangle {
         }
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: 8
-            Layout.rightMargin: 8
+            spacing: 4
             Layout.preferredHeight: 40
-            Text {
+            Design.SidebarModeButton {
+                Layout.minimumWidth: 0
+                Layout.preferredWidth: 60
+                captionSize: 12
+                text: Design.UiText.get("项目")
+                checked: !!root.batchId && !root.threads
+                visible: !!root.batchId
+                onClicked: root.browsingProjects = true
+            }
+            Design.SidebarModeButton {
+                Layout.minimumWidth: 0
+                Layout.fillWidth: true
+                captionSize: 12
+                text: Design.UiText.get("正在协作")
+                checked: root.threads
+                visible: !!root.batchId
+                onClicked: root.browsingProjects = false
+            }
+            Design.InterfaceLabel {
+                visible: !root.batchId
+                Layout.leftMargin: 8
+                Layout.fillWidth: true
                 text: Design.UiText.get("项目")
                 font.pixelSize: 12
                 color: Design.Theme.secondary
-                Layout.fillWidth: true
-            }
-            Design.DialogAction {
-                visible: !!root.batchId
-                quiet: true
-                font.pixelSize: 12
-                horizontalPadding: 4
-                text: Design.UiText.get(root.threads ? "全部项目" : "正在协作")
-                onClicked: {
-                    root.browsingProjects = !root.browsingProjects
-                    if (!root.browsingProjects) { searchInput.clear(); searchInput.visible = false }
-                }
             }
             Design.IconButton {
                 navigationButton: true
@@ -461,7 +436,7 @@ Rectangle {
                     Design.ContextMenuItem {
                         iconName: "workspace"
                         text: "工作区工具"
-                        onTriggered: root.workspaceRequested(root.threads ? threadConnections : connections)
+                        onTriggered: root.workspaceRequested(connections)
                     }
                 }
             }
@@ -502,8 +477,11 @@ Rectangle {
         Loader {
             Layout.fillWidth: true; Layout.fillHeight: true
             Layout.minimumHeight: 0; Layout.minimumWidth: 0
-            active: root.threads
-            visible: active
+            // 同批次切换只隐藏列表；离开批次后释放，避免继续展示旧项目员工。
+            active: !!root.batchId
+            visible: root.threads
+            opacity: visible ? 1 : 0.88
+            Behavior on opacity { enabled: Design.Theme.motionEnabled; NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
             sourceComponent: Design.ThreadSidebar {
                 workspace: root.threadWorkspace
                 taskId: root.threadTask
@@ -520,7 +498,9 @@ Rectangle {
             Layout.fillHeight: true
             clip: true
             reuseItems: true
-            model: root.threads ? [] : root.rows
+            model: root.rows
+            opacity: visible ? 1 : 0.88
+            Behavior on opacity { enabled: Design.Theme.motionEnabled; NumberAnimation { duration: 90; easing.type: Easing.OutCubic } }
             property bool pixelWheelEnabled: true
             property bool pixelWheelAnimated: Design.Theme.motionEnabled
             readonly property bool pixelWheelMoving: wheel.kineticRunning
@@ -591,6 +571,11 @@ Rectangle {
                     if (entry.requirementId) {
                         const project = entry.project, requirement = entry.requirementId
                         if (collapsed) root.toggle(key)
+                        if (root.batchId && root.inRequirement && root.requirementSelection === requirement &&
+                                root.treeProject === project && root.activeSection === 0) {
+                            root.browsingProjects = false
+                            return
+                        }
                         root.requirementRequested(project, requirement)
                         return;
                     }

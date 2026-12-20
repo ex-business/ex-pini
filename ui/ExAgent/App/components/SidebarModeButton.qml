@@ -13,13 +13,14 @@ AbstractButton {
     transform: Design.PressFeedback { button: root }
     contentItem: Text {
         id: caption
-        text: root.text; textFormat: Text.PlainText
+        elide: Text.ElideRight; font.family: Design.Theme.font; text: root.text; textFormat: Text.PlainText
         color: root.checked ? Design.Theme.accent : Design.Theme.text; font.pixelSize: root.captionSize
         horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
     }
     background: Rectangle {
         radius: Design.Theme.controlRadius
         color: root.checked ? Design.Theme.selected : root.hovered ? Design.Theme.hover : "transparent"
+        Behavior on color { enabled: Design.Theme.motionEnabled; ColorAnimation { duration: 90 } }
         border.color: root.visualFocus ? Design.Theme.accent : "transparent"
     }
 }

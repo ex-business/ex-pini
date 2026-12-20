@@ -8,6 +8,8 @@ import ExAgent.Chat
 Rectangle {
     id: root
     required property var entry
+    // 复用列表行时旧菜单不得指向新项目。
+    onEntryChanged: if (actions.menuInstance?.visible) actions.menuInstance.close()
     property bool selected
     property bool collapsed
     property bool writable
@@ -106,7 +108,7 @@ Rectangle {
             // 给操作按钮保留固定位置，避免文件名在悬停时重新截断。
             Layout.preferredWidth: 32
             // 整行停留后淡入；直接指向操作槽、键盘聚焦时立即显示，避免点击透明按钮。
-            readonly property bool direct: actions.hovered || actions.activeFocus || menu.visible
+            readonly property bool direct: actions.hovered || actions.activeFocus || !!menuInstance?.visible
             opacity: direct || tint.highlighted ? 1 : 0
             Behavior on opacity {
                 enabled: !actions.direct && tint.highlighted && Design.Theme.motionEnabled && Design.InteractionMotion.allowed
@@ -114,34 +116,42 @@ Rectangle {
             }
             implicitWidth: 32; implicitHeight: 32
             tooltip: root.entry.title + "操作"; iconName: "dots"
-            onClicked: menu.popup()
-            Design.ContextMenu {
-                id: menu
-                Design.ContextMenuItem { text: Design.UiText.get("在此新建项目会话"); iconName: "new"; onTriggered: root.newChat() }
-                Design.ContextMenuItem { visible: root.project && !root.projectGroup; height: visible ? implicitHeight : 0; text: "添加工作区…"; iconName: "folder"; onTriggered: root.bindFolder() }
-                Design.ContextMenuItem { visible: root.project && (root.projectGroup || !!root.entry.detachedFolders); height: visible ? implicitHeight : 0; text: "文件夹工作区…"; iconName: "folder"; onTriggered: root.folderWorkspace() }
-                Design.ContextMenuItem { iconName: "settings"; visible: root.projectGroup; height: visible ? implicitHeight : 0; text: "管理项目组…"; onTriggered: root.manageGroup() }
-                Instantiator {
-                    model: root.group && !root.projectGroup && !root.folderWorkspaceRow && !root.entry.retainedOnly ? root.providers : []
-                    delegate: Design.ContextMenuItem {
-                        required property var modelData
-                        text: modelData.title + "…"
-                        onTriggered: root.taskRequested(modelData.id, modelData.title)
+            // 大部分需求和任务行没有操作菜单，按需创建，避免每次展开树都构建插件入口和阴影。
+            property var menuInstance: null
+            onClicked: {
+                if (!menuInstance) menuInstance = menuFactory.createObject(actions)
+                if (menuInstance) menuInstance.popup()
+            }
+            Component {
+                id: menuFactory
+                Design.ContextMenu {
+                    id: menu
+                    Design.ContextMenuItem { text: Design.UiText.get("在此新建项目会话"); iconName: "new"; onTriggered: root.newChat() }
+                    Design.ContextMenuItem { visible: root.project && !root.projectGroup; height: visible ? implicitHeight : 0; text: "添加工作区…"; iconName: "folder"; onTriggered: root.bindFolder() }
+                    Design.ContextMenuItem { visible: root.project && (root.projectGroup || !!root.entry.detachedFolders); height: visible ? implicitHeight : 0; text: "文件夹工作区…"; iconName: "folder"; onTriggered: root.folderWorkspace() }
+                    Design.ContextMenuItem { iconName: "settings"; visible: root.projectGroup; height: visible ? implicitHeight : 0; text: "管理项目组…"; onTriggered: root.manageGroup() }
+                    Instantiator {
+                        model: root.group && !root.projectGroup && !root.folderWorkspaceRow && !root.entry.retainedOnly ? root.providers : []
+                        delegate: Design.ContextMenuItem {
+                            required property var modelData
+                            text: modelData.title + "…"
+                            onTriggered: root.taskRequested(modelData.id, modelData.title)
+                        }
+                        onObjectAdded: (index, object) => menu.insertItem(index + 1, object)
+                        onObjectRemoved: (index, object) => menu.removeItem(object)
                     }
-                    onObjectAdded: (index, object) => menu.insertItem(index + 1, object)
-                    onObjectRemoved: (index, object) => menu.removeItem(object)
-                }
-                Instantiator {
-                    model: root.group && !root.projectGroup && !root.folderWorkspaceRow && !root.entry.retainedOnly ? root.providers.filter(p => p.resources) : []
-                    delegate: Design.ContextMenuItem {
-                        required property var modelData
-                        text: "工作树资源管理器…"
-                        onTriggered: root.resourceRequested(modelData.id)
+                    Instantiator {
+                        model: root.group && !root.projectGroup && !root.folderWorkspaceRow && !root.entry.retainedOnly ? root.providers.filter(p => p.resources) : []
+                        delegate: Design.ContextMenuItem {
+                            required property var modelData
+                            text: "工作树资源管理器…"
+                            onTriggered: root.resourceRequested(modelData.id)
+                        }
+                        onObjectAdded: (index, object) => menu.addItem(object)
+                        onObjectRemoved: (index, object) => menu.removeItem(object)
                     }
-                    onObjectAdded: (index, object) => menu.addItem(object)
-                    onObjectRemoved: (index, object) => menu.removeItem(object)
+                    Design.ContextMenuItem { enabled: root.canMove; text: "将当前聊天移到这里"; onTriggered: root.moveHere() }
                 }
-                Design.ContextMenuItem { enabled: root.canMove; text: "将当前聊天移到这里"; onTriggered: root.moveHere() }
             }
         }
     }

@@ -26,24 +26,52 @@ ColumnLayout {
         Layout.minimumWidth: 0
         Layout.leftMargin: 20
         text: rail.workspace.version.name || Design.UiText.get("需求与计划")
-        badgeCount: rail.delivery.gates.length
-        badgeColor: Design.Theme.warning
         onClicked: rail.homeRequested(false)
     }
-    Design.InterfaceLabel {
+    RowLayout {
+        Layout.fillWidth: true
         Layout.leftMargin: 8
-        Layout.topMargin: rail.height >= 270 ? 18 : 3
-        color: Design.Theme.secondary
-        text: Design.UiText.get("正在协作")
-        font.pixelSize: 12
-        font.weight: Font.Medium
+        Layout.preferredHeight: 32
+        spacing: 4
+        Design.InterfaceLabel {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            elide: Text.ElideRight
+            color: Design.Theme.secondary
+            text: Design.UiText.get("团队成员")
+            font.pixelSize: 12
+            font.weight: Font.Medium
+        }
+        // 待办只出现一次，沿用原进度入口，不因数量变化移动上方导航。
+        AbstractButton {
+            id: pendingAction
+            visible: rail.delivery.actionCount > 0
+            implicitWidth: label.implicitWidth + 12
+            implicitHeight: 32
+            hoverEnabled: true
+            text: rail.delivery.actionCount + " " + Design.UiText.get("待处理")
+            Accessible.name: Design.UiText.get("需要你处理") + " · " + rail.delivery.actionCount
+            contentItem: Design.InterfaceLabel {
+                id: label
+                text: pendingAction.text
+                font.pixelSize: 12
+                color: Design.Theme.warning
+                horizontalAlignment: Text.AlignHCenter
+                verticalAlignment: Text.AlignVCenter
+            }
+            background: Rectangle {
+                radius: Design.Theme.controlRadius
+                color: pendingAction.hovered || pendingAction.visualFocus ? Design.Theme.hover : "transparent"
+            }
+            onClicked: rail.homeRequested(true)
+        }
     }
     ListView {
         id: people
         Layout.fillWidth: true
         Layout.fillHeight: true
         Layout.minimumHeight: 0
-        spacing: 8
+        spacing: 2
         clip: true
         model: rail.delivery.batch.id ? rail.delivery.rows : rail.workspace.classicThreads
         ScrollBar.vertical: ScrollBar { width: 4 }
@@ -56,7 +84,7 @@ ColumnLayout {
             readonly property string status: classic ? modelData.status : pending ? Design.UiText.get("待确认") : rail.delivery.status(modelData)
             readonly property string job: classic ? modelData.title : rail.delivery.taskLabel(modelData)
             width: people.width
-            height: 62
+            height: 56
             highlighted: rail.taskId === (classic ? modelData.task : modelData.id)
             padding: 6
             Accessible.role: Accessible.Button

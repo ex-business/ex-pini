@@ -155,7 +155,10 @@ Design.WorkbenchWindow {
     // 同一上下文的标题、语言或数据刷新不能把用户带离团队页。
     function leaveTeamsOnContextChange() {
         if (filesContext !== currentContext()) filesContext = ""
-        if(requirementMode && requirementWorkspace.selecting)requirementContext=currentContext();
+        // 独立宿主的会话切换通知可能晚于选择动作。只保留当前项目内已成功恢复的同一会话。
+        if (requirementMode && (requirementWorkspace.selecting ||
+                (requirementWorkspace.projectId === controller.currentProjectId && requirementWorkspace.hasConversation)))
+            requirementContext = currentContext()
         else if(requirementMode && requirementContext!==currentContext())requirementMode=false;
         // 员工工作台显式选择任职会话时留在员工页；其他导航仍沿用原有离开规则。
         if (teamMode && teamWorkbench.conversationSelecting) { teamContext=currentContext(); return }

@@ -146,12 +146,13 @@ Control {
     readonly property var filteredEmployees:employees.filter(e=>(e.name+" "+e.position+" "+e.teamName).toLowerCase().includes(search.text.trim().toLowerCase()))
     readonly property var directory: root.controller.directory
     function begin(){
-        refresh()
-        // 团队入口优先恢复本团队；仅有一个团队时直接进入，多团队仍由用户选择。
+        // 先核对目录并选定团队，再读取一次对应的任务，避免先取全部团队后紧接着重查。
+        directory.reload()
         const teams=teamOptions.filter(t=>!!t.id)
         if(!teamId && teams.length===1)teamId=teams[0].id
         if(teamId){workMode=3;membersOpen=false}
         else membersOpen=true
+        refresh(true)
     }
     function filterTeam(team) {
         search.clear()
@@ -174,12 +175,12 @@ Control {
         else if (tasksPending) loadTasks()
         else if (detailsPending) readDetails()
     }
-    function refresh(){
+    function refresh(directoryCurrent = false){
         refreshPending = false
         tasksPending = false
         detailsPending = false
         if(!visible)return
-        directory.reload()
+        if (!directoryCurrent) directory.reload()
         const next=runtime.employeeOverview(projectId,teamId)
         if(JSON.stringify(next)!==JSON.stringify(employees))employees=next
         if(!employees.some(e=>e.id===memberId))memberId=employees.find(e=>e.active>0)?.id || employees[0]?.id || ""
