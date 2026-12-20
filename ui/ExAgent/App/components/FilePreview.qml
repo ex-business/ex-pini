@@ -8,6 +8,8 @@ Item {
     required property WorkspaceController workspace
     required property QtObject controller
     property bool renderedMarkdown: true
+    // 预览栏内切到图片再返回文档时，沿用用户选择，避免重新实例化隐藏源码视图。
+    property int markdownMode: 3
     property var currentPlugin: viewLoader.item
     function showCodeActions(anchor) { if (currentPlugin && currentPlugin.showCodeActions) currentPlugin.showCodeActions(anchor) }
     function togglePreview() { if (currentPlugin && currentPlugin.togglePreview) currentPlugin.togglePreview() }
@@ -27,13 +29,21 @@ Item {
         property string entry: !root.renderedMarkdown && root.workspace.viewer.storage===0 ? "WorkspaceSourcePlugin.qml" : root.workspace.viewer.component || ""
         function loadPlugin() {
             if (!entry) { source=""; return }
-            setSource(Qt.resolvedUrl(entry), {workspace:root.workspace, controller:root.controller})
+            // 初始绑定与组件完成可能同时请求同一插件。
+            if (source === Qt.resolvedUrl(entry) && status !== Loader.Error) return
+            const properties = {workspace:root.workspace, controller:root.controller}
+            if (entry === "WorkspaceMarkdownView.qml") properties.viewMode = root.markdownMode
+            setSource(Qt.resolvedUrl(entry), properties)
         }
         onEntryChanged: loadPlugin()
         Component.onCompleted: loadPlugin()
     }
     Connections {
         target: viewLoader.item; ignoreUnknownSignals: true
+        function onViewModeChanged() {
+            if (viewLoader.entry === "WorkspaceMarkdownView.qml" && viewLoader.item)
+                root.markdownMode = viewLoader.item.viewMode
+        }
         function onOpenWindow(component: string, properties: var, resource: url, title: string) {
             detached.resource=resource
             detached.title=title || Design.UiText.get("独立查看器")

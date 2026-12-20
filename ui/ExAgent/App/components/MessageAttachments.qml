@@ -9,7 +9,8 @@ ListView {
     required property var attachments
     // 工具日志使用小方图，普通聊天附件保留按原图比例计算的宽度。
     property bool compact: false
-    readonly property int tileHeight: compact ? 80 : 112
+    readonly property bool singleImage: !compact && attachments.length === 1 && !!attachments[0].url && attachments[0].kind !== 2
+    readonly property int tileHeight: compact ? 80 : singleImage ? 146 : 112
     signal imageRequested(var image)
     implicitHeight: attachments.length > 0 ? tileHeight + 4 : 0
     orientation: ListView.Horizontal
@@ -19,9 +20,14 @@ ListView {
     delegate: Loader {
         id: tile
         required property var modelData
-        width: modelData.kind===2 ? 210 : root.compact ? root.tileHeight : Math.max(88, Math.min(210, root.tileHeight * Number(modelData.width || 1) / Math.max(1, Number(modelData.height || 1))))
+        width: root.singleImage ? root.width : modelData.kind===2 ? 210 : root.compact ? root.tileHeight : Math.max(88, Math.min(210, root.tileHeight * Number(modelData.width || 1) / Math.max(1, Number(modelData.height || 1))))
         height: root.tileHeight
-        sourceComponent: modelData.kind===2 ? fileCard : imageCard
+        sourceComponent: modelData.kind===2 ? fileCard : !modelData.url || Design.BlockRendererRegistry.messageKind("Image") !== 5 ? missing : root.singleImage ? designCard : imageCard
+        Component { id: missing; Design.UnknownBlockRenderer {} }
+        Component { id: designCard; Design.DesignAttachmentPlugin {
+            attachment: tile.modelData
+            onInspect: root.imageRequested(tile.modelData)
+        } }
         Component {id:imageCard;Design.ImageTile {
             source:tile.modelData.url;label:tile.modelData.name||"图片"
             onActivated:root.imageRequested(tile.modelData)

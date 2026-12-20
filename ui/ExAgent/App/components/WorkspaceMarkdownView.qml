@@ -35,7 +35,9 @@ ColumnLayout {
         handle: Rectangle { implicitWidth: 5; implicitHeight: 5; color: SplitHandle.hovered || SplitHandle.pressed ? Design.Theme.border : Design.Theme.surface }
         Loader {
             id: sourceLoader
-            visible: root.viewMode!==2
+            // 预览模式不创建隐藏的编辑器，草稿仍由文档模型保管。
+            active: root.viewMode!==2
+            visible: active
             SplitView.preferredWidth: root.width/2; SplitView.preferredHeight: root.height/2
             SplitView.minimumWidth: 160; SplitView.minimumHeight: 100
             sourceComponent: root.workspace.document ? editable : readOnly

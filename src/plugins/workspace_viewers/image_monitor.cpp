@@ -9,20 +9,14 @@ WorkspaceImageMonitor::WorkspaceImageMonitor(QObject *parent)
   m_delay.setInterval(150);
   connect(this, &WorkspaceImageMonitor::inputChanged, this,
           [this] { m_delay.start(0); });
-  connect(&m_watch, &QFileSystemWatcher::fileChanged, this,
-          [this] { m_delay.start(150); });
-  connect(&m_watch, &QFileSystemWatcher::directoryChanged, this,
-          [this] { m_delay.start(150); });
+  m_watch.changed = [this] { m_delay.start(150); };
   connect(&m_delay, &QTimer::timeout, this, &WorkspaceImageMonitor::refresh);
 }
 WorkspaceImageMonitor::~WorkspaceImageMonitor() {
   WorkspaceImageProvider::release(m_info.value("url").toUrl());
 }
 void WorkspaceImageMonitor::refresh() {
-  if (!m_watch.files().isEmpty())
-    m_watch.removePaths(m_watch.files());
-  if (!m_watch.directories().isEmpty())
-    m_watch.removePaths(m_watch.directories());
+  QSet<QString> watched;
   const auto old = m_info.value("url").toUrl();
   m_info.clear();
   m_error.clear();
@@ -34,15 +28,16 @@ void WorkspaceImageMonitor::refresh() {
                                                               : m_root + '/') &&
       (parent == m_root || parent.startsWith(m_root + '/')) &&
       QFileInfo(parent).canonicalFilePath() == parent) {
-    m_watch.addPath(parent);
+    watched.insert(parent);
     if (QFileInfo::exists(m_path))
-      m_watch.addPath(m_path);
+      watched.insert(m_path);
     m_info = WorkspaceImageProvider::registerFile(m_path, m_root, &m_error);
     m_state = m_info.isEmpty() ? Unavailable : Ready;
   } else if (!m_path.isEmpty()) {
     m_error = QStringLiteral("图片不在当前工作区中。");
     m_state = Unavailable;
   }
+  m_watch.sync(watched);
   emit changed();
   WorkspaceImageProvider::release(old);
 }

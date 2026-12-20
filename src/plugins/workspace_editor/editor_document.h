@@ -1,6 +1,6 @@
 #pragma once
 #include <QFileDevice>
-#include <QFileSystemWatcher>
+#include "plugins/workspace_viewers/workspace_path_watch.h"
 #include <QLockFile>
 #include <QObject>
 #include <QPointer>
@@ -120,7 +120,7 @@ class EditorDocument final : public QObject {
     bool m_dark = false;
     bool m_bom = false, m_conflict = false, m_loading = false;
     QTextDocument m_document;
-    QFileSystemWatcher m_watcher;
+    WorkspacePathWatch m_watcher;
     QTimer m_draftTimer, m_watchTimer;
     QPointer<QQuickTextDocument> m_view;
     QSyntaxHighlighter *m_highlighter = nullptr;

@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "FlowFormats.js" as Formats
 import "BlockGeometry.js" as Geometry
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -21,18 +22,27 @@ Item {
     property bool suppressed:false
     visible:!suppressed
     signal linkActivated(string link)
-    readonly property int rendererKind: Number(block.rendererKind || (block.kind === 1 ? 2 : 1))
+    readonly property int originalKind: Number(block.rendererKind ?? (block.kind === 1 ? 2 : 1))
+    // 仅对完整的静态消息选择插件，不因流式增量反复切换展示方式。
+    readonly property string format: Number(block.contentMode) === 2 || block.shell || runningNotice ? ""
+        : originalKind === 1 ? Formats.formatOf(block.text || "", "")
+        : originalKind === 2 ? Formats.formatOf("", block.language || block.data?.language || "") : ""
+    readonly property int rendererKind: (originalKind === 5 || originalKind === 6) && Design.BlockRendererRegistry.messageKind("Image") !== 5
+        ? 0 : format ? Design.BlockRendererRegistry.messageKind(format) : originalKind
+    readonly property var displayBlock: Formats.displayBlock(block, format)
+    readonly property bool supported: rendererKind >= 1 && rendererKind <= 7 && renderer.status !== Loader.Error
+    readonly property bool formatHeader: format === "Markdown" || format === "JSON"
     readonly property string blockId: block.blockId || ""
     readonly property var viewState: {
         const version = controller.blockViews.revision
         return controller.blockViews.state(root.blockId)
     }
-    readonly property bool layoutReady: !showContent || renderer.status === Loader.Ready && Boolean((renderer.item as Design.BlockRendererContent)?.layoutReady)
+    readonly property bool layoutReady: !showContent || !supported || renderer.status === Loader.Ready && Boolean((renderer.item as Design.BlockRendererContent)?.layoutReady)
     // 诊断分别观察槽位和已绑定到当前消息的渲染器；回收对象的旧内容不计入。
     function hasCurrentRenderer(): bool {
         const item = renderer.item as Design.BlockRendererContent
-        return renderer.status === Loader.Ready && item && item.messageId === messageId
-                && item.blockIndex === blockIndex && (item.block.blockId || "") === blockId
+        return !supported || (renderer.status === Loader.Ready && item && item.messageId === messageId
+                && item.blockIndex === blockIndex && (item.block.blockId || "") === blockId)
     }
     readonly property bool mediaContent: rendererKind === 5 || rendererKind === 6
     // 独立窗口只是同一块的另一种视图，所有聊天预览均保留原位，不卸载正文。
@@ -79,8 +89,9 @@ Item {
         anchors.top: parent.top
         width: parent.width
         z: 4
-        visible: root.blockId.length > 0 && (root.detached || root.rendererKind !== 1 && !root.mediaContent || !root.showContent)
-        compact: root.staticCode
+        visible: root.supported && root.blockId.length > 0 && (root.formatHeader || root.detached || root.rendererKind !== 1 && !root.mediaContent || !root.showContent)
+        format: root.formatHeader ? root.format : ""
+        compact: root.staticCode && !root.formatHeader
         hovered: blockHover.hovered
         outerWheel: root.outerWheel
         block: root.block; viewState: root.viewState; controller: root.controller; detached: root.detached
@@ -92,7 +103,7 @@ Item {
     Item {
         // 头部始终由固定槽位预留空间；不重挂父对象，避免展开/开窗后布局顺序改变。
         Layout.fillWidth: true
-        implicitHeight: root.staticCode ? 0 : 30
+        implicitHeight: blockHeader.compact ? 0 : blockHeader.implicitHeight
         visible: blockHeader.visible
     }
     Button {
@@ -107,8 +118,9 @@ Item {
         readonly property var content: renderer.item as Design.BlockRendererContent
         Layout.preferredHeight: {
             if (!root.showContent) return 0
-            if (root.staticCode && root.block.codeLineCount !== undefined)
-                return Geometry.codeHeight(root.block.codeLineCount, Geometry.inlineCodeLimit, root.codeFontSize)
+            if (renderer.status === Loader.Error) return fallback.implicitHeight
+            if (root.staticCode && root.displayBlock.codeLineCount !== undefined)
+                return Geometry.codeHeight(root.displayBlock.codeLineCount, Geometry.inlineCodeLimit, root.codeFontSize)
             if (content && content.messageId === root.messageId && content.blockIndex === root.blockIndex && (content.block.blockId || "") === root.blockId && content.implicitHeight > 0) return content.implicitHeight
             if (root.rendererKind === 1 && Number(root.block.contentMode) !== 2) {
                 const key = root.messageId + ':' + (root.blockId || root.blockIndex)
@@ -136,7 +148,7 @@ Item {
                     textRenderer.runningNotice = Qt.binding(() => root.runningNotice)
                     textRenderer.preparation = Qt.binding(() => proseJob.item as Design.ProsePreparation)
                 }
-                content.block = Qt.binding(() => root.block)
+                content.block = Qt.binding(() => root.displayBlock)
                 content.controller = Qt.binding(() => root.controller)
                 content.messageId = Qt.binding(() => root.messageId)
                 content.blockIndex = Qt.binding(() => root.blockIndex)
@@ -147,6 +159,12 @@ Item {
             }
         }
     }
+    }
+    Loader {
+        id: fallback
+        active: renderer.status === Loader.Error && root.showContent
+        width: root.width
+        sourceComponent: Design.UnknownBlockRenderer {}
     }
     Connections {
         target: renderer.item

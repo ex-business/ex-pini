@@ -17,6 +17,7 @@ Item {
     property bool pooled: false
     required property Design.ProsePreparation preparation
     property var suppliedPresentation: null
+    property bool fixedViewport: false
     readonly property var activePresentation: suppliedPresentation || preparation?.value || ({})
     readonly property bool layoutReady: !!suppliedPresentation || preparation?.state === RichTextPreparation.Ready || preparation?.state === RichTextPreparation.Failed
     signal linkActivated(string link)
@@ -68,6 +69,7 @@ Item {
     }
     Design.SelectableText {
         id: prose
+        fixedViewport: root.fixedViewport
         visible: root.hasPresentation
         width: parent.width
         messageId: root.messageId

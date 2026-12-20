@@ -10,6 +10,11 @@ QtObject {
         for (let index = 0; index < Math.min(limit, sequence.length); ++index) result.push(sequence[index])
         return result
     }
+    // 会话、执行记录和附件共用同一份受信任的内置渲染插件清单，未注册类型走提示。
+    readonly property var messagePlugins: Object.freeze({"":1, Markdown:1, JSON:2, Image:5})
+    function messageKind(format: string): int {
+        return Object.prototype.hasOwnProperty.call(messagePlugins, format) ? messagePlugins[format] : 0
+    }
     function sourceFor(kind: int): url {
         switch (kind) {
         case 1: return Qt.resolvedUrl("components/blocks/TextBlockRenderer.qml")

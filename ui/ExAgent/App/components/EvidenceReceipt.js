@@ -13,7 +13,7 @@ function read(source) {
         const data = tagged ? body : body.evidence
         for (const key of ["checked","missing","changes"]) {
             const list = data[key]
-            if (!Array.isArray(list) || list.length > 12 ||
+            if (!Array.isArray(list) || list.length > 64 || new Set(list).size !== list.length ||
                 list.some(s => typeof s !== "string" || !s.trim() || s.length > 240 || /[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/.test(s))) return null
         }
         if (data.missing.some(s => data.checked.includes(s))) return null

@@ -143,15 +143,18 @@ Flickable {
                 id: slot
                 required property var modelData
                 required property int index
+                // 首次构造时就使用最终列宽，避免富文本先在零宽布局再重新换行。
                 Layout.fillWidth: true
+                Layout.preferredWidth: content.width
                 sourceComponent: modelData.kind===1 ? code : prose
                 Component { id: code; Design.CodeBlock { fileWorkspace: preview.workspace; filePath: preview.workspace.activePath; blockIndex: slot.index; code: slot.modelData.text; knownLineCount: slot.modelData.codeLineCount === undefined ? -1 : slot.modelData.codeLineCount; language: slot.modelData.language; controller: preview.controller; maximumCodeHeight: Math.max(160,preview.height-90); outerWheel: wheel; onSourceViewportChanged: { if(!preview.syncingViewport){const at=preview.sourceLocation();preview.sourceViewportChanged(at.line,at.fraction)} } } }
                 Component {
                     id: prose
                     Design.MarkdownText {
                         id: paragraph
+                        fixedViewport: true
                         block: slot.modelData; selectionView: preview
-                        suppliedPresentation: slot.modelData
+                        suppliedPresentation: slot.width > 0 ? slot.modelData : null
                         preparation: Design.ProsePreparation { slot: paragraph; source: "" }
                         onLinkActivated: link => {
                             if(link.startsWith("#")){let name=link.substring(1);try{name=decodeURIComponent(name)}catch(error){}preview.openAnchor(name)}
