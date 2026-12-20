@@ -76,6 +76,7 @@ ListView {
     Connections {
         target: transcript.controller.messages
         function onModelAboutToBeReset() {
+            transcript.sessionPositioned = false
             if (transcript.visible) reading.remember(transcript, transcript.topMessage())
         }
         function onModelReset() { Qt.callLater(transcript.refreshParticipationPresentation) }
@@ -86,7 +87,11 @@ ListView {
     readonly property alias selectionManager: selectionLayer
     function stop() { transcriptWheel.stop() }
     property var layoutAnchor: null
-    function resetForSession() {
+    property bool sessionPositioned: false
+    function resetForSession(locating = false) {
+        // 标题更新和重复通知不代表换页。模型重置后即使 ID 相同也要重新恢复。
+        if (sessionPositioned && !controller.previewMode && reading.session === controller.currentSessionId) return
+        sessionPositioned = true
         // 后台派发也可能通知会话更新。同一会话尚在加载目标页时，不打断已授权的定位。
         if (jumpMessageId && !controller.previewMode && jumpSessionId === controller.currentSessionId) return
         renderPolicy.reset()
@@ -95,7 +100,12 @@ ListView {
         cancelJump()
         stop()
         selectionLayer.finish()
-        if (!reading.resume(transcript)) revealLatest()
+        if (locating) {
+            // 控制器已换页，后续由显式目标接管。此时不显示默认尾部或旧的阅读标记。
+            latestLayout.stop()
+            followingEnd = false
+            reading.session = controller.currentSessionId
+        } else if (!reading.resume(transcript)) revealLatest()
     }
     Design.ChatSelectionLayer {
         id: selectionLayer
@@ -292,13 +302,60 @@ ListView {
         pinLayout.stop()
         waitingOlder = false
         followingEnd = false
+        jumpPage.stop()
         jumpSessionId = anchor.session
         jumpMessageId = anchor.message
         alignmentPass = 0
         jumpOffset = anchor.offset ?? null
         jumpTaskId = task
         jumpTarget = anchor.position
+        // 合并同一轮的恢复与显式任务定位，等侧栏宽度和回复索引更新后再计算落点。
+        if (jumpOffset === null && visible && width > 0 && height > 0)
+            positionPendingMessage()
+        else Qt.callLater(transcript.positionPendingMessage)
+    }
+    function positionPendingMessage() {
+        if (!jumpMessageId || jumpSessionId !== controller.currentSessionId || controller.previewMode) return
+        if (visible && height > 0 && width > 0
+                && jumpTarget >= controller.messages.totalCount - controller.messages.count) {
+            forceLayout()
+            const row = selectionDocument.orderOf(jumpMessageId)
+            if (row >= 0) {
+                positionLoadedTarget(row)
+                return
+            }
+        }
         jumpPage.restart()
+    }
+    function positionLoadedTarget(row: int) {
+        if (jumpMessageId && jumpOffset !== null) {
+            if (!alignmentPass) controller.messages.revealActivity(row)
+            restoreReadingOffset()
+            return
+        }
+        // 显式打开任务优先展示已授权的交付回复，否则定位原始指令。
+        const delivery = jumpTaskId ? links.messageForTask(jumpTaskId) : ""
+        const reply = delivery ? selectionDocument.orderOf(delivery) : -1
+        const target = reply >= 0 ? reply : row
+        if (jumpMessageId) controller.messages.revealActivity(target)
+        forceLayout()
+        positionViewAtIndex(target, ListView.Beginning)
+        // 显式任务定位后锁定实际回复，不重复查询任务索引。复用行高度更新时保持同一阅读起点。
+        const item = itemAtIndex(target)
+        if (jumpMessageId && item && !item.pooled && item.messageId && item.height > 0) {
+            jumpMessageId = item.messageId
+            jumpTaskId = ""
+            jumpOffset = 0
+            alignmentPass = 1
+            restoreReadingOffset()
+        } else cancelJump()
+    }
+    function restoreReadingOffset() {
+        layoutAnchor = { id: jumpMessageId, offset: jumpOffset, scrollY: contentY }
+        restoreLayoutAnchor()
+        // 异步富文本可能继续修正上方行高；复核中收到用户滚动时由原有取消路径接管。
+        if (++alignmentPass <= 6) jumpPage.restart()
+        else cancelJump()
     }
     function seekFraction(fraction: real) {
         links.userScrolled()
@@ -325,32 +382,8 @@ ListView {
             // 位置只用于加载历史，落点必须再次匹配消息 ID，防止误跳同会话的其他回合。
             const row = transcript.jumpMessageId ? transcript.selectionDocument.orderOf(transcript.jumpMessageId)
                 : Math.max(0, transcript.jumpTarget - (transcript.controller.messages.totalCount - transcript.controller.messages.count))
-            if (row >= 0) {
-                // 完成态优先展示本次回复与成果；任务执行中或没有读取权限时仍定位原始指令。
-                const delivery = transcript.jumpTaskId ? links.messageForTask(transcript.jumpTaskId) : ""
-                const reply = delivery ? transcript.selectionDocument.orderOf(delivery) : -1
-                if (transcript.alignmentPass > 0) {
-                    // ListView 定位后才完成行高与边距计算。下一帧按原消息补齐行内偏移，用户滚动会取消。
-                    transcript.layoutAnchor = { id: transcript.jumpMessageId, offset: transcript.jumpOffset,
-                                                scrollY: transcript.contentY }
-                    transcript.restoreLayoutAnchor()
-                    // 正文异步排版可能在后续帧修正上方行高，只在短暂稳定期内跟随同一消息。
-                    if (++transcript.alignmentPass <= 6) restart()
-                    else transcript.cancelJump()
-                    return
-                }
-                const target = reply >= 0 ? reply : row
-                // 分页完成后按消息 ID 找回组内位置。显式导航优先于旧会话的阅读锚点。
-                if (transcript.jumpMessageId) transcript.controller.messages.revealActivity(target)
-                transcript.forceLayout()
-                transcript.positionViewAtIndex(target, ListView.Beginning)
-                if (transcript.jumpMessageId && transcript.jumpOffset !== null) {
-                    transcript.alignmentPass = 1
-                    restart()
-                    return
-                }
-            }
-            transcript.cancelJump()
+            if (row >= 0) transcript.positionLoadedTarget(row)
+            else transcript.cancelJump()
         }
     }
     Design.SmoothWheel {

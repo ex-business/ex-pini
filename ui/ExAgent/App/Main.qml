@@ -221,6 +221,8 @@ Design.WorkbenchWindow {
         })
         return result
     }
+    // 同步切换期间标记明确的目标，避免默认贴底和任务定位争抢首帧。
+    property string locatingSession: ""
     function openRelatedConversation(session, task, anchor) {
         const from = conversationSource()
         window.selectSessionSafely(session, () => {
@@ -230,11 +232,16 @@ Design.WorkbenchWindow {
             sessionContext.selectTask(task)
             if (transcriptContainer.compact) transcriptContainer.closeContext()
             if (anchor) transcript.seekMessage(anchor, task)
-        })
+        }, anchor && anchor.session === session && !!anchor.message && anchor.position >= 0)
     }
-    function selectSessionSafely(session, after) {
-        if(!projectWorkbench.canNavigate(function(){window.selectSessionSafely(session,after)}))return false;
-        controller.selectSession(session);
+    function selectSessionSafely(session, after, locating = false) {
+        if(!projectWorkbench.canNavigate(function(){window.selectSessionSafely(session,after,locating)}))return false;
+        // 同一员工的多个任务共享消息模型。授权解析后只定位回复，不清空并重新创建全部消息行。
+        if (controller.previewMode || controller.currentSessionId !== session) {
+            locatingSession = locating ? session : ""
+            try { controller.selectSession(session) }
+            finally { locatingSession = "" }
+        }
         if(controller.currentSessionId!==session)return false;
         window.revealConversation();
         if(after)after();
@@ -633,8 +640,15 @@ Design.WorkbenchWindow {
                         const target = request.id ? window.openRelatedParticipation(task)
                                                   : TaskNavigation.resolve(runtime, project, workflow, task)
                         navigationError = target.error || (target.session ? "" : "原会话当前不可用")
-                        if (!navigationError && !request.id)
+                        if (!navigationError && !request.id) {
+                            // 重复点击正在阅读的任务时保留当前位置；通知和文档中的显式定位仍然生效。
+                            if (!acceptance && transcript.visible && !window.notificationMode
+                                    && !window.controller.previewMode && !sessionReading.reading
+                                    && target.session === window.controller.currentSessionId
+                                    && target.task && target.task === sessionContext.selectedTaskId
+                                    && target.task === sessionContext.task.id) return
                             window.openRelatedConversation(target.session, target.task, target.anchor)
+                        }
                     })
                     onSessionRequested: session => window.selectSessionSafely(session)
                     onChatCreated: window.revealConversation()
@@ -906,12 +920,7 @@ Design.WorkbenchWindow {
                             }
                             Item {
                                 id: transcriptArea
-                                transform: Design.EntranceMotion {
-                                    stationary: true; id: sessionMotion
-                                    targetItem: transcriptArea
-                                    contentKey: window.controller.currentSessionId
-                                }
-                                opacity: sessionMotion.contentOpacity
+                                // 会话与滚动锚点一起切换，避免正文随侧栏重复闪淡。
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 Design.EmptyState {
@@ -1096,7 +1105,7 @@ Design.WorkbenchWindow {
         function onSessionChanged() {
             window.leaveTeamsOnContextChange()
             // 定位任务属于原会话，切换后不能继续加载另一段历史。
-            transcript.resetForSession()
+            transcript.resetForSession(!!window.locatingSession && window.locatingSession === window.controller.currentSessionId)
         }
     }
 }

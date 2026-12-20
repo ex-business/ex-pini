@@ -260,12 +260,12 @@ ColumnLayout {
     onVisibleChanged: {
         if (!visible) feedbackBinding = ""
         authorizationRefresh.stop()
-        if (visible) refresh()
+        if (visible) { refresh(); Qt.callLater(root.syncTranscript) }
     }
     // 每个渲染实例独立清理旧选区、锚点与惯性，切换员工不能沿用上一会话的滚动状态。
     onSessionIdChanged: {
         if (sessionId) { recipientsOpen = false; feedbackBinding = "" }
-        Qt.callLater(()=>transcript.resetForSession())
+        Qt.callLater(root.syncTranscript)
     }
     Connections {
         target:root.runtime
@@ -274,11 +274,14 @@ ColumnLayout {
     Timer {id:authorizationRefresh;interval:160;onTriggered:root.refresh()}
     // 授权目录可由其他窗口修改；可见时定期复核，不能只等运行任务事件。
     Timer {interval:2000;repeat:true;running:root.visible&&!!root.identityKey;onTriggered:root.refresh()}
+    // 归属变化与控制器切换可能在同一轮发生，只恢复最终可见的会话。
+    function syncTranscript() {
+        if (visible && sessionId && controller.currentSessionId === sessionId)
+            transcript.resetForSession()
+    }
     Connections {
         target:root.controller
-        function onSessionChanged() {
-            if(root.visible && root.controller.currentSessionId===root.sessionId) transcript.resetForSession()
-        }
+        function onSessionChanged() { Qt.callLater(root.syncTranscript) }
     }
     Component.onCompleted: if (visible) refresh()
     RowLayout {
@@ -457,13 +460,7 @@ ColumnLayout {
     }
     Design.MessageReadingArea {
         id: messageBody
-        transform: Design.EntranceMotion {
-            stationary: true; id: bodyMotion
-            targetItem: messageBody
-            contentKey: root.sessionId
-            ready: !!root.sessionId && root.controller.currentSessionId === root.sessionId
-        }
-        opacity: bodyMotion.contentOpacity
+        // 与主会话保持一致，正文恢复期间不重复播放入场。
         visible: !root.conversationDetail && !!root.sessionId && !root.choosing
         Layout.fillWidth:true;Layout.fillHeight:true;Layout.minimumHeight:0
         links: transcript.documentLinks
