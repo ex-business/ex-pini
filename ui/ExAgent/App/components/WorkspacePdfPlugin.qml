@@ -71,11 +71,9 @@ ColumnLayout {
     Text {visible:!!text;Layout.fillWidth:true;Layout.leftMargin:10;Layout.rightMargin:10;text:Design.UiText.get(root.notes && root.notes.error && (!root.notes.document || !root.notes.document.error)?root.notes.error:search.searching?"正在跨页搜索…":search.message);textFormat:Text.PlainText;color:Design.Theme.warning;wrapMode:Text.Wrap}
     Text {visible:!!root.notes && !!root.notes.exportedPath;Layout.fillWidth:true;Layout.leftMargin:10;Layout.rightMargin:10;text:root.notes?root.notes.exportedPath:"";textFormat:Text.PlainText;color:Design.Theme.accent;elide:Text.ElideMiddle;MouseArea {anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked:if(root.notes)root.workspace.open(root.notes.exportedPath)}}
     Design.WorkspaceViewerStatus {model:fileData;Layout.fillWidth:true;Layout.margins:visible?16:0}
-    SplitView {
-        handle: Design.ConversationReadingArea.Divider {}
-        Layout.fillWidth:true;Layout.fillHeight:true;orientation:root.width>=820?Qt.Horizontal:Qt.Vertical;visible:fileData.state===WorkspaceViewerData.Ready
-        SplitView {
-            handle: Design.ConversationReadingArea.Divider {}
+    Design.ConversationReadingArea.PaneSplit {
+        Layout.fillWidth:true;Layout.fillHeight:true;visible:fileData.state===WorkspaceViewerData.Ready
+        Design.ConversationReadingArea.PaneSplit {
             orientation:Qt.Vertical;SplitView.fillWidth:true;SplitView.fillHeight:true
             Flickable {
                 id:canvas;objectName:"pdfPageCanvas";SplitView.fillHeight:true;clip:true;boundsBehavior:Flickable.StopAtBounds

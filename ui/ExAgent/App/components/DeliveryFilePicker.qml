@@ -12,26 +12,23 @@ ColumnLayout {
     property bool hasReport: false
     property bool closable: false
     signal closeRequested()
-    // 关闭面板与取消文件选择分开，避免把关闭误作返回上级。
-    component PanelClose: Design.IconButton {
-        iconName: "close"
-        tooltip: Design.UiText.get("关闭文件面板")
-    }
+    property string title: Design.UiText.format("文件目录 · %1", [files.length])
+    property bool canReturn: hasReport
     property alias report: body.data
     property string scope: ""
-    property bool directoryOpen: true
-    readonly property bool viewing: hasReport || !!target
-    readonly property bool wide: width >= 760
-    readonly property bool showTree: files.length > 0 && (!viewing || (wide ? directoryOpen : narrowOpen))
-    property bool narrowOpen: false
+    readonly property var filter: shell.filter
     property var collapsed: ({})
     signal requested(var item)
-    spacing: 6
-    onScopeChanged: { collapsed = ({}); filter.clear(); narrowOpen = false }
-    onWideChanged: narrowOpen = false
-    function select(item) {
-        requested(item)
-        if (target || !item) narrowOpen = false
+    onScopeChanged: { collapsed = ({}); if (filter) filter.clear() }
+    function select(item) { requested(item) }
+    // 清空过滤并展开所属任务，等目录重排后再定位，避免跨任务同名文件误选。
+    function locate() {
+        filter.clear()
+        collapsed = ({})
+        Qt.callLater(function() {
+            const index = browser.rows.findIndex(r => browser.current(r.item))
+            if (index >= 0) shell.list.positionViewAtIndex(index, ListView.Contain)
+        })
     }
     function imageFile(file) { return /\.(png|jpe?g|webp|svg|gif|bmp|heic|heif)$/i.test(file) }
     function label(f) {
@@ -39,11 +36,11 @@ ColumnLayout {
         return title && title !== f.file ? title + " · " + f.file : f.file
     }
     function current(f) {
-        return !!f && !!target && target.file === f.file && (!f.task || target.threadArtifact === f.task)
+        return !!f && !!target && (target.selectedPath || target.file) === f.file && (!f.task || target.threadArtifact === f.task)
     }
     readonly property var images: files.filter(f => imageFile(f.file))
     readonly property var rows: {
-        const query = filter.text.trim().toLowerCase()
+        const query = (filter?.text || "").trim().toLowerCase()
         const result = []
         const groups = new Map()
         for (const f of files) {
@@ -64,134 +61,74 @@ ColumnLayout {
         return result
     }
 
-    component Filter: TextField {
-        implicitHeight: 28
-        placeholderText: Design.UiText.get("筛选当前目录…")
-        font.pixelSize: 12
-        color: Design.Theme.text
-        leftPadding: 28
-        background: Rectangle {
-            radius: Design.Theme.controlRadius
-            color: Design.Theme.background
-            border.color: Design.Theme.border
-            Design.Icon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "search"; width: 13; height: 13 }
-        }
-    }
-    component Entry: Button {
-        id: row
-        property bool folder: false
-        property bool opened: false
-        property bool nested: false
-        property bool selected: false
-        property string glyph: "file"
-        property alias actions: trailing.data
-        height: 32
-        leftPadding: nested ? 26 : 10
-        rightPadding: 6
-        HoverHandler { cursorShape: Qt.PointingHandCursor }
-        ToolTip.visible: hovered && title.truncated
-        ToolTip.delay: 450
-        ToolTip.text: text.replace(/&/g,"&amp;").replace(/</g,"&lt;")
-        background: Rectangle {
-            radius: Design.Theme.controlRadius
-            Design.HoverTint on color {}
-            color: row.selected ? Design.Theme.selected : row.hovered ? Design.Theme.hover : Qt.alpha(Design.Theme.hover,0)
-        }
-        contentItem: RowLayout {
-            spacing: 6
-            Design.Icon { visible: row.folder; name: row.opened ? "down" : "right"; implicitWidth: 13; implicitHeight: 13 }
-            Design.Icon { name: row.folder ? "folder" : row.glyph; implicitWidth: 16; implicitHeight: 16 }
-            Text {
-                id: title
-                text: row.text; textFormat: Text.PlainText
-                Layout.fillWidth: true; Layout.minimumWidth: 0
-                elide: Text.ElideMiddle; font.pixelSize: 13; color: Design.Theme.text
-            }
-            RowLayout { id: trailing; spacing: 0; visible: children.length > 0 }
-        }
-    }
-    RowLayout {
-        Layout.fillWidth: true
-        visible: browser.files.length > 0
-        Design.DialogAction {
-            text: Design.UiText.format("文件目录 · %1", [browser.files.length])
-            quiet: !browser.viewing
-            enabled: browser.viewing
-            onClicked: {
-                if (browser.wide) browser.directoryOpen = !browser.directoryOpen
-                else browser.narrowOpen = !browser.narrowOpen
-            }
-        }
-        Item { Layout.fillWidth: true }
-        Design.DialogAction {
-            visible: browser.images.length > 0
-            text: Design.UiText.format("预览图片 · %1", [browser.images.length])
-            onClicked: {
-                const i = browser.images.findIndex(f => browser.current(f))
-                browser.select(browser.images[(i+1) % browser.images.length])
-            }
-        }
-        PanelClose { visible: browser.closable; onClicked: browser.closeRequested() }
-    }
-    RowLayout {
-        visible: browser.showTree
-        Layout.fillWidth: true
-        Filter { id: filter; Layout.fillWidth: true; Layout.minimumWidth: 0 }
-        Design.IconButton { visible: !!filter.text; iconName: "close"; tooltip: Design.UiText.get("清空筛选"); onClicked: filter.clear() }
-    }
-    SplitView {
-        Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumWidth: 0
-        orientation: browser.wide ? Qt.Horizontal : Qt.Vertical
-        handle: Design.ConversationReadingArea.Divider {}
-        ListView {
-            id: tree
-            visible: browser.showTree
-            SplitView.fillWidth: !browser.viewing
-            SplitView.fillHeight: !browser.viewing || browser.wide
-            SplitView.preferredWidth: 220; SplitView.minimumWidth: 120
-            SplitView.preferredHeight: 160; SplitView.minimumHeight: 64
-            clip: true
-            model: browser.rows
-            ScrollBar.vertical: ScrollBar { width: 5 }
-            header: Entry {
-                width: tree.width; height: browser.hasReport ? 32 : 0; visible: height > 0
-                text: Design.UiText.get("任务成果")
-                selected: !browser.target
+    Design.FileBrowser {
+        id: shell
+        Layout.fillWidth: true; Layout.fillHeight: true
+        Layout.minimumWidth: 0; Layout.minimumHeight: 0
+        title: browser.target?.selectedPath || browser.target?.file || browser.title
+        hasDirectory: browser.files.length > 0
+        viewing: browser.hasReport || !!browser.target
+        closable: browser.closable
+        canLocate: !!browser.target
+        sourceToggle: loader.item?.sourceToggle === true
+        onToggleSourceRequested: loader.item?.togglePreview()
+        onLocateRequested: browser.locate()
+        onCloseRequested: browser.closeRequested()
+        navigation: RowLayout {
+            spacing: 2
+            Design.IconButton {
+                visible: browser.canReturn && !!browser.target
+                iconName: "back"
+                tooltip: Design.UiText.get(browser.hasReport ? "返回文档" : "返回文件索引")
                 onClicked: browser.select(null)
             }
-            delegate: Entry {
-                required property var modelData
-                width: tree.width
-                text: modelData.name
-                folder: !!modelData.key
-                opened: !!modelData.open
-                nested: !!modelData.nested
-                glyph: browser.imageFile(modelData.item?.file || "") ? "image" : "file"
-                selected: !folder && browser.current(modelData.item)
+            Design.IconButton {
+                visible: browser.images.length > 0
+                iconName: "image"
+                tooltip: Design.UiText.format("预览图片 · %1", [browser.images.length])
                 onClicked: {
-                    if (!folder) { browser.select(modelData.item); return }
-                    // 清空筛选会重建目录行，先取出当前组的状态。
-                    const key = modelData.key
-                    const wasOpen = opened
-                    if (filter.text.trim()) filter.clear()
-                    const next = Object.assign({}, browser.collapsed)
-                    next[key] = wasOpen
-                    browser.collapsed = next
+                    const i = browser.images.findIndex(f => browser.current(f))
+                    browser.select(browser.images[(i+1) % browser.images.length])
                 }
             }
-            footer: Label {
-                width: tree.width; visible: !tree.count; height: visible ? implicitHeight : 0
-                text: Design.UiText.get("没有匹配项，可清空筛选或进入其他目录。")
-                color: Design.Theme.secondary; wrapMode: Text.Wrap
+        }
+        model: browser.rows
+        listHeader: Design.FileBrowser.Entry {
+            width: shell.list.width; height: browser.hasReport ? 32 : 0; visible: height > 0
+            text: Design.UiText.get("任务成果")
+            selected: !browser.target
+            onClicked: browser.select(null)
+        }
+        delegate: Design.FileBrowser.Entry {
+            required property var modelData
+            width: shell.list.width
+            text: modelData.name
+            folder: !!modelData.key
+            opened: !!modelData.open
+            nested: !!modelData.nested
+            glyph: browser.imageFile(modelData.item?.file || "") ? "image" : "file"
+            selected: !folder && browser.current(modelData.item)
+            onClicked: {
+                if (!folder) { browser.select(modelData.item); return }
+                // 清空筛选会重建目录行，先取出当前组的状态。
+                const key = modelData.key
+                const wasOpen = opened
+                if (browser.filter.text.trim()) browser.filter.clear()
+                const next = Object.assign({}, browser.collapsed)
+                next[key] = wasOpen
+                browser.collapsed = next
             }
         }
-        Item {
-            visible: browser.viewing
-            SplitView.fillWidth: true; SplitView.fillHeight: true
-            SplitView.minimumWidth: 220; SplitView.minimumHeight: 100
-            clip: true
+        listFooter: Label {
+            width: shell.list.width; visible: !shell.list.count; height: visible ? implicitHeight : 0
+            text: Design.UiText.get("没有匹配项，可清空筛选或进入其他目录。")
+            color: Design.Theme.secondary; wrapMode: Text.Wrap
+        }
+        preview: Item {
+            anchors.fill: parent
             Item { id: body; anchors.fill: parent; visible: !browser.target }
             Loader {
+                id: loader
                 anchors.fill: parent
                 active: !!browser.target
                 visible: active

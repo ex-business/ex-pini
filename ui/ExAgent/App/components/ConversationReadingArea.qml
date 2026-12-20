@@ -71,6 +71,11 @@ Item {
             color: line.highlighted ? Design.Theme.accent : Qt.alpha(Design.Theme.text, 0.32)
         }
     }
+    // 文件目录、联动预览和 PDF 共用同一断点与拖动反馈。
+    component PaneSplit: SplitView {
+        orientation: width >= 760 ? Qt.Horizontal : Qt.Vertical
+        handle: Divider {}
+    }
     component Grip: MouseArea {
         id: grip
         required property Item host

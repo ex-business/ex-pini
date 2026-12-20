@@ -70,18 +70,14 @@ Pane {
     Timer { interval: 2000; repeat: true; running: panel.activeReader; onTriggered: panel.refresh(true) }
     contentItem: ColumnLayout {
         RowLayout {
+            visible: !panel.filesOnly
             Layout.fillWidth: true
             Label {
                 Layout.fillWidth: true; elide: Text.ElideRight
                 text: Design.UiText.get(panel.filesOnly ? "交付文件索引" : "任务成果") + " · " + panel.delivery.sourceLabel
                 color: Design.Theme.text; font.pixelSize: 13; font.weight: Font.Medium
             }
-            Design.DialogAction {
-                visible: !!panel.preview
-                quiet: true; text: Design.UiText.get("返回文件索引")
-                onClicked: panel.preview = null
-            }
-            Design.DeliveryFilePicker.PanelClose { onClicked: panel.closeRequested() }
+            Design.IconButton { iconName: "close"; tooltip: Design.UiText.get("关闭文件面板"); onClicked: panel.closeRequested() }
         }
         Label {
             visible: !!text; Layout.fillWidth: true; wrapMode: Text.Wrap
@@ -107,12 +103,17 @@ Pane {
             visible: panel.filesOnly
             Layout.fillWidth: true; Layout.fillHeight: true
             controller: panel.delivery.controller
+            closable: true
+            canReturn: true
+            title: Design.UiText.get("交付文件索引") + " · " + panel.delivery.sourceLabel
+            onCloseRequested: panel.closeRequested()
             scope: panel.delivery.batch.id + "/" + panel.offset
             files: panel.filesOnly ? panel.items : []
             target: panel.preview
             onRequested: f => {
                 const d = panel.delivery
                 panel.preview = null
+                if (!f) { panel.failure = ""; return }
                 const verified = d.runtime.verifiedDeliveryFile(d.batch.id,f.task,f.task,f.digest,f.file,f.sha256)
                 panel.failure = verified.file ? "" : Design.UiText.get("文件已变化或不可读取，请重新打开成果。")
                 if (verified.file) panel.preview = Object.assign({}, verified, {threadArtifact: f.task})

@@ -83,7 +83,7 @@ Item {
     }
     Connections {target:dialog.viewport;function onMovementStarted(){dialog.cancelNavigation()}}
     onRawChanged:cancelNavigation()
-    readonly property bool showFilesWithDirectory: showFiles && !!document.digest && !!document.outputs?.items?.length
+
     property bool raw: false
     property var fileTarget: null
     property var localFile: null
@@ -126,6 +126,7 @@ Item {
             target: dialog.fileHandler ? dialog.fileTarget : dialog.localFile
             scope: dialog.documentKey
             hasReport: true
+            title: dialog.readerTitle
             closable: dialog.closable
             onCloseRequested: dialog.closeRequested()
             onRequested: item => dialog.chooseOutput(item)
@@ -134,14 +135,14 @@ Item {
         Design.DocumentReaderToolbar {
             Layout.fillWidth: true
             inlineHeader: dialog.inlineHeader
-            title: dialog.readerTitle
+            title: ""
             versions: dialog.versions
             versionLabel: Design.UiText.get("执行轮次")
             versionIndex: dialog.versionIndex
             noteCount: (dialog.document.annotations || []).length
             expanded: dialog.expanded
             canResize: dialog.canResize
-            closable: dialog.closable && !dialog.showFilesWithDirectory
+            closable: false
             copyEnabled: !!dialog.document.digest
             hasOptions: true
             contentsEnabled: !dialog.raw
@@ -252,12 +253,7 @@ Item {
         }
     }
         }
-        Design.DialogAction {
-            visible: !!(dialog.fileHandler ? dialog.fileTarget : dialog.localFile)
-            Layout.alignment: Qt.AlignRight
-            text: Design.UiText.get("返回文档")
-            onClicked: dialog.chooseOutput(null)
-        }
+
     }
     Design.ContextMenu {
         id:documentMenu

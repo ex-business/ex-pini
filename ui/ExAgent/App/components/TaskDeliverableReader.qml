@@ -23,7 +23,7 @@ Pane {
     signal closeRequested()
     signal resizeRequested()
     signal referenceRequested(string reference)
-    padding: preview ? 12 : 24
+    padding: 16
     background: Rectangle {
         color: Design.Theme.sidebar
         Rectangle { width: 1; height: parent.height; color: Design.Theme.border }
@@ -77,7 +77,7 @@ Pane {
         }
         Design.InterfaceLabel {
             Layout.fillWidth: true; Layout.minimumWidth: 0
-            visible: !!text && !root.preview && reader.taskId === root.entry.task
+            visible: !!text && reader.taskId === root.entry.task
             text: [root.entry.sourceLabel, root.flowComplete ? Design.UiText.get("流程已完成") : ""].filter(Boolean).join(" · ")
             font.pixelSize: 12; color: Design.Theme.secondary; wrapMode: Text.Wrap
         }
@@ -123,11 +123,6 @@ Pane {
                 onCloseRequested: root.closeRequested()
             }
         }
-        Design.DialogAction {
-            visible: root.listing && !!root.preview
-            Layout.alignment: Qt.AlignRight
-            text: Design.UiText.get("返回文件索引")
-            onClicked: root.preview = null
-        }
+
     }
 }

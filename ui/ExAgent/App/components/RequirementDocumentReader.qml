@@ -88,97 +88,104 @@ Pane {
             stop(); root.pendingHeading = null
         }
     }
-    padding: 24
+    padding: 16
     background: Rectangle { color: Design.Theme.sidebar; Rectangle { width: 1; height: parent.height; color: Design.Theme.border } }
-    contentItem: ColumnLayout {
-        spacing: 16
-        Design.DocumentReaderToolbar {
-            Layout.fillWidth: true
-            title: Design.UiText.get("需求文档")
-            versions: root.versions
-            versionLabel: Design.UiText.get("需求版本")
-            versionIndex: root.versions.findIndex(v => v.revision === root.shown.revision)
-            noteCount: (annotations.snapshot.notes || []).length
-            historical: root.historical
-            expanded: root.expanded
-            canResize: root.canResize
-            copyEnabled: !!root.shown.revision
-            contentsOpen: root.contentsOpen
-            notesOpen: root.notesOpen
-            onCopyRequested: root.controller.copyText(root.shown.name + "\n\n" + root.shown.description + "\n\n" + Design.UiText.get("验收标准") + "\n\n" + root.shown.acceptance)
-            onCloseRequested: root.closeRequested()
-            onResizeRequested: root.resizeRequested()
-            onVersionRequested: index => root.selectedRevision = root.versions[index].revision
-            onLatestRequested: root.selectedRevision = 0
-            onContentsRequested: root.contentsOpen = !root.contentsOpen
-            onNotesRequested: {
-                root.notesOpen = !root.notesOpen
-                if (root.notesOpen) {
-                    annotations.refresh()
-                    annotations.capture(root.selectedQuote)
-                    Qt.callLater(() => root.locate(annotations))
-                }
-            }
-        }
-        Design.InterfaceLabel { visible: root.historical; Layout.fillWidth: true; text: Design.UiText.get("历史版本只读，返回最新版后新建任务。"); wrapMode: Text.Wrap; color: Design.Theme.secondary; font.pixelSize: 12 }
-        Design.RequirementDocumentContents {
-            visible: root.contentsOpen; Layout.fillWidth: true
-            entries: [{section: 0, name: null, title: Design.UiText.get("需求说明"), level: 0}]
-                .concat(descriptionText.headings.map(h => ({section: 0, name: h.name, title: h.title, level: h.level})))
-                .concat([{section: 1, name: null, title: Design.UiText.get("验收标准"), level: 0}])
-                .concat(acceptanceText.headings.map(h => ({section: 1, name: h.name, title: h.title, level: h.level})))
-            onHeadingRequested: entry => root.openHeading(entry)
-        }
-        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
-        ScrollView {
-            id: body
-            WheelHandler {
-                target: null
-                // 只取消待处理定位，滚轮继续交给阅读视口，不拦截原生滚动。
-                onWheel: event => { root.cancelHeadingNavigation(); event.accepted = false }
-            }
-            Layout.fillWidth: true; Layout.fillHeight: true; contentWidth: availableWidth; clip: true
-            ColumnLayout {
-                id: documentBody
-                width: Math.min(body.availableWidth, 1156); spacing: 16
-                Design.InterfaceLabel { Layout.fillWidth: true; text: root.shown.name || ""; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: Design.Theme.text; font.pixelSize: 18; font.weight: Font.Medium }
-                Design.InterfaceLabel { id: descriptionHeading; text: Design.UiText.get("需求说明"); color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium; activeFocusOnTab: true }
-                Design.ProjectTaskResult {
-                    id: descriptionText
-                    Layout.fillWidth: true; controller: root.controller; identity: "requirement:" + root.recordId + ":" + root.shown.revision; source: root.shown.description || ""
-                    onTextSelected: text => acceptanceText.clearSelection()
-                    onHeadingRequested: name => root.followHeading(0, name)
-                }
-                Design.InterfaceLabel { id: acceptanceHeading; text: Design.UiText.get("验收标准"); color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium; activeFocusOnTab: true }
-                Design.ProjectTaskResult {
-                    id: acceptanceText
-                    Layout.fillWidth: true; controller: root.controller; identity: "acceptance:" + root.recordId + ":" + root.shown.revision; source: root.shown.acceptance || ""
-                    onTextSelected: text => descriptionText.clearSelection()
-                    onHeadingRequested: name => root.followHeading(1, name)
-                }
-                Design.RequirementDocumentAnnotations {
-                    id: annotations
-                    visible: root.notesOpen; Layout.fillWidth: true
-                    controller: root.controller; requirementId: root.recordId
-                    revision: root.shown.revision || 0; historical: root.historical
-                    canQuote: root.canQuote
-                    onNoteRequested: note => {
-                        // 保留选区和批注的区别，交由会话原有入口追加草稿，不触发发送或审批。
-                        const source = note.quote ? Design.UiText.get("原文") + "\n"
-                                + root.quotedLines(note.quote) + "\n\n" : ""
-                        root.quoteRequested((root.shown.name || "") + " · v" + note.revision + "\n"
-                                + source + Design.UiText.get("批注") + "\n" + root.quotedLines(note.text))
+    contentItem: Design.FileBrowser {
+        title: Design.UiText.get("需求文档")
+        hasDirectory: false
+        onCloseRequested: root.closeRequested()
+        preview: ColumnLayout {
+            anchors.fill: parent
+            spacing: 16
+            Design.DocumentReaderToolbar {
+                Layout.fillWidth: true
+                title: ""
+                closable: false
+                versions: root.versions
+                versionLabel: Design.UiText.get("需求版本")
+                versionIndex: root.versions.findIndex(v => v.revision === root.shown.revision)
+                noteCount: (annotations.snapshot.notes || []).length
+                historical: root.historical
+                expanded: root.expanded
+                canResize: root.canResize
+                copyEnabled: !!root.shown.revision
+                contentsOpen: root.contentsOpen
+                notesOpen: root.notesOpen
+                onCopyRequested: root.controller.copyText(root.shown.name + "\n\n" + root.shown.description + "\n\n" + Design.UiText.get("验收标准") + "\n\n" + root.shown.acceptance)
+                onCloseRequested: root.closeRequested()
+                onResizeRequested: root.resizeRequested()
+                onVersionRequested: index => root.selectedRevision = root.versions[index].revision
+                onLatestRequested: root.selectedRevision = 0
+                onContentsRequested: root.contentsOpen = !root.contentsOpen
+                onNotesRequested: {
+                    root.notesOpen = !root.notesOpen
+                    if (root.notesOpen) {
+                        annotations.refresh()
+                        annotations.capture(root.selectedQuote)
+                        Qt.callLater(() => root.locate(annotations))
                     }
                 }
             }
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Design.InterfaceLabel { Layout.fillWidth: true; text: Design.UiText.get("选中文字后引用到会话，不会自动发送。"); color: Design.Theme.secondary; font.pixelSize: 12; wrapMode: Text.Wrap }
-            Design.DialogAction {
-                text: Design.UiText.get("引用文字到会话")
-                enabled: root.canQuote && !!root.selectedQuote.trim()
-                onClicked: root.quoteRequested(root.referenceText())
+            Design.InterfaceLabel { visible: root.historical; Layout.fillWidth: true; text: Design.UiText.get("历史版本只读，返回最新版后新建任务。"); wrapMode: Text.Wrap; color: Design.Theme.secondary; font.pixelSize: 12 }
+            Design.RequirementDocumentContents {
+                visible: root.contentsOpen; Layout.fillWidth: true
+                entries: [{section: 0, name: null, title: Design.UiText.get("需求说明"), level: 0}]
+                    .concat(descriptionText.headings.map(h => ({section: 0, name: h.name, title: h.title, level: h.level})))
+                    .concat([{section: 1, name: null, title: Design.UiText.get("验收标准"), level: 0}])
+                    .concat(acceptanceText.headings.map(h => ({section: 1, name: h.name, title: h.title, level: h.level})))
+                onHeadingRequested: entry => root.openHeading(entry)
+            }
+            Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
+            ScrollView {
+                id: body
+                WheelHandler {
+                    target: null
+                    // 只取消待处理定位，滚轮继续交给阅读视口，不拦截原生滚动。
+                    onWheel: event => { root.cancelHeadingNavigation(); event.accepted = false }
+                }
+                Layout.fillWidth: true; Layout.fillHeight: true; contentWidth: availableWidth; clip: true
+                ColumnLayout {
+                    id: documentBody
+                    width: Math.min(body.availableWidth, 1156); spacing: 16
+                    Design.InterfaceLabel { Layout.fillWidth: true; text: root.shown.name || ""; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: Design.Theme.text; font.pixelSize: 18; font.weight: Font.Medium }
+                    Design.InterfaceLabel { id: descriptionHeading; text: Design.UiText.get("需求说明"); color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium; activeFocusOnTab: true }
+                    Design.ProjectTaskResult {
+                        id: descriptionText
+                        Layout.fillWidth: true; controller: root.controller; identity: "requirement:" + root.recordId + ":" + root.shown.revision; source: root.shown.description || ""
+                        onTextSelected: text => acceptanceText.clearSelection()
+                        onHeadingRequested: name => root.followHeading(0, name)
+                    }
+                    Design.InterfaceLabel { id: acceptanceHeading; text: Design.UiText.get("验收标准"); color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium; activeFocusOnTab: true }
+                    Design.ProjectTaskResult {
+                        id: acceptanceText
+                        Layout.fillWidth: true; controller: root.controller; identity: "acceptance:" + root.recordId + ":" + root.shown.revision; source: root.shown.acceptance || ""
+                        onTextSelected: text => descriptionText.clearSelection()
+                        onHeadingRequested: name => root.followHeading(1, name)
+                    }
+                    Design.RequirementDocumentAnnotations {
+                        id: annotations
+                        visible: root.notesOpen; Layout.fillWidth: true
+                        controller: root.controller; requirementId: root.recordId
+                        revision: root.shown.revision || 0; historical: root.historical
+                        canQuote: root.canQuote
+                        onNoteRequested: note => {
+                            // 保留选区和批注的区别，交由会话原有入口追加草稿，不触发发送或审批。
+                            const source = note.quote ? Design.UiText.get("原文") + "\n"
+                                    + root.quotedLines(note.quote) + "\n\n" : ""
+                            root.quoteRequested((root.shown.name || "") + " · v" + note.revision + "\n"
+                                    + source + Design.UiText.get("批注") + "\n" + root.quotedLines(note.text))
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Design.InterfaceLabel { Layout.fillWidth: true; text: Design.UiText.get("选中文字后引用到会话，不会自动发送。"); color: Design.Theme.secondary; font.pixelSize: 12; wrapMode: Text.Wrap }
+                Design.DialogAction {
+                    text: Design.UiText.get("引用文字到会话")
+                    enabled: root.canQuote && !!root.selectedQuote.trim()
+                    onClicked: root.quoteRequested(root.referenceText())
+                }
             }
         }
     }

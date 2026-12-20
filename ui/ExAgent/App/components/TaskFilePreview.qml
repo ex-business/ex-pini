@@ -25,13 +25,8 @@ ColumnLayout {
             workspaceView.previewWorkspaceFile(target.file)
         loaded = true
     }
-    Label {
-        Layout.fillWidth: true
-        text: fileView.target.file || ""
-        textFormat: Text.PlainText
-        elide: Text.ElideMiddle
-        color: Design.Theme.secondary
-    }
+    readonly property bool sourceToggle: exact && workspaceView.viewer.sourceToggle === true
+    function togglePreview() { if (sourceToggle) preview.togglePreview() }
     Label {
         Layout.fillWidth: true
         Layout.fillHeight: true
@@ -42,6 +37,7 @@ ColumnLayout {
         color: Design.Theme.warning
     }
     Design.FilePreview {
+        id: preview
         Layout.fillWidth: true
         Layout.fillHeight: true
         visible: fileView.exact

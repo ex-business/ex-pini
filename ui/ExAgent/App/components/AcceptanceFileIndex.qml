@@ -15,15 +15,6 @@ ColumnLayout {
     signal closeRequested()
     spacing: 12
     Component.onCompleted: items = controller.teamRuntime.acceptanceFiles(entry.request)
-    RowLayout {
-        Layout.fillWidth: true
-        Label {
-            Layout.fillWidth: true
-            text: Design.UiText.get("交付文件索引")
-            color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium
-        }
-        Design.DeliveryFilePicker.PanelClose { onClicked: root.closeRequested() }
-    }
     Label {
         visible: !root.items.length
         text: Design.UiText.get("此节点尚无交付文件")
@@ -32,6 +23,10 @@ ColumnLayout {
     Design.DeliveryFilePicker {
         Layout.fillWidth: true; Layout.fillHeight: true
         controller: root.controller
+        closable: true
+        canReturn: true
+        title: Design.UiText.get("交付文件索引")
+        onCloseRequested: root.closeRequested()
         scope: root.entry.request
         target: root.target
         files: root.items.map(f => Object.assign({}, f, {

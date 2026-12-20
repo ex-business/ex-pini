@@ -29,10 +29,8 @@ ColumnLayout {
         Item { Layout.fillWidth: true }
         DialogAction { visible: !!root.workspace.document && !root.workspace.document.editable && root.workspace.document.state===EditorDocument.Conflict; text: Design.UiText.get("重新载入"); onClicked: root.workspace.document.reload() }
     }
-    SplitView {
-        handle: Design.ConversationReadingArea.Divider {}
+    Design.ConversationReadingArea.PaneSplit {
         Layout.fillWidth: true; Layout.fillHeight: true
-        orientation: root.width>=700 ? Qt.Horizontal : Qt.Vertical
         Loader {
             id: sourceLoader
             // 预览模式不创建隐藏的编辑器，草稿仍由文档模型保管。
