@@ -10,6 +10,11 @@ Rectangle {
     required property ApplicationWindow windowHandle
     required property WorkspaceController workspace
     required property string sessionTitle
+    property string projectHeading
+    property bool workspaceOpen: false
+    readonly property bool projectMode: !!projectHeading
+    signal projectFilesRequested()
+    signal projectToolsRequested(Item anchor)
     property real navigationWidth: 375
     property real filesWidth: 0
     property bool arranging: false
@@ -46,8 +51,8 @@ Rectangle {
             Layout.leftMargin: 12
             Layout.rightMargin: 8
             spacing: 6
-            Design.Icon { visible: !!root.workspace.rootPath; name: "folder"; implicitWidth: 14; implicitHeight: 14 }
-            Design.IconButton { visible: !root.workspace.rootPath; iconName: "folder"; tooltip: Design.UiText.get("打开目录"); enabled: root.canOpenWorkspace; implicitWidth: 26; onClicked: root.openWorkspaceRequested() }
+            Design.Icon { visible: root.projectMode || !!root.workspace.rootPath; name: "folder"; implicitWidth: 14; implicitHeight: 14 }
+            Design.IconButton { visible: !root.projectMode && !root.workspace.rootPath; iconName: "folder"; tooltip: Design.UiText.get("打开目录"); enabled: root.canOpenWorkspace; implicitWidth: 26; onClicked: root.openWorkspaceRequested() }
             Item {
                 id: titleSpace
                 Layout.fillWidth: true
@@ -55,20 +60,34 @@ Rectangle {
                 Layout.fillHeight: true
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: root.arranging ? Design.UiText.get("拖到边缘拆分，拖到中央合并") : root.sessionTitle
+                    text: root.arranging ? Design.UiText.get("拖到边缘拆分，拖到中央合并") : root.projectMode ? root.projectHeading : root.sessionTitle
+                    textFormat: Text.PlainText
                     // 按窗口中心对齐，文件页签展开后只在剩余安全区域内移动。
                     width: Math.min(implicitWidth, titleSpace.width)
-                    x: Math.max(0, Math.min(titleSpace.width - width,
+                    x: root.projectMode ? 0 : Math.max(0, Math.min(titleSpace.width - width,
                         (root.width - width) / 2 - titleSpace.x - titleSpace.parent.x))
                     elide: Text.ElideRight
                     color: Design.Theme.text
-                    font.pixelSize: 12
+                    font.pixelSize: root.projectMode ? 14 : 12
+                    font.weight: root.projectMode ? Font.Medium : Font.Normal
                 }
             }
             Design.IconButton { visible: root.arranging; iconName: "check"; iconColor: root.arranging ? Design.Theme.accent : Design.Theme.secondary; tooltip: Design.UiText.get(root.arranging ? "完成面板布局" : "调整面板布局"); onClicked: root.arrangeRequested(); implicitWidth: 26 }
             Design.IconButton { visible: root.arranging; iconName: "expand"; tooltip: Design.UiText.get("移动面板"); onClicked: root.moveRequested(); implicitWidth: 26 }
             Design.IconButton { visible: root.arranging; iconName: "refresh"; tooltip: Design.UiText.get("恢复默认布局"); onClicked: root.resetRequested(); implicitWidth: 26 }
-            Design.IconButton { iconName: "files"; tooltip: Design.UiText.get("显示或收起文件面板"); onClicked: root.filesRequested(); implicitWidth: 26 }
+            Design.DialogAction {
+                visible: root.projectMode
+                quiet: true
+                enabled: root.workspaceOpen || !!root.workspace.rootPath || root.canOpenWorkspace
+                text: Design.UiText.get(root.workspaceOpen ? "关闭文件面板" : "打开工作区")
+                onClicked: root.projectFilesRequested()
+            }
+            Design.IconButton {
+                visible: root.projectMode
+                iconName: "dots"; tooltip: Design.UiText.get("更多工具")
+                onClicked: root.projectToolsRequested(this)
+            }
+            Design.IconButton { visible: !root.projectMode; iconName: "files"; tooltip: Design.UiText.get("显示或收起文件面板"); onClicked: root.filesRequested(); implicitWidth: 26 }
             Design.IconButton { visible: root.conversationVisible; iconName: "dots"; tooltip: Design.UiText.get("项目会话操作"); onClicked: root.menuRequested(); implicitWidth: 26 }
         }
         Design.WorkspaceTabs { visible: root.filesWidth > 0; Layout.preferredWidth: root.filesWidth; Layout.maximumWidth: root.filesWidth; Layout.fillWidth: false; Layout.fillHeight: true; workspace: root.workspace; windowHandle: root.windowHandle }

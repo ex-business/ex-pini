@@ -19,8 +19,11 @@ ColumnLayout {
     readonly property var filter: shell.filter
     property var collapsed: ({})
     signal requested(var item)
-    onScopeChanged: { collapsed = ({}); if (filter) filter.clear() }
-    function select(item) { requested(item) }
+    onScopeChanged: { collapsed = ({}); if (filter) filter.clear(); if (shell) shell.showContent() }
+    function select(item) {
+        requested(item)
+        if (target || !item) shell.showContent()
+    }
     // 清空过滤并展开所属任务，等目录重排后再定位，避免跨任务同名文件误选。
     function locate() {
         filter.clear()
@@ -70,6 +73,7 @@ ColumnLayout {
         viewing: browser.hasReport || !!browser.target
         closable: browser.closable
         canLocate: !!browser.target
+        modeSelector: loader.item?.modeSelector || null
         sourceToggle: loader.item?.sourceToggle === true
         onToggleSourceRequested: loader.item?.togglePreview()
         onLocateRequested: browser.locate()

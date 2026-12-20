@@ -9,7 +9,9 @@ Item {
     required property QtObject controller
     property bool renderedMarkdown: true
     // 预览栏内切到图片再返回文档时，沿用用户选择，避免重新实例化隐藏源码视图。
-    property int markdownMode: 3
+    property int markdownMode: 2
+    readonly property Component modeSelector: viewLoader.entry === "WorkspaceMarkdownView.qml" && viewLoader.item
+        ? viewLoader.item.modeSelector : null
     property var currentPlugin: viewLoader.item
     function showCodeActions(anchor) { if (currentPlugin && currentPlugin.showCodeActions) currentPlugin.showCodeActions(anchor) }
     function togglePreview() { if (currentPlugin && currentPlugin.togglePreview) currentPlugin.togglePreview() }

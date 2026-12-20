@@ -13,7 +13,7 @@ ColumnLayout {
     readonly property bool codeActionsAvailable: root.viewMode !== 2 && !!sourceLoader.item && !!sourceLoader.item.showCodeActions
     function showCodeActions(anchor) { if (sourceLoader.item && sourceLoader.item.showCodeActions) sourceLoader.item.showCodeActions(anchor) }
     function togglePreview() { viewMode=viewMode===2 ? 1 : 2 }
-    property int viewMode: 3 // 1 源码、2 预览、3 联动。
+    property int viewMode: 2 // 1 源码、2 预览、3 联动。
     property bool syncing: false
     function synchronize(target, line, fraction) {
         if(viewMode!==3 || syncing || !target)return
@@ -21,15 +21,31 @@ ColumnLayout {
         Qt.callLater(()=>Qt.callLater(()=>{root.syncing=false}))
     }
     spacing: 0
-    RowLayout {
-        Layout.fillWidth: true; Layout.margins: 8; spacing: 6
-        DialogAction { text: Design.UiText.get("源码"); primary: root.viewMode===1; onClicked: root.viewMode=1 }
-        DialogAction { text: Design.UiText.get("预览"); primary: root.viewMode===2; onClicked: root.viewMode=2 }
-        DialogAction { text: Design.UiText.get("联动"); primary: root.viewMode===3; onClicked: root.viewMode=3 }
-        Item { Layout.fillWidth: true }
-        DialogAction { visible: !!root.workspace.document && !root.workspace.document.editable && root.workspace.document.state===EditorDocument.Conflict; text: Design.UiText.get("重新载入"); onClicked: root.workspace.document.reload() }
+    // 模式入口由文件浏览器托管，不占正文滚动区域。只有选择联动才同时加载两个视图。
+    readonly property Component modeSelector: Component {
+        Design.DialogAction {
+            id: selector
+            readonly property string modeLabel: Design.UiText.get(root.viewMode === 2 ? "预览" : root.viewMode === 1 ? "源码" : "联动")
+            text: modeLabel + "  ⌄"
+            Accessible.name: modeLabel
+            onClicked: modes.popup(selector, 0, selector.height)
+            Design.ContextMenu {
+                id: modes
+                implicitWidth: 160
+                Design.ContextMenuItem { text: Design.UiText.get("预览"); iconName: root.viewMode === 2 ? "check" : ""; onTriggered: root.viewMode = 2 }
+                Design.ContextMenuItem { text: Design.UiText.get("源码"); iconName: root.viewMode === 1 ? "check" : ""; onTriggered: root.viewMode = 1 }
+                Design.ContextMenuItem { text: Design.UiText.get("联动"); iconName: root.viewMode === 3 ? "check" : ""; onTriggered: root.viewMode = 3 }
+            }
+        }
+    }
+    Design.DialogAction {
+        Layout.margins: 8
+        visible: !!root.workspace.document && !root.workspace.document.editable && root.workspace.document.state === EditorDocument.Conflict
+        text: Design.UiText.get("重新载入")
+        onClicked: root.workspace.document.reload()
     }
     Design.ConversationReadingArea.PaneSplit {
+        clip: true
         Layout.fillWidth: true; Layout.fillHeight: true
         Loader {
             id: sourceLoader

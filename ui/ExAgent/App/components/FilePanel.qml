@@ -109,6 +109,7 @@ Rectangle {
         title: hasDirectory ? "" : Design.UiText.get("工作区")
         refreshable: true
         canLocate: root.hasPreview
+        modeSelector: root.hasPreview ? filePreview.modeSelector : null
         sourceToggle: root.hasPreview && root.workspace.viewer.sourceToggle === true
         errorText: root.workspace.error ? Design.UiText.get(root.workspace.error) : ""
         onRefreshRequested: root.workspace.refresh()
@@ -162,7 +163,7 @@ Rectangle {
             Accessible.name: (folder ? "文件夹 " : "预览文件 ") + modelData.path
             onClicked: {
                 if (folder) root.navigateDirectory(modelData.path)
-                else root.workspace.previewWorkspaceFile(modelData.path)
+                else { root.workspace.previewWorkspaceFile(modelData.path); browser.showContent() }
             }
             onDoubleClicked: if (!folder) { root.workspace.openWorkspaceFile(modelData.path); root.workspace.pinTab(root.workspace.activeTab) }
             actions: Item {

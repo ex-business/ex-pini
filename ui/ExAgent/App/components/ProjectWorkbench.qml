@@ -210,6 +210,11 @@ ScrollView {
     property int conversationLimit: 30
     onConversationsChanged: conversationLimit = 30
     Connections { target: root.controller; function onWorkspaceChanged() { root.indexRequested = false; root.showConversations = false; root.selectedNode=({}); root.showDeliverables=false; projectSearch.clear() } }
+    // 仅普通项目概览把标题和工具交给窗口，项目组、任务与节点保留自己的导航。
+    property bool headerInWindow: false
+    function openProjectTools(anchor) {
+        tools.popup(anchor, 0, anchor.height)
+    }
     function addWorkspace() {
         if (root.group) folders.present(root.controller.currentProjectId)
         else { folder.projectId = root.controller.currentProjectId; folder.open() }
@@ -234,9 +239,9 @@ ScrollView {
     clip: true; contentWidth: availableWidth
     ColumnLayout {
         width: Math.max(0, root.availableWidth - 48); x: 24; spacing: 16
-        Item { implicitHeight: 6 }
+        Item { visible: !root.headerInWindow; implicitHeight: 6 }
         GridLayout {
-            visible: !root.taskActive && !root.nodeActive; Layout.fillWidth: true; columns: root.availableWidth < 700 ? 1 : 2; columnSpacing: 18; rowSpacing: 12
+            visible: !root.headerInWindow && !root.taskActive && !root.nodeActive; Layout.fillWidth: true; columns: root.availableWidth < 700 ? 1 : 2; columnSpacing: 18; rowSpacing: 12
             Design.WorkbenchPageHeader { Layout.fillWidth: true; heading: root.gallery ? Design.UiText.get("项目") : (root.project.title || "") }
             Flow {
                 // 项目级工具在版本看板同样可达，避免新项目无法配置流程。
@@ -249,7 +254,7 @@ ScrollView {
                     enabled: root.controller.projects.writable
                     onClicked: { if(root.gallery)root.newProjectRequested(); else if(root.controller.workspacePath)root.filesRequested(); else root.addWorkspace() }
                 }
-                Design.DialogAction { id: more; quiet: true; text: Design.UiText.get("更多工具"); onClicked: tools.popup(more, 0, more.height) }
+                Design.DialogAction { id: more; quiet: true; text: Design.UiText.get("更多工具"); onClicked: root.openProjectTools(more) }
             }
         }
         Design.InterfaceLabel { visible: !!root.controller.errorMessage; text: Design.UiText.error(root.controller.errorMessage); Layout.fillWidth: true; wrapMode: Text.Wrap; color: Design.Theme.warning; textFormat: Text.PlainText }

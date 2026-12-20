@@ -14,6 +14,7 @@ Item {
     property bool closable: true
     property bool canLocate: false
     property bool sourceToggle: false
+    property Component modeSelector: null
     property bool refreshable: false
     property string errorText
     property alias heading: caption.data
@@ -31,9 +32,17 @@ Item {
     signal refreshRequested()
     signal toggleSourceRequested()
     readonly property bool wide: split.orientation === Qt.Horizontal
-    readonly property bool showTree: hasDirectory && (!viewing || expanded)
+    // 嵌入节点的短面板放不下目录和正文时，只展示一侧，不改写正常窗口的分栏偏好。
+    readonly property bool singlePane: hasDirectory && !wide && height < 340
+    property bool directoryOnly: false
+    onSinglePaneChanged: directoryOnly = false
+    readonly property bool showTree: hasDirectory && (!viewing || (singlePane ? directoryOnly : expanded))
     property bool expanded: preferences.expanded
-    function showDirectory() { expanded = true }
+    function showDirectory() {
+        if (singlePane) directoryOnly = true
+        else expanded = true
+    }
+    function showContent() { directoryOnly = false }
     // 横竖方向分别记忆用户拖动结果，避免窄窗高度覆盖宽窗宽度。
     Core.Settings {
         id: preferences
@@ -128,6 +137,10 @@ Item {
                     iconName: "sidebar"
                     tooltip: Design.UiText.get(shell.showTree ? "收起目录" : "展开目录")
                     onClicked: {
+                        if (shell.singlePane) {
+                            shell.directoryOnly = !shell.directoryOnly
+                            return
+                        }
                         shell.expanded = !shell.expanded
                         preferences.expanded = shell.expanded
                     }
@@ -140,8 +153,14 @@ Item {
                     onClicked: { shell.showDirectory(); shell.locateRequested() }
                 }
                 RowLayout { id: extraTools; spacing: 2; Layout.fillWidth: false; visible: children.length > 0 }
+                // 插件提供完整模式菜单时收起通用二态按钮，避免重复操作。
+                Loader {
+                    visible: pane.visible && !!item
+                    sourceComponent: shell.modeSelector
+                    Layout.fillWidth: false
+                }
                 Design.IconButton {
-                    visible: shell.sourceToggle
+                    visible: pane.visible && shell.sourceToggle && !shell.modeSelector
                     iconName: "code"; tooltip: Design.UiText.get("切换源码和预览")
                     onClicked: shell.toggleSourceRequested()
                 }
@@ -191,7 +210,7 @@ Item {
                     easing.type: Easing.OutCubic
                 }
                 SplitView.fillWidth: !shell.viewing
-                SplitView.fillHeight: !shell.viewing || shell.wide
+                SplitView.fillHeight: !shell.viewing || shell.wide || shell.singlePane
                 SplitView.preferredWidth: 220; SplitView.minimumWidth: 140
                 SplitView.preferredHeight: 180; SplitView.minimumHeight: 90
                 spacing: 0
@@ -214,7 +233,7 @@ Item {
             }
             Item {
                 id: pane
-                visible: shell.viewing
+                visible: shell.viewing && !(shell.singlePane && shell.showTree)
                 SplitView.fillWidth: true; SplitView.fillHeight: true
                 SplitView.minimumWidth: shell.wide ? 220 : 0
                 SplitView.minimumHeight: Math.min(160, split.height * 0.5)

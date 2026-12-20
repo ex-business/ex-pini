@@ -25,6 +25,7 @@ ColumnLayout {
             workspaceView.previewWorkspaceFile(target.file)
         loaded = true
     }
+    readonly property Component modeSelector: exact ? preview.modeSelector : null
     readonly property bool sourceToggle: exact && workspaceView.viewer.sourceToggle === true
     function togglePreview() { if (sourceToggle) preview.togglePreview() }
     Label {
