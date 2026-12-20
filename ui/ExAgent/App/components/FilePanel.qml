@@ -185,6 +185,7 @@ Rectangle {
         }
         // 窄栏上下排列，宽栏左右排列；打开文件始终保留目录树。
         SplitView {
+            handle: Design.ConversationReadingArea.Divider {}
             id: directorySplit
             visible: !!root.workspace.rootPath
             function restoreLayout() {

@@ -72,9 +72,10 @@ ColumnLayout {
     Text {visible:!!root.notes && !!root.notes.exportedPath;Layout.fillWidth:true;Layout.leftMargin:10;Layout.rightMargin:10;text:root.notes?root.notes.exportedPath:"";textFormat:Text.PlainText;color:Design.Theme.accent;elide:Text.ElideMiddle;MouseArea {anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked:if(root.notes)root.workspace.open(root.notes.exportedPath)}}
     Design.WorkspaceViewerStatus {model:fileData;Layout.fillWidth:true;Layout.margins:visible?16:0}
     SplitView {
+        handle: Design.ConversationReadingArea.Divider {}
         Layout.fillWidth:true;Layout.fillHeight:true;orientation:root.width>=820?Qt.Horizontal:Qt.Vertical;visible:fileData.state===WorkspaceViewerData.Ready
-        handle:Rectangle {implicitWidth:5;implicitHeight:5;color:SplitHandle.hovered||SplitHandle.pressed?Design.Theme.border:Design.Theme.surface}
         SplitView {
+            handle: Design.ConversationReadingArea.Divider {}
             orientation:Qt.Vertical;SplitView.fillWidth:true;SplitView.fillHeight:true
             Flickable {
                 id:canvas;objectName:"pdfPageCanvas";SplitView.fillHeight:true;clip:true;boundsBehavior:Flickable.StopAtBounds

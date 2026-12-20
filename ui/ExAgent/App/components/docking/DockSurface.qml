@@ -6,6 +6,7 @@ import "PanelTree.js" as Tree
 
 Item {
     id: layoutHost
+    readonly property int splitGap: Tree.splitGap
     required property var titles
     property var minimumSizes: ({})
     required property var makeDefault
@@ -276,10 +277,12 @@ Item {
             required property int index
             readonly property var info: layoutHost.positions.handles[index]
             x: info.x; y: info.y; width: info.w; height: info.h; z: 3
-            color: grip.pressed ? Design.Theme.selected : grip.containsMouse ? Design.Theme.hover : "transparent"
-            Rectangle {
-                anchors.centerIn: parent; width: divider.info.hor ? 1 : parent.width
-                height: divider.info.hor ? parent.height : 1; color: Design.Theme.divider
+            color: "transparent"
+            Design.ConversationReadingArea.Divider {
+                anchors.fill: parent
+                horizontal: divider.info.hor
+                highlighted: grip.pressed || grip.containsMouse
+                dragging: grip.pressed
             }
             MouseArea {
                 id: grip

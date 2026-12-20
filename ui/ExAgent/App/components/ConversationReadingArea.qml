@@ -1,5 +1,6 @@
-pragma ComponentBehavior: Bound
+// 分隔条由多个独立窗口创建，内联类型仅依赖显式属性，不能绑定到当前文件的创建上下文。
 import QtQuick
+import QtQuick.Controls
 import ExAgent.App as Design
 
 // 阅读与对话各保留一个实例。窄窗覆盖时冻结对话宽度，避免回收列表、丢失选区和草稿。
@@ -24,7 +25,7 @@ Item {
     data: [
         Item {
             id: body
-            width: Math.max(0, area.width - (area.reading && !area.documentOnly ? area.dockWidth + grip.width / 2 : 0))
+            width: Math.max(0, area.width - (area.reading && !area.documentOnly ? area.dockWidth + readingGrip.width / 2 : 0))
             height: area.height
             enabled: !area.documentOnly
             opacity: area.documentOnly ? 0 : 1
@@ -38,52 +39,77 @@ Item {
             height: area.height
             clip: true
         },
-        MouseArea {
-            id: grip
+        Grip {
+            id: readingGrip
+            host: area
+            panelWidth: area.dockWidth
             visible: area.reading && !area.documentOnly
-            x: dock.x - 6
-            width: 12
-            height: area.height
-            hoverEnabled: true
-            cursorShape: Qt.SplitHCursor
-            // 隐藏项由 Qt 自动跳过，收起时不可在焦点转移前撤销 Tab 属性。
-            activeFocusOnTab: true
-            onVisibleChanged: if (!visible && focus) focus = false
-            Accessible.role: Accessible.Slider
-            Accessible.name: Design.UiText.get("调整阅读区宽度")
-            Accessible.onIncreaseAction: area.resizeReader(area.dockWidth + 16)
-            Accessible.onDecreaseAction: area.resizeReader(area.dockWidth - 16)
-            property real offset: 0
-            // 在固定父坐标系计算位移，避免分隔条随鼠标移动时反向抖动。
-            onPressed: mouse => {
-                offset = mouse.x - width / 2
-                forceActiveFocus(Qt.MouseFocusReason)
-            }
-            onPositionChanged: mouse => {
-                if (pressed && visible)
-                    area.resizeReader(area.width - mapToItem(area, mouse.x, 0).x + offset)
-            }
-            onDoubleClicked: area.preferredReaderWidth = -1
-            Keys.onLeftPressed: area.resizeReader(area.dockWidth + 16)
-            Keys.onRightPressed: area.resizeReader(area.dockWidth - 16)
-            Keys.onPressed: event => {
-                if (event.key === Qt.Key_Home) { area.preferredReaderWidth = -1; event.accepted = true }
-            }
-            Rectangle {
-                x: 5
-                width: 1
-                height: parent.height
-                color: grip.pressed ? Design.Theme.accent : Design.Theme.divider
-            }
-            Rectangle {
-                x: 4
-                anchors.verticalCenter: parent.verticalCenter
-                width: 3
-                height: 32
-                radius: 1.5
-                color: grip.containsMouse || grip.pressed || grip.activeFocus
-                    ? Design.Theme.accent : Qt.alpha(Design.Theme.text, 0.32)
-            }
+            onResized: value => area.resizeReader(value)
+            onResetRequested: area.preferredReaderWidth = -1
         }
     ]
+
+    // 原生 SplitView 保留拖动与布局存储，停靠分栏共用同一视觉反馈。
+    component Divider: Item {
+        id: line
+        implicitWidth: 12
+        implicitHeight: 12
+        property bool horizontal: height >= width
+        property bool highlighted: SplitHandle.hovered || SplitHandle.pressed
+        property bool dragging: SplitHandle.pressed
+        Rectangle {
+            anchors.centerIn: parent
+            width: line.horizontal ? 1 : parent.width
+            height: line.horizontal ? parent.height : 1
+            color: line.dragging ? Design.Theme.accent : Design.Theme.divider
+        }
+        Rectangle {
+            anchors.centerIn: parent
+            width: line.horizontal ? 3 : Math.min(32, parent.width)
+            height: line.horizontal ? Math.min(32, parent.height) : 3
+            radius: 1.5
+            color: line.highlighted ? Design.Theme.accent : Qt.alpha(Design.Theme.text, 0.32)
+        }
+    }
+    component Grip: MouseArea {
+        id: grip
+        required property Item host
+        required property real panelWidth
+        signal resized(real value)
+        signal resetRequested()
+        x: host.width - panelWidth - width / 2
+        width: 12
+        height: host.height
+        hoverEnabled: true
+        preventStealing: true
+        cursorShape: Qt.SplitHCursor
+        // 隐藏项由 Qt 自动跳过，收起时不可在焦点转移前撤销 Tab 属性。
+        activeFocusOnTab: true
+        onVisibleChanged: if (!visible && focus) focus = false
+        Accessible.role: Accessible.Slider
+        Accessible.name: Design.UiText.get("调整阅读区宽度")
+        Accessible.onIncreaseAction: grip.resized(panelWidth + 16)
+        Accessible.onDecreaseAction: grip.resized(panelWidth - 16)
+        property real offset: 0
+        // 在固定父坐标系计算位移，避免分隔条随鼠标移动时反向抖动。
+        onPressed: mouse => {
+            offset = mouse.x - width / 2
+            forceActiveFocus(Qt.MouseFocusReason)
+        }
+        onPositionChanged: mouse => {
+            if (pressed && visible)
+                grip.resized(host.width - mapToItem(host, mouse.x, 0).x + offset)
+        }
+        onDoubleClicked: grip.resetRequested()
+        Keys.onLeftPressed: grip.resized(panelWidth + 16)
+        Keys.onRightPressed: grip.resized(panelWidth - 16)
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Home) { grip.resetRequested(); event.accepted = true }
+        }
+        Divider {
+            anchors.fill: parent
+            highlighted: grip.containsMouse || grip.pressed || grip.activeFocus
+            dragging: grip.pressed
+        }
+    }
 }

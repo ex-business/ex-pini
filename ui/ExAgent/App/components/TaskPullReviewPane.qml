@@ -47,6 +47,7 @@ ColumnLayout {
         Design.DialogAction { text: Design.UiText.get("加载更多"); visible: !!root.remote.next; enabled: !root.remote.busy; onClicked: root.remote.loadSection(root.remote.section,true) }
     }
     SplitView {
+        handle: Design.ConversationReadingArea.Divider {}
         Layout.fillWidth: true; Layout.fillHeight: true
         orientation: width<650?Qt.Vertical:Qt.Horizontal
         ListView {

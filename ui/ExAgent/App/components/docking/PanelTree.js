@@ -75,9 +75,11 @@ function resize(tree,path,fraction) {
     node.fraction = Math.max(0.01,Math.min(0.99,fraction))
     return next
 }
+// 标题栏与停靠布局共用拖动热区，避免文件面板边线错位。
+var splitGap = 12
 function geometry(tree, hidden, width, height, editing, sizes, defaultRail) {
     const result = {panels:{},groups:[],handles:[]}
-    const gap = 7
+    const gap = splitGap
     function measure(node,path) {
         if (node.tabs) {
             const tabs = node.tabs.filter(id => !hidden.includes(id))

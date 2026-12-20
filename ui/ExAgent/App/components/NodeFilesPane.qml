@@ -22,6 +22,7 @@ ColumnLayout {
     spacing:12
     Label {visible:!root.files.length;text:Design.UiText.get("此节点尚无交付文件");color:Design.Theme.secondary}
     SplitView {
+        handle: Design.ConversationReadingArea.Divider {}
         visible:root.files.length>0;Layout.fillWidth:true;Layout.fillHeight:true
         orientation:width<680?Qt.Vertical:Qt.Horizontal
         ScrollView {

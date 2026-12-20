@@ -493,7 +493,7 @@ Design.WorkbenchWindow {
         // 切换面板时控制器仍保留原会话，窗口标题不沿用后台会话的名称。
         sessionTitle: "Pini Agent"
         navigationWidth: window.compactRail ? 64 : navSlot.visible ? navSlot.width : 0
-        filesWidth: !dock.customized && fileSlot.visible ? fileSlot.width + 7 : 0
+        filesWidth: !dock.customized && fileSlot.visible ? fileSlot.width + dock.splitGap : 0
         conversationVisible: !!window.controller.currentSessionId || window.controller.previewMode
         arranging: dock.arranging
         onArrangeRequested: { if (dock.arranging) dock.arranging = false; else window.showSettings(1) }

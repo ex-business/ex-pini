@@ -77,7 +77,8 @@ function runLabel(run) {
     }
     if (run.state === 4) {
         if (run.deliveryOutcome === Accepted) return "已验收"
-        return "运行已结束"
+        // 流程完成与人工验收分开显示，不从节点结束推断验收通过。
+        return "流程已完成"
     }
     return ({1:"执行中",2:"已暂停",5:"失败",6:"已取消",7:"待核对"})[run.state] || ""
 }

@@ -9,6 +9,11 @@ Item {
     default property alias content: body.data
     property alias contextContent: panel.data
     property real contextWidth: 264
+    // 不同上下文保留各自默认宽度，窄窗抽屉不覆盖用户的分栏偏好。
+    property real customWidth: -1
+    onContextWidthChanged: customWidth = -1
+    readonly property real dockWidth: Math.max(240, Math.min(width - 486,
+        customWidth < 0 ? contextWidth : customWidth))
     property real compactThreshold: 1000
     // 专业阅读面板打开时临时隐藏上下文，不覆盖用户的停靠展开偏好。
     property bool contextEnabled: true
@@ -34,7 +39,7 @@ Item {
     data: [
         Item {
             id: body
-            width: Math.max(0, root.width - (root.contextEnabled && !root.compact && root.expanded ? root.contextWidth : 0))
+            width: Math.max(0, root.width - (root.contextEnabled && !root.compact && root.expanded ? root.dockWidth + 6 : 0))
             height: root.height
         },
         FocusScope {
@@ -43,15 +48,23 @@ Item {
             // 只重挂载同一个面板，不销毁内容；停靠布局不依赖弹层的 position 动画。
             parent: root.compact ? popup.contentItem : root
             x: root.compact ? 0 : root.width - width
-            width: root.compact ? popup.availableWidth : root.contextWidth
+            width: root.compact ? popup.availableWidth : root.dockWidth
             height: root.compact ? popup.availableHeight : root.height
             // 关闭时内容随弹层一起淡出，不能先隐藏文字后只留下空底色。
             visible: root.visible && root.contextEnabled && (root.compact ? popup.visible : root.expanded)
             Rectangle {
                 anchors.fill: parent
                 color: Design.Theme.sidebar
-                Rectangle { width: 1; height: parent.height; color: Design.Theme.divider }
+                Rectangle { visible: root.compact; width: 1; height: parent.height; color: Design.Theme.divider }
             }
+        },
+        Design.ConversationReadingArea.Grip {
+            host: root
+            panelWidth: root.dockWidth
+            visible: root.contextVisible && !root.compact
+            Accessible.name: Design.UiText.get("调整面板大小")
+            onResized: value => root.customWidth = Math.max(240, Math.min(root.width - 486, Math.round(value)))
+            onResetRequested: root.customWidth = -1
         },
         Popup {
             id: popup

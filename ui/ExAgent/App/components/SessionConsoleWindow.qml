@@ -112,10 +112,10 @@ Window {
     }
     Timer { interval: 700; running: root.visible; repeat: true; onTriggered: consoleModel.poll(!primaryPane.visible) }
     SplitView {
+        handle: Design.ConversationReadingArea.Divider {}
         id: split
         anchors.fill: parent
         anchors.margins: 14
-        handle: Rectangle { implicitWidth: 12; color: "transparent"; Rectangle { anchors.centerIn: parent; width: 1; height: parent.height; color: Design.Theme.terminalTokens.border } }
         ColumnLayout {
             id: leftPane
             visible: root.historyOpen
@@ -223,8 +223,8 @@ Window {
             }
             TerminalHistoryDialog { id: savedHistory; backend: consoleModel; terminalId: root.selectedId; parent: Overlay.overlay }
             SplitView {
+                handle: Design.ConversationReadingArea.Divider {}
                 Layout.fillWidth: true; Layout.fillHeight: true
-                handle: Rectangle { implicitWidth: 8; color: "transparent" }
                 id: paneSplit
                 visible: root.visible && interactive.checked && interactive.visible && ((interactive.enabled && root.selectedId !== root.floatingId) || (!!root.pinnedId && root.pinnedId !== root.floatingId))
                 TerminalPane {

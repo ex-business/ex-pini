@@ -504,6 +504,8 @@ Control {
                 controller: root.controller
                 entry: root.employeeDocument || ({})
                 deliveryBatch: entry.batch || ""
+                // 只显示当前绑定批次的真实完成态，不能把员工提交报告当作流程通过。
+                flowComplete: !!deliveryBatch && deliveryBatch === delivery.batch.id && delivery.batch.state === 4
                 inputReady: false
                 canResize: readingArea.canResize
                 expanded: readingArea.expanded

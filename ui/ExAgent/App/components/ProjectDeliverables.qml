@@ -73,7 +73,7 @@ Design.ConversationReadingArea {
             const run=graphs.get(task.workflow);seen.add(task.id);
             const person=people.get(task.executionSnapshot?.member)
             const batch = Graph.batchLabel(run.id,run.requirementVersion,Design.UiText.format)
-            const sourceLabel = (run.deliveryOutcome ? Design.UiText.get(Graph.runLabel(run))+" · " : "") + (run.sourceRun ? batch+" · "+Design.UiText.format("补证自 %1 · 批次 #%2",[run.sourceTitle,run.sourceRun.slice(0,8)]) : batch)
+            const sourceLabel = (run.deliveryOutcome || run.state === 4 ? Design.UiText.get(Graph.runLabel(run))+" · " : "") + (run.sourceRun ? batch+" · "+Design.UiText.format("补证自 %1 · 批次 #%2",[run.sourceTitle,run.sourceRun.slice(0,8)]) : batch)
             const section = run.requirementId ? "req:"+run.requirementId : run.sourceIssue ? "missing" : "standalone"
             const archive = archived.get(task.id)
             next.push({id:task.id,release:archive?.release,phase:archive?.phase,title:person?.position && task.title?.endsWith("（"+person.position+"）") ? task.title.slice(0,-person.position.length-2) : task.title,

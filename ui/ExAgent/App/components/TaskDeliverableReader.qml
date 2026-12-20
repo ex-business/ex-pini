@@ -15,6 +15,7 @@ Pane {
     readonly property var runtime: controller.teamRuntime
     readonly property bool listing: !!entry.listing
     property string deliveryBatch: ""
+    property bool flowComplete: false
     property var preview: null
     property string fileError: ""
     // 切换交付任务时先清除原文件预览，避免旧附件覆盖新正文。
@@ -56,7 +57,10 @@ Pane {
             : listing ? runtime.verifiedAcceptanceFile(entry.request, item)
             : runtime.verifiedTaskFile(entry.message, reader.taskId, reader.document.digest, item.file, item.sha256)
         fileError = target.file ? "" : Design.UiText.get("文件已变化或不可读取，请重新打开成果。")
+        // 文件查看器在创建时绑定目录。同一面板内换文件必须释放旧的只读实例。
+        preview = null
         preview = target.file ? Object.assign({}, target, {
+            selectedPath: item.file,
             threadArtifact: listing ? item.task : reader.taskId,
             threadSession: deliveryBatch ? "" : entry.session || ""
         }) : null
@@ -73,8 +77,20 @@ Pane {
         Design.InterfaceLabel {
             Layout.fillWidth: true; Layout.minimumWidth: 0
             visible: !!text && !root.preview && reader.taskId === root.entry.task
-            text: root.entry.sourceLabel || ""
+            text: [root.entry.sourceLabel, root.flowComplete ? Design.UiText.get("流程已完成") : ""].filter(Boolean).join(" · ")
             font.pixelSize: 12; color: Design.Theme.secondary; wrapMode: Text.Wrap
+        }
+        Design.DeliveryFilePicker {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            files: root.listing || root.entry.request || !reader.document.digest ? [] : reader.document.outputs?.items || []
+            selected: root.preview?.selectedPath || ""
+            visible: files.length > 0
+            onRequested: item => {
+                if (!item) { root.preview = null; root.fileError = ""; return }
+                if (reader.permitted()) root.showFile(item)
+                else { root.preview = null; root.fileError = Design.UiText.get("文件已变化或不可读取，请重新打开成果。") }
+            }
         }
         Design.EmployeeDocumentReader {
             id: reader
@@ -92,7 +108,7 @@ Pane {
             canResize: root.canResize
             expanded: root.expanded
             showExecution: false
-            showFiles: !root.entry.request
+            showFiles: false
             showQuoteAction: !root.deliveryBatch
             canQuote: !root.deliveryBatch && root.inputReady && root.controller.projects.writable && root.controller.currentSessionId === root.entry.session
                 && !!document.digest && root.runtime.canQuoteDocument(root.entry.task, taskId)
