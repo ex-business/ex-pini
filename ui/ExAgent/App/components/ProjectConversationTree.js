@@ -21,10 +21,12 @@ function rows(data, project, requirements, groups, depth, kind, tr) {
         const flow = flows.get(req.id + "/" + req.revision)
         const entries = jobs.get(req.id) || []
         const children = []
-        function step(task, title, iconName) {
+        const history = []
+        const historyKey = "history/" + req.id
+        function step(task, title, iconName, compactTitle) {
             if (!task?.id || !task.run || !task.executionSnapshot?.member || !lookup.bindings.has(task.binding)) return
             children.push(row(title, "step/" + task.id, {
-                iconName, depth: depth + 1, parentNavigationKey: req.id, stepId: task.id, taskWorkflow: task.workflow
+                iconName, compactTitle, depth: depth + 1, parentNavigationKey: req.id, stepId: task.id, taskWorkflow: task.workflow
             }))
         }
         step(Presentation.stage(lookup, flow?.planning?.slice(-1)[0], "review"), tr("审核会话"), "review")
@@ -44,12 +46,43 @@ function rows(data, project, requirements, groups, depth, kind, tr) {
                 const iconName = key === "validation" ? "testing"
                     : /^(UI|UX|界面设计|视觉设计|产品设计)/i.test(task.role || "") ? "design"
                     : key === "development" ? "code" : "chat"
-                step(task, prefix + label + (label !== group.title ? " · " + group.title : ""), iconName)
+                // 保留完整标题用于搜索和辅助功能，树中省略重复的需求名。
+                const suffix = label !== group.title ? " · " + group.title : ""
+                const short = group.title === req.name || group.title === task.role ? "" : suffix
+                step(task, prefix + label + suffix, iconName, prefix + label + short)
             }
             // 旧记录缺少冻结身份时保留执行详情，不用当前任职推断历史员工。
             if (children.length === before || group.tasks.some(t => t.run && !t.executionSnapshot?.member))
                 children.push(row(group.title, group.id, { depth: depth + 1, parentNavigationKey: req.id,
                     taskWorkflow: group.id, taskWorkspace: group.tasks[0]?.workspace || "" }))
+            // 按冻结的需求版本分组，未知版本仍在原位置。历史项沿用原任务路由。
+            if (group.requirementVersion && Number(group.requirementVersion) < Number(req.revision)) {
+                for (const item of children.splice(before))
+                    history.push(Object.assign(item, { historyKey, depth: depth + 2 }))
+            }
+        }
+        // 同一版本可能有多次同岗位交付，按当前列表顺序区分同名入口，不合并执行记录。
+        const duplicates = new Map()
+        for (const item of children.concat(history)) {
+            if (!item.compactTitle) continue
+            const name = item.compactTitle
+            if (!duplicates.has(name)) duplicates.set(name, [])
+            duplicates.get(name).push(item)
+        }
+        for (const list of duplicates.values()) {
+            if (list.length < 2) continue
+            list.forEach((item, i) => {
+                const suffix = " · " + (i + 1)
+                item.compactTitle += suffix
+                item.title += suffix
+            })
+        }
+        if (history.length) {
+            children.push(row(tr("历史版本"), historyKey, {
+                historySection: true, parentNavigationKey: req.id, depth: depth + 1,
+                initiallyClosed: true, conversationLeaf: false
+            }))
+            for (const item of history) children.push(item)
         }
         result.push(row(requirements.length === 1 ? tr("需求与计划") : req.name, req.id, {
             requirementId: req.id, conversationLeaf: !children.length, searchTitle: req.name,

@@ -10,6 +10,7 @@ ColumnLayout {
     required property var controller
     required property var entry
     property var items: []
+    required property var target
     signal fileRequested(var item)
     signal closeRequested()
     spacing: 12
@@ -28,19 +29,15 @@ ColumnLayout {
         text: Design.UiText.get("此节点尚无交付文件")
         color: Design.Theme.secondary
     }
-    ListView {
-        id: files
+    Design.DeliveryFilePicker {
         Layout.fillWidth: true; Layout.fillHeight: true
-        clip: true
-        model: root.items
-        ScrollBar.vertical: ScrollBar {}
-        delegate: Design.ConversationRelatedItem {
-            required property var modelData
-            width: files.width
-            text: modelData.file
-            caption: [modelData.title, Design.UiText.get(({validation: "测试验证", development: "开发实现"})[modelData.stage] || "节点成果"),
-                      Design.UiText.format("第 %1 轮", [root.entry.round])].join(" · ")
-            onClicked: root.fileRequested(modelData)
-        }
+        controller: root.controller
+        scope: root.entry.request
+        target: root.target
+        files: root.items.map(f => Object.assign({}, f, {
+            group: [f.title, Design.UiText.get(({validation: "测试验证", development: "开发实现"})[f.stage] || "节点成果"),
+                    Design.UiText.format("第 %1 轮", [root.entry.round]), "#" + f.task.slice(0,8)].join(" · ")
+        }))
+        onRequested: item => root.fileRequested(item)
     }
 }

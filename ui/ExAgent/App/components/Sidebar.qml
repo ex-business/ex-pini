@@ -173,12 +173,14 @@ Rectangle {
     // 收起需求后保留当前回合的父级定位，不打开会话、不改变草稿或滚动位置。
     readonly property string activeParent: selectedStep
         ? projectRows.find(item => item.stepId === selectedStep && item.project === controller.currentProjectId)?.parentNavigationKey || "" : ""
+    readonly property string activeHistory: selectedStep
+        ? projectRows.find(item => item.stepId === selectedStep && item.project === treeProject)?.historyKey || "" : ""
     readonly property var rows: {
         const all = projectRows
         const query = searchInput.text.trim().toLocaleLowerCase();
         const archived = new Set(all.filter(item => item.kind === ProjectNavigator.WorkspaceRow && item.state > 0).map(item => item.workspace));
         const matches = new Set();
-        const closed = new Set(all.filter(r => r.requirementId && (folded[r.navigationKey] ?? r.initiallyClosed)).map(r => r.navigationKey));
+        const closed = new Set(all.filter(r => (r.requirementId || r.historySection) && (folded[r.navigationKey] ?? r.initiallyClosed)).map(r => r.navigationKey));
         if (query)
             for (const item of all) {
                 if ((item.title + " " + (item.searchTitle || "")).toLocaleLowerCase().includes(query)) {
@@ -201,6 +203,7 @@ Rectangle {
                 return false;
             if (item.parentGroup && folded[item.parentGroup])
                 return false;
+            if (item.historyKey && closed.has(item.historyKey)) return false
             if (item.roleSession && folded[item.parentNavigationKey] !== false)
                 return false;
             if (item.parentNavigationKey && (folded[item.parentNavigationKey] || closed.has(item.parentNavigationKey)))
@@ -357,32 +360,6 @@ Rectangle {
             shortcutLabel: Qt.platform.os === "osx" ? "⌘ K" : "Ctrl K"
             onClicked: root.jumpRequested()
         }
-        // 全局入口常驻，项目与员工视图只在下方切换，避免指针下的目标改变。
-        Item { Layout.preferredHeight: 1 }
-        Design.SidebarNavigationItem {
-            Layout.fillWidth: true
-            text: Design.UiText.get("团队")
-            iconName: "team"
-            checked: root.activeSection === 1
-            badgeCount: root.pendingCount
-            id: teamsButton
-            onClicked: root.teamRequested(teamsButton)
-        }
-        Design.SidebarNavigationItem {
-            Layout.fillWidth: true
-            text: Design.UiText.get("流程")
-            iconName: "workflow"
-            checked: root.activeSection === 2
-            onClicked: root.templatesRequested()
-        }
-        Design.SidebarNavigationItem {
-            id: connections
-            Layout.fillWidth: true
-            text: Design.UiText.get("连接")
-            iconName: "link"
-            checked: root.activeSection === 3
-            onClicked: root.connectionsRequested(connections)
-        }
         RowLayout {
             Layout.fillWidth: true
             spacing: 4
@@ -435,7 +412,7 @@ Rectangle {
                     Design.ContextMenuItem {
                         iconName: "workspace"
                         text: "工作区工具"
-                        onTriggered: root.workspaceRequested(connections)
+                        onTriggered: root.workspaceRequested(management)
                     }
                 }
             }
@@ -540,7 +517,7 @@ Rectangle {
                 height: entry.conversationLeaf || entry.requirementId ? 34 : 40
                 readonly property string key: entry.navigationKey || entry.workspace || entry.project
                 readonly property bool library: entry.project === "@resources"
-                writable: !entry.conversationLeaf && !library && !entry.taskWorkflow && !entry.requirementId && root.controller.projects.writable
+                writable: !entry.historySection && !entry.conversationLeaf && !library && !entry.taskWorkflow && !entry.requirementId && root.controller.projects.writable
                 collapsed: entry.taskWorkflow || entry.kind === ProjectNavigator.ProjectRow ? root.folded[key] !== false : (root.folded[key] ?? !!entry.initiallyClosed)
                 canMove: !root.controller.previewMode && entry.project === root.controller.currentProjectId && entry.workspace !== root.controller.currentWorkspaceId
                 selected: {
@@ -551,6 +528,7 @@ Rectangle {
                         if (root.folded[entry.project] !== false) return entry.kind === ProjectNavigator.ProjectRow
                         return root.requirementSelection ? entry.requirementId === root.requirementSelection : !!entry.projectHome
                     }
+                    if (entry.historySection) return collapsed && !searchInput.text.trim() && key === root.activeHistory
                     if (entry.stepId) return !!root.controller.currentSessionId && entry.stepId === root.selectedStep
                     if (entry.requirementId && root.selectedStep && root.controller.currentSessionId)
                         return collapsed && !searchInput.text.trim() && key === root.activeParent
@@ -584,6 +562,7 @@ Rectangle {
                 }
                 onOpened: {
                     root.navigationError = ""
+                    if (entry.historySection) { root.toggle(key); return }
                     if (entry.projectHome) { root.homeRequested(entry.project); return }
                     if (entry.stepId) { root.stepRequested(entry.project, entry.taskWorkflow, entry.stepId, !!entry.acceptance); return }
                     if (entry.requirementId) {
@@ -660,6 +639,34 @@ Rectangle {
                     root.navigate(function () {
                         root.controller.moveToGroup(project, workspace);
                     });
+                }
+            }
+        }
+        // 管理菜单固定在底部，展开时不挤动项目和当前会话。
+        Design.SidebarNavigationItem {
+            id: management
+            Layout.fillWidth: true
+            text: Design.UiText.get("管理")
+            iconName: "team"
+            checked: managementMenu.visible || [1, 2, 3].includes(root.activeSection)
+            badgeCount: root.pendingCount
+            onClicked: managementMenu.popup(management, 0, -managementMenu.height - 4)
+            Design.ContextMenu {
+                id: managementMenu
+                width: management.width
+                // 首次显示前菜单尚未完成布局，按三项固定高度向上定位。
+                height: 3 * Design.Theme.metrics.menuItemHeight + topPadding + bottomPadding
+                Design.ContextMenuItem {
+                    text: Design.UiText.get("团队"); iconName: "team"
+                    onTriggered: root.teamRequested(management)
+                }
+                Design.ContextMenuItem {
+                    text: Design.UiText.get("流程"); iconName: "workflow"
+                    onTriggered: root.templatesRequested()
+                }
+                Design.ContextMenuItem {
+                    text: Design.UiText.get("连接"); iconName: "link"
+                    onTriggered: root.connectionsRequested(management)
                 }
             }
         }

@@ -52,6 +52,7 @@ Pane {
             && runtime.canQuoteDocument(entry.task, task)))
     }
     function showFile(item) {
+        if (!item) { preview = null; fileError = ""; return }
         const target = deliveryBatch ? runtime.verifiedDeliveryFile(deliveryBatch, entry.task, reader.taskId,
                                                                reader.document.digest, item.file, item.sha256)
             : listing ? runtime.verifiedAcceptanceFile(entry.request, item)
@@ -80,22 +81,10 @@ Pane {
             text: [root.entry.sourceLabel, root.flowComplete ? Design.UiText.get("流程已完成") : ""].filter(Boolean).join(" · ")
             font.pixelSize: 12; color: Design.Theme.secondary; wrapMode: Text.Wrap
         }
-        Design.DeliveryFilePicker {
-            Layout.fillWidth: true
-            Layout.minimumWidth: 0
-            files: root.listing || root.entry.request || !reader.document.digest ? [] : reader.document.outputs?.items || []
-            selected: root.preview?.selectedPath || ""
-            visible: files.length > 0
-            onRequested: item => {
-                if (!item) { root.preview = null; root.fileError = ""; return }
-                if (reader.permitted()) root.showFile(item)
-                else { root.preview = null; root.fileError = Design.UiText.get("文件已变化或不可读取，请重新打开成果。") }
-            }
-        }
         Design.EmployeeDocumentReader {
             id: reader
             Layout.fillWidth: true; Layout.fillHeight: true
-            visible: !root.listing && !root.preview
+            visible: !root.listing
             controller: root.controller
             memberId: root.entry.member || ""
             threadSession: root.deliveryBatch ? "" : root.entry.session || ""
@@ -108,13 +97,14 @@ Pane {
             canResize: root.canResize
             expanded: root.expanded
             showExecution: false
-            showFiles: false
+            showFiles: !root.entry.request && !root.listing
+            fileTarget: root.preview
             showQuoteAction: !root.deliveryBatch
             canQuote: !root.deliveryBatch && root.inputReady && root.controller.projects.writable && root.controller.currentSessionId === root.entry.session
                 && !!document.digest && root.runtime.canQuoteDocument(root.entry.task, taskId)
             validateAction: (task, digest) => root.validate(task, digest, false)
             fileHandler: item => root.showFile(item)
-            onDocumentKeyChanged: root.fileError = ""
+            onDocumentKeyChanged: if (!root.listing) { root.fileError = ""; root.preview = null }
             onCloseRequested: root.closeRequested()
             onResizeRequested: root.resizeRequested()
             onQuoteRequested: (reference, task, digest) => {
@@ -124,27 +114,19 @@ Pane {
         Loader {
             Layout.fillWidth: true; Layout.fillHeight: true
             active: root.listing
-            visible: active && !root.preview
+            visible: active
             sourceComponent: Design.AcceptanceFileIndex {
                 controller: root.controller
                 entry: root.entry
+                target: root.preview
                 onFileRequested: item => root.showFile(item)
                 onCloseRequested: root.closeRequested()
             }
         }
-        Loader {
-            Layout.fillWidth: true; Layout.fillHeight: true
-            active: !!root.preview
-            visible: active
-            sourceComponent: Design.TaskFilePreview {
-                controller: root.controller
-                target: root.preview || ({})
-            }
-        }
         Design.DialogAction {
-            visible: !!root.preview
+            visible: root.listing && !!root.preview
             Layout.alignment: Qt.AlignRight
-            text: Design.UiText.get(root.listing ? "返回文件索引" : "返回文档")
+            text: Design.UiText.get("返回文件索引")
             onClicked: root.preview = null
         }
     }

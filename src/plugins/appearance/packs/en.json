@@ -4,6 +4,7 @@
   "id": "en",
   "name": "English",
   "strings": {
+    "管理": "Manage",
     "意见仅用于讨论，不会批准流程": "Feedback does not approve this step",
     "只读验证通过，已自动验收": "Read-only checks passed · Automatically accepted",
     "仅用于低风险终点。核对只读证据与固定版本后自动验收，越权或复核耗尽则拒绝。": "Low-risk endpoints only. Accept after read-only verification of the pinned version. Reject invalid access or exhausted retries.",

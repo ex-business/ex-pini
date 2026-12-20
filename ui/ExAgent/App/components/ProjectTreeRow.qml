@@ -75,7 +75,7 @@ Rectangle {
             contentItem: RowLayout {
                 spacing: 6
                 Item {
-                    visible: !root.project && !(root.entry.requirementId && !root.entry.conversationLeaf)
+                    visible: !root.project && !root.entry.historySection && !(root.entry.requirementId && !root.entry.conversationLeaf)
                     implicitWidth: 16
                     implicitHeight: implicitWidth
 
@@ -92,7 +92,7 @@ Rectangle {
                         id: titleLabel
                         textFormat: Text.PlainText
                         Layout.fillWidth: true; elide: Text.ElideRight
-                        text: root.entry.kind === ProjectNavigator.UnboundRow ? Design.UiText.get(root.entry.title) : root.entry.title
+                        text: root.entry.kind === ProjectNavigator.UnboundRow ? Design.UiText.get(root.entry.title) : (root.entry.compactTitle || root.entry.title)
                         font.family: Design.Theme.font; font.pixelSize: 13; font.weight: root.project ? Font.Medium : Font.Normal
                         color: root.selected && !root.project ? Design.Theme.accent : Design.Theme.text
                     }

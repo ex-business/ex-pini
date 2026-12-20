@@ -398,31 +398,13 @@ ColumnLayout {
                     identity: root.selectedRun + ":" + root.selectedTask + ":" + (root.details.document?.digest || "")
                 }
             }
-            ScrollView {
-                id: files
+            Design.NodeFilesPane {
                 visible: !!root.selectedTask && root.section === 1
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                contentWidth: availableWidth
-                clip: true
-                ColumnLayout {
-                    width: files.availableWidth
-                    spacing: 8
-                    Design.InterfaceLabel {
-                        visible: !(root.details.files || []).length
-                        text: Design.UiText.get("尚无交付文件")
-                        color: Design.Theme.secondary
-                    }
-                    Repeater {
-                        model: root.fixedRun ? [] : (root.details.files || [])
-                        delegate: Design.DialogAction {
-                            required property var modelData
-                            quiet: true
-                            text: modelData.title + " · " + modelData.file
-                            onClicked: Qt.openUrlExternally(modelData.url)
-                        }
-                    }
-                }
+                Layout.fillWidth: true; Layout.fillHeight: true
+                controller: root.controller
+                taskId: root.selectedTask
+                // 固定运行视图不能借文件目录扩展可见范围。
+                files: root.fixedRun ? [] : (root.details.files || [])
             }
             Design.NodeDiscussionPane {
                 visible: !!root.selectedTask && root.section >= 2

@@ -58,7 +58,7 @@ Pane {
                 continue
             }
             for (const file of doc.outputs?.items || [])
-                list.push({task:row.id,title:row.title,digest:doc.digest,file:file.file,sha256:file.sha256})
+                list.push({task:row.id,group:row.title+" · #"+row.id.slice(0,8),caption:file.title,digest:doc.digest,file:file.file,sha256:file.sha256})
         }
         if (JSON.stringify(items) !== JSON.stringify(list)) {
             preview = null
@@ -88,38 +88,38 @@ Pane {
         }
         ListView {
             id: files
-            visible: !panel.preview
+            visible: !panel.filesOnly
             Layout.fillWidth: true; Layout.fillHeight: true
             clip: true
-            model: panel.items
+            model: panel.filesOnly ? [] : panel.items
             ScrollBar.vertical: ScrollBar {}
             delegate: Design.ConversationRelatedItem {
                 required property var modelData
                 width: files.width
-                text: panel.filesOnly ? modelData.file : modelData.title
-                caption: (panel.filesOnly ? modelData.title : modelData.employee) + " · #" + modelData.task.slice(0,8)
-                onClicked: {
-                    const f = modelData
-                    const d = panel.delivery
-                    if (!panel.filesOnly) {
-                        d.inspect(f.task,true)
-                        return
-                    }
-                    const target = d.runtime.verifiedDeliveryFile(d.batch.id,f.task,f.task,f.digest,f.file,f.sha256)
-                    panel.failure = target.file ? "" : Design.UiText.get("文件已变化或不可读取，请重新打开成果。")
-                    panel.preview = target.file ? Object.assign({}, target, {threadArtifact: f.task}) : null
-                }
+                text: modelData.title
+                caption: modelData.employee + " · #" + modelData.task.slice(0,8)
+                onClicked: panel.delivery.inspect(modelData.task,true)
+            }
+        }
+        Design.DeliveryFilePicker {
+            visible: panel.filesOnly
+            Layout.fillWidth: true; Layout.fillHeight: true
+            controller: panel.delivery.controller
+            scope: panel.delivery.batch.id + "/" + panel.offset
+            files: panel.filesOnly ? panel.items : []
+            target: panel.preview
+            onRequested: f => {
+                const d = panel.delivery
+                panel.preview = null
+                const verified = d.runtime.verifiedDeliveryFile(d.batch.id,f.task,f.task,f.digest,f.file,f.sha256)
+                panel.failure = verified.file ? "" : Design.UiText.get("文件已变化或不可读取，请重新打开成果。")
+                if (verified.file) panel.preview = Object.assign({}, verified, {threadArtifact: f.task})
             }
         }
         RowLayout {
             visible: !panel.preview && panel.reports.length > 5
             Design.DialogAction { text: Design.UiText.get("上一页"); enabled: panel.offset > 0; onClicked: panel.offset -= 5 }
             Design.DialogAction { text: Design.UiText.get("下一页"); enabled: panel.offset+5 < panel.reports.length; onClicked: panel.offset += 5 }
-        }
-        Loader {
-            Layout.fillWidth: true; Layout.fillHeight: true
-            active: !!panel.preview; visible: active
-            sourceComponent: Design.TaskFilePreview { controller: panel.delivery.controller; target: panel.preview || ({}) }
         }
     }
 }

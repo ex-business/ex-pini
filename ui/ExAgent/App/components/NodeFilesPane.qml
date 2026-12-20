@@ -2,41 +2,49 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import ExAgent.Chat
 import ExAgent.App as Design
-// 产物目录按执行和内容摘要冻结，独立只读控制器不改变主工作区及编辑器。
+
 ColumnLayout {
-    id:root
+    id: root
     required property var controller
-    property var files:[]
-    property int selected:0
-    property string taskId:""
-    onTaskIdChanged:{selected=0;Qt.callLater(openFile)}
-    readonly property var file:files[selected] || ({})
-    onFilesChanged: {if(selected>=files.length)selected=0;Qt.callLater(openFile)}
-    onSelectedChanged:Qt.callLater(openFile)
-    // 消息中的成果链接明确选择文件，避免内部列表选择破坏外部属性绑定。
-    function selectFile(index){if(index>=0 && index<files.length){selected=index;Qt.callLater(openFile)}}
-    function openFile(){if(preview && file.directory && file.file){preview.bindReadOnlyFolder(file.directory);preview.previewWorkspaceFile(file.file)}}
-    WorkspaceController {id:preview}
-    spacing:12
-    Label {visible:!root.files.length;text:Design.UiText.get("此节点尚无交付文件");color:Design.Theme.secondary}
-    SplitView {
-        handle: Design.ConversationReadingArea.Divider {}
-        visible:root.files.length>0;Layout.fillWidth:true;Layout.fillHeight:true
-        orientation:width<680?Qt.Vertical:Qt.Horizontal
-        ScrollView {
-            SplitView.preferredWidth:230;SplitView.preferredHeight:150;clip:true;contentWidth:availableWidth
-            ColumnLayout {width:parent.availableWidth;spacing:6
-                Repeater {model:root.files
-                    delegate:Design.DialogAction {required property int index;required property var modelData;Layout.fillWidth:true;text:modelData.file;primary:index===root.selected;quiet:index!==root.selected;onClicked:root.selected=index}
-                }
-            }
-        }
-        ColumnLayout {
-            SplitView.fillWidth:true;SplitView.fillHeight:true
-            Label {Layout.fillWidth:true;text:root.file.file || "";textFormat:Text.PlainText;elide:Text.ElideMiddle;color:Design.Theme.secondary}
-            Design.FilePreview {Layout.fillWidth:true;Layout.fillHeight:true;workspace:preview;controller:root.controller;onCurrentPluginChanged:{if(currentPlugin && preview.viewer.id==="markdown")currentPlugin.viewMode=2}}
-        }
+    property var files: []
+    property int selected: 0
+    property string taskId: ""
+    property var preview: null
+    // 任务切换立即撤下旧画面。仅可见时打开已授权文件，避免后台标签预加载。
+    onTaskIdChanged: { preview = null; selected = 0; Qt.callLater(openFile) }
+    onFilesChanged: {
+        if (selected >= files.length) selected = 0
+        if (!files.length || preview?.sha256 !== files[selected]?.sha256) preview = null
+        Qt.callLater(openFile)
+    }
+    onVisibleChanged: if (visible) Qt.callLater(openFile)
+    Component.onCompleted: Qt.callLater(openFile)
+    function selectFile(index) {
+        if (index < 0 || index >= files.length) return
+        selected = index
+        openFile()
+    }
+    function openFile() {
+        if (!visible) return
+        const file = files[selected]
+        if (!file?.directory || !file.file) { preview = null; return }
+        if (preview?.directory === file.directory && preview.file === file.file && preview.sha256 === file.sha256) return
+        preview = null
+        preview = Object.assign({}, file, {threadArtifact:taskId})
+    }
+    Label {
+        visible: !root.files.length
+        text: Design.UiText.get("此节点尚无交付文件")
+        color: Design.Theme.secondary
+    }
+    Design.DeliveryFilePicker {
+        Layout.fillWidth: true; Layout.fillHeight: true
+        visible: root.files.length > 0
+        controller: root.controller
+        scope: root.taskId
+        files: root.files
+        target: root.preview
+        onRequested: item => root.selectFile(root.files.findIndex(f => f.file === item.file && f.sha256 === item.sha256))
     }
 }

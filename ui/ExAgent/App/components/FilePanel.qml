@@ -156,13 +156,7 @@ Rectangle {
         RowLayout {
             visible: root.directoryVisible && !!root.workspace.rootPath
             Layout.fillWidth: true; Layout.margins: 9
-            TextField {
-                id: filter
-                Layout.fillWidth: true; implicitHeight: 28
-                placeholderText: Design.UiText.get("筛选当前目录…"); font.pixelSize: 12; color: Design.Theme.text
-                leftPadding: 28
-                background: Rectangle { radius: Design.Theme.controlRadius; color: Design.Theme.background; border.color: Design.Theme.border; Design.Icon { x: 10; anchors.verticalCenter: parent.verticalCenter; name: "search"; width: 13; height: 13 } }
-            }
+            Design.DeliveryFilePicker.Filter { id: filter; Layout.fillWidth: true }
             Design.IconButton { visible: !!filter.text; iconName: "close"; tooltip: Design.UiText.get("清空筛选"); onClicked: filter.clear() }
             Design.IconButton { iconName: "refresh"; tooltip: "刷新文件列表"; onClicked: root.workspace.refresh() }
         }
@@ -214,44 +208,36 @@ Rectangle {
             clip: true; reuseItems: true
             model: root.directoryItems
             ScrollBar.vertical: ScrollBar { width: 5 }
-            delegate: Button {
+            delegate: Design.DeliveryFilePicker.Entry {
                 id: entry
-                HoverHandler { cursorShape: Qt.PointingHandCursor }
                 required property var modelData
                 width: files.width
-                height: filter.text.length === 0 || modelData.name.toLowerCase().includes(filter.text.toLowerCase()) ? 32 : 0
+                height: !filter.text || modelData.name.toLowerCase().includes(filter.text.toLowerCase()) ? 32 : 0
                 visible: height > 0
-                leftPadding: 10
-                Accessible.name: (modelData.directory ? "文件夹 " : "预览文件 ") + modelData.path
+                folder: modelData.directory
+                opened: !!modelData.expanded
+                selected: modelData.path === root.locatedPath || modelData.path === root.workspace.activePath
+                text: modelData.name
+                glyph: /\.(png|jpe?g|webp|svg|gif|bmp|heic|heif)$/i.test(text) ? "image" : "file"
+                Accessible.name: (folder ? "文件夹 " : "预览文件 ") + modelData.path
                 onClicked: {
-                    if (modelData.directory) root.navigateDirectory(modelData.path)
+                    if (folder) root.navigateDirectory(modelData.path)
                     else root.workspace.previewWorkspaceFile(modelData.path)
                 }
-                onDoubleClicked: if (!modelData.directory) { root.workspace.openWorkspaceFile(modelData.path); root.workspace.pinTab(root.workspace.activeTab) }
-                background: Rectangle {
-                    radius: Design.Theme.controlRadius
-                    Design.HoverTint on color {}
-                    color: entry.modelData.path === root.locatedPath || entry.modelData.path === root.workspace.activePath
-                        ? Design.Theme.selected : entry.hovered ? Design.Theme.hover : Qt.alpha(Design.Theme.hover, 0)
-                }
-                contentItem: RowLayout {
-                    spacing: 6
-                    Design.Icon { name: entry.modelData.directory ? entry.modelData.expanded ? "down" : "right" : "file"; implicitWidth: 16; implicitHeight: 16 }
-                    Text { text: entry.modelData.name; textFormat: Text.PlainText; Layout.fillWidth: true; elide: Text.ElideMiddle; font.pixelSize: 13; color: Design.Theme.text }
-                    Item {
-                        // 槽位固定，隐藏的差异按钮不拦截文件点击。
-                        visible: !entry.modelData.directory
-                        implicitWidth: 32; implicitHeight: 32
-                        HoverHandler { id: slotHover }
-                        Design.IconButton {
-                            anchors.fill: parent
-                            visible: entry.hovered || slotHover.hovered || entry.activeFocus || activeFocus || root.locatedPath === entry.modelData.path
-                            iconSize: 16
-                            iconName: "branch"; tooltip: Design.UiText.get("查看文件差异")
-                            onClicked: {
-                                gitDialog.open()
-                                changes.showPath(entry.modelData.path)
-                            }
+                onDoubleClicked: if (!folder) { root.workspace.openWorkspaceFile(modelData.path); root.workspace.pinTab(root.workspace.activeTab) }
+                actions: Item {
+                    // 差异入口只属于可操作的工作区，成果清单不会继承它。
+                    visible: !entry.folder
+                    implicitWidth: 32; implicitHeight: 32
+                    HoverHandler { id: slotHover }
+                    Design.IconButton {
+                        anchors.fill: parent
+                        visible: entry.hovered || slotHover.hovered || entry.activeFocus || activeFocus || root.locatedPath === entry.modelData.path
+                        iconSize: 16
+                        iconName: "branch"; tooltip: Design.UiText.get("查看文件差异")
+                        onClicked: {
+                            gitDialog.open()
+                            changes.showPath(entry.modelData.path)
                         }
                     }
                 }

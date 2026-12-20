@@ -62,6 +62,7 @@ Item {
     function openHeading(name) {pendingHeading={key:documentKey,name:name,attempts:0};headingNavigation.restart()}
     function cancelNavigation(){pendingHeading=null;headingNavigation.stop()}
     onDocumentKeyChanged: {
+        localFile = null
         cancelNavigation()
         restoreNote()
         Qt.callLater(() => { prose.clearSelection(); if(viewport)viewport.contentY=0 })
@@ -83,15 +84,50 @@ Item {
     Connections {target:dialog.viewport;function onMovementStarted(){dialog.cancelNavigation()}}
     onRawChanged:cancelNavigation()
     property bool raw: false
-    property bool filesExpanded: false
+    property var fileTarget: null
+    property var localFile: null
+    // 旧入口仅使用运行时当前版本的清单。消息及验收仍交回各自的权限校验入口。
+    function chooseOutput(item) {
+        if (!item) {
+            if (fileHandler) fileHandler(null)
+            else localFile = null
+            return
+        }
+        if (!permitted()) { chooseOutput(null); failure = Design.UiText.get("文件已变化或不可读取，请重新打开成果。"); return }
+        if (fileHandler) { fileHandler(item); return }
+        localFile = null
+        const current = memberId ? controller.teamRuntime.employeeTaskDetails(memberId, taskId, "").document
+                                 : controller.teamRuntime.projectVersionDocument(releaseId, taskId)
+        const file = current?.digest === document.digest && current.outputs?.items?.find(f => f.file === item.file && f.sha256 === item.sha256)
+        const url = String(file?.url || "")
+        if (!url.startsWith("file:///") || !file.file || /[\\/]/.test(file.file)) {
+            failure = Design.UiText.get("文件已变化或不可读取，请重新打开成果。")
+            return
+        }
+        let directory
+        try { directory = decodeURIComponent(url.slice(7, url.lastIndexOf("/"))) }
+        catch (error) { failure = Design.UiText.get("文件已变化或不可读取，请重新打开成果。"); return }
+        localFile = { directory, file:file.file,
+                      threadArtifact:taskId, threadSession:threadSession }
+    }
     property bool notesExpanded: false
     readonly property string displaySource: raw ? (document.source || "") : Presentation.format(document.source || "", text => Design.UiText.get(text))
     signal executionRequested(string task)
     signal refreshRequested()
-    onTaskIdChanged: {raw=false;filesExpanded=false;notesExpanded=false;failure=""}
+    onTaskIdChanged: {raw=false;notesExpanded=false;failure=""}
     Connections {target: dialog.controller.teamRuntime; function onChanged(){ if(dialog.visible)dialog.refreshRequested() }}
     ColumnLayout {
-        anchors.fill:parent;spacing:12
+        anchors.fill: parent
+        Design.DeliveryFilePicker {
+            Layout.fillWidth: true; Layout.fillHeight: true
+            controller: dialog.controller
+            files: dialog.showFiles && dialog.document.digest ? dialog.document.outputs?.items || [] : []
+            target: dialog.fileHandler ? dialog.fileTarget : dialog.localFile
+            scope: dialog.documentKey
+            hasReport: true
+            onRequested: item => dialog.chooseOutput(item)
+            report: ColumnLayout {
+                anchors.fill:parent;spacing:12
         Design.DocumentReaderToolbar {
             Layout.fillWidth: true
             inlineHeader: dialog.inlineHeader
@@ -144,14 +180,6 @@ Item {
                 font.pixelSize: 18; font.weight: Font.Medium; wrapMode: Text.Wrap
                 color: Design.Theme.text
             }
-            Design.DialogAction {
-                visible: dialog.showFiles && !!dialog.document.outputs?.items?.length
-                text: Design.UiText.format("交付文件 %1", [(dialog.document.outputs?.items || []).length])
-                onClicked: {
-                    dialog.filesExpanded = !dialog.filesExpanded
-                    if (dialog.filesExpanded) Qt.callLater(() => dialog.locate(files))
-                }
-            }
             Design.InterfaceLabel {
                 visible: dialog.inlineHeader && !dialog.raw && !!dialog.displaySource && !prose.layoutReady
                 text: Design.UiText.get("正在加载…")
@@ -176,21 +204,6 @@ Item {
                 background: Rectangle {color: Design.Theme.surface;radius: Design.Theme.controlRadius}
             }
             Rectangle {Layout.fillWidth:true;implicitHeight:1;color:Design.Theme.border}
-            ColumnLayout {
-                id:files;visible:dialog.showFiles && dialog.filesExpanded;Layout.fillWidth:true;spacing:8
-            Repeater {
-                model: dialog.document.outputs?.items || []
-                delegate: Design.DialogAction {
-                    required property var modelData
-                    quiet:true; text: Design.UiText.get(modelData.title) + " · " + modelData.file
-                    onClicked: {
-                        if (!dialog.permitted()) return
-                        if (dialog.fileHandler) dialog.fileHandler(modelData)
-                        else Qt.openUrlExternally(modelData.url)
-                    }
-                }
-            }
-            }
             Design.InterfaceLabel { visible: !!dialog.document.outputs?.missing?.length; Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("部分引用文件不存在或不在授权目录，未作为交付产物收集。"); color: Design.Theme.warning }
             ColumnLayout {
                 id:notes;visible:dialog.notesExpanded;Layout.fillWidth:true;spacing:12
@@ -233,6 +246,14 @@ Item {
             visible: dialog.showQuoteAction && !dialog.document.readOnly
             Design.InterfaceLabel {Layout.fillWidth:true;text:Design.UiText.get("选中文字后引用到会话，不会自动发送。");color:Design.Theme.secondary;font.pixelSize:12;wrapMode:Text.Wrap}
             Design.DialogAction {text:Design.UiText.get("引用文字到会话");enabled:dialog.canQuote && (!dialog.memberId || dialog.document.canQuote===true) && !dialog.raw && !!prose.selectedText.trim();onClicked: { if (dialog.permitted()) dialog.quoteRequested(dialog.referenceText(),dialog.taskId,dialog.document.digest) }}
+        }
+    }
+        }
+        Design.DialogAction {
+            visible: !!(dialog.fileHandler ? dialog.fileTarget : dialog.localFile)
+            Layout.alignment: Qt.AlignRight
+            text: Design.UiText.get("返回文档")
+            onClicked: dialog.chooseOutput(null)
         }
     }
     Design.ContextMenu {

@@ -47,6 +47,5 @@ ColumnLayout {
         visible: fileView.exact
         workspace: workspaceView
         controller: fileView.controller
-        onCurrentPluginChanged: if (currentPlugin && workspaceView.viewer.id === "markdown") currentPlugin.viewMode = 2
     }
 }
