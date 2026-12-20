@@ -7,7 +7,7 @@
 #include <QPointer>
 namespace exagent::control {
 // 文本编辑沿用桌面的撤销栈、草稿和冲突检测。每次写入都必须出示上次读取的内容摘要。
-inline void registerEditor(Host &host, WorkspaceController *workspace) {
+template<class Registry> inline void registerEditor(Registry &host, WorkspaceController *workspace) {
   if (!workspace)
     return;
   const QHash<QString, QString> actions{
@@ -32,16 +32,16 @@ inline void registerEditor(Host &host, WorkspaceController *workspace) {
     host.addTyped(
         "editor." + action, it.value(), types,
         [action, w = QPointer<WorkspaceController>(workspace),
-         &chat = host.chat](const QJsonObject &p, QString *error) {
+         chat = host.chat](const QJsonObject &p, QString *error) {
           auto fail = [error](QString msg) {
             *error = msg;
             return QJsonObject{};
           };
           const auto path = p["path"].toString();
-          if (!w || chat.previewMode() || !w->writableWorkspace() ||
-              p["project"] != chat.currentProjectId() ||
-              p["workspace"] != chat.currentWorkspaceId() ||
-              w->rootPath() != chat.workspacePath() ||
+          if (!w || chat->property("previewMode").toBool() || !w->writableWorkspace() ||
+              p["project"] != chat->property("currentProjectId").toString() ||
+              p["workspace"] != chat->property("currentWorkspaceId").toString() ||
+              w->rootPath() != chat->property("workspacePath").toString() ||
               w->activePath() != path || !w->availableFile(path))
             return fail("工作区或活动文件已变化。");
           auto *d = w->document();

@@ -1,6 +1,6 @@
 #pragma once
 #include "control_host.h"
-#include "plugins/global_navigation/navigation_guard.h"
+#include "runtime/desktop/server.h"
 #include <QUuid>
 #include <memory>
 
@@ -52,7 +52,7 @@ inline void registerTransferActions(Host &host) {
           const auto source = p["session"].toString();
           if (chat.previewMode() || !chat.projects()->writable() ||
               chat.currentSessionId() != source ||
-              NavigationGuard().blocked() || job->state == Publishing) {
+              runtime::desktop::projectBlocked() || job->state == Publishing) {
             *error = "请核对源会话、写入权限和待处理对话框。";
             return QJsonObject{};
           }
@@ -82,7 +82,7 @@ inline void registerTransferActions(Host &host) {
         if (!p["confirm"].toBool() || job->state != Preview ||
             job->id != p["id"] || job->source != p["session"] ||
             job->source != chat.currentSessionId() || chat.previewMode() ||
-            !chat.projects()->writable() || NavigationGuard().blocked() ||
+            !chat.projects()->writable() || runtime::desktop::projectBlocked() ||
             transfer->property("piniTransferPreview").toString() != job->id) {
           *error = "请重新核对会话和历史整理预览。";
           return QJsonObject{};

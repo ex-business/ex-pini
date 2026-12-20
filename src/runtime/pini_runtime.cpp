@@ -6,23 +6,12 @@
 
 namespace exagent::runtime {
 
-std::unique_ptr<PiniRuntime> PiniRuntime::start(Mode mode)
+std::unique_ptr<PiniRuntime> PiniRuntime::start()
 {
-    const bool background = mode == Mode::Background;
-    QCoreApplication::instance()->setProperty("automationHost", background);
-    std::unique_ptr<QLockFile> lease;
-    if (!background) {
-        QString error;
-        lease = automation::foregroundLease(&error);
-        if (!error.isEmpty()) {
-            qCritical().noquote() << error;
-            return {};
-        }
-    }
-
-    auto runtime = std::unique_ptr<PiniRuntime>(new PiniRuntime(std::move(lease)));
-    // 桌面保留原有只读降级。无界面宿主若拿不到写锁或认证端点，不能伪装为已就绪。
-    if (background && !runtime->commands().ready()) {
+    QCoreApplication::instance()->setProperty("automationHost", true);
+    // 只有持有项目锁并已开放认证端点的实例可以向桌面提供状态。
+    auto runtime = std::unique_ptr<PiniRuntime>(new PiniRuntime);
+    if (!runtime->commands().ready()) {
         qCritical() << "运行时未取得实例写入权或本机命令端点，请检查该实例是否已启动。";
         return {};
     }
@@ -38,8 +27,8 @@ ChatController &prepareProjects(ChatController &chat)
 }
 }
 
-PiniRuntime::PiniRuntime(std::unique_ptr<QLockFile> lease)
-    : m_lease(std::move(lease)), m_commands(prepareProjects(m_chat))
+PiniRuntime::PiniRuntime()
+    : m_commands(prepareProjects(m_chat))
 {
     QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit, &m_chat, &ChatController::flush);
 }

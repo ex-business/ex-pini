@@ -11,11 +11,14 @@
 namespace exagent::control {
 // 只有已装载的桌面贡献 UI
 // 业务命令。固定桥接函数和内置目录，不接受调用方提供的对象路径、方法名或脚本。
-inline void registerDesktop(Host &host, QObject *window) {
+inline void registerProjectActions(Host &host) {
   registerSessionActions(host);
   registerTransferActions(host);
   registerTaskCenter(host);
   registerGitActions(host);
+}
+// 窗口和编辑器操作需返回原桌面执行，不能在后台另建编辑器。
+template<class Registry> inline void registerDesktop(Registry &host,QObject *window) {
   registerEditor(
       host,
       window->property("commandWorkspace").value<WorkspaceController *>());

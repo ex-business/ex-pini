@@ -7,7 +7,7 @@ import ExAgent.App as Design
 Item {
     id: session
     required property var block
-    required property ChatController controller
+    required property QtObject controller
     property var attachment: ({})
     property bool interactive: false
     // 状态仍使用整数契约，通过实例常量访问，避免QML自引用类型解析的循环依赖。

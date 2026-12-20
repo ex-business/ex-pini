@@ -147,7 +147,9 @@ QJsonObject Host::invoke(const QString &method, const QJsonObject &params, QStri
         return {};
     }
     if (code) *code = -32000;
-    return found->handler(params, error);
+    // 桌面临时命令在断开后失效，调用期间保留处理器副本。
+    const auto handler = found->handler;
+    return handler(params, error);
 }
 void Host::add(const QString &method, QSet<QString> fields, Handler handler)
 {

@@ -6,7 +6,7 @@ import ExAgent.App as Design
 Item {
     id: root
     required property WorkspaceController workspace
-    required property ChatController controller
+    required property QtObject controller
     property bool renderedMarkdown: true
     property var currentPlugin: viewLoader.item
     function showCodeActions(anchor) { if (currentPlugin && currentPlugin.showCodeActions) currentPlugin.showCodeActions(anchor) }

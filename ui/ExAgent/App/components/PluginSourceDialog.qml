@@ -6,7 +6,7 @@ import ExAgent.Chat
 import ExAgent.App as Design
 Design.WorkbenchDialog {
     id: root
-    required property ChatController controller
+    required property QtObject controller
     // 宿主以可替换的QObject服务暴露插件接口，QML不依赖具体插件实现类型。
     readonly property var pluginService: controller.plugins
     property var isInstalled

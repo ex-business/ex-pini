@@ -6,7 +6,7 @@ import ExAgent.App as Design
 
 Design.WorkbenchDialog {
     id: panel
-    required property ChatController controller
+    required property QtObject controller
     property string session
     property string run
     property string token

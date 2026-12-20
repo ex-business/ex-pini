@@ -7,7 +7,7 @@ import ExAgent.App as Design
 
 Pane {
     id: root
-    required property ChatController controller
+    required property QtObject controller
     required property NotificationCenter center
     property var terminalRows: []
     property string projectId: ""

@@ -30,7 +30,7 @@ Window {
     }
     required property string workspace
     signal returnRequested(string conversation)
-    required property AgentController agent
+    required property QtObject agent
     title: Design.UiText.get("工作区终端")
     color: Design.Theme.terminalTokens.background
     width: 960; height: 630

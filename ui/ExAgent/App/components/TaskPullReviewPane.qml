@@ -8,7 +8,7 @@ ColumnLayout {
     id: root
     required property TaskRemote remote
     property var translate: value=>Design.UiText.get(String(value||""))
-    required property ChatController chat
+    required property QtObject chat
     property int selectedFile: -1
     property string notice: ""
     readonly property var file: remote.section===6 && selectedFile>=0 ? remote.rows[selectedFile] : null

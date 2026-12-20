@@ -11,7 +11,7 @@ import "components/ConversationTaskNavigation.js" as TaskNavigation
 
 Design.WorkbenchWindow {
     id: window
-    required property ChatController controller
+    required property QtObject controller
     // 命令与按钮复用同一控制器、草稿、工作区和页面守卫。
     readonly property WorkspaceController commandWorkspace: workspaceController
     readonly property var desktopHandlers: Object.assign({},

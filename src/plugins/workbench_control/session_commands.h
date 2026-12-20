@@ -1,7 +1,7 @@
 #pragma once
 #include "control_host.h"
 #include "session_access.h"
-#include "plugins/global_navigation/navigation_guard.h"
+#include "runtime/desktop/server.h"
 #include "plugins/supervision/task_state.h"
 #include <QCryptographicHash>
 #include <QJsonDocument>
@@ -16,7 +16,7 @@ inline void registerSessionActions(Host &host) {
                   [&chat, read, call](const QJsonObject &p, QString *error) {
                     if (chat.previewMode() ||
                         chat.currentSessionId() != p["session"].toString() ||
-                        (!read && NavigationGuard().blocked())) {
+                        (!read && runtime::desktop::projectBlocked())) {
                       *error = "请核对当前会话、预览状态及模态窗口。";
                       return QJsonObject{};
                     }

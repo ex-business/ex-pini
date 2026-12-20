@@ -7,7 +7,7 @@ import ExAgent.App as Design
 ColumnLayout {
     id: root
     required property WorkspaceController workspace
-    required property ChatController controller
+    required property QtObject controller
     readonly property WorkspacePdfAnnotations notes: workspace.pdfAnnotations
     property int page: 0
     property real zoom: 1

@@ -5,7 +5,7 @@ import ExAgent.App as Design
 
 Design.ContextMenu {
     id: root
-    required property ChatController controller
+    required property QtObject controller
     signal teamRequested()
     signal historyRequested()
     signal settingsRequested()

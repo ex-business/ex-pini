@@ -8,7 +8,7 @@ import ExAgent.App as Design
 WorkbenchDialog {
     id: root
     objectName: "sshWorkspaces"
-    required property ChatController controller
+    required property QtObject controller
     signal terminalRequested(var spec)
     RemoteWorkspaceDialog {id:remote;controller:root.controller}
     title: "SSH 工作区"

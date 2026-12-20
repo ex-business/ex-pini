@@ -7,7 +7,7 @@ import ExAgent.App as Design
 // 仅供开发者模式下的设置页打开，普通导航不承载此菜单。
 Design.ContextMenu {
     id: root
-    required property ChatController controller
+    required property QtObject controller
     enabled: Design.WorkbenchPreferences.developerMode === 1
     Design.ContextMenuItem { text: Design.UiText.get("核对最近一次 Codex 执行"); enabled: !root.controller.previewMode && root.controller.projects.writable && !root.controller.agent.busy; onTriggered: root.controller.agent.reconcile() }
     Design.ContextMenu {

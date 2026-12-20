@@ -7,7 +7,7 @@ import ExAgent.App as Design
 
 Design.WorkbenchDialog {
     id: dialog
-    required property ChatController chat
+    required property QtObject chat
     property var anchor: ({})
     property var origin: ({})
     property string owner: ""

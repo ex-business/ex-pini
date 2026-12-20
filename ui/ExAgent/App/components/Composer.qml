@@ -26,7 +26,7 @@ ColumnLayout {
     property string employeeName: ""
     property string employeeLabel: ""
     signal employeeRequested()
-    required property ChatController controller
+    required property QtObject controller
     property alias input: editor
     signal submitted()
     signal approvalRequested()

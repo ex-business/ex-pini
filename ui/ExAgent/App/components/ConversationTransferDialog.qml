@@ -7,7 +7,7 @@ import ExAgent.Chat
 
 WorkbenchDialog {
     id: root
-    required property ChatController controller
+    required property QtObject controller
     title: "整理会话"
     anchors.centerIn: Overlay.overlay
     sizeClass: WorkbenchDialog.Normal

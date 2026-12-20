@@ -7,7 +7,7 @@ import ExAgent.App as Design
 
 RowLayout {
     id: root
-    required property AgentController agent
+    required property QtObject agent
     required property var controller
     signal accessSelected()
     function openPlanningAccess() { planningAccess.openMenu() }

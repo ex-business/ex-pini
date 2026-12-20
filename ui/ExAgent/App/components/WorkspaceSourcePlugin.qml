@@ -7,7 +7,7 @@ import ExAgent.App as Design
 ColumnLayout {
     id: root
     required property WorkspaceController workspace
-    required property ChatController controller
+    required property QtObject controller
     property bool editing: true
     readonly property bool codeActionsAvailable: !!content.item && !!content.item.showCodeActions
     function showCodeActions(anchor) { if (content.item && content.item.showCodeActions) content.item.showCodeActions(anchor) }

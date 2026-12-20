@@ -1,4 +1,3 @@
-#include <QAccessible>
 #include "remote_workspace.h"
 #include "remote_peer.h"
 #include <QCryptographicHash>
@@ -126,12 +125,17 @@ RemoteWorkspace::RemoteWorkspace(control::Host &host, Service &ssh)
                return execute(a, p, e);
              });
 }
-void RemoteWorkspace::refreshEditorAccessibility(QObject *textDocument) {
-  // Qt 的文本辅助接口会缓存旧文档；远程绑定完成后重建接口，避免 AX 查询悬空缓冲。
-  if (!textDocument || !textDocument->parent())
-    return;
-  if (auto *accessible = QAccessible::queryAccessibleInterface(textDocument->parent()))
-    QAccessible::deleteAccessibleInterface(QAccessible::uniqueId(accessible));
+// 编辑缓冲及草稿只有桌面持有。迟到的保存通知不能同步到另一份远程文件。
+void RemoteWorkspace::editorState(const QString &path,int state,bool saved) {
+  if (path.isEmpty() || path!=m_mirror || state<EditorDocument::Clean || state>EditorDocument::Conflict) return;
+  m_editorState=state;
+  if (!saved || state!=EditorDocument::Clean) return;
+  QString error;
+  execute("file-sync", {{"workspace", documentWorkspace()}, {"file", documentFile()}}, &error);
+  if (!error.isEmpty()) {
+    m_detail=error;
+    emit changed();
+  }
 }
 QVariantMap RemoteWorkspace::operate(const QString &a, const QVariantMap &p) {
   QString e;
@@ -161,7 +165,7 @@ QJsonObject RemoteWorkspace::execute(const QString &a, const QJsonObject &p,
     return {};
   }
   if (a == "file-sync" || a == "file-compare" || a == "file-rebase") {
-    if (!m_document || p["workspace"] != documentWorkspace() ||
+    if (m_mirror.isEmpty() || p["workspace"] != documentWorkspace() ||
         p["file"] != documentFile()) {
       *e = QStringLiteral("远程文档目标已变化，请重新打开目标文件。");
       return {};
@@ -332,7 +336,7 @@ QJsonObject RemoteWorkspace::execute(const QString &a, const QJsonObject &p,
   }
   if (a == "file-open") {
     if (m_fileBusy ||
-        (m_document && m_document->state() != EditorDocument::Clean)) {
+        (!m_mirror.isEmpty() && m_editorState != EditorDocument::Clean)) {
       *e = QStringLiteral("请先保存当前草稿并等待同步结束。");
       return {};
     }
@@ -349,7 +353,7 @@ QJsonObject RemoteWorkspace::execute(const QString &a, const QJsonObject &p,
         {{"action", "file.read"}, {"path", w["path"]}, {"file", name}},
         [this, w, name](const QJsonObject &r, QString &error) {
           m_fileBusy = false;
-          if(error.isEmpty()&&m_document&&m_document->state()!=EditorDocument::Clean)error=QStringLiteral("等待远端期间本地内容已修改，保留当前草稿，请保存后重新读取。");
+          if(error.isEmpty()&&!m_mirror.isEmpty()&&m_editorState!=EditorDocument::Clean)error=QStringLiteral("等待远端期间本地内容已修改，保留当前草稿，请保存后重新读取。");
           if (error.isEmpty()) {
             const auto content =
                 QByteArray::fromBase64(r["content"].toString().toLatin1());
@@ -388,26 +392,11 @@ QJsonObject RemoteWorkspace::execute(const QString &a, const QJsonObject &p,
               error = QStringLiteral("本地文件缓存读取失败。");
               return;
             }
-            // 先卸载远程编辑视图，避免辅助功能对象继续引用已替换的文本缓冲。
-            auto *previousDocument = m_document;
-            m_document = nullptr;
-            emit changed();
-            delete previousDocument;
-            m_document = new EditorDocument(mirror, local, false, this);
+            m_mirror = mirror;
+            m_editorState = EditorDocument::hasDraft(mirror) ? EditorDocument::Modified : EditorDocument::Clean;
             m_fileKey = id;
             m_remoteVersion.clear();
             m_remoteText.clear();
-            connect(m_document, &EditorDocument::saved, this, [this] {
-              QString error;
-              execute("file-sync",
-                      {{"workspace", documentWorkspace()},
-                       {"file", documentFile()}},
-                      &error);
-              if (!error.isEmpty()) {
-                m_detail = error;
-                emit changed();
-              }
-            });
             m_detail =
                 item["version"] == version
                     ? QStringLiteral("已读取远程文件；保存将按版本同步。")
@@ -423,7 +412,7 @@ QJsonObject RemoteWorkspace::execute(const QString &a, const QJsonObject &p,
     return key.isEmpty() ? QJsonObject{} : QJsonObject{{"request", key}};
   }
   if (a == "file-compare") {
-    if (m_fileBusy || !m_document) {
+    if (m_fileBusy || m_mirror.isEmpty()) {
       *e = QStringLiteral("请先打开文件并等待当前请求结束。");
       return {};
     }
@@ -459,8 +448,8 @@ QJsonObject RemoteWorkspace::execute(const QString &a, const QJsonObject &p,
     return key.isEmpty() ? QJsonObject{} : QJsonObject{{"request", key}};
   }
   if (a == "file-rebase") {
-    if (m_fileBusy || !m_document ||
-        m_document->state() != EditorDocument::Clean ||
+    if (m_fileBusy || m_mirror.isEmpty() ||
+        m_editorState != EditorDocument::Clean ||
         m_remoteVersion.isEmpty() || p["version"] != m_remoteVersion) {
       *e = QStringLiteral("请先读取远端对照内容，合并并保存本地文件。");
       return {};
@@ -482,8 +471,8 @@ QJsonObject RemoteWorkspace::execute(const QString &a, const QJsonObject &p,
         {{"workspace", documentWorkspace()}, {"file", documentFile()}}, e);
   }
   if (a == "file-sync") {
-    if (m_fileBusy || !m_document ||
-        m_document->state() != EditorDocument::Clean) {
+    if (m_fileBusy || m_mirror.isEmpty() ||
+        m_editorState != EditorDocument::Clean) {
       *e = QStringLiteral("请先保存本地草稿并等待当前请求结束。");
       return {};
     }

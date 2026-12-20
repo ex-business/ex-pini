@@ -7,8 +7,8 @@ import ExAgent.App as Design
 
 WorkbenchDialog {
     id: root
-    required property ChatController controller
-    readonly property AgentController agent: controller.agent
+    required property QtObject controller
+    readonly property QtObject agent: controller.agent
     readonly property var profiles: agent.accounts
     property string selectedId: ""
     property string feedback: ""

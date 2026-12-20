@@ -7,7 +7,7 @@ import ExAgent.App as Design
 
 Design.WorkbenchDialog {
     id: dialog
-    required property ChatController chat
+    required property QtObject chat
     readonly property var workspaces: visible ? chat.projects.rows.filter(row => row.kind === ProjectNavigator.WorkspaceRow) : []
     readonly property var tasks: remote.taskRows(workspaces)
     property string selectedWorkspace: ""

@@ -10,7 +10,7 @@ import ExAgent.App as Design
 // 项目页优先展示仓库与工作目录；会话按需展开，不隐式创建或运行任务。
 ScrollView {
     id: root
-    required property ChatController controller
+    required property QtObject controller
     signal startRequested(string draft)
     signal projectRequested(string project)
     function clearStart(sent) { if (start.draft === sent) start.save("new-project", "") }
@@ -193,7 +193,7 @@ ScrollView {
     property var selectedNode: ({})
     readonly property bool nodeActive: !!selectedNode.id
     readonly property bool detailActive: workspaceActive || taskActive || boardActive || nodeActive || showDeliverables || showRequirements
-    TeamDirectory { id: taskDirectory; projects: root.controller.projects }
+    readonly property var taskDirectory: root.controller.directory
     onVisibleChanged: {
         if (visible) taskDirectory.reload()
         else { stageLocation.stop(); stageDeadline.stop(); pendingStage = null }

@@ -7,7 +7,7 @@ import ExAgent.App as Design
 ColumnLayout {
     id: root
     required property var imageInfo
-    required property ChatController controller
+    required property QtObject controller
     property bool allowDetach: true
     signal detachRequested()
     WorkspaceImageMonitor { id: monitor; objectName: "imageMonitor"; path: root.imageInfo.path || ""; rootPath: root.imageInfo.root || "" }

@@ -7,7 +7,7 @@ import ExAgent.App as Design
 
 WorkbenchDialog {
     id: panel
-    required property ChatController controller
+    required property QtObject controller
     title: "会话通信"
     anchors.centerIn: Overlay.overlay
     modal: true

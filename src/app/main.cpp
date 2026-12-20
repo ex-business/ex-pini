@@ -1,5 +1,6 @@
 #include "runtime/entry.h"
-#include "runtime/pini_runtime.h"
+#include "runtime/desktop/client.h"
+#include "presentation/chat/message_list_model.h"
 #include "plugins/git_worktree/parallel_command.h"
 #include "plugins/code_plugins/ui_session.h"
 #include "plugins/plugin_lifecycle/plugin_manager.h"
@@ -59,13 +60,12 @@ int main(int argc, char *argv[])
     QQuickWindow::setTextRenderType(QQuickWindow::NativeTextRendering);
     QGuiApplication::styleHints()->setColorScheme(Qt::ColorScheme::Light);
 
-    auto runtime = exagent::runtime::PiniRuntime::start(exagent::runtime::PiniRuntime::Mode::Desktop);
-    if (!runtime) return 2;
-    auto &controller = runtime->chat();
-    auto &control = runtime->commands();
-    if (auto *plugins = qobject_cast<exagent::plugins::Manager *>(controller.plugins()))
-        plugins->enableDesktopViews();
-    new exagent::mesh::Service(control);
+    exagent::runtime::desktop::Client client;
+    auto *controller=client.attach(instanceIdentity);
+    if (!controller) {
+        qCritical()<<"无法连接对应的项目运行时，请确认没有重复打开桌面。";
+        return 2;
+    }
     // 只在桌面进程注册设计字体，主题仍优先使用用户的字体设置。
     if (!QFontDatabase::families().contains(QStringLiteral("Noto Sans SC")) &&
         QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/NotoSansSC.ttf")) < 0)
@@ -74,14 +74,14 @@ int main(int argc, char *argv[])
     exagent::installWorkspaceViewers(engine);
     const bool profiling = app.arguments().contains("--profile-scroll") || app.arguments().contains("--profile-disclosure");
     const QString diagnosticLabel = profiling ? QStringLiteral("滚动诊断 · PID %1").arg(app.applicationPid()) : instanceIdentity.isEmpty()?QString{}:QStringLiteral("实例 %1 · PID %2").arg(instanceIdentity.left(8)).arg(app.applicationPid());
-    engine.setInitialProperties({{"controller", QVariant::fromValue(&controller)}, {"diagnosticLabel", diagnosticLabel}});
+    engine.setInitialProperties({{"controller", QVariant::fromValue(controller)}, {"diagnosticLabel", diagnosticLabel}});
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] {
         qCritical("聊天界面加载失败，请检查 QML 诊断。");
         QCoreApplication::exit(1);
     }, Qt::QueuedConnection);
     engine.loadFromModule("ExAgent.App", "Main");
-    if (control.ready() && !engine.rootObjects().isEmpty())
-        exagent::control::registerDesktop(control, engine.rootObjects().first());
+    if (!engine.rootObjects().isEmpty())
+        client.bind(engine.rootObjects().first());
 if (!engine.rootObjects().isEmpty()) {
         if (auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first())) {
             if (auto *motion = engine.singletonInstance<QObject *>("ExAgent.App", "InteractionMotion"))
@@ -107,10 +107,11 @@ if (!engine.rootObjects().isEmpty()) {
                     trace->setProperty("sink", QVariant::fromValue(static_cast<QObject *>(diagnostics)));
             }
             // 诊断订阅模型的真实展开变更，不在业务入口注入模拟点击。
-            QObject::connect(controller.messages(), &QAbstractItemModel::dataChanged, diagnostics,
-                [diagnostics, &controller](const QModelIndex &first, const QModelIndex &, const QList<int> &roles) {
+            auto *messages=qobject_cast<QAbstractItemModel*>(controller->property("messages").value<QObject*>());
+            QObject::connect(messages, &QAbstractItemModel::dataChanged, diagnostics,
+                [diagnostics, messages](const QModelIndex &first, const QModelIndex &, const QList<int> &roles) {
                     if (roles.contains(exagent::MessageListModel::ExpandedRole))
-                        diagnostics->recordDisclosure(controller.messages()->data(first, exagent::MessageListModel::ExpandedRole).toBool() ? 1 : 2);
+                        diagnostics->recordDisclosure(messages->data(first, exagent::MessageListModel::ExpandedRole).toBool() ? 1 : 2);
                     else if (roles.contains(exagent::MessageListModel::GroupRole)) diagnostics->recordDisclosure(0);
                 });
         }

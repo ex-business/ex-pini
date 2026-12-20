@@ -14,7 +14,7 @@ Item {
         return Object.assign({}, block, {threadSession: controller.currentSessionId})
     }
     required property var viewState
-    required property ChatController controller
+    required property QtObject controller
     property var outerWheel: null
     function prepareDisclosure() { if (outerWheel) outerWheel.view.beginContentDisclosure() }
     function toggleExpanded() {

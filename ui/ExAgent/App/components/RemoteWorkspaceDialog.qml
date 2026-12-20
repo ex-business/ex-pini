@@ -6,7 +6,7 @@ import ExAgent.Chat
 import ExAgent.App as Design
 Design.WorkbenchDialog {
     id: root
-    required property ChatController controller
+    required property QtObject controller
     readonly property var sshService: controller.ssh
     // 插件尚未就绪时保持空态，不在页面初始化阶段解引用服务。
     readonly property var remoteBackend: sshService ? sshService.remote : null

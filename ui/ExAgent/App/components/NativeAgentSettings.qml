@@ -6,7 +6,7 @@ import ExAgent.Chat
 import ExAgent.App as Design
 WorkbenchDialog {
  id: root
- required property ChatController controller
+ required property QtObject controller
  readonly property var agent: controller.agent
  title: Design.UiText.get("原生 Agent 设置")
  modal: true; anchors.centerIn: Overlay.overlay; sizeClass: WorkbenchDialog.Compact

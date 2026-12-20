@@ -7,7 +7,7 @@ import ExAgent.App as Design
 Timer {
     id: preloader
     required property ListView view
-    required property MessageListModel messages
+    required property QtObject messages
     required property Design.ScrollRenderPolicy policy
     required property bool suspended
     required property bool followingEnd

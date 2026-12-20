@@ -3,7 +3,7 @@ import ExAgent.Chat
 
 Item {
     property var block: ({})
-    property ChatController controller
+    property QtObject controller
     property string messageId: ""
     property int blockIndex: 0
     property var outerWheel: null

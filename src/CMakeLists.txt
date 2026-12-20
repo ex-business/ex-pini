@@ -163,12 +163,13 @@ target_compile_options(ex_agent_chat PRIVATE -Wall -Wextra -Wpedantic)
 target_include_directories(ex_agent_chat PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/plugins/task_links" "${CMAKE_CURRENT_SOURCE_DIR}/presentation/text")
 target_include_directories(ex_agent_chat PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/presentation/workspace")
 
-qt_add_executable(ex-agent-code MACOSX_BUNDLE app/main.cpp app/profiled_application.h app/disclosure_input_filter.h app/disclosure_input_filter.cpp app/scroll_diagnostics.h app/scroll_diagnostics.cpp app/pixel_scroll_filter.h app/pixel_scroll_filter.cpp)
+find_package(Qt6 REQUIRED COMPONENTS CorePrivate)
+qt_add_executable(ex-agent-code MACOSX_BUNDLE runtime/desktop/client.cpp app/main.cpp app/profiled_application.h app/disclosure_input_filter.h app/disclosure_input_filter.cpp app/scroll_diagnostics.h app/scroll_diagnostics.cpp app/pixel_scroll_filter.h app/pixel_scroll_filter.cpp)
 # 随桌面程序分发原版可变字体和许可证，避免依赖本机安装情况。
 qt_add_resources(ex-agent-code pini_ui_font PREFIX "/fonts" BASE app/fonts
     FILES app/fonts/NotoSansSC.ttf app/fonts/OFL.txt)
 target_sources(ex-agent-code PRIVATE plugins/computer_use/computer_cli.cpp plugins/computer_use/cua_provider.cpp plugins/computer_use/window_action.cpp)
-target_link_libraries(ex-agent-code PRIVATE pini_runtime ex_agent_chatplugin Qt6::Quick Qt6::QuickControls2)
+target_link_libraries(ex-agent-code PRIVATE Qt6::CorePrivate pini_runtime ex_agent_chatplugin Qt6::Quick Qt6::QuickControls2)
 if(APPLE)
     target_sources(ex_agent_chat PRIVATE plugins/workspace_viewers/pdf/pdf_process.cpp platform/macos/word_boundaries.cpp platform/macos/activity_notifications.mm)
     set_source_files_properties(platform/macos/activity_notifications.mm plugins/workspace_viewers/pdf/pdf_export_macos.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -198,14 +199,14 @@ add_dependencies(ex-agent-code pini-runtime)
 if(APPLE)
     add_custom_target(pini_desktop_helpers
         COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:ex-agent-code>"
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:pini-runtime>" "$<TARGET_FILE:pini-plugin-host>" "$<TARGET_FILE:pini-image-probe>" "$<TARGET_FILE_DIR:ex-agent-code>"
-        DEPENDS pini-runtime pini-plugin-host pini-image-probe VERBATIM)
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:pini-workbench-host>" "$<TARGET_FILE:pini-runtime>" "$<TARGET_FILE:pini-plugin-host>" "$<TARGET_FILE:pini-image-probe>" "$<TARGET_FILE_DIR:ex-agent-code>"
+        DEPENDS pini-workbench-host pini-runtime pini-plugin-host pini-image-probe VERBATIM)
     add_dependencies(ex-agent-code pini_desktop_helpers)
 else()
     foreach(helper pini-runtime pini-plugin-host pini-image-probe pini-workbench-host)
         set_target_properties(${helper} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
     endforeach()
-    install(TARGETS pini-runtime pini-plugin-host pini-image-probe RUNTIME DESTINATION bin)
+    install(TARGETS pini-workbench-host pini-runtime pini-plugin-host pini-image-probe RUNTIME DESTINATION bin)
 endif()
 if(APPLE)
     set_target_properties(pini PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:ex-agent-code>" BUILD_RPATH "@executable_path/../Frameworks" INSTALL_RPATH "@executable_path/../Frameworks")
@@ -215,7 +216,7 @@ endif()
 install(TARGETS ex-agent-code BUNDLE DESTINATION . RUNTIME DESTINATION bin)
 if(APPLE)
     # 先复制完整bundle，再安装辅助程序，避免bundle副本覆盖INSTALL_RPATH。
-    install(TARGETS ex-pdf-worker pini pini-runtime pini-plugin-host pini-image-probe RUNTIME DESTINATION "ex-agent-code.app/Contents/MacOS")
+    install(TARGETS ex-pdf-worker pini pini-workbench-host pini-runtime pini-plugin-host pini-image-probe RUNTIME DESTINATION "ex-agent-code.app/Contents/MacOS")
 endif()
 
 qt_add_resources(ex_agent_chat viewer_assets PREFIX "/workspace-viewers" BASE plugins/workspace_viewers/mermaid/assets FILES plugins/workspace_viewers/mermaid/assets/mermaid.js plugins/workspace_viewers/mermaid/assets/mermaid.js.LEGAL.txt plugins/workspace_viewers/mermaid/assets/LICENSE.txt plugins/workspace_viewers/mermaid/assets/THIRD_PARTY_NOTICES.txt plugins/workspace_viewers/mermaid/assets/provenance.json)

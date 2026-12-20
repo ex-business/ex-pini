@@ -9,7 +9,7 @@ Design.WorkbenchDialog {
     id: panel
     required property NotificationCenter center
     property var terminalRows: []
-    required property ChatController controller
+    required property QtObject controller
     required property bool writable
     signal visit(var entry)
     property bool unavailable: false

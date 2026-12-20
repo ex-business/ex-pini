@@ -7,7 +7,7 @@ import ExAgent.App as Design
 // 全窗口灯箱不参与聊天布局，关闭后列表锚点和选区仍由原视图持有。
 Popup {
     id: root
-    required property ChatController controller
+    required property QtObject controller
     property var imageInfo: ({})
     parent: Overlay.overlay
     width: parent ? parent.width : 1000

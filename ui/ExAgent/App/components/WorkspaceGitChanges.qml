@@ -8,7 +8,7 @@ import ExAgent.App as Design
 FocusScope {
     id: root
     readonly property alias cliModel: git
-    required property ChatController chat
+    required property QtObject chat
     property bool writable: false
     required property string folder
     readonly property string gitFolder: chat.previewMode ? folder : chat.repositoryPath

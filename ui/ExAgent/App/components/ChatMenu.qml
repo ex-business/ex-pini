@@ -6,7 +6,7 @@ import ExAgent.App as Design
 // 仅保留作用于当前会话的动作；全局入口由导航栏承载。
 Design.ContextMenu {
     id: root
-    required property ChatController controller
+    required property QtObject controller
     signal sharingRequested()
     signal mailRequested()
     signal attachRequested()

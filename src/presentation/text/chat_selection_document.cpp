@@ -2,7 +2,13 @@
 #include <algorithm>
 
 namespace exagent {
-void ChatSelectionDocument::setModel(MessageListModel *model)
+// 模型可来自本机或桌面代理。选择文本只在用户操作时读取，不复制整段会话。
+static QStringList selection(QAbstractItemModel *model,int row,bool keys){
+    if(auto *local=qobject_cast<MessageListModel*>(model))
+        return keys?local->selectionBlockKeys(row):local->selectionBlocks(row);
+    return model->data(model->index(row,0),keys?Qt::UserRole+101:Qt::UserRole+100).toStringList();
+}
+void ChatSelectionDocument::setModel(QAbstractItemModel *model)
 {
     if (m_model == model) return;
     if (m_model) disconnect(m_model, nullptr, this, nullptr);
@@ -21,8 +27,8 @@ void ChatSelectionDocument::setModel(MessageListModel *model)
 void ChatSelectionDocument::rebuildRows()
 {
     m_rows.clear();
-    if (m_model) for (int row = 0; row < m_model->count(); ++row)
-        m_rows.insert(m_model->data(m_model->index(row), MessageListModel::IdRole).toString(), row);
+    if (m_model) for (int row = 0; row < m_model->rowCount(); ++row)
+        m_rows.insert(m_model->data(m_model->index(row, 0), MessageListModel::IdRole).toString(), row);
     reconcilePositions();
 }
 void ChatSelectionDocument::reconcilePositions()
@@ -32,7 +38,7 @@ void ChatSelectionDocument::reconcilePositions()
         if (position->id.isEmpty()) continue;
         const auto row = orderOf(position->id);
         if (row < 0) { clearSelection(); return; }
-        const auto keys = m_model->selectionBlockKeys(row);
+        const auto keys = selection(m_model, row, true);
         const auto ordinal = keys.indexOf(position->blockKey);
         // 内容版本替换后旧块不存在时明确失效，不能把旧偏移投影到同序号的新块。
         if (ordinal < 0) { clearSelection(); return; }
@@ -57,8 +63,8 @@ void ChatSelectionDocument::select(const QString &anchorId, int anchorBlock, int
     if (orderOf(anchorId) < 0 || orderOf(cursorId) < 0) return;
     Position anchor{anchorId, qMax(0, anchorBlock), qMax(0, anchorOffset), {}};
     Position cursor{cursorId, qMax(0, cursorBlock), qMax(0, cursorOffset), {}};
-    anchor.blockKey = m_model->selectionBlockKeys(orderOf(anchorId)).value(anchor.block);
-    cursor.blockKey = m_model->selectionBlockKeys(orderOf(cursorId)).value(cursor.block);
+    anchor.blockKey = selection(m_model, orderOf(anchorId), true).value(anchor.block);
+    cursor.blockKey = selection(m_model, orderOf(cursorId), true).value(cursor.block);
     if (anchor.blockKey.isEmpty() || cursor.blockKey.isEmpty()) return;
     if (m_anchor.id == anchor.id && m_anchor.block == anchor.block && m_anchor.offset == anchor.offset &&
         m_cursor.id == cursor.id && m_cursor.block == cursor.block && m_cursor.offset == cursor.offset) return;
@@ -92,8 +98,8 @@ QVariant ChatSelectionDocument::selectedContent() const
     QStringList pieces;
     // 仅复制覆盖的消息，未显示的历史页不预读；内容来自模型，不依赖存活的控件。
     for (int row = orderOf(first.id); row <= orderOf(last.id); ++row) {
-        const auto id = m_model->data(m_model->index(row), MessageListModel::IdRole).toString();
-        const auto blocks = m_model->selectionBlocks(row);
+        const auto id = m_model->data(m_model->index(row, 0), MessageListModel::IdRole).toString();
+        const auto blocks = selection(m_model, row, false);
         for (int block = 0; block < blocks.size(); ++block) {
             const auto &text = blocks[block];
             const auto span = range(id, block, int(text.size()));
@@ -115,16 +121,16 @@ void ChatSelectionDocument::selectLoaded()
     int firstRow = -1;
     QStringList firstBlocks;
     // 全选只定位两端，不能为了确定范围预先解析所有已加载历史。
-    for (int row = 0; row < m_model->count(); ++row) {
-        firstBlocks = m_model->selectionBlocks(row);
+    for (int row = 0; row < m_model->rowCount(); ++row) {
+        firstBlocks = selection(m_model, row, false);
         if (!firstBlocks.isEmpty()) { firstRow = row; break; }
     }
     if (firstRow < 0) return;
-    const auto firstId = m_model->data(m_model->index(firstRow), MessageListModel::IdRole).toString();
-    for (int row = m_model->count() - 1; row >= firstRow; --row) {
-        const auto blocks = row == firstRow ? firstBlocks : m_model->selectionBlocks(row);
+    const auto firstId = m_model->data(m_model->index(firstRow, 0), MessageListModel::IdRole).toString();
+    for (int row = m_model->rowCount() - 1; row >= firstRow; --row) {
+        const auto blocks = row == firstRow ? firstBlocks : selection(m_model, row, false);
         if (blocks.isEmpty()) continue;
-        const auto lastId = m_model->data(m_model->index(row), MessageListModel::IdRole).toString();
+        const auto lastId = m_model->data(m_model->index(row, 0), MessageListModel::IdRole).toString();
         select(firstId, 0, 0, lastId, int(blocks.size()) - 1, int(blocks.last().size()));
         return;
     }

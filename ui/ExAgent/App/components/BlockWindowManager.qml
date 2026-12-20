@@ -8,7 +8,7 @@ import ExAgent.App as Design
 
 Instantiator {
     id: manager
-    required property ChatController controller
+    required property QtObject controller
     required property Window hostWindow
     // 已打开的窗口和导出框都必须复核原来源，不从当前前台会话推断权限。
     function canRead(block) {

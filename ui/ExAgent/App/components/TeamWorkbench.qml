@@ -9,7 +9,7 @@ import "TeamOverview.js" as Overview
 // 工作台只整理导航与展示，配置、运行和授权继续归各自插件负责。
 Control {
     id: root
-    required property ChatController controller
+    required property QtObject controller
     property int scope: 0 // 0全部团队，1当前项目。
     signal configurationRequested(string team)
     signal executionRequested()
@@ -24,7 +24,7 @@ Control {
     readonly property var teams: Overview.search(scopedTeams, scopeSearch.text)
     function refresh() { directory.reload() }
     function begin(projectOnly) { scope = projectOnly ? 1 : 0; scopeSearch.clear(); refresh() }
-    TeamDirectory { id: directory; projects: root.controller.projects }
+    readonly property var directory: root.controller.directory
     onVisibleChanged: if (visible) refresh()
     ColumnLayout {
         x: Math.max(18, (root.width - 1100) / 2); y: 24

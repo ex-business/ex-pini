@@ -7,7 +7,7 @@ import ExAgent.App as Design
 ColumnLayout {
     id: root
     required property WorkspaceController workspace
-    required property ChatController controller
+    required property QtObject controller
     readonly property WorkspaceNotebookDocument notebook: workspace.notebookDocument
     readonly property NotebookKernel kernel: notebook?notebook.kernel:null
     property int menuCell: -1

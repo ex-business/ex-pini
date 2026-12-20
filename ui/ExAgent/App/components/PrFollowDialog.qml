@@ -7,18 +7,18 @@ import ExAgent.App as Design
 
 Design.WorkbenchDialog {
     id: dialog
-    required property ChatController controller
-    readonly property bool employeeSession: !!controller.currentSessionId && monitor.isEmployee(controller, controller.currentSessionId)
+    required property QtObject controller
+    readonly property bool employeeSession: !!controller.currentSessionId && monitor.isEmployee(controller.currentSessionId)
     property string ownerSession: ""
     function clearFollow() { monitor.stop(); address.clear(); close() }
-    readonly property alias following: monitor.following
-    readonly property alias decision: monitor.decision
+    readonly property bool following: monitor.following
+    readonly property bool decision: monitor.decision
     title: Design.UiText.get("PR 跟进")
     modal: true
     anchors.centerIn: Overlay.overlay
     preferredHeight: 326
     width: Math.min(544, Overlay.overlay ? Overlay.overlay.width-32 : 544)
-    PrFollow { id: monitor }
+    readonly property var monitor: controller.prFollow
     Connections {
         target: dialog.controller
         function onSessionChanged() {
@@ -62,7 +62,7 @@ Design.WorkbenchDialog {
         onSecondaryRequested: monitor.stop()
         onPrimaryRequested: {
             if (monitor.following) monitor.check(monitor.decision)
-            else monitor.start(dialog.controller, address.text)
+            else monitor.start(address.text)
         }
     }
 }

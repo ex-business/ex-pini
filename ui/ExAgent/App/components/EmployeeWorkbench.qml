@@ -9,7 +9,7 @@ import ExAgent.App as Design
 Control {
     id:root
     property bool notificationsOpen: false
-    required property ChatController controller
+    required property QtObject controller
     required property NotificationCenter notificationCenter
     readonly property var runtime:controller.teamRuntime
     signal notificationRequested(var entry)
@@ -144,7 +144,7 @@ Control {
     readonly property bool emptyDirectory: teamOptions.length === 1 && !employees.length && workMode !== 3
     readonly property var teamOptions:[{id:"",name:Design.UiText.get("全部团队")}].concat(directory.data.teams || [])
     readonly property var filteredEmployees:employees.filter(e=>(e.name+" "+e.position+" "+e.teamName).toLowerCase().includes(search.text.trim().toLowerCase()))
-    TeamDirectory {id:directory;projects:root.controller.projects}
+    readonly property var directory: root.controller.directory
     function begin(){
         refresh()
         // 团队入口优先恢复本团队；仅有一个团队时直接进入，多团队仍由用户选择。

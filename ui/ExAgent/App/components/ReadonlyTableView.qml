@@ -7,7 +7,7 @@ import ExAgent.App as Design
 ColumnLayout {
     id: root
     required property WorkspaceController workspace
-    required property ChatController controller
+    required property QtObject controller
     property int selectedRow: -1
     property int selectedColumn: -1
     property string selectedText: ""

@@ -47,7 +47,7 @@ Control {
         if (!conversationLayout.contextVisible) conversationLayout.toggle()
     }
     required property var openParticipation
-    required property ChatController controller
+    required property QtObject controller
     Design.ProjectRoutingDialog {
         id:routing
         onExecutionStarted: { delivery.refresh(); delivery.expanded = false }

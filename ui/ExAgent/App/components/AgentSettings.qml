@@ -7,8 +7,8 @@ import ExAgent.Chat
 
 WorkbenchDialog {
     id: root
-    required property ChatController controller
-    readonly property AgentController agent: controller.agent
+    required property QtObject controller
+    readonly property QtObject agent: controller.agent
     property var turns: []
     property var contextPreview: ({})
     title: Design.UiText.get("会话执行设置")

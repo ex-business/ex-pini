@@ -7,7 +7,7 @@ import ExAgent.App as Design
 
 Design.WorkbenchDialog {
     id: panel
-    required property AgentController agent
+    required property QtObject agent
     required property var terminalRows
     readonly property int pendingCount: agent.pendingApprovalCount + terminalRows.reduce((n, row) => n + row.pending, 0)
     signal openTerminal(string id)

@@ -8,7 +8,7 @@ import "JumpTargets.js" as Targets
 
 Design.WorkbenchDialog {
     id: panel
-    required property ChatController chat
+    required property QtObject chat
     required property WorkspaceController workspace
     required property var terminalRows
     required property var terminalTabs

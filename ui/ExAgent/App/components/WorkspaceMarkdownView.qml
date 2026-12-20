@@ -9,7 +9,7 @@ import ExAgent.App as Design
 ColumnLayout {
     id: root
     required property WorkspaceController workspace
-    required property ChatController controller
+    required property QtObject controller
     readonly property bool codeActionsAvailable: root.viewMode !== 2 && !!sourceLoader.item && !!sourceLoader.item.showCodeActions
     function showCodeActions(anchor) { if (sourceLoader.item && sourceLoader.item.showCodeActions) sourceLoader.item.showCodeActions(anchor) }
     function togglePreview() { viewMode=viewMode===2 ? 1 : 2 }

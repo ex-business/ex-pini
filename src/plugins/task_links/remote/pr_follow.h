@@ -18,8 +18,12 @@ public:
   bool following() const { return !binding.isEmpty(); }
   bool loading() const { return phase != Idle; }
   bool decision() const { return !pendingHead.isEmpty(); }
-  Q_INVOKABLE bool isEmployee(ChatController *host, const QString &session) const;
-  Q_INVOKABLE void start(ChatController *host, const QString &address);
+  // 跟进任务只使用当前实例的控制器，桌面不得传递进程内指针。
+  void bindRuntime(ChatController *owner) { runtime = owner; }
+  Q_INVOKABLE bool isEmployee(const QString &session) const { return isEmployee(runtime, session); }
+  Q_INVOKABLE void start(const QString &address) { start(runtime, address); }
+  bool isEmployee(ChatController *host, const QString &session) const;
+  void start(ChatController *host, const QString &address);
   Q_INVOKABLE void stop();
   Q_INVOKABLE void check(bool extra);
 signals:
@@ -33,7 +37,7 @@ private:
   bool valid() const;
   TaskRemote remote;
   QTimer timer;
-  QPointer<ChatController> chat;
+  QPointer<ChatController> chat, runtime;
   QVariantMap binding;
   QString url, profile, model, message, head, pendingHead, approvedHead;
   QVariantList events;

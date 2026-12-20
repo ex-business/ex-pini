@@ -8,7 +8,7 @@ import ExAgent.App as Design
 WorkbenchDialog {
     id: root
     objectName: "botManager"
-    required property ChatController controller
+    required property QtObject controller
     signal conversationOpened()
     title: "Bot"
     anchors.centerIn: Overlay.overlay

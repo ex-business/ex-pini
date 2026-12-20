@@ -1,6 +1,6 @@
 #pragma once
 #include "control_host.h"
-#include "plugins/global_navigation/navigation_guard.h"
+#include "runtime/desktop/server.h"
 #include "plugins/task_links/remote/task_remote.h"
 #include <QJsonDocument>
 #include <QUuid>
@@ -140,7 +140,7 @@ inline void registerTaskCenter(Host &host) {
             if (!p["confirm"].toBool() || r.uncertain() ||
                 r.state() != TaskRemote::Ready ||
                 r.item().value("version").toString() != version ||
-                NavigationGuard().blocked())
+                runtime::desktop::projectBlocked())
               return fail("请确认工单版本、操作及未决状态。");
             bool ok = false;
             if (name == "edit") {

@@ -7,7 +7,7 @@ import ExAgent.App as Design
 Item {
     id: host
     required property WorkspaceController workspace
-    required property ChatController controller
+    required property QtObject controller
     Loader {
         anchors.fill: parent
         sourceComponent: host.workspace.tableDocument ? editable : legacy

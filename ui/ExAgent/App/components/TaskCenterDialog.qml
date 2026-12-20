@@ -6,7 +6,7 @@ import ExAgent.Chat
 import ExAgent.App as Design
 Design.WorkbenchDialog {
     id: panel
-    required property ChatController chat
+    required property QtObject chat
     property int page: 0
     property string selectedUrl: ""
     property string notice: ""

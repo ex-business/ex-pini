@@ -8,7 +8,7 @@ import ExAgent.App as Design
 // 页面统一分类；模块化配置保留原有草稿、修订号、权限和审批边界。
 Control {
     id: root
-    required property ChatController controller
+    required property QtObject controller
     required property WorkspaceController workspace
     required property var layoutHost
     property int category: 0

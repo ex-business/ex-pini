@@ -32,7 +32,7 @@ Design.WorkbenchDialog {
     readonly property var positions: directory.data.positions || []
     readonly property var grades: directory.data.grades || []
     readonly property var teams: directory.data.teams || []
-    TeamDirectory { id: directory; projects: panel.controller.projects }
+    readonly property var directory: panel.controller.directory
     readonly property var fieldDefinitions: [
         [],
         [{key:"teamId",label:"所属团队",collection:"teams"},{key:"responsibility",label:"职责"}],

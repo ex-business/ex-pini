@@ -18,7 +18,7 @@ Rectangle {
                 entries:model.entries.slice(0,100),message:model.message}
     }
     required property WorkspaceController workspace
-    required property ChatController controller
+    required property QtObject controller
     // 未绑定目录时只保留引导，避免展示不可用的文件操作。
     FolderDialog {
         id: openDirectory

@@ -14,7 +14,7 @@ Item {
     signal deliverableRequested(var entry)
     property string speakerName: ""
     property string speakerPosition: ""
-    required property ChatController controller
+    required property QtObject controller
     required property string messageId
     required property int rowIndex
     required property int messageKind

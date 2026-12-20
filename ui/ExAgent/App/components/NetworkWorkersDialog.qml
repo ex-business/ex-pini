@@ -7,7 +7,7 @@ import ExAgent.App as Design
 
 Design.WorkbenchDialog {
     id: panel
-    required property ChatController controller
+    required property QtObject controller
     readonly property var service: controller.networkWorkers
     readonly property var sshService: controller.ssh
     property var sshHosts: []

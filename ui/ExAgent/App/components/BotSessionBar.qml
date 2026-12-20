@@ -7,7 +7,7 @@ import ExAgent.App as Design
 
 RowLayout {
     id: root
-    required property ChatController controller
+    required property QtObject controller
     signal manageRequested()
     readonly property var bot: controller.bots ? controller.bots.current : ({})
     visible: !!bot.id

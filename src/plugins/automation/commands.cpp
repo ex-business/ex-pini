@@ -190,6 +190,10 @@ void AutomationService::registerCalendarCommands() {
            });
   host.add("automations.background.handoff", {},
            [this](const QJsonObject &, QString *e) {
+             if (QCoreApplication::instance()->property("desktopAttached").toBool()) {
+               *e = QStringLiteral("桌面仍在使用运行时，请先关闭窗口。");
+               return QJsonObject{};
+             }
              if (!QCoreApplication::instance()
                       ->property("automationHost")
                       .toBool() &&

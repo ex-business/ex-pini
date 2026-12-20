@@ -59,7 +59,7 @@ Rectangle {
         default: return language
         }
     }
-    required property ChatController controller
+    required property QtObject controller
     property var outerWheel: null
     property string messageId: ""
     property int blockIndex: 0

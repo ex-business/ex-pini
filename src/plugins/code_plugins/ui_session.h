@@ -1,23 +1,41 @@
 #pragma once
 #include <QElapsedTimer>
+#include <functional>
 #include <QJsonObject>
 #include <QObject>
 #include <QPointer>
 #include <QQuickWebEngineProfile>
 namespace exagent::plugins {
-class Manager;
+// 浏览器仅在桌面创建。包授权和实际能力请求必须交由持锁宿主重新校验。
+class ViewClient final : public QObject {
+  Q_OBJECT
+  Q_PROPERTY(QString viewError READ viewError NOTIFY changed)
+public:
+  explicit ViewClient(QObject *service, std::function<QVariantMap(QString, QString)> check);
+  QJsonObject authorized(const QString &, const QString &, QString *) const;
+  Q_INVOKABLE QVariantMap operate(const QString &, const QVariantMap & = {});
+  Q_INVOKABLE QObject *createView(const QString &,const QString &,const QString &);
+  QString viewError() const {return m_viewError;}
+signals:
+  void changed();
+  void codeRequestChanged(QString id);
+private:
+  QPointer<QObject> service;
+  QString m_viewError;
+  std::function<QVariantMap(QString, QString)> check;
+};
 void registerPluginScheme();
 class UiBridge final : public QObject {
   Q_OBJECT
 public:
-  UiBridge(Manager &, QString id, QString hash, QObject *parent);
+  UiBridge(ViewClient &, QString id, QString hash, QObject *parent);
   Q_INVOKABLE void post(const QString &message);
   void close();
 signals:
   void completed(QString message);
 
 private:
-  Manager &m_manager;
+  ViewClient &m_manager;
   QString m_id, m_hash;
   QHash<QString, QString> m_pending;
   bool m_active = true;
@@ -31,7 +49,7 @@ class UiSession final : public QObject {
   Q_PROPERTY(QUrl url READ url NOTIFY revoked)
   Q_PROPERTY(QString bootstrap READ bootstrap CONSTANT)
 public:
-  UiSession(Manager &, QString id, QString hash, QJsonObject manifest,
+  UiSession(ViewClient &, QString id, QString hash, QJsonObject manifest,
             QString entry);
   QQuickWebEngineProfile *profile() const { return m_profile; }
   QObject *bridge() const { return m_bridge.data(); }

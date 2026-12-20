@@ -1,4 +1,6 @@
 #include "entry.h"
+#include "desktop/server.h"
+#include "plugins/network_workers/network_service.h"
 #include "pini_runtime.h"
 #include "agent/cli/session_binding.h"
 #include "agent/codex/thread_input.h"
@@ -35,14 +37,22 @@ bool configureProfile(QCoreApplication &app, QString &identity, const QString &r
 namespace {
 int runBackground(int argc, char **argv, const QString &remote = {})
 {
-    // 现有插件仍依赖 Qt Gui 类型。后台不装配 WebEngine、QML 场景、局域网桌面服务或窗口命令。
+    // 现有插件仍依赖 Qt Gui 类型。后台不装配 WebEngine、QML 场景或窗口命令。
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QGuiApplication app(argc, argv);
     app.setQuitOnLastWindowClosed(false);
     QString identity;
     if (!configureProfile(app, identity, remote)) return 2;
-    auto runtime = PiniRuntime::start(PiniRuntime::Mode::Background);
+    auto runtime = PiniRuntime::start();
     if (!runtime) return 2;
+    // 远程受控主机不暴露本地桌面接口。项目写锁和调度服务在桌面断开后继续存在。
+    if(remote.isEmpty()){
+        new mesh::Service(runtime->commands());
+        if(!desktop::serve(runtime->commands())){
+            qCritical()<<"无法建立本机桌面通道。";
+            return 2;
+        }
+    }
     qInfo() << "Pini Runtime 已就绪，进程号" << app.applicationPid();
     return app.exec();
 }

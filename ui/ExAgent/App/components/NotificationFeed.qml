@@ -10,7 +10,7 @@ ColumnLayout {
     id: root
     required property NotificationCenter center
     property var terminalRows: []
-    required property ChatController controller
+    required property QtObject controller
     property string memberId: ""
     property string projectId: ""
     property int filter: 0

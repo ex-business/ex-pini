@@ -9,7 +9,7 @@ ColumnLayout {
     id: root
     property bool runningNotice: false
     required property var blocks
-    required property ChatController controller
+    required property QtObject controller
     required property string messageId
     property var outerWheel: null
     property bool pooled: false

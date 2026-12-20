@@ -7,7 +7,7 @@ import ExAgent.App as Design
 ColumnLayout {
     id: root
     required property var queue
-    required property ChatController controller
+    required property QtObject controller
     property string pairId: ""
     property var agent: ({})
     property string older: ""

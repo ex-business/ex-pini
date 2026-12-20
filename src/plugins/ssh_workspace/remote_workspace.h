@@ -4,7 +4,7 @@
 namespace exagent::ssh {
 class RemoteWorkspace final : public QObject {
   Q_OBJECT
-  Q_PROPERTY(exagent::EditorDocument *document READ document NOTIFY changed)
+  Q_PROPERTY(QString mirror READ mirror NOTIFY changed)
   Q_PROPERTY(QString detail READ detail NOTIFY changed)
   Q_PROPERTY(QString documentWorkspace READ documentWorkspace NOTIFY changed)
   Q_PROPERTY(QString documentFile READ documentFile NOTIFY changed)
@@ -12,7 +12,8 @@ class RemoteWorkspace final : public QObject {
   Q_PROPERTY(QString remoteVersion READ remoteVersion NOTIFY changed)
 public:
   RemoteWorkspace(control::Host &, Service &);
-  EditorDocument *document() const { return m_document; }
+  QString mirror() const { return m_mirror; }
+  void editorState(const QString &path, int state, bool saved);
   QString documentWorkspace() const {
     return m_data["files"]
         .toObject()[m_fileKey]
@@ -25,7 +26,6 @@ public:
   QString detail() const { return m_detail; }
   QString remoteText() const { return m_remoteText; }
   QString remoteVersion() const { return m_remoteVersion; }
-  Q_INVOKABLE void refreshEditorAccessibility(QObject *textDocument);
   Q_INVOKABLE QVariantMap operate(const QString &, const QVariantMap & = {});
 signals:
   void changed();
@@ -38,7 +38,8 @@ private:
   Service &m_ssh;
   QString m_path, m_detail, m_fileKey, m_remoteText, m_remoteVersion;
   QJsonObject m_data;
-  EditorDocument *m_document = nullptr;
+  QString m_mirror;
+  int m_editorState = EditorDocument::Clean;
   bool m_valid = true, m_fileBusy = false;
 };
 } // namespace exagent::ssh

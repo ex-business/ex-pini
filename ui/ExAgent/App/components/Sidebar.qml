@@ -10,7 +10,7 @@ import "ProjectConversationTree.js" as Conversations
 
 Rectangle {
     id: root
-    required property ChatController controller
+    required property QtObject controller
     signal contextRequested(string project, string workspace)
     signal sessionRequested(string session)
     signal homeRequested(string project)
@@ -62,10 +62,7 @@ Rectangle {
     property string workflowSelection: ""
     property string requirementSelection: ""
     signal requirementRequested(string project, string requirement)
-    TeamDirectory {
-        id: taskDirectory
-        projects: root.controller.projects
-    }
+    readonly property var taskDirectory: root.controller.directory
     Connections {
         target: root.controller
         function onWorkspaceChanged() {

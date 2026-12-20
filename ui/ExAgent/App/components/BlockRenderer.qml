@@ -11,7 +11,7 @@ Item {
     readonly property int codeFontSize: { const revision=ChatConfiguration.revision; return ChatConfiguration.snapshot("").effective.codeFontSize || 13 }
     property bool runningNotice: false
     required property var block
-    required property ChatController controller
+    required property QtObject controller
     property string messageId: ""
     property int blockIndex: 0
     property var outerWheel: null

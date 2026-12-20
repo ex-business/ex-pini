@@ -8,7 +8,7 @@ import "TriggerPresentation.js" as Trigger
 
 Pane {
     id:root
-    required property ChatController controller
+    required property QtObject controller
     required property string messageId
     property string sessionId:controller.currentSessionId
     readonly property var runtime:controller.teamRuntime

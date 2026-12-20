@@ -7,7 +7,7 @@ import ExAgent.App as Design
 // 兼容已有弹框入口；日常插件管理直接使用设置页内的同一Pane。
 Design.WorkbenchDialog {
     id: panel
-    required property ChatController controller
+    required property QtObject controller
     title: "插件管理"
     sizeClass: WorkbenchDialog.Wide
     modal: true

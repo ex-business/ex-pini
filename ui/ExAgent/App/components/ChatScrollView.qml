@@ -14,7 +14,7 @@ ListView {
     property Component reportFeed: null
     property string speakerName: ""
     property string speakerPosition: ""
-    required property ChatController controller
+    required property QtObject controller
     property bool showAcceptanceContext: true
     signal participationPrepared(string session)
     // 主窗口的消息和侧栏共用同一份已授权快照。嵌入式会话仍可独立工作。

@@ -10,12 +10,12 @@ namespace exagent {
 class ChatSelectionDocument : public QObject {
     Q_OBJECT
     QML_ELEMENT
-    Q_PROPERTY(MessageListModel *model READ model WRITE setModel NOTIFY modelChanged)
+    Q_PROPERTY(QAbstractItemModel *model READ model WRITE setModel NOTIFY modelChanged)
     Q_PROPERTY(int selectionLength READ selectionLength NOTIFY selectionChanged)
 public:
     explicit ChatSelectionDocument(QObject *parent = nullptr) : QObject(parent) {}
-    MessageListModel *model() const { return m_model; }
-    void setModel(MessageListModel *model);
+    QAbstractItemModel *model() const { return m_model; }
+    void setModel(QAbstractItemModel *model);
     int selectionLength() const;
     Q_INVOKABLE int orderOf(const QString &id) const { return m_rows.value(id, -1); }
     Q_INVOKABLE void select(const QString &anchorId, int anchorBlock, int anchorOffset,
@@ -33,7 +33,7 @@ private:
     bool less(const Position &a, const Position &b) const;
     void rebuildRows();
     void reconcilePositions();
-    QPointer<MessageListModel> m_model;
+    QPointer<QAbstractItemModel> m_model;
     QHash<QString, int> m_rows;
     Position m_anchor, m_cursor;
 };

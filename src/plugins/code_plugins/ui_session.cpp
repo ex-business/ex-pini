@@ -95,12 +95,12 @@ public:
     job->reply(mime, buffer);
   }
 };
-UiBridge::UiBridge(Manager &manager, QString id, QString hash, QObject *parent)
+UiBridge::UiBridge(ViewClient &manager, QString id, QString hash, QObject *parent)
     : QObject(parent), m_manager(manager), m_id(std::move(id)),
       m_hash(std::move(hash)) {
   setObjectName("exPlugin");
   m_rate.start();
-  connect(&manager, &Manager::codeRequestChanged, this,
+  connect(&manager, &ViewClient::codeRequestChanged, this,
           [this](const QString &request) {
             if (!m_pending.contains(request))
               return;
@@ -178,7 +178,7 @@ void UiBridge::close() {
   }
   m_pending.clear();
 }
-UiSession::UiSession(Manager &manager, QString id, QString hash,
+UiSession::UiSession(ViewClient &manager, QString id, QString hash,
                      QJsonObject manifest, QString entry)
     : QObject(&manager), m_profile(new QQuickWebEngineProfile(this)),
       m_bridge(new UiBridge(manager, id, hash, this)) {
@@ -197,7 +197,7 @@ UiSession::UiSession(Manager &manager, QString id, QString hash,
   m_url.setPath('/' + entry);
   connect(m_profile, &QQuickWebEngineProfile::downloadRequested, this,
           [](QQuickWebEngineDownloadRequest *r) { r->cancel(); });
-  connect(&manager, &Manager::changed, this, [this, &manager, id, hash] {
+  connect(&manager, &ViewClient::changed, this, [this, &manager, id, hash] {
     QString error;
     if (manager.authorized(id, hash, &error).isEmpty())
       close();
@@ -245,10 +245,24 @@ void UiSession::release() {
   close();
   QTimer::singleShot(0, this, &QObject::deleteLater);
 }
-void Manager::enableDesktopViews() {
-  m_createView = &Manager::createWebView;
+ViewClient::ViewClient(QObject *source,std::function<QVariantMap(QString,QString)> verify)
+    :service(source),check(std::move(verify)) {
+  connect(source,SIGNAL(changed()),this,SIGNAL(changed()));
+  connect(source,SIGNAL(codeRequestChanged(QString)),this,SIGNAL(codeRequestChanged(QString)));
 }
-QObject *Manager::createWebView(const QString &id, const QString &hash,
+QJsonObject ViewClient::authorized(const QString &id,const QString &hash,QString *error) const {
+  auto r=check(id,hash);
+  *error=r.value("error").toString();
+  if(r.isEmpty()) *error=QStringLiteral("无法核对插件授权。");
+  return QJsonObject::fromVariantMap(r.value("manifest").toMap());
+}
+QVariantMap ViewClient::operate(const QString &action,const QVariantMap &params) {
+  QVariantMap result;
+  if(service)QMetaObject::invokeMethod(service,"operate",Qt::DirectConnection,
+    Q_RETURN_ARG(QVariantMap,result),Q_ARG(QString,action),Q_ARG(QVariantMap,params));
+  return result;
+}
+QObject *ViewClient::createView(const QString &id, const QString &hash,
                              const QString &panel) {
   QString error;
   auto manifest = authorized(id, hash, &error);

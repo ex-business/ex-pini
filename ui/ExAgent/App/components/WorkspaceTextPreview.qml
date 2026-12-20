@@ -8,7 +8,7 @@ import ExAgent.App as Design
 Flickable {
     id: preview
     required property WorkspaceController workspace
-    required property ChatController controller
+    required property QtObject controller
     objectName: "workspaceMarkdownPreview"
     signal sourceViewportChanged(int line, real fraction)
     signal layoutReady()

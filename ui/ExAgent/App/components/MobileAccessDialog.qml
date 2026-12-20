@@ -8,7 +8,7 @@ import ExAgent.App as Design
 WorkbenchDialog {
     id: root
     objectName: "mobileAccess"
-    required property ChatController controller
+    required property QtObject controller
     title: sharingMode ? "共享 Agent" : "移动接入"
     property bool sharingMode: false
     property var leaseInfo: ({})

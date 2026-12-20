@@ -15,7 +15,7 @@ ColumnLayout {
     required property string details
     required property int status
     required property bool expanded
-    required property ChatController controller
+    required property QtObject controller
     property var outerWheel: null
     property int blockOffset: 0
     property string messageId: ""

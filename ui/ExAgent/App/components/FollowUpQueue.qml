@@ -8,7 +8,7 @@ import ExAgent.Chat
 // 队列与当前草稿分开。切换会话时丢弃编辑器的临时状态，不更改已经排队的内容。
 ColumnLayout {
     id: root
-    required property AgentController agent
+    required property QtObject agent
     required property string session
     readonly property var pending: agent.followUps
     readonly property var receipt: agent.guidance

@@ -1,7 +1,7 @@
 #pragma once
 #include "control_host.h"
 #include "plugins/git_changes/git_actions.h"
-#include "plugins/global_navigation/navigation_guard.h"
+#include "runtime/desktop/server.h"
 #include <QFileInfo>
 #include <QJsonDocument>
 #include <QUuid>
@@ -59,7 +59,7 @@ inline void registerGitActions(Host &host) {
                 {"notice", a.notice()}, {"detail", a.detail().left(8192)},
                 {"staged", staged}};
           }
-          if (a.busy() || NavigationGuard().blocked())
+          if (a.busy() || runtime::desktop::projectBlocked())
             return fail("已有 Git 操作或未处理弹窗。");
           if (op != "review" && !p["confirm"].toBool())
             return fail("需显式确认 Git 操作。");

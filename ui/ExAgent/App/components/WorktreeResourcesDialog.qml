@@ -7,7 +7,7 @@ import ExAgent.App as Design
 
 WorkbenchDialog {
     id: root
-    required property ProjectNavigator navigator
+    required property QtObject navigator
     signal openHistory(string project, string workspace)
     property string provider
     property string project

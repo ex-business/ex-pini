@@ -9,7 +9,7 @@ ColumnLayout {
     id: root
     property string speakerName: ""
     property string speakerPosition: ""
-    required property ChatController controller
+    required property QtObject controller
     // 插件通过 QObject 接口注入，运行时实例提供会话方法。
     readonly property var runtime:controller.teamRuntime
     required property string identityKey

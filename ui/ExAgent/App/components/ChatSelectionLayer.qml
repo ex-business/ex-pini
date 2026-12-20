@@ -6,7 +6,7 @@ import ExAgent.Chat
 Item {
     id: root
     required property ListView view
-    required property MessageListModel model
+    required property QtObject model
     signal olderPageRequested()
     signal layoutChangeStarting()
     signal layoutChangeFinished()

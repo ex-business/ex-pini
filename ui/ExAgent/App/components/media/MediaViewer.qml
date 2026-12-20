@@ -10,7 +10,7 @@ import ExAgent.App as Design
 FocusScope {
     id: viewer
     required property var block
-    required property ChatController controller
+    required property QtObject controller
     property bool overlayMode: false
     property var attachment: ({})
     signal closeRequested()

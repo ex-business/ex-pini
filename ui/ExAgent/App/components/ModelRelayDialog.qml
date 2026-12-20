@@ -7,7 +7,7 @@ import ExAgent.App as Design
 
 Design.WorkbenchDialog {
     id: dialog
-    required property ChatController controller
+    required property QtObject controller
     property var source: ({})
     property var choices: []
     property bool extracted: false

@@ -8,7 +8,7 @@ import ExAgent.App as Design
 ColumnLayout {
     id: root
     required property WorkspaceController workspace
-    required property ChatController controller
+    required property QtObject controller
     readonly property bool diagram: workspace.viewer.id==="mermaid"
     readonly property string documentIdentity: workspace.rootPath+"\n"+workspace.activePath
     onDocumentIdentityChanged: { safe.clear(); prepare.restart() }

@@ -1,5 +1,5 @@
 # 完整宿主负责工作台存储及历史插件，核心不链接该目标。
-add_library(pini_runtime STATIC entry.cpp entry.h pini_runtime.cpp pini_runtime.h)
+add_library(pini_runtime STATIC desktop/server.cpp entry.cpp entry.h pini_runtime.cpp pini_runtime.h)
 target_link_libraries(pini_runtime PUBLIC ex_agent_chat PRIVATE ex_git_worktree)
 target_compile_options(pini_runtime PRIVATE -Wall -Wextra -Wpedantic)
 add_executable(pini-workbench-host EXCLUDE_FROM_ALL main.cpp)
@@ -20,7 +20,7 @@ add_dependencies(pini-runtime pini-workbench-host pini-plugin-host pini-image-pr
 install(TARGETS pini-workbench-host pini-plugin-host pini-image-probe pini
         RUNTIME DESTINATION bin COMPONENT PiniRuntime EXCLUDE_FROM_ALL)
 if(APPLE)
-    foreach(helper pini-runtime pini-plugin-host pini-image-probe)
+    foreach(helper pini-workbench-host pini-runtime pini-plugin-host pini-image-probe)
         set_target_properties(${helper} PROPERTIES BUILD_RPATH "@executable_path/../Frameworks" INSTALL_RPATH "@executable_path/../Frameworks")
     endforeach()
 endif()

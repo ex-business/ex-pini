@@ -6,7 +6,7 @@ import ExAgent.App as Design
 
 Item {
     id: hub
-    required property ChatController chat
+    required property QtObject chat
     required property WorkspaceController workspace
     required property Design.SessionConsoleWindow terminals
     property var beforeNavigate: null
@@ -25,7 +25,7 @@ Item {
     signal activateHost()
     signal teamTargetRequested(var row)
     signal inboxRequested()
-    TeamDirectory { id: teams; projects: hub.chat.projects }
+    readonly property var teams: hub.chat.directory
     NavigationGuard { id: guard }
     function begin(files: bool) { if (!guard.blocked(jumpDialog)) { teams.reload(); hub.activateHost(); jumpDialog.begin(files) } }
     function queryTargets(query: string): var {

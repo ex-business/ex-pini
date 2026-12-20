@@ -5,7 +5,7 @@ import ExAgent.App as Design
 Item {
     id: root
     required property WorkspaceController workspace
-    required property ChatController controller
+    required property QtObject controller
     signal openWindow(string component, var properties, url resource, string title)
     Design.WorkspaceImageViewer {
         anchors.fill: parent; imageInfo: root.workspace.imageInfo; controller: root.controller

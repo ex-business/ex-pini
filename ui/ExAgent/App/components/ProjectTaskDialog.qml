@@ -8,7 +8,7 @@ import ExAgent.App as Design
 WorkbenchDialog {
     id: taskDialog
     title: "新建任务"
-    required property ProjectNavigator navigator
+    required property QtObject navigator
     property var settings: ({})
     property string initialWorkspace
     readonly property var workspaces: navigator.rows.filter(r => r.kind === ProjectNavigator.WorkspaceRow && r.project === project && r.launch?.provider !== "folder.workspace" && r.launch?.provider !== "folder.detached")
