@@ -111,7 +111,7 @@ public:
     QHash<QString, QVariantMap> teamRunMetrics(const QString &session, const QSet<QString> &runs) const;
     QString teamDispatchRun(const QString &session, const QString &dispatch) const;
     QVariantMap networkWorkerDescriptor(const QString &session) const;
-    QVariantMap networkWorkerReport(const QString &session,const QString &run) const;
+    QVariantMap networkWorkerReport(const QString &session,const QString &run, int *lastAssistantStart = nullptr) const;
     bool publishNetworkResult(const QString &session,const QString &dispatch,const QString &label,const QString &text,int state);
     enum InputChannel { ChatInput = 1, TerminalInput = 2, MailInput = 3 };
     using InputMetadata = std::function<QVariantMap(const ChatSession &)>;

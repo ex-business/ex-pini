@@ -43,7 +43,7 @@ QString dispatchedNode(const QJsonObject &run, const QJsonObject &task) {
 static bool validItems(const QJsonValue &value) {
     static const QRegularExpression controls(
         QStringLiteral("[\\x00-\\x1f\\x{202a}-\\x{202e}\\x{2066}-\\x{2069}]"));
-    if (!value.isArray() || value.toArray().size() > 12)
+    if (!value.isArray() || value.toArray().size() > graphItemLimit)
         return false;
     QSet<QString> seen;
     for (const auto &entry : value.toArray()) {
@@ -98,7 +98,7 @@ QString version(const QJsonObject &task) {
 void captureFiles(const QJsonObject &root, QJsonObject &task, const QString &cwd) {
     const auto data = receipt(task);
     if (data.isEmpty() ||
-        (data.contains("files") && (!data["files"].isArray() || data["files"].toArray().size() > 12)))
+        (data.contains("files") && (!data["files"].isArray() || data["files"].toArray().size() > graphFileLimit)))
         return;
     QStringList paths;
     for (const auto &v : data["files"].toArray())

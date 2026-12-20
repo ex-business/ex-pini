@@ -153,7 +153,7 @@ bool matches(const QString &dir, const QString &path, QString &hash, qint64 &rem
 }
 }
 QJsonObject fileManifest(const QString &directory, const QStringList &paths) {
-    if (directory.isEmpty() || paths.isEmpty() || paths.size() > maxFiles) return {};
+    if (directory.isEmpty() || paths.isEmpty() || paths.size() > graphFileLimit) return {};
     QJsonObject captured;
     qint64 remaining = 8 * 1024 * 1024;
     for (const auto &path : paths) {

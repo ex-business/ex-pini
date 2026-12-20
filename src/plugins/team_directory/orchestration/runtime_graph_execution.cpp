@@ -212,7 +212,7 @@ static QString deliveryPrompt(const QString &goal, const QJsonObject &node, bool
   const auto hint = QStringLiteral("\n交付或验证时，若节点格式允许，请在末行提供 PINI_EVIDENCE={\"checked\":[\"已实际验证的项目及依据\"],\"missing\":[\"未验证项\"],\"changes\":[\"文件及变更前后差异\"]}。仅填事实，空项用空数组。若要求 JSON 则仅在允许时放入 evidence 字段，不改变原判定。");
   // 启动预检和派发共用同一段提示。终审要求单个对象，不能再附加末行标记。
   if (verifier)
-    prompt += QStringLiteral("\n本节点供整体验收。只读核对全部交付，回复单个 JSON 对象，decision 为整数（1 通过、2 返工、3 缺证），summary 为摘要，evidence 包含 checked、missing、changes 三个字符串数组。非独立工作树须在 evidence.files 中列出全部交付文件相对路径。");
+    prompt += QStringLiteral("\n本节点供整体验收。只读核对全部交付，回复单个 JSON 对象，decision 为整数（1 通过、2 返工、3 缺证），summary 为摘要，evidence 包含 checked、missing、changes 三个字符串数组。非独立工作树须在 evidence.files 中列出全部实现文件相对工作区根目录的路径，排除报告、日志及临时文件。");
   else if (focused)
     prompt += QStringLiteral("\n仅将实际通过的缺项原样逐条列入 checked。未通过的保留在 missing 中，禁止改写交付文件。") + hint;
   else if (linked && prompt.size()+hint.size() <= 8192) prompt += hint;

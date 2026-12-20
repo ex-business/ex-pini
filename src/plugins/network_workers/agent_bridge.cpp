@@ -78,7 +78,9 @@ QVariantMap AgentController::networkWorkerDescriptor(const QString &id) const {
                : 0}};
 }
 QVariantMap AgentController::networkWorkerReport(const QString &session,
-                                                 const QString &run) const {
+                                                 const QString &run, int *lastAssistantStart) const {
+  if (lastAssistantStart)
+    *lastAssistantStart = -1;
   const auto *s = find(session);
   if (!s || !mesh::uuid(run))
     return {};
@@ -95,6 +97,9 @@ QVariantMap AgentController::networkWorkerReport(const QString &session,
         m.activity.value("serviceId") == "codex-agent")
       marker = &m;
     if (m.role == MessageRole::Assistant && m.activity.value("runId") == run) {
+      // 只标记同一轮真实助手消息的边界。普通调用方继续读取完整对话。
+      if (lastAssistantStart && !m.content.trimmed().isEmpty())
+        *lastAssistantStart = int(result.size());
       if (result.size() + m.content.size() + 1 > 65536)
         clipped = true;
       if (result.size() < 65536)

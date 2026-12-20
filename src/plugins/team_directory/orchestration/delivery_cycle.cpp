@@ -1,4 +1,5 @@
 #include "delivery_cycle.h"
+#include "delivery_evidence.h"
 #include "../runtime_helpers.h"
 #include "graph_execution.h"
 #include "requirement_flow.h"
@@ -51,7 +52,7 @@ static QMap<QString, QString> owners(const QJsonObject &root,
 }
 
 int reservePrompt(const QJsonObject &graph, const QString &id) {
-  int reserve = cycleCheck(graph, id) ? 320 : 0;
+  int reserve = cycleCheck(graph, id) ? 512 : 0;
   for (auto v : graph["edges"].toArray()) {
     const auto edge = v.toObject();
     if (edge["from"] == id && cycleCheck(graph, edge["to"].toString()))
@@ -98,11 +99,14 @@ QString cyclePrompt(const QJsonObject &root, const QJsonObject &run,
              "已实际通过、2 有缺陷、3 缺证。"
              "summary 写明依据和修复建议。evidence 中 "
              "checked、missing、changes 为字符串数组，files "
-             "列出交付文件相对路径。"
+             "只列实际代码、设计和静态资源，路径相对于执行工作区根目录，须包含项目子目录前缀。"
+             "不要列入报告、文档、日志、证据目录或临时文件。含上游 PINI_OUTPUT 去重后最多 %2 个文件，单个不超过 4 MiB，合计不超过 8 MiB。"
+             "各证据数组最多 %3 项，每项单行、唯一且不超过 240 字。最后一条回复只写 JSON。"
              "返工时 evidence.target "
              "必须为以下原任务编号之一：%"
              "1。缺证复验只补验原缺项，逐项保留已验证依据，不修改文件。")
-             .arg(targets.join("；"));
+             .arg(targets.join("；"), QString::number(orchestration::graphFileLimit),
+                  QString::number(graphItemLimit));
 }
 
 NextCheck advanceCheck(const QJsonObject &root, const QJsonObject &run,
@@ -132,6 +136,9 @@ NextCheck advanceCheck(const QJsonObject &root, const QJsonObject &run,
       report["missing"].toArray().isEmpty() && !version(task).isEmpty())
     return {next, {}};
   const bool repair = decision == int(VerificationDecision::Rework);
+  // 没有交付基线时，下一轮无法核对版本。保留首次失败证据，避免无效补验消耗额度。
+  if (!repair && version(task).isEmpty())
+    return {{}, orchestration::fileEvidenceIssue};
   const auto target = report["target"].toString();
   const auto destination = repair ? owners(root, run, token).value(target) : id;
   if (destination.isEmpty())

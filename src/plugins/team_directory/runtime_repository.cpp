@@ -1,4 +1,5 @@
 #include "parallel_record.h"
+#include "orchestration/delivery_evidence.h"
 #include "runtime_repository.h"
 #include "orchestration/flow_recovery.h"
 #include "employee_configuration_store.h"
@@ -127,7 +128,7 @@ bool valid(const QJsonObject &root) {
         auto legacy=r;legacy.remove("executionSnapshot");
         if (r.contains("deliveryFiles")) {
             const auto files = r["deliveryFiles"].toObject();
-            if (files.isEmpty() || files.size()>12 || r.contains("parallel") ||
+            if (files.isEmpty() || files.size()>orchestration::graphFileLimit || r.contains("parallel") ||
                 dispatchedInGraph.value(r["id"].toString()) != r["workflow"]) return false;
             for (auto it=files.begin(); it!=files.end(); ++it)
                 if (it.key().size()>512 || !hash.match(it.value().toString()).hasMatch()) return false;

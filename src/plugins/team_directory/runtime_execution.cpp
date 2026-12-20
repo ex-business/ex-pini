@@ -279,7 +279,8 @@ void TeamRuntime::reconcile() {
             m_error = QStringLiteral("派发运行身份冲突，已暂停调度。");
             return;
         }
-        const auto report = m_host.chat.agent()->networkWorkerReport(session, run);
+        int lastAssistantStart = -1;
+        const auto report = m_host.chat.agent()->networkWorkerReport(session, run, &lastAssistantStart);
         if (closed) {
             if (report.value("state").toInt() != mesh::Completed) continue;
             LocalAssignmentContext owner;
@@ -363,6 +364,14 @@ void TeamRuntime::reconcile() {
         // 只有执行及证据检查成功后才汇总。等待解决的分支仍未完成，不放行依赖。
         const auto graph = task["state"]==4 ? find(m_data,"graphRuns",task["workflow"].toString()) : QJsonObject{};
         const auto node = delivery::dispatchedNode(graph,task);
+        // 复核只认本轮最后一条完整助手回执。进度保留在会话中，不从任意正文截取 JSON。
+        if (!node.isEmpty() && graph["deliveryPolicy"] == 1 &&
+            (graph.contains("focus") || delivery::cycleCheck(graph["graph"].toObject(), node))) {
+            if (report.value("truncated").toInt() || lastAssistantStart < 0)
+                task["result"] = QStringLiteral("交付回执不完整，请核对原会话。");
+            else if (lastAssistantStart > 0)
+                task["result"] = task["result"].toString().mid(lastAssistantStart);
+        }
         if (!node.isEmpty() && !task.contains("parallel") && !graph.contains("focus") &&
             graph["deliveryPolicy"]==1 && !delivery::receipt(task).isEmpty()) {
             LocalAssignmentContext ctx;
