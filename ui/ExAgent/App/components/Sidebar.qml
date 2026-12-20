@@ -336,7 +336,6 @@ Rectangle {
         spacing: 8
         RowLayout {
             Layout.fillWidth: true
-            Layout.leftMargin: 4
             Layout.preferredHeight: 36
             spacing: 8
             Design.BrandMark {
@@ -344,21 +343,16 @@ Rectangle {
                 Layout.preferredWidth: 28
                 Layout.preferredHeight: 28
             }
-            Text {
-                text: "Pini Agent"
-                font.pixelSize: 16
-                font.weight: Font.Medium
-                color: Design.Theme.text
+            Design.SidebarNavigationItem {
                 Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: Design.UiText.get("搜索")
+                iconName: "search"
+                outlined: true
+                // 侧栏收窄时优先保留搜索名称，实际快捷键不受影响。
+                shortcutLabel: width < 130 ? "" : Qt.platform.os === "osx" ? "⌘ K" : "Ctrl K"
+                onClicked: root.jumpRequested()
             }
-        }
-        Design.SidebarNavigationItem {
-            Layout.fillWidth: true
-            text: Design.UiText.get("搜索")
-            iconName: "search"
-            outlined: true
-            shortcutLabel: Qt.platform.os === "osx" ? "⌘ K" : "Ctrl K"
-            onClicked: root.jumpRequested()
         }
         RowLayout {
             Layout.fillWidth: true
