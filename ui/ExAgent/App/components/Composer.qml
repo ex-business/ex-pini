@@ -10,10 +10,16 @@ ColumnLayout {
     id: root
     property string conversationHint: ""
     property var participationContext: ({})
+    // 标签只依赖当前会话和运行时变化，无需每次切换都读取完整团队目录。
+    property int participationRevision: 0
+    Connections {
+        target: root.controller.teamRuntime
+        function onChanged() { ++root.participationRevision }
+    }
     readonly property var participation: {
         // 和消息卡共用可读快照。标签恢复不能泄露已撤权的事项标题。
         if (controller.previewMode) return {}
-        const revision = controller.teamRuntime?.data.revision
+        const revision = participationRevision
         const tag = controller.teamRuntime?.participationTag(controller.currentSessionId) || ({})
         if (!tag.request && !tag.expired) return {}
         if (participationContext.id !== (tag.request || tag.id) || participationContext.session !== controller.currentSessionId)

@@ -20,11 +20,15 @@ ListView {
     // 主窗口的消息和侧栏共用同一份已授权快照。嵌入式会话仍可独立工作。
     property string monitoredParticipation: ""
     property int accessVersion: 0
+    // 只订阅运行时变化，不为读取一个修订号反序列化整个任务目录。
+    Connections {
+        target: transcript.controller.teamRuntime
+        function onChanged() { if (transcript.visible) ++transcript.accessVersion }
+    }
     readonly property var participation: {
         // 资源预览保留原会话 ID，不能将原会话的验收信息带入预览。
-        if (controller.previewMode) return {}
+        if (!visible || controller.previewMode) return {}
         const access = accessVersion
-        const revision = controller.teamRuntime?.data.revision
         return controller.teamRuntime?.participationContext(controller.currentSessionId) || ({})
     }
     Timer {
@@ -62,6 +66,7 @@ ListView {
     }
     function refreshParticipationPresentation() {
         // 首次打开时若权限已失效，仍按会话 ID 复核恢复，不把未授权内容放入控件。
+        if (!visible) return
         const session = controller.currentSessionId
         const linked = session && (controller.teamRuntime?.data.participations || []).some(r => r.session === session)
         monitoredParticipation = linked ? session : ""
@@ -72,14 +77,27 @@ ListView {
         reading.session = controller.previewMode ? "" : controller.currentSessionId
         refreshParticipationPresentation()
     }
-    onParticipationChanged: if (controller && participation) refreshParticipationPresentation()
+    onParticipationChanged: if (controller && visible) Qt.callLater(refreshParticipationPresentation)
+    onVisibleChanged: if (visible && controller) {
+        Qt.callLater(refreshParticipationPresentation)
+        if (jumpMessageId) Qt.callLater(positionPendingMessage)
+    }
     Connections {
         target: transcript.controller.messages
         function onModelAboutToBeReset() {
             transcript.sessionPositioned = false
             if (transcript.visible) reading.remember(transcript, transcript.topMessage())
         }
-        function onModelReset() { Qt.callLater(transcript.refreshParticipationPresentation) }
+        function onRowsInserted() {
+            if (transcript.visible && transcript.jumpMessageId && !transcript.alignmentPass)
+                Qt.callLater(transcript.positionPendingMessage)
+        }
+        function onModelReset() {
+            Qt.callLater(transcript.refreshParticipationPresentation)
+            // 独立宿主先返回会话，再投递模型重置。新行就绪后直接定位，不等待下一次分页计时。
+            if (transcript.visible && transcript.jumpMessageId)
+                Qt.callLater(transcript.positionPendingMessage)
+        }
     }
     signal fileRequested(string path)
     signal imageRequested(var image)
@@ -93,7 +111,10 @@ ListView {
         if (sessionPositioned && !controller.previewMode && reading.session === controller.currentSessionId) return
         sessionPositioned = true
         // 后台派发也可能通知会话更新。同一会话尚在加载目标页时，不打断已授权的定位。
-        if (jumpMessageId && !controller.previewMode && jumpSessionId === controller.currentSessionId) return
+        if (jumpMessageId && !controller.previewMode && jumpSessionId === controller.currentSessionId) {
+            if (visible && !alignmentPass) positionPendingMessage()
+            return
+        }
         renderPolicy.reset()
         layoutAnchor = null; pinnedMessage = ""; pinLayout.stop(); groupDisclosure.stop(); disclosureGroupId = ""
         waitingOlder = false
@@ -283,7 +304,21 @@ ListView {
     property var jumpOffset: null
     property int alignmentPass: 0
     property string jumpTaskId: ""
+    // 目标上方的指令行会在布局阶段折叠。同帧跟随目标行，避免下一次定时复核才跳回。
+    property Item landingRow: null
+    Connections {
+        target: transcript.landingRow
+        function onYChanged() {
+            const row = transcript.landingRow
+            if (!row || row.pooled || row.messageId !== transcript.jumpMessageId ||
+                    transcript.moving || !transcript.visible || transcript.followingEnd) return
+            const minY = transcript.originY - transcript.topMargin
+            const maxY = transcript.originY + transcript.contentHeight - transcript.height + transcript.bottomMargin
+            transcript.contentY = Math.max(minY, Math.min(maxY, row.y))
+        }
+    }
     function cancelJump() {
+        landingRow = null
         jumpPage.stop()
         alignmentPass = 0
         jumpOffset = null
@@ -301,29 +336,36 @@ ListView {
         pinnedMessage = ""
         pinLayout.stop()
         waitingOlder = false
+        cancelFlick()
         followingEnd = false
         jumpPage.stop()
+        latestLayout.stop()
+        landingRow = null
         jumpSessionId = anchor.session
         jumpMessageId = anchor.message
         alignmentPass = 0
         jumpOffset = anchor.offset ?? null
         jumpTaskId = task
         jumpTarget = anchor.position
+        // 任务首条指令可能在默认窗口之前。先补一页，避免首帧显示不相关的末尾消息。
+        const history = controller.messages
+        if (task && jumpOffset === null && jumpTarget < history.totalCount - history.count &&
+                history.hasOlder && !history.olderLoading)
+            history.loadOlder()
         // 合并同一轮的恢复与显式任务定位，等侧栏宽度和回复索引更新后再计算落点。
         if (jumpOffset === null && visible && width > 0 && height > 0)
             positionPendingMessage()
         else Qt.callLater(transcript.positionPendingMessage)
     }
     function positionPendingMessage() {
-        if (!jumpMessageId || jumpSessionId !== controller.currentSessionId || controller.previewMode) return
-        if (visible && height > 0 && width > 0
-                && jumpTarget >= controller.messages.totalCount - controller.messages.count) {
+        if (!visible || !jumpMessageId || alignmentPass || jumpSessionId !== controller.currentSessionId || controller.previewMode) return
+        // 折叠投影下，历史序号不等于当前行号。已加载的消息以实际 ID 为准，缺失时才请求分页。
+        const row = selectionDocument.orderOf(jumpMessageId)
+        if (row >= 0 && height > 0 && width > 0) {
+            jumpPage.stop()
             forceLayout()
-            const row = selectionDocument.orderOf(jumpMessageId)
-            if (row >= 0) {
-                positionLoadedTarget(row)
-                return
-            }
+            positionLoadedTarget(row)
+            return
         }
         jumpPage.restart()
     }
@@ -343,6 +385,7 @@ ListView {
         // 显式任务定位后锁定实际回复，不重复查询任务索引。复用行高度更新时保持同一阅读起点。
         const item = itemAtIndex(target)
         if (jumpMessageId && item && !item.pooled && item.messageId && item.height > 0) {
+            landingRow = item
             jumpMessageId = item.messageId
             jumpTaskId = ""
             jumpOffset = 0
@@ -399,7 +442,7 @@ ListView {
         onScrollingStarted: { links.userScrolled(); if (transcript.jumpMessageId) transcript.cancelJump(); renderPolicy.beginScroll(); transcript.layoutAnchor = null; transcript.pinnedMessage = ""; pinLayout.stop(); groupDisclosure.stop(); transcript.disclosureGroupId = ""; transcript.followingEnd = false }
         onScrollingSettled: {
             if (transcriptScrollBar.pressed || selectionLayer.origin) return
-            if (transcript.atYEnd) transcript.followingEnd = Design.ChatPreferences.followMode === 1
+            if (!transcript.jumpMessageId && transcript.atYEnd) transcript.followingEnd = Design.ChatPreferences.followMode === 1
             if (transcript.contentY - transcript.originY < 120) transcript.loadPreviousPage()
         }
     }
@@ -477,7 +520,7 @@ ListView {
                 request:participationBody.context
                 sessionId:transcript.controller.currentSessionId
                 actionable: {
-                    const revision = transcript.controller.teamRuntime?.data.revision
+                    const revision = transcript.accessVersion
                     return [0,5].includes(request.state) && !transcript.controller.teamRuntime.participationTag(sessionId).request
                 }
                 onParticipateRequested: {
@@ -503,7 +546,7 @@ ListView {
         followingEnd = false
     }
     onMovementEnded: {
-        if (!selectionLayer.origin && !transcriptScrollBar.pressed && atYEnd) followingEnd = Design.ChatPreferences.followMode === 1
+        if (!jumpMessageId && !selectionLayer.origin && !transcriptScrollBar.pressed && atYEnd) followingEnd = Design.ChatPreferences.followMode === 1
         if (!transcriptScrollBar.pressed && !transcriptWheel.animating && contentY - originY < 120 && transcript.controller.messages.hasOlder) loadPreviousPage()
     }
     ScrollBar.vertical: ScrollBar {
@@ -534,7 +577,7 @@ ListView {
         id: latestLayout
         interval: 0
         onTriggered: {
-            if (!transcript.followingEnd) return
+            if (!transcript.followingEnd || transcript.jumpMessageId) return
             transcript.forceLayout()
             // 短验收会话的汇总在列表头，全部可见时从头排；只贴尾可能裁掉员工头像。
             if (transcript.participation.kind === 2 && !transcript.controller.messages.hasOlder && transcript.headerItem) {

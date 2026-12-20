@@ -29,6 +29,11 @@ Item {
             && current.task === entry.task && current.run === entry.run && current.digest === entry.digest
     }
     function refresh() {
+        // 不可见的消息流不随宿主事件反复取索引，也不能保留上一会话的成果入口。
+        if (!visible) {
+            if (session) { index = ({}); session = ""; revision = -1; monitorAccess = false }
+            return
+        }
         if (session !== controller.currentSessionId) monitorAccess = false
         session = controller.currentSessionId
         const next = visible && !controller.previewMode ? controller.teamRuntime?.taskMessageIndex() || ({}) : ({})
@@ -67,6 +72,7 @@ Item {
         target: links.controller
         function onTeamRuntimeChanged() { Qt.callLater(links.refresh) }
         function onSessionChanged() {
+            if (!links.visible) return
             if (links.controller.previewMode || links.session !== links.controller.currentSessionId) {
                 links.index = ({})
             }

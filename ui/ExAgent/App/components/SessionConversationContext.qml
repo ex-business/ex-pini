@@ -27,7 +27,8 @@ ColumnLayout {
             || (f.acceptance || []).some(a => a.workflow === task.workflow))
         if (flow) return flow
         // 手动关联的任务也能返回主会话，只从显式归属确定需求和修订。
-        const record = (runtimeData.projectTasks || []).find(t => t.project === controller.currentProjectId
+        const project = controller.currentProjectId
+        const record = (runtimeData.projectTasks || []).find(t => t.project === project
             && t.requirement && t.requirementVersion && t.workflows?.includes(task.workflow))
         if (!record) return {}
         return (runtimeData.requirementFlows || []).find(f => f.requirement === record.requirement
@@ -61,20 +62,23 @@ ColumnLayout {
     }
 
     function refreshTask() {
-        if (!active || controller.previewMode || !controller.currentSessionId || request.kind === 2) { task = ({}); return }
-        const bindings = (runtimeData.bindings || []).filter(b => b.session === controller.currentSessionId && b.project === controller.currentProjectId)
+        // 桌面副本读取属性要往返宿主，每次刷新只取一次会话和项目，避免逐任务重复跨进程读取。
+        const session = controller.currentSessionId
+        const project = controller.currentProjectId
+        if (!active || controller.previewMode || !session || request.kind === 2) { task = ({}); return }
+        const bindings = (runtimeData.bindings || []).filter(b => b.session === session && b.project === project)
         const ids = new Set(bindings.map(b => b.id))
         let candidate = null
         for (const row of runtimeData.tasks || []) {
-            if (row.project !== controller.currentProjectId || !ids.has(row.binding)) continue
+            if (row.project !== project || !ids.has(row.binding)) continue
             if (row.id === selectedTaskId) { candidate = row; break }
             if (!candidate || row.createdAt > candidate.createdAt) candidate = row
         }
         if (!candidate) { task = ({}); return }
         // 只使用已授权的员工上下文展示任务信息；权限变化后隐藏关联区，不扩大原导航权限。
         const owners = runtime.employeeNotificationContexts()
-        const owner = owners[controller.currentSessionId + "/" + (candidate.run || "")] || ({})
-        const readable = owner.member && runtime.employeeConversationContexts(owner.member, controller.currentProjectId).some(c => c.binding === candidate.binding)
+        const owner = owners[session + "/" + (candidate.run || "")] || ({})
+        const readable = owner.member && runtime.employeeConversationContexts(owner.member, project).some(c => c.binding === candidate.binding)
         const next = readable ? candidate : ({})
         if (JSON.stringify(task) !== JSON.stringify(next)) task = next
     }
