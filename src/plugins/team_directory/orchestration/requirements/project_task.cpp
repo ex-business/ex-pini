@@ -1,0 +1,170 @@
+#include "project_task.h"
+#include "requirement_flow.h"
+#include "plugins/team_directory/team_runtime.h"
+#include "plugins/team_directory/runtime_helpers.h"
+#include <QJsonArray>
+#include <QMap>
+#include <QSet>
+#include <QUuid>
+namespace exagent::teams::orchestration {
+namespace {
+bool canonical(const QJsonValue &value) {
+    return value.isString() && !QUuid(value.toString()).isNull() &&
+           QUuid(value.toString()).toString(QUuid::WithoutBraces) == value.toString();
+}
+}
+bool validProjectTasks(const QJsonObject &root) {
+    if (!root.contains("projectTasks")) return true;
+    if (!root["projectTasks"].isArray() || root["projectTasks"].toArray().size() > 256) return false;
+    QMap<QString, QPair<QString, QString>> scopes;
+    for (const auto &value : root["tasks"].toArray()) {
+        const auto task = value.toObject();
+        const auto scope = qMakePair(task["project"].toString(), task["team"].toString());
+        if (scopes.contains(task["workflow"].toString()) && scopes.value(task["workflow"].toString()) != scope) return false;
+        scopes.insert(task["workflow"].toString(), scope);
+    }
+    QSet<QString> ids, claimed;
+    for (const auto &value : root["projectTasks"].toArray()) {
+        const auto row = value.toObject();
+        const QSet<QString> fields{"id", "name", "project", "team", "workflows", "current", "requirement", "requirementVersion"};
+        if (row.size() != 6 && row.size() != 8) return false;
+        if (row.contains("requirement") != row.contains("requirementVersion")) return false;
+        for (auto it = row.begin(); it != row.end(); ++it) if (!fields.contains(it.key())) return false;
+        const auto name = row["name"].toString();
+        if (!canonical(row["id"]) || ids.contains(row["id"].toString()) || !row["name"].isString() ||
+            name.trimmed().isEmpty() || name.size() > 120 || name.contains(QChar::Null) ||
+            !row["project"].isString() || !canonical(row["team"]) || !canonical(row["current"]) ||
+            !row["workflows"].isArray()) return false;
+        ids.insert(row["id"].toString());
+        const auto workflows = row["workflows"].toArray();
+        if (workflows.isEmpty() || workflows.size() > 64 || !workflows.contains(row["current"])) return false;
+        for (const auto &workflow : workflows) {
+            const auto id = workflow.toString();
+            if (!canonical(workflow) || claimed.contains(id) || !scopes.contains(id) ||
+                scopes.value(id) != qMakePair(row["project"].toString(), row["team"].toString())) return false;
+            claimed.insert(id);
+        }
+    }
+    return true;
+}
+QSet<QString> relatedProjectWorkflows(const QJsonObject &root, const QJsonArray &workflows) {
+    QSet<QString> related;
+    QMap<QString, QString> batches;
+    for (const auto &v : workflows) related.insert(v.toString());
+    for (const auto &v : root["tasks"].toArray()) batches[v.toObject()["id"].toString()] = v.toObject()["workflow"].toString();
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        for (const auto &v : root["replanning"].toArray()) {
+            const auto policy = v.toObject();
+            QSet<QString> chain{policy["id"].toString()};
+            for (const auto &r : policy["rounds"].toArray()) {
+                const auto round = r.toObject();
+                chain.insert(round["source"].toString()); chain.insert(round["workflow"].toString());
+                chain.insert(batches.value(round["planningTask"].toString()));
+            }
+            chain.remove(QString{});
+            if (!chain.intersects(related)) continue;
+            for (const auto &id : chain) if (!related.contains(id)) { related.insert(id); changed = true; }
+        }
+    }
+    return related;
+}
+bool organizeProjectTask(QJsonObject &root, const QJsonObject &input, QString *error) {
+    auto record = input;
+    auto rows = root["projectTasks"].toArray();
+    QJsonObject priorRecord;
+    bool found = false;
+    bool previouslyLinked = false;
+    for (qsizetype i = 0; i < rows.size(); ++i) if (rows[i].toObject()["id"] == record["id"]) {
+        // 任务身份固定归属；整理不能换项目、团队或丢弃原执行历史。
+        const auto previous = rows[i].toObject();priorRecord=previous;
+        if (previous["project"] != record["project"] || previous["team"] != record["team"] ||
+            (previous.contains("requirement") && (previous["requirement"] != record["requirement"] || previous["requirementVersion"] != record["requirementVersion"]))) {
+            *error = QStringLiteral("项目任务归属不能变更。"); return false;
+        }
+        for (const auto &id : previous["workflows"].toArray()) if (!record["workflows"].toArray().contains(id)) {
+            *error = QStringLiteral("整理任务不能移除已有执行历史。"); return false;
+        }
+        previouslyLinked = previous.contains("requirement");
+        found = true; break;
+    }
+    // 已验收版本的交付集合冻结；新增工作必须先产生新需求版本。
+    // 只读可选集合不能使用非 const 下标，避免给旧账本插入 null 导致格式校验失败。
+    for(const auto &v:root.value("requirementFlows").toArray()) {
+        const auto flow=v.toObject();
+        if(flow["state"]==int(RequirementFlowState::Complete) && record.contains("requirement") && flow["requirement"]==record["requirement"] && flow["revision"]==record["requirementVersion"] &&
+            (!previouslyLinked || priorRecord.isEmpty() || priorRecord["requirement"]!=record["requirement"] || priorRecord["requirementVersion"]!=record["requirementVersion"] || priorRecord["workflows"]!=record["workflows"] || priorRecord["current"]!=record["current"])) {
+            *error=QStringLiteral("需求版本已完成验收，请先创建新版需求再新增任务。");return false;
+        }
+    }
+    // 旧自动返工已有明确来源链，整理时补齐历史；不凭标题猜测，也不关联尚未生成的目标。
+    QSet<QString> existing;
+    for (const auto &v : root["tasks"].toArray()) existing.insert(v.toObject()["workflow"].toString());
+    auto workflows = record["workflows"].toArray();
+    auto related = relatedProjectWorkflows(root, workflows).values(); related.sort();
+    for (const auto &id : related) if (existing.contains(id) && !workflows.contains(id)) workflows.append(id);
+    // 在补齐自动返工来源链后检查全部批次，所有入口共用同一规则。
+    if (!previouslyLinked && record.contains("requirement")) {
+        for (const auto &v : root["tasks"].toArray()) {
+            const auto step=v.toObject();
+            if (workflows.contains(step["workflow"]) &&
+                (step["state"] == 1 || step["state"] == 2 || step["state"] == 3 || step["state"] == 7)) {
+                *error=QStringLiteral("任务正在排队、运行或等待核对，不能修改需求归属。"); return false;
+            }
+        }
+    }
+    record["workflows"] = workflows;
+    if (!found) rows.append(record);
+    else for (qsizetype i = 0; i < rows.size(); ++i) if (rows[i].toObject()["id"] == record["id"]) { rows[i] = record; break; }
+    auto candidate = root; candidate["projectTasks"] = rows;
+    if (!validProjectTasks(candidate)) {
+        *error = QStringLiteral("项目任务记录无效，执行批次必须唯一归属同一项目和团队。"); return false;
+    }
+    root["version"] = qMax(2, root["version"].toInt());
+    root["projectTasks"] = rows;
+    return true;
+}
+bool inheritProjectTask(QJsonObject &root, const QString &source, const QString &workflow, bool current, QString *error) {
+    QJsonObject record;
+    for (const auto &v : root["projectTasks"].toArray())
+        if (v.toObject()["workflows"].toArray().contains(source)) { record = v.toObject(); break; }
+    if (record.isEmpty()) {
+        for (const auto &v : root["tasks"].toArray()) {
+            const auto task = v.toObject();
+            if (task["workflow"] != source) continue;
+            const auto goal = task["plan"].toObject()["goal"].toString(task["title"].toString());
+            record = {{"id", source}, {"name", goal.trimmed().section('\n',0,0).left(120)},
+                      {"project", task["project"]}, {"team", task["team"]},
+                      {"workflows", QJsonArray{source}}, {"current", source}};
+            break;
+        }
+    }
+    if (record.isEmpty()) { *error = QStringLiteral("原任务不存在，不能继承执行归属。"); return false; }
+    auto workflows = record["workflows"].toArray();
+    if (!workflows.contains(workflow)) workflows.append(workflow);
+    record["workflows"] = workflows;
+    if (current) record["current"] = workflow;
+    return organizeProjectTask(root, record, error);
+}
+}
+
+namespace exagent::teams {
+QVariantMap TeamRuntime::taskError(const QString &id) const {
+    const auto task = runtime_detail::find(m_data, "tasks", id);
+    if (task.isEmpty() || (task["state"] != 5 && task["state"] != 7)) return {};
+    const auto binding = runtime_detail::find(m_data, "bindings", task["binding"].toString());
+    const auto run = task["run"].toString();
+    const auto execution = run.isEmpty() ? QVariantMap{} : m_host.chat.agent()->executionInfo(binding["session"].toString(), run);
+    const auto detail = execution.value("id").toString() == run && !execution.value("detail").toString().isEmpty()
+                            ? execution.value("detail") : task["result"].toVariant();
+    return {{"detail", detail},
+            {"createdAt", task["startedAt"]}, {"finishedAt", execution.value("finishedAt")}};
+}
+bool TeamRuntime::organizeTask(const QVariantMap &record) {
+    // 仅整理展示归属，不重放输入、不改变原批次状态、权限或审核决定。
+    return commit([&](QJsonObject &root, QString *error) {
+        return orchestration::organizeProjectTask(root, QJsonObject::fromVariantMap(record), error);
+    });
+}
+}

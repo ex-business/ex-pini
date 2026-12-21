@@ -1,9 +1,9 @@
-#include "../runtime_helpers.h"
-#include "../team_runtime.h"
-#include "graph_execution.h"
-#include "plan_contract.h"
+#include "plugins/team_directory/runtime_helpers.h"
+#include "plugins/team_directory/team_runtime.h"
+#include "runtime/workflow/graph_execution.h"
+#include "runtime/workflow/plan_contract.h"
 #include "workflow_control.h"
-#include "requirement_flow.h"
+#include "plugins/team_directory/orchestration/requirements/requirement_flow.h"
 #include <QJsonArray>
 #include <QMap>
 #include <QSet>

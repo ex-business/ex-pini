@@ -6,7 +6,7 @@
 #include "agent/codex/thread_input.h"
 #include "plugins/automation/background.h"
 #include "plugins/lan_nodes/http_worker.h"
-#include "plugins/team_directory/instance_profile.h"
+#include "instance_profile.h"
 #include "plugins/workbench_control/control_cli.h"
 #include "forward.h"
 #include <QGuiApplication>

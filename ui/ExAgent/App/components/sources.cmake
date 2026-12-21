@@ -1,0 +1,452 @@
+# 按职责维护物理目录，保留原有资源路径，兼容相对导入和动态加载。
+set(PINI_COMPONENTS)
+function(pini_components group)
+    foreach(name IN LISTS ARGN)
+        set(file "components/${group}/${name}")
+        set_source_files_properties("${file}" PROPERTIES QT_RESOURCE_ALIAS "components/${name}")
+        list(APPEND PINI_COMPONENTS "${file}")
+    endforeach()
+    set(PINI_COMPONENTS "${PINI_COMPONENTS}" PARENT_SCOPE)
+endfunction()
+
+pini_components(agents
+    AgentActivityDialog.qml
+    AgentApprovalDialog.qml
+    AgentCenterMenu.qml
+    AgentHistoryDialog.qml
+    AgentLauncher.qml
+    AgentProfiles.js
+    ModelRelayDialog.qml
+    SupervisionDialog.qml
+)
+
+pini_components(appearance
+    AmbientParticles.qml
+    AppearanceDialog.qml
+    AppearanceMetrics.qml
+    AppearanceSettingsPane.qml
+    AppearanceSwitch.qml
+    AppearanceThemeCard.qml
+    SvgWallpaper.qml
+    ThemeGallery.qml
+    WallpaperControl.qml
+    WallpaperIntent.js
+    WallpaperPane.qml
+    WallpaperProposal.qml
+    WallpaperSurface.qml
+)
+
+pini_components(composer
+    Composer.qml
+    ComposerToolbar.qml
+    FollowUpQueue.qml
+    PlanningAccessButton.qml
+    SendButton.qml
+)
+
+pini_components(configuration
+    ConfigurationCatalog.js
+    ConfigurationConversationPane.qml
+    ConfigurationProposalCard.qml
+    ConfigurationValueHeader.qml
+    SkillCenter.qml
+)
+
+pini_components(connections
+    BotChannelActivity.qml
+    BotExtensionsDialog.qml
+    BotManagerDialog.qml
+    BotSessionBar.qml
+    ConnectionsMenu.qml
+    MobileAccessDialog.qml
+    NetworkWorkersDialog.qml
+    RemoteAgentPanel.qml
+    RemoteWorkspaceDialog.qml
+    SessionMailDialog.qml
+    SharingLifecycleSection.qml
+    SshDeploymentPane.qml
+    SshRequestQueue.qml
+    SshTransferPane.qml
+    SshWorkspaceDialog.qml
+)
+
+pini_components(controls
+    ContextMenu.qml
+    ContextMenuItem.qml
+    DialogAction.qml
+    DialogCheckBox.qml
+    DialogInput.qml
+    DialogSelect.qml
+    DialogTextArea.qml
+    EmptyState.qml
+    Icon.qml
+    IconButton.qml
+    InterfaceLabel.qml
+    SmoothWheel.qml
+    WheelKinetics.qml
+    WorkbenchConfirmDialog.qml
+    WorkbenchDialog.qml
+    WorkbenchDialogActions.qml
+    WorkbenchEmptyState.qml
+    WorkbenchPageHeader.qml
+    WorkbenchTab.qml
+)
+
+pini_components(conversations
+    ConversationContextHeading.qml
+    ConversationDelivery.qml
+    ConversationDocumentCard.qml
+    ConversationEntryList.qml
+    ConversationFlowView.qml
+    ConversationHeaderTitle.qml
+    ConversationOrigin.qml
+    ConversationPageHeader.qml
+    ConversationProgress.qml
+    ConversationReading.qml
+    ConversationReadingArea.qml
+    ConversationRelatedItem.qml
+    ConversationSplitView.qml
+    ConversationStart.qml
+    ConversationTaskNavigation.js
+    ConversationTransferDialog.qml
+    DefaultAvatar.qml
+    ScopedConversationPane.qml
+    SessionConversationContext.qml
+    ThreadAccessNotice.qml
+    ThreadAvatar.qml
+    ThreadEvidence.qml
+    ThreadProgress.js
+    ThreadProgressPane.qml
+    ThreadStage.qml
+)
+
+pini_components(delivery
+    AcceptanceConversationContext.qml
+    AcceptanceFileIndex.qml
+    AcceptanceMessage.qml
+    AcceptancePresentation.js
+    DeliveryEvidence.qml
+    DeliveryFilePicker.qml
+    DeliveryReportFeed.qml
+    EvidenceReceipt.js
+    EvidenceRunDialog.qml
+    FinalDeliveryMessage.qml
+    ParallelDelivery.qml
+    VerdictPresentation.js
+)
+
+pini_components(employees
+    EmployeeConversationPane.qml
+    EmployeeDetailsPane.qml
+    EmployeeDocumentReader.qml
+    EmployeeIdentity.qml
+    EmployeeList.qml
+    EmployeeParticipationPane.qml
+    EmployeeTaskHistory.qml
+    EmployeeWorkbench.qml
+)
+
+pini_components(files
+    EditorDisplayBinding.qml
+    EditorLanguageTools.qml
+    FileBreadcrumbs.qml
+    FileBrowser.qml
+    FileBrowserNavigation.qml
+    FilePanel.qml
+    FilePreview.qml
+    FolderWorkspaceDialog.qml
+    ImagePreview.qml
+    LargeFileEditor.qml
+    WorkspaceEditor.qml
+    WorkspaceImagePlugin.qml
+    WorkspaceImageViewer.qml
+    WorkspaceMarkdownView.qml
+    WorkspaceNotebookPlugin.qml
+    WorkspacePdfPlugin.qml
+    WorkspaceSourcePlugin.qml
+    WorkspaceTablePlugin.qml
+    WorkspaceTextPreview.qml
+    WorkspaceViewerStatus.qml
+    WorkspaceWebPlugin.qml
+)
+
+pini_components(git
+    ChangedFilesCard.qml
+    ChangesSummary.qml
+    DiffReviewDialog.qml
+    DiffScopeBar.qml
+    GitActionBar.qml
+    PrFollowDialog.qml
+    WorkspaceGitChanges.qml
+    WorktreeResourcesDialog.qml
+)
+
+pini_components(messages
+    ActivityGroupHeader.qml
+    ChatMenu.qml
+    ChatOverview.qml
+    ChatScrollView.qml
+    DispatchDisclosure.qml
+    ExecutionIndicator.qml
+    FlowDisclosure.qml
+    FlowFormats.js
+    HistoryPagePreloader.qml
+    JumpTargets.js
+    MessageActions.qml
+    MessageAttachments.qml
+    MessageContent.qml
+    MessageDelegate.qml
+    MessageFlowBody.qml
+    MessageFlowEntry.qml
+    MessageFlowPresentation.js
+    MessageLayoutReservation.qml
+    MessageReadingArea.qml
+    ScrollRenderPolicy.qml
+    ToolActivityRow.qml
+    UserMessageBubble.qml
+)
+
+pini_components(motion
+    ContentTransitionLoader.qml
+    DisclosureEntrance.qml
+    DisclosureHeight.qml
+    DisclosureRotation.qml
+    EntranceMotion.qml
+    HoverTint.qml
+    MotionRegistration.qml
+    PressFeedback.qml
+    WindowEntrance.qml
+)
+
+pini_components(navigation
+    BrandMark.qml
+    CompactNavigation.qml
+    GlobalNavigation.qml
+    NavigationRail.qml
+    NavigationRailButton.qml
+    PiniMascot.qml
+    ProjectConversationTree.js
+    ProjectTreeRow.qml
+    QuickOpenDialog.qml
+    Sidebar.qml
+    SidebarModeButton.qml
+    SidebarNavigationItem.qml
+    TeamNavigationMenu.qml
+    ThreadSidebar.qml
+)
+
+pini_components(nodes
+    DocumentReaderToolbar.qml
+    NodeDiscussionPane.qml
+    NodeDocumentPresentation.js
+    NodeDocumentReader.qml
+    NodeFilesPane.qml
+    NodeNetworkDialog.qml
+    NodeWorkbench.qml
+    StructuredDocumentToolbar.qml
+)
+
+pini_components(notifications
+    NotificationFeed.qml
+    NotificationGroups.qml
+    NotificationInbox.qml
+    NotificationProjection.js
+    NotificationWorkspace.qml
+)
+
+pini_components(participation
+    HumanParticipationCard.qml
+    InformationRequestDialog.qml
+    ParticipationImpact.qml
+    ParticipationNotifications.qml
+    ParticipationPresentation.js
+    ParticipationTimingDialog.qml
+)
+
+pini_components(plugins
+    BuiltinPluginsPane.qml
+    PluginEntryModel.qml
+    PluginManagerDialog.qml
+    PluginManagerPane.qml
+    PluginRuntimeStatus.qml
+    PluginSourceDialog.qml
+)
+
+pini_components(projects
+    ProjectContextSummary.qml
+    ProjectDeliverables.qml
+    ProjectEntryCard.qml
+    ProjectGroupDialog.qml
+    ProjectGroupManageDialog.qml
+    ProjectNodeDocument.qml
+    ProjectRoutingDialog.qml
+    ProjectRunPanel.qml
+    ProjectVersionBoard.qml
+    ProjectVersionDialog.qml
+    ProjectWorkbench.qml
+    VersionStageColumn.qml
+    VersionTaskCard.qml
+)
+
+pini_components(rendering
+    BlockGeometry.js
+    BlockHeader.qml
+    BlockRenderer.qml
+    BlockWindowManager.qml
+    CodeBlock.qml
+    CodePluginView.qml
+    DesignAttachmentPlugin.qml
+    MarkdownText.qml
+    ProsePreparation.qml
+    ReadonlyTableView.qml
+    TableRulesOverlay.qml
+)
+
+pini_components(requirements
+    ProjectRequirementDialog.qml
+    ProjectRequirementPane.qml
+    RequirementActivityMessage.qml
+    RequirementConversationPresentation.js
+    RequirementConversationWorkspace.qml
+    RequirementDocumentAnnotations.qml
+    RequirementDocumentContents.qml
+    RequirementDocumentReader.qml
+    RequirementFlowComposer.qml
+    RequirementFlowPane.qml
+    RequirementRelatedConversations.qml
+)
+
+pini_components(selection
+    ChatSelectionLayer.qml
+    ChatSelectionPart.qml
+    SelectableText.qml
+    SelectionAutoScroll.qml
+    SelectionSurface.qml
+)
+
+pini_components(settings
+    AccountProfilesDialog.qml
+    AcpConnectionForm.qml
+    AgentSettings.qml
+    ChatDisplaySettings.qml
+    EditorDisplaySettings.qml
+    EditorTerminalSettings.qml
+    LanguageSettings.qml
+    LayoutSettingsPane.qml
+    NativeAgentSettings.qml
+    PluginSettingsDialog.qml
+    SettingsModulePage.qml
+    SettingsPage.qml
+    TerminalDisplaySettings.qml
+    TerminalSettings.qml
+    WorkflowSettings.qml
+)
+
+pini_components(shell
+    DesktopCommands.js
+    DeveloperToolsMenu.qml
+    EmptyWorkspacePanelPolicy.qml
+    ShellPresentation.js
+    TitleBarDragArea.qml
+    WindowHeadingRow.qml
+    WorkbenchTitleBar.qml
+    WorkbenchWindow.qml
+    WorkspaceActivityDialog.qml
+    WorkspaceCommands.js
+    WorkspaceMenu.qml
+    WorkspaceTabs.qml
+    WorkspaceTasksDialog.qml
+)
+
+pini_components(tasks
+    ProjectTaskComposer.qml
+    ProjectTaskDialog.qml
+    ProjectTaskHistory.qml
+    ProjectTaskHistoryDialog.qml
+    ProjectTaskPane.qml
+    ProjectTaskPresentation.js
+    ProjectTaskResult.qml
+    TaskCenterDialog.qml
+    TaskDeliverableReader.qml
+    TaskDeliverablesCard.qml
+    TaskFilePreview.qml
+    TaskIssueEditor.qml
+    TaskMessageLinks.qml
+    TaskPullReviewPane.qml
+)
+
+pini_components(teams
+    TeamConversationDetails.qml
+    TeamOverview.js
+    TeamOverviewCard.qml
+    TeamPlanPane.qml
+    TeamReplanControls.qml
+    TeamReviewFeedback.qml
+    TeamRunDialog.qml
+    TeamSkillEditor.qml
+    TeamWorkbench.qml
+    TeamWorkflowCard.qml
+    TeamWorkflowDetails.qml
+    TeamWorkflowPresentation.js
+    TeamWorkspaceDialog.qml
+)
+
+pini_components(terminal
+    SessionConsoleWindow.qml
+    TerminalAction.qml
+    TerminalHistoryDialog.qml
+    TerminalPane.qml
+)
+
+pini_components(workflow
+    FlowHealth.qml
+    GraphDeliveryFiles.qml
+    GraphParticipationDialog.qml
+    GraphRecoveryDialog.qml
+    TriggerEventActionDialog.qml
+    TriggerPresentation.js
+    WorkflowConnectionEditor.qml
+    WorkflowConversationContext.qml
+    WorkflowDecision.qml
+    WorkflowDecisionHistory.qml
+    WorkflowDesigner.qml
+    WorkflowGraph.js
+    WorkflowGraphRunPane.qml
+    WorkflowLibrary.qml
+    WorkflowOverview.qml
+    WorkflowOverviewCanvas.qml
+    WorkflowProgressPane.qml
+    WorkflowRunMessageFeed.qml
+    WorkflowTriggerIntroduction.qml
+    WorkflowTriggerSummary.qml
+)
+
+# 已有子目录继续使用各自的资源路径。
+list(APPEND PINI_COMPONENTS
+    components/blocks/BlockRendererContent.qml
+    components/blocks/ChartBlockRenderer.qml
+    components/blocks/CodeBlockRenderer.qml
+    components/blocks/ImageBlockRenderer.qml
+    components/blocks/ImageSequenceRenderer.qml
+    components/blocks/TextBlockRenderer.qml
+    components/blocks/UnknownBlockRenderer.qml
+    components/browser/BrowserPages.qml
+    components/browser/DesignPicker.qml
+    components/browser/WorkspaceBrowser.qml
+    components/docking/DockPanel.qml
+    components/docking/DockSurface.qml
+    components/docking/LayoutPreferences.qml
+    components/docking/LegacyPanelLayout.qml
+    components/docking/PanelMoveDialog.qml
+    components/docking/PanelTree.js
+    components/media/ImageTile.qml
+    components/media/MediaButton.qml
+    components/media/MediaCanvas.qml
+    components/media/MediaControls.qml
+    components/media/MediaPreview.qml
+    components/media/MediaSession.qml
+    components/media/MediaThumbnails.qml
+    components/media/MediaToolButton.qml
+    components/media/MediaViewer.qml
+    components/media/MediaViewerChrome.qml
+)

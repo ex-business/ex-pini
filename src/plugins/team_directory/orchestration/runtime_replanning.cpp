@@ -1,10 +1,10 @@
-#include "../runtime_helpers.h"
-#include "../team_runtime.h"
+#include "plugins/team_directory/runtime_helpers.h"
+#include "plugins/team_directory/team_runtime.h"
 #include "domain/ipc/protocol.h"
-#include "plan_contract.h"
-#include "project_task.h"
-#include "replan_contract.h"
-#include "requirement_flow.h"
+#include "runtime/workflow/plan_contract.h"
+#include "plugins/team_directory/orchestration/requirements/project_task.h"
+#include "runtime/workflow/replan_contract.h"
+#include "plugins/team_directory/orchestration/requirements/requirement_flow.h"
 #include "workflow_control.h"
 #include <QJsonArray>
 #include <QJsonDocument>

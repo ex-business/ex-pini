@@ -1,6 +1,6 @@
 #include "workflow_control.h"
-#include "graph_execution.h"
-#include "requirement_flow.h"
+#include "runtime/workflow/graph_execution.h"
+#include "plugins/team_directory/orchestration/requirements/requirement_flow.h"
 #include "domain/ipc/protocol.h"
 #include <QDateTime>
 #include <QJsonArray>

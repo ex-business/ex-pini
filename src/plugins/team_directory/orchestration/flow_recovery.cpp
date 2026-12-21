@@ -1,6 +1,6 @@
 #include "flow_recovery.h"
-#include "../runtime_helpers.h"
-#include "requirement_flow.h"
+#include "plugins/team_directory/runtime_helpers.h"
+#include "plugins/team_directory/orchestration/requirements/requirement_flow.h"
 #include <QJsonArray>
 namespace exagent::teams::orchestration {
 using namespace runtime_detail;

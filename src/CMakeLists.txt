@@ -14,7 +14,7 @@ qt_add_resources(ex_git_worktree "worktree_setup" PREFIX "/worktree-setup"
 endif()
 # 通信底座只依赖Core/Network，后台模式不创建GUI或加载QML。
 qt_add_library(ex_agent_ipc STATIC
-    plugins/team_directory/instance_profile.cpp
+    runtime/instance_profile.cpp
     domain/content/content_block.h
     domain/ipc/protocol.h
     infrastructure/ipc/rpc_channel.h infrastructure/ipc/rpc_channel.cpp

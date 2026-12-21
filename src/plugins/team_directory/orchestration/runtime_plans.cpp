@@ -1,9 +1,9 @@
-#include "../runtime_helpers.h"
-#include "../team_runtime.h"
-#include "plan_contract.h"
-#include "project_task.h"
-#include "project_requirement.h"
-#include "requirement_flow.h"
+#include "plugins/team_directory/runtime_helpers.h"
+#include "plugins/team_directory/team_runtime.h"
+#include "runtime/workflow/plan_contract.h"
+#include "plugins/team_directory/orchestration/requirements/project_task.h"
+#include "plugins/team_directory/orchestration/requirements/project_requirement.h"
+#include "plugins/team_directory/orchestration/requirements/requirement_flow.h"
 #include "workflow_control.h"
 #include <QJsonArray>
 #include <QJsonDocument>

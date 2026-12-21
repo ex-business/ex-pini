@@ -1,6 +1,6 @@
-#include "plugins/team_directory/project_orchestrator.h"
+#include "plugins/team_directory/projects/project_orchestrator.h"
 #include "control_host.h"
-#include "plugins/team_directory/skill_catalog.h"
+#include "plugins/team_directory/skills/skill_catalog.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>

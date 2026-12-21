@@ -1,5 +1,5 @@
 #include "team_runtime.h"
-#include "orchestration/trigger_router.h"
+#include "plugins/team_directory/orchestration/triggers/trigger_router.h"
 #include "plugins/network_workers/protocol.h"
 #include "runtime_helpers.h"
 #include <QCryptographicHash>

@@ -1,5 +1,5 @@
 #include "team_directory.h"
-#include "project_access.h"
+#include "plugins/team_directory/projects/project_access.h"
 #include <QJsonArray>
 #include <QSet>
 #include <QStandardPaths>

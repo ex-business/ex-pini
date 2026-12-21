@@ -1,9 +1,9 @@
 #include <QUrl>
 #pragma once
-#include "assignment_resolver.h"
+#include "plugins/team_directory/directory/assignment_resolver.h"
 #include "plugins/workbench_control/control_host.h"
-#include "runtime_repository.h"
-#include "orchestration/project_version.h"
+#include "plugins/team_directory/execution/runtime_repository.h"
+#include "plugins/team_directory/orchestration/requirements/project_version.h"
 #include "team_directory.h"
 #include <QHash>
 #include <QFutureWatcher>

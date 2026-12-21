@@ -1,6 +1,6 @@
 #pragma once
 #include "application/project/project_navigator.h"
-#include "team_repository.h"
+#include "plugins/team_directory/directory/team_repository.h"
 #include <QObject>
 #include <QPointer>
 #include <QVariantMap>

@@ -1,5 +1,5 @@
 #include "service_worker.h"
-#include "plugins/team_directory/instance_profile.h"
+#include "runtime/instance_profile.h"
 #include <QCoreApplication>
 #include <QFile>
 #include <QJsonArray>

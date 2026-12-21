@@ -1,5 +1,5 @@
 #include "engine.h"
-#include "plugins/team_directory/orchestration/graph_execution.h"
+#include "graph_execution.h"
 #include <QUuid>
 namespace exagent::teams::workflow {
 using orchestration::graphCondition;

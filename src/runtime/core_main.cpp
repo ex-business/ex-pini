@@ -1,7 +1,7 @@
 #include "forward.h"
 #include "services/local/service_worker.h"
-#include "plugins/team_directory/orchestration/graph_execution.h"
-#include "plugins/team_directory/orchestration/plan_contract.h"
+#include "runtime/workflow/graph_execution.h"
+#include "runtime/workflow/plan_contract.h"
 #include <QFile>
 #include <QJsonDocument>
 #include <cstdio>

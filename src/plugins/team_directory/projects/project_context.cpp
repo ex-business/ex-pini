@@ -1,0 +1,364 @@
+#include "plugins/team_directory/skills/skill_catalog.h"
+#include "project_orchestrator.h"
+#include "plugins/team_directory/configuration/configuration_defaults.h"
+#include "domain/project/project_catalog.h"
+#include "plugins/team_directory/employees/employee_configuration_store.h"
+#include "plugins/team_directory/orchestration/requirements/project_requirement.h"
+#include "project_routes.h"
+#include "plugins/team_directory/runtime_helpers.h"
+#include <QRegularExpression>
+namespace exagent::teams {
+using namespace runtime_detail;
+QString routes::runKey(const QString &project, const QString &requirement,
+                       int revision) {
+  return QUuid::createUuidV5(
+             QUuid("{23fb2bff-ca95-4f25-a400-ae15d87f60e9}"),
+             (project + ":" + requirement + ":" + QString::number(revision))
+                 .toUtf8())
+      .toString(QUuid::WithoutBraces);
+}
+// 仅在本机项目配置或已授权团队范围内提供目录。禁止复制技能正文、记忆、账号及授权记录。
+QJsonObject TeamRuntime::capabilityContext(const QString &project,
+                                           const QString &workspace,
+                                           const QString &team, bool local) {
+  if (project.isEmpty() || project == ProjectCatalog::inboxId() ||
+      !m_host.chat.projects()->catalog.find(project) ||
+      !m_directory.error().isEmpty())
+    return {};
+  QString error;
+  auto store = routes::load(&error);
+  if (!error.isEmpty())
+    return {};
+  auto d = QJsonObject::fromVariantMap(m_directory.data());
+  const auto center=skills::load(&error);
+  if(!error.isEmpty())return {};
+  QJsonArray teams, people, skills;
+  QSet<QString> ids;
+  for (auto v : d["bindings"].toArray()) {
+    auto b = v.toObject();
+    auto id = b["teamId"].toString();
+    if (b["projectId"] != project || b["state"] != 1 ||
+        (!local && team != id) || ids.contains(id))
+      continue;
+    auto t = find(d, "teams", id);
+    if (t.isEmpty())
+      continue;
+    ids.insert(id);
+    teams.append(QJsonObject{{"id", id}, {"name", t["name"]}});
+  }
+  auto config = routes::config(store, project);
+  // 尚未授权的团队只能由本机项目显式选中，关联本身不产生任何执行能力。
+  auto selected = config["team"].toString();
+  if (local && !ids.contains(selected) && configuration::unbound(d, selected)) {
+    ids.insert(selected);
+    teams.append(QJsonObject{{"id", selected},
+                             {"name", find(d, "teams", selected)["name"]}});
+  }
+  if (!local && !ids.contains(team))
+    return {};
+  if (!local && !ids.contains(config["team"].toString()))
+    config = {};
+  for (auto v : d["members"].toArray()) {
+    auto m = v.toObject();
+    if (!ids.contains(m["teamId"].toString()))
+      continue;
+    auto p = find(d, "positions", m["positionId"].toString()),
+         g = find(d, "grades", m["gradeId"].toString());
+    QJsonArray refs;
+    // 上下文只共享技能标识；节点专属技能不泄漏到其他对话。
+    for(const auto &pin:exagent::teams::skills::applicable(center,m["teamId"].toString(),project,{},&error))
+      refs.append(pin.toObject()["id"]);
+    for (auto src : {p, g})
+      for (auto s : src["skills"].toArray()) {
+        auto id = s.toObject()["id"].toString();
+        if (!id.isEmpty() && !refs.contains(id))
+          refs.append(id);
+      }
+    // 只列出员工已配置的技能标识；私有记忆及技能内容绝不写入共享上下文。
+    {
+      QString ignored;
+      auto personal =
+          EmployeeConfigurationStore(rootPath() + "/employee-configurations")
+              .read(m["id"].toString(), &ignored);
+      for (auto v : personal["skills"].toArray()) {
+        auto id = v.toObject()["id"].toString();
+        if (!id.isEmpty() && !refs.contains(id))
+          refs.append(id);
+      }
+    }
+    people.append(QJsonObject{{"name", m["name"]},
+                              {"team", m["teamId"]},
+                              {"role", p["name"]},
+                              {"grade", g["name"]},
+                              {"model", g["model"]},
+                              {"skills", refs}});
+    if (people.size() >= 64)
+      break;
+  }
+  if (!workspace.isEmpty()) {
+    auto list =
+        m_host.invoke("skills.list",
+                      {{"project", project}, {"workspace", workspace}}, &error);
+    for (auto v : list["items"].toArray())
+      skills.append(v.toObject()["id"]);
+  }
+  QJsonArray templates;
+  for (auto v : routes::catalog(store)) {
+    auto t = v.toObject();
+    bool bound = false;
+    for (auto r : config["routes"].toArray())
+      if (r.toObject()["id"] == t["id"]) {
+        bound = true;
+        t["roles"] = routes::version(store, t["id"].toString(),
+                                     r.toObject()["version"].toInt())["roles"];
+      }
+    if (local || bound)
+      templates.append(t);
+  }
+  auto record = workflowGraph(project);
+  QJsonObject workflow{{"name", record["graph"].toMap()["name"].toString()},
+                       {"revision", record["revision"].toInt()},
+                       {"published", record["versions"].toList().size()}};
+  QJsonObject c{{"workflow", workflow}, {"teams", teams}, {"employees", people},
+                {"skillIds", skills}, {"binding", config}, {"templates", templates}};
+  if (local) {
+    c["choices"] = orchestrator::choices(d, teams);
+    QJsonArray authorized;
+    for (const auto &v : d["bindings"].toArray()) {
+      const auto b = v.toObject();
+      if (b["projectId"] == project && b["state"] == 1 && !authorized.contains(b["teamId"]))
+        authorized.append(b["teamId"]);
+    }
+    c["authorizedTeams"] = authorized;
+    int active = 0;
+    for (const auto &w : m_host.chat.projects()->catalog.find(project)->workspaces)
+      if (m_host.chat.projects()->available(project, w.id)) ++active;
+    c["workspaceCount"] = active;
+    c["issues"] = orchestrator::gaps(c);
+  }
+  return c;
+}
+QVariantMap TeamRuntime::projectRouting(const QString &project) {
+  m_directory.reload();
+  auto c = capabilityContext(project, {}, {}, true);
+  if (c.isEmpty())
+    return {{"error", QStringLiteral("项目或流程库不可用。")}};
+  auto d = QJsonObject::fromVariantMap(m_directory.data());
+  QString error;
+  auto store = routes::load(&error);
+  QJsonArray catalog;
+  for (auto v : c["templates"].toArray()) {
+    auto t = v.toObject();
+    QJsonArray roles;
+    for (auto ver :
+         find(store, "templates", t["id"].toString())["versions"].toArray())
+      roles.append(ver.toObject()["roles"]);
+    t["versions"] = roles;
+    catalog.append(t);
+  }
+  c["templates"] = catalog;
+  auto record = workflowGraph(project);
+  auto a = record["versions"].toList();
+  c["revision"] = record["revision"].toInt();
+  c["draft"] = record["graph"].toMap()["name"].toString();
+  QJsonObject roles;
+  for (auto v : d["members"].toArray()) {
+    auto m = v.toObject();
+    for (auto t : c["teams"].toArray())
+      if (t.toObject()["id"] == m["teamId"])
+        roles[m["id"].toString()] =
+            find(d, "positions", m["positionId"].toString())["name"];
+  }
+  c["roles"] = roles;
+  c["published"] = a.size();
+  if (!a.isEmpty())
+    c["name"] = a.last().toMap()["graph"].toMap()["name"].toString();
+  return c.toVariantMap();
+}
+QJsonObject TeamRuntime::resolveRoute(const QString &project,
+                                      const QJsonObject &config, int intent,
+                                      QString *error) {
+  auto store = routes::load(error);
+  if (!error->isEmpty())
+    return {};
+  auto d = QJsonObject::fromVariantMap(m_directory.data());
+  auto input = config;
+  input.remove("revision");
+  *error = routes::validate(store, d, project, input);
+  if (!error->isEmpty())
+    return {};
+  QJsonObject selected;
+  for (auto v : config["routes"].toArray()) {
+    auto r = v.toObject();
+    if (r["intent"] == intent) {
+      selected = r;
+      break;
+    }
+    if (r["intent"] == routes::Default)
+      selected = r;
+  }
+  if (selected.isEmpty()) {
+    *error = QStringLiteral("请先为项目绑定默认流程。");
+    return {};
+  }
+  auto graph = routes::version(store, selected["id"].toString(),
+                               selected["version"].toInt())["graph"]
+                   .toObject();
+  auto nodes = graph["nodes"].toArray();
+  QStringList assignments, missing;
+  QSet<QString> staffed;
+  for (auto v : d["members"].toArray()) {
+    auto m = v.toObject();
+    if (m["teamId"] == config["team"])
+      staffed.insert(find(d, "positions", m["positionId"].toString())["name"]
+                         .toString()
+                         .trimmed());
+  }
+  QJsonObject bindingMap, employeeBindings;
+  QMap<QString, QList<ExecutionSnapshot>> candidates;
+  // 只在运行前复核有效任职。重名、重复工作区或缺岗均不猜测，不自动扩大授权。
+  for (auto v : m_data["bindings"].toArray()) {
+    auto b = v.toObject();
+    LocalAssignmentContext ctx;
+    QString why;
+    if (b["project"] != project || !validateBinding(b, &ctx, &why) ||
+        ctx.projectId != project ||
+        ctx.execution.teamId != config["team"].toString())
+      continue;
+    employeeBindings[ctx.execution.memberId] =
+        QJsonObject{{"id", b["id"]},
+                    {"workspace", b["workspace"]},
+                    {"settingsDigest", b["settingsDigest"]}};
+    candidates[find(d, "positions", ctx.execution.positionId)["name"]
+                   .toString()
+                   .trimmed()]
+        .append(ctx.execution);
+  }
+  for (int i = 0; i < nodes.size(); ++i) {
+    auto n = nodes[i].toObject();
+    if (n["kind"] != 1)
+      continue;
+    auto role = n["role"].toString();
+    auto matches = candidates.value(role);
+    if (matches.size() != 1) {
+      // 未授权不能当作缺员，否则会反复建立重复岗位。
+      missing
+          << role + " · " +
+                 (matches.size() > 1
+                      ? QStringLiteral("多个有效任职，请保留唯一执行绑定")
+                  : staffed.contains(role)
+                      ? QStringLiteral("已有员工，请核对职级、任职与项目授权")
+                      : QStringLiteral("缺少员工，请在团队会话提出补员方案"));
+      continue;
+    }
+    auto id = matches.first().memberId;
+    bindingMap[n["id"].toString()] = employeeBindings[id];
+    n["employee"] = id;
+    nodes[i] = n;
+    assignments
+        << role + " → " + find(d, "members", id)["name"].toString() + " · " +
+               employeeBindings[id].toObject()["workspace"].toString().left(8);
+  }
+  missing.removeDuplicates();
+  assignments.removeDuplicates();
+  if (!missing.isEmpty()) {
+    *error =
+        QStringLiteral("请在团队会话补齐或消除重复任职，并单独核对项目授权：%1")
+            .arg(missing.join("、"));
+    return {
+        {"name", find(store, "templates", selected["id"].toString())["name"]},
+        {"version", selected["version"]},
+        {"issues", missing.join("\n")},
+        {"assignments", assignments.join("、")}};
+  }
+  graph["nodes"] = nodes;
+  QStringList steps;
+  for (auto v : nodes) {
+    auto n = v.toObject();
+    auto line = n["name"].toString();
+    if (n["kind"] == 1)
+      line += " · " + n["role"].toString() + "\n" + n["prompt"].toString();
+    steps << line;
+  }
+  // 固定工作区和任职，预览后同一员工重新绑定也必须重新确认。
+  graph["routeBindings"] = bindingMap;
+  graph["templateId"] = selected["id"];
+  graph["bindingRevision"] = config["revision"];
+  return {{"steps", steps.join("\n")},
+          {"graph", graph},
+          {"team", config["team"]},
+          {"version", selected["version"]},
+          {"name", find(store, "templates", selected["id"].toString())["name"]},
+          {"assignments", assignments.join("、")}};
+}
+QVariantMap TeamRuntime::requirementRoute(const QString &project,
+                                          const QString &requirement,
+                                          int intent) {
+  m_directory.reload();
+  reload();
+  auto r = find(m_data, "requirements", requirement);
+  auto versions = r["versions"].toArray();
+  if (!writable() || !m_directory.error().isEmpty() ||
+      r["project"] != project || versions.isEmpty() || intent < -1 ||
+      intent > 3)
+    return {{"error", QStringLiteral("需求或项目不可用。")}};
+  auto v = versions.last().toObject();
+  if (v["state"] == int(orchestration::RequirementState::Accepted))
+    return {{"error", QStringLiteral("需求已验收，请先创建新版需求。")}};
+  QString error;
+  auto store = routes::load(&error);
+  if (!error.isEmpty())
+    return {{"error", error}};
+  auto c = routes::config(store, project);
+  if (intent == -1) {
+    auto title = v["name"].toString().toLower();
+    if (title.contains(QRegularExpression("审查|评审|review")))
+      intent = routes::Review;
+    else if (title.contains(QRegularExpression("修复|故障|bug|fix")))
+      intent = routes::Bug;
+    else if (title.contains(QRegularExpression("新增|开发|实现|feature")))
+      intent = routes::Feature;
+  }
+  auto plan = resolveRoute(project, c, intent, &error);
+  if (!error.isEmpty()) {
+    plan["error"] = plan.contains("issues")
+                        ? QStringLiteral("任职尚未就绪，未启动流程。")
+                        : error;
+    return plan.toVariantMap();
+  }
+  auto goal = v["name"].toString() + "\n" + v["description"].toString() +
+              "\n验收标准：" + v["acceptance"].toString();
+  if (goal.size() > 4096)
+    return {{"error", QStringLiteral("运行目标超过4096字符，请先拆分需求。")}};
+  auto graph = plan["graph"].toObject();
+  graph["requirementId"] = requirement;
+  graph["requirementVersion"] = versions.size();
+  plan["graph"] = graph;
+  plan["goal"] = goal;
+  plan["directoryRevision"] =
+      QJsonObject::fromVariantMap(m_directory.data())["revision"];
+  plan["stamp"] =
+      QString::fromLatin1(QCryptographicHash::hash(QJsonDocument(plan).toJson(
+                                                       QJsonDocument::Compact),
+                                                   QCryptographicHash::Sha256)
+                              .toHex());
+  return plan.toVariantMap();
+}
+QString TeamRuntime::runRequirementRoute(const QString &project,
+                                         const QString &requirement, int intent,
+                                         const QString &stamp) {
+  auto p = requirementRoute(project, requirement, intent);
+  if (stamp.isEmpty() || p["stamp"].toString() != stamp)
+    return QStringLiteral("需求、任职或流程已变化，请重新预览。");
+  auto graph = QJsonObject::fromVariantMap(p["graph"].toMap());
+  // 同一需求修订仅启动一次，崩溃后重试命中原批次。
+  auto key =
+      routes::runKey(project, requirement, graph["requirementVersion"].toInt());
+  return launchResolvedGraph(project, p["version"].toInt(),
+                             p["goal"].toString(), graph, p["team"].toString(),
+                             key)
+                 .isEmpty()
+             ? m_error
+             : QString{};
+}
+} // namespace exagent::teams

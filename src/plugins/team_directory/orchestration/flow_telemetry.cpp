@@ -1,6 +1,6 @@
-#include "../runtime_helpers.h"
+#include "plugins/team_directory/runtime_helpers.h"
 #include "flow_recovery.h"
-#include "requirement_flow.h"
+#include "plugins/team_directory/orchestration/requirements/requirement_flow.h"
 #include <QMap>
 namespace exagent {
 // 仅返回运行维度的计数，不向面板传递命令、密钥或消息正文。

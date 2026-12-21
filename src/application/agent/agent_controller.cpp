@@ -8,7 +8,7 @@
 #include "plugins/supervision/task_state.h"
 #include "agent/codex/codex_account.h"
 #include "agent/codex/thread_input.h"
-#include "plugins/team_directory/instance_profile.h"
+#include "runtime/instance_profile.h"
 #include <QDir>
 #include <QFileInfo>
 #include <QUuid>
