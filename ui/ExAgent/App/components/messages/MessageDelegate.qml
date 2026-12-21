@@ -304,13 +304,24 @@ Item {
             // 只解析已完成的独立外观块，流式片段、未知字段和普通代码保持原文。
             readonly property var wallpaperPlan: root.messageStatus === 0 && !root.controller.previewMode
                 && root.content.includes("```pini-appearance") ? WallpaperIntent.extract(root.content) : null
-            Design.MessageContent { pooled: root.pooled; id: assistantContent; Layout.fillWidth: true; blocks: root.contentBlocks; suppressedLanguages: assistantLayout.wallpaperPlan ? ["pini-appearance"] : (assistantLayout.preparingPlan || proposalCard.item?.formatted) ?["pini-config","pini-trigger"]:[]; messageId: root.messageId; controller: root.controller; outerWheel: root.outerWheel; onLinkActivated: (link) => root.openLink(link) }
+            Design.MessageContent { pooled: root.pooled; id: assistantContent; Layout.fillWidth: true; blocks: root.contentBlocks; suppressedLanguages: actionCard.item?.supported ? ["pini-open"] : assistantLayout.wallpaperPlan ? ["pini-appearance"] : (assistantLayout.preparingPlan || proposalCard.item?.formatted) ?["pini-config","pini-trigger"]:[]; messageId: root.messageId; controller: root.controller; outerWheel: root.outerWheel; onLinkActivated: (link) => root.openLink(link) }
             Loader {
                 Layout.fillWidth: true
                 active: !root.pooled && !!assistantLayout.wallpaperPlan
                 visible: active
                 sourceComponent: Design.WallpaperProposal {
                     plan: assistantLayout.wallpaperPlan
+                    identity: root.controller.currentSessionId + "/" + root.messageId
+                }
+            }
+            Loader {
+                id: actionCard
+                Layout.fillWidth: true
+                active: !root.pooled && root.messageStatus === 0 && !root.controller.previewMode
+                        && root.content.includes("```pini-open")
+                visible: active && !!item?.supported
+                sourceComponent: Design.ConversationAction {
+                    content: root.content
                     identity: root.controller.currentSessionId + "/" + root.messageId
                 }
             }

@@ -1,3 +1,5 @@
+#include "agent/context/engine.h"
+#include "plugins/team_directory/conversation/dialogue.h"
 #include "plugins/team_directory/skills/skill_catalog.h"
 #include "plugins/team_directory/team_runtime.h"
 #include "plugins/team_directory/runtime_helpers.h"
@@ -207,6 +209,11 @@ bool TeamRuntime::employeeInput(const ChatSession &session, int channel, QString
         "变更只影响以后新建任务和下一轮员工沟通，现有任务使用冻结快照。")
         .arg(QString::fromUtf8(QJsonDocument(configuration).toJson(QJsonDocument::Compact)),
             QString::fromUtf8(QJsonDocument(skillIds).toJson(QJsonDocument::Compact)));
+    // 未授权项目知识时不从持久历史补回已撤权的内容。
+    if (ctx.readKnowledge) {
+        const auto history = dialogue::continuity(session);
+        if (prompt.size() + history.size() + 128 <= context::PromptLimit) prompt += history;
+    }
     readable = ctx.readKnowledge;
     if (!ctx.readKnowledge)
         prompt += QStringLiteral("\n当前未授予项目知识读取权限，禁止使用或变更范围 3。");

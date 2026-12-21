@@ -14,6 +14,7 @@ Pane {
     readonly property var runtime:controller.teamRuntime
     property var preview:({})
     property var pending: null
+    readonly property bool flowControl: preview.kind === 8
     readonly property bool applied: preview.state === 1
     readonly property bool triggerReceipt: applied && preview.kind === 6
     readonly property bool initialFlow: preview.draftOnly === true && preview.revision === 0
@@ -26,7 +27,7 @@ Pane {
     readonly property string proposedTitle: Design.UiText.get(triggerReceipt ? "已保存值" : applied ? "变更后" : "拟修改值")
     // 回执描述该条消息产生的版本，后续编辑不会改变这段历史。
     readonly property string version: preview.revision === undefined ? "" :
-        Design.UiText.get("配置版本") + " v" + preview.revision + (applied ? " → v" + (preview.revision + 1) : "")
+        Design.UiText.get("配置版本") + " v" + preview.revision + (applied && !flowControl ? " → v" + (preview.revision + 1) : "")
     readonly property string summary: [preview.scope, version].filter(v => !!v).join("  ·  ")
     // 大流程先展示业务字段，纯坐标调整也必须有可读的预览。
     readonly property var allRows: preview.rows || []
@@ -94,7 +95,7 @@ Pane {
     function requestConfirmation() {
         if (preview.state !== 0 || !preview.token) return
         pending = { session: sessionId, message: messageId, token: preview.token,
-                    kind: preview.kind, summary: summary, reconcile: preview.reconcile }
+                    kind: preview.kind, actionName: preview.name, summary: summary, reconcile: preview.reconcile }
         confirmation.detail = ""
         confirmation.detailIsError = false
         confirmation.open()
@@ -331,7 +332,7 @@ Pane {
             text: Design.UiText.get(root.expanded ? "收起差异" : "展开完整差异")
             onClicked: root.toggleDetails()
         }
-        Design.InterfaceLabel {visible:root.preview.state===0;Layout.fillWidth:true;text:Design.UiText.get(root.preview.launch?"确认后保存需求并启动所列流程，将使用模型额度。":root.preview.kind===7?"仅更新本项目的团队和流程引用，不授予执行权限。":root.preview.kind===6?"新触发器先保存草稿；启用需另行确认，原运行继续使用固定规则。":root.preview.kind===5?"仅保存明确范围的员工技能与记忆；不扩大权限，不修改已有任务。":root.preview.draftOnly?"仅保存流程草稿，不发布、不启动执行。":root.preview.kind===2?"确认后保存为新流程版本；正在执行的批次继续使用原版本。":root.preview.kind>=3?"确认后保存需求草稿；保留当前会话，不自动启动任务。":"仅调整当前团队，不扩大项目权限；模型变更后需在任职配置中重新绑定，原回合不切换。");wrapMode:Text.Wrap;font.pixelSize:12;color:Design.Theme.secondary}
+        Design.InterfaceLabel {visible:root.preview.state===0;Layout.fillWidth:true;text:Design.UiText.get(root.flowControl?"仅操作所列批次，不修改需求版本。":root.preview.launch?"确认后保存需求并启动所列流程，将使用模型额度。":root.preview.kind===7?"仅更新本项目的团队和流程引用，不授予执行权限。":root.preview.kind===6?"新触发器先保存草稿；启用需另行确认，原运行继续使用固定规则。":root.preview.kind===5?"仅保存明确范围的员工技能与记忆；不扩大权限，不修改已有任务。":root.preview.draftOnly?"仅保存流程草稿，不发布、不启动执行。":root.preview.kind===2?"确认后保存为新流程版本；正在执行的批次继续使用原版本。":root.preview.kind>=3?"确认后保存需求草稿；保留当前会话，不自动启动任务。":"仅调整当前团队，不扩大项目权限；模型变更后需在任职配置中重新绑定，原回合不切换。");wrapMode:Text.Wrap;font.pixelSize:12;color:Design.Theme.secondary}
         Design.InterfaceLabel {visible:!!root.preview.error;Layout.fillWidth:true;text:Design.UiText.error(root.preview.error || "");textFormat:Text.PlainText;wrapMode:Text.Wrap;font.pixelSize:13;color:Design.Theme.warning}
         RowLayout {
             Layout.fillWidth:true
@@ -353,8 +354,8 @@ Pane {
     Design.WorkbenchConfirmDialog {
         id:confirmation
         title:Design.UiText.get("确认应用方案")
-        message:Design.UiText.get(root.preview.launch?"确认保存需求并启动所列流程？将使用模型额度。":"仅应用上方已预览的变更，不启动执行，也不修改当前运行批次。")
-        contextText: root.pending?.summary || ""
+        message:Design.UiText.get(root.flowControl ? "确认对当前批次执行此操作？" : root.preview.launch?"确认保存需求并启动所列流程？将使用模型额度。":"仅应用上方已预览的变更，不启动执行，也不修改当前运行批次。")
+        contextText: (root.flowControl ? (root.pending?.actionName || "") + " · " : "") + (root.pending?.summary || "")
         primaryText: Design.UiText.get(detailIsError ? "返回会话" : root.preview.launch?"确认并启动":"确认应用")
         onClosed: root.pending = null
         onPrimaryRequested: {

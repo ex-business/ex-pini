@@ -1,3 +1,5 @@
+#include "agent/context/engine.h"
+#include "plugins/team_directory/conversation/dialogue.h"
 #include "plugins/team_directory/skills/skill_catalog.h"
 #include "plugins/team_directory/projects/project_orchestrator.h"
 #include "configuration_defaults.h"
@@ -519,7 +521,7 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
                 "流程图沿用现有节点字段 id/name/kind/employee/x/y/limit 与 "
                 "edges 的 from/to/label，graph 必须包含 version=1，使用 "
                 "employees 中的员工 ID；不得虚构节点属性。"
-                "需求仅生成草稿，不自动审批、派发或执行。")
+                "需求默认仅生成草稿，只有用户确认带 intent 的提案后才能启动。")
                 .arg(kind)
                 .arg(summary.value("revision").toInt())
                 .arg(payload);
@@ -612,6 +614,19 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
       "禁止虚构连接或密钥；没有连接信息先问。定时schedule沿用{kind:1,expression:五段cron,timeZone:IANA时区}或已有RRULE契约，错过合并一次。"
       "条件condition必须含threshold、windowSeconds、cooldownSeconds、recoveryThreshold且恢复值小于阈值；非对应种类规则必须空对象。"
       "项目与任职由宿主固定，不能在payload扩大范围；不要同时输出两种配置块。");
+  QString extra;
+  if (kind == int(ConfigurationConversationKind::Requirement)) {
+    const auto snapshot = dialogue::snapshot(m_data, ctx.projectId, identity["owner"].toString(),
+                                             summary["revision"].toInt(), configuration::planner(identity), ctx.execution.teamId);
+    const auto config = catalog["binding"].toObject();
+    const bool sameTeam = !ctx.execution.teamId.isEmpty() && config["team"] == ctx.execution.teamId;
+    extra = dialogue::guidance(snapshot, (configuration::planner(identity) || sameTeam)
+                                  && !config["routes"].toArray().isEmpty());
+  }
+  // 保留用户输入和结构化契约，额外上下文不能挤占本轮有效输入。
+  if (prompt.size() + extra.size() <= context::PromptLimit) prompt += extra;
+  const auto history = dialogue::continuity(session);
+  if (prompt.size() + history.size() <= context::PromptLimit) prompt += history;
   return true;
 }
 } // namespace exagent::teams

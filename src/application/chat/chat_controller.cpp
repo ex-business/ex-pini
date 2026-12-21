@@ -222,6 +222,19 @@ ChatController::ChatController(QObject *parent)
     }
 }
 
+bool ChatController::currentProposalTurn(const QString &session, const QString &message) const {
+    // 新用户回合可能已撤销或修订操作。只允许最近一轮的方案提交，历史回执仍可读。
+    for (const auto &s : m_sessions) {
+        if (s.id != session) continue;
+        for (auto it = s.messages.crbegin(); it != s.messages.crend(); ++it) {
+            if (it->role == MessageRole::User) return false;
+            if (it->id == message) return true;
+        }
+        break;
+    }
+    return false;
+}
+
 const ChatMessage *ChatController::conversationMessage(const QString &session,const QString &message,QString *error) const {
     for(const auto &s:m_sessions)if(s.id==session) {
         for(const auto &m:s.messages)if(m.id==message)return &m;

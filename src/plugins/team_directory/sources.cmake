@@ -28,6 +28,7 @@ list(APPEND EX_BUILTIN_PLUGIN_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/configuration/configuration_access.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/configuration/configuration_conversation.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/configuration/configuration_defaults.h"
+    "${CMAKE_CURRENT_LIST_DIR}/conversation/dialogue.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/configuration/configuration_proposal.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/configuration/configuration_proposal_store.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/configuration/configuration_proposal_store.h"

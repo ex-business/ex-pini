@@ -1,3 +1,4 @@
+#include "plugins/team_directory/conversation/dialogue.h"
 #include "configuration_defaults.h"
 #include "configuration_proposal_store.h"
 #include "plugins/team_directory/employees/employee_configuration_store.h"
@@ -105,7 +106,7 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
   if (parse.error != QJsonParseError::NoError || !doc.isObject() ||
       !fields(input, {"schema", "kind", "revision", "payload"}) ||
       input["schema"] != 1 || !input["kind"].isDouble() ||
-      input["kind"].toDouble() != kind || kind < 1 || (kind > 5 && kind != 7) ||
+      input["kind"].toDouble() != kind || kind < 1 || (kind > 5 && kind != 7 && kind != int(dialogue::Proposal::Control)) ||
       !input["revision"].isDouble() ||
       input["revision"].toDouble() != revision || revision < 0 ||
       revision >= 1000000000 || !input["payload"].isObject()) {
@@ -127,7 +128,9 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
   const bool teamIntent = kind == 1 && (identity["kind"].toInt() == 4 || historicalTeam);
   // 项目绑定只允许本机规划会话提出，不扩大普通员工会话的可变更范围。
   const bool routeIntent = kind == 7 && configuration::planner(identity);
-  if (kind != identity["kind"].toInt() && !promoted && !teamIntent &&
+  const bool control = kind == int(dialogue::Proposal::Control) &&
+      identity["kind"].toInt() == int(ConfigurationConversationKind::Requirement);
+  if (!control && kind != identity["kind"].toInt() && !promoted && !teamIntent &&
       !routeIntent) {
     *error = QStringLiteral("方案类型与当前会话不一致。");
     return {};
@@ -251,6 +254,13 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
     *error = QStringLiteral("仅能预览已完成的 AI 方案，执行中或非助手消息不能应用。");
     return {};
   }
+  // 意图已落盘但尚未写入需求时，后续用户回合仍能撤销；已写入的只允许对账。
+  const bool reconcileOnly = !receipt.isEmpty() && digest(current) == receipt["after"].toString();
+  if (!applied && (control || (!runIntent.isUndefined() && !reconcileOnly)) &&
+      !m_host.chat.currentProposalTurn(session, message)) {
+    *error = QStringLiteral("方案预览已失效，请重新预览后确认。");
+    return {};
+  }
   // 归档后只可读取已确认的历史回执，旧草稿不能再改团队。
   if (historicalTeam && !applied) {
     *error = QStringLiteral("方案类型与当前会话不一致。");
@@ -267,6 +277,46 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
   // 保存方式由会话身份固定，不能由模型选择发布，历史回执沿用原方式。
   const bool flowDraft = kind == 2 && configuration::planner(identity);
   if (flowDraft) plan["draftOnly"] = true;
+  if (control) {
+    // 操作只来自当前需求会话；不接受模型指定项目、员工、任意命令或审批令牌。
+    const auto run = find(m_data, "graphRuns", payload["run"].toString());
+    const auto graph = run["graph"].toObject();
+    const int operation = payload["operation"].toInt(-1);
+    const auto label = dialogue::actionLabel(operation);
+    if (!fields(payload, {"run","operation","updatedAt"}) || label.isEmpty() ||
+        payload["operation"] != operation || run.isEmpty() || run["project"] != ctx.projectId ||
+        graph["requirementId"] != owner || graph["requirementVersion"] != revision ||
+        (!setup && run["team"] != ctx.execution.teamId)) {
+      *error = QStringLiteral("方案上下文已失效或宿主只读。");
+      return {};
+    }
+    plan["name"] = label;
+    plan["target"] = run["id"];
+    if (applied) {
+      plan["state"] = int(proposal::State::Applied);
+      plan["rows"] = receipt["rows"];
+      plan["result"] = receipt["result"];
+      return plan;
+    }
+    if (!receipt.isEmpty()) {
+      *error = QStringLiteral("上次应用结果待核对，目标已有后续变化，已阻止重复执行。");
+      return {};
+    }
+    if ((!setup && !validateBinding(binding, &ctx, error)) ||
+        revision != current["revision"].toInt() || !payload["updatedAt"].isString() ||
+        run["updatedAt"] != payload["updatedAt"] || (run["state"] != 1 && run["state"] != 2) ||
+        (operation == 1 && run["state"] != 1) || (operation == 2 && run["state"] != 2)) {
+      *error = QStringLiteral("执行范围已变化，请重新预览。");
+      return {};
+    }
+    QJsonArray changes;
+    difference(changes, QStringLiteral("执行批次"), QString{}, run["id"]);
+    difference(changes, QStringLiteral("操作"), run["state"] == 1 ? QStringLiteral("执行中") : QStringLiteral("已暂停"), label);
+    plan["rows"] = changes;
+    plan["before"] = QJsonObject{{"batch", digest(run)}, {"requirement", current}};
+    plan["after"] = payload;
+    return plan;
+  }
   if (!receipt.isEmpty()) {
     plan["receipt"] = receipt;
     plan["name"] = receipt["name"];
@@ -538,11 +588,23 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
     plan["name"] = payload["name"];
     if (!runIntent.isUndefined()) {
       const int intent = runIntent.toInt(-1);
-      if (intent < 0 || intent > 3 || !configuration::planner(identity)) {
+      // 已授权的需求会话可提出同团队启动请求，执行仍须桌面用户确认并核对完整路由。
+      const auto config = routes::config(library, ctx.projectId);
+      const bool sameTeam = kind == 3 && !ctx.execution.teamId.isEmpty() && config["team"] == ctx.execution.teamId;
+      if (intent < 0 || intent > 3 || (!configuration::planner(identity) && !sameTeam)) {
         *error = QStringLiteral("仅本机项目规划会话可以提议启动绑定流程。");
         return {};
       }
-      auto config = routes::config(library, ctx.projectId);
+      if (kind == 3) {
+        for (const auto &entry : m_data["graphRuns"].toArray()) {
+          const auto run = entry.toObject();
+          if (run["project"] == ctx.projectId && run["graph"].toObject()["requirementId"] == owner &&
+              (run["state"] == 1 || run["state"] == 2 || run["state"] == 7)) {
+            *error = QStringLiteral("执行范围已变化，请重新预览。");
+            return {};
+          }
+        }
+      }
       auto route = resolveRoute(ctx.projectId, config, intent, error);
       if (!error->isEmpty())
         return {};
@@ -749,7 +811,20 @@ QVariantMap TeamRuntime::applyConfigurationProposal(const QString &token) {
     if (!proposal::writeReceipt(key, receipt, &error))
       return fail(error);
     bool ok = false;
-    if (kind == 7) {
+    if (kind == int(dialogue::Proposal::Control)) {
+      // 在写锁内最后核对目标，取消时只停止已标记取消的任务。
+      const auto operation = plan["payload"].toObject()["operation"].toInt();
+      ok = commit([&](QJsonObject &root, QString *reason) {
+        const auto before = plan["before"].toObject();
+        if (digest(find(root,"graphRuns",target)) != before["batch"] ||
+            requirementSnapshot(find(root,"requirements",plan["owner"].toString())) != before["requirement"].toObject()) {
+          *reason = QStringLiteral("执行范围已变化，请重新预览。");
+          return false;
+        }
+        return applyWorkflowGraphAction(root, target, operation, {}, reason);
+      });
+      if (ok && operation == int(dialogue::Action::Cancel)) stopCancelledWorkflows();
+    } else if (kind == 7) {
       error = bindProjectRoutes(target, plan["revision"].toInt(),
                                 plan["payload"].toObject().toVariantMap());
       if (!error.isEmpty())

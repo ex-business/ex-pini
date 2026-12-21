@@ -225,9 +225,10 @@ Rectangle {
         folded = next;
     }
     property var afterCreation: null
-    function createProject(done = null) {
+    function createProject(done = null, suggestedName = "") {
         if (createDialog.visible) return
         afterCreation = done
+        createDialog.suggestion = suggestedName
         createDialog.open();
     }
     function showTasks() {
@@ -285,6 +286,7 @@ Rectangle {
     }
     WorkbenchDialog {
         id: createDialog
+        property string suggestion: ""
         onRejected: root.afterCreation = null
         preferredHeight: Design.Theme.dialogConfirmHeight
         title: Design.UiText.get("新建项目")
@@ -296,7 +298,8 @@ Rectangle {
             standardButton(Dialog.Ok).text = Design.UiText.get("创建");
             standardButton(Dialog.Cancel).text = Design.UiText.get("取消");
             standardButton(Dialog.Ok).enabled = false;
-            projectName.clear();
+            projectName.text = suggestion
+            standardButton(Dialog.Ok).enabled = !!projectName.text.trim()
             projectName.forceActiveFocus();
         }
         onAccepted: {

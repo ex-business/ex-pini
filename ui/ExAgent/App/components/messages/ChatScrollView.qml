@@ -491,28 +491,23 @@ ListView {
         if (retained) contentY = retained.y + inset
         Qt.callLater(() => { transcript.loadingOlder = false })
     }
-    // 只在有普通消息时把回报挂在尾部，不依赖旧页是否加载成功。
-    footer: reportFeed && count > 0 ? reportFooter : null
-    Component {
-        id: reportFooter
-        Item {
-            width: transcript.width
-            height: reports.height
-            Loader {
-                id: reports
-                anchors.horizontalCenter: parent.horizontalCenter
-                width: Math.max(0,Math.min(parent.width - 12, Design.ChatPreferences.textWidth))
-                active: transcript.visible && !!transcript.reportFeed
-                sourceComponent: transcript.reportFeed
-                height: active && item ? (item as Item).implicitHeight + 20 : 0
-            }
-        }
-    }
+    // 交付是后续讨论的背景。历史放在最早一页前面，避免贴尾滚动时遮住新回复。
     header: Item {
         width: transcript.width
-        height: transcript.controller.messages.hasOlder ? 48 : participationBody.visible ? participationBody.implicitHeight + 16 : 0
+        height: transcript.controller.messages.hasOlder ? 48
+                : reports.height + (participationBody.visible ? participationBody.implicitHeight + 16 : 0)
+        Loader {
+            id: reports
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: Math.max(0, Math.min(parent.width - 12, Design.ChatPreferences.textWidth))
+            active: transcript.visible && transcript.count > 0 && !!transcript.reportFeed
+                    && !transcript.controller.messages.hasOlder
+            sourceComponent: transcript.reportFeed
+            height: active && item ? (item as Item).implicitHeight + 20 : 0
+        }
         ColumnLayout {
             id: participationBody
+            y: reports.height
             readonly property var context: transcript.participation
             readonly property bool acceptanceMessage: !transcript.showAcceptanceContext && context.kind === 2
             visible: !transcript.controller.messages.hasOlder && !!context.id

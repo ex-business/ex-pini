@@ -585,6 +585,24 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
             "blur磨砂0到100，density密度8到128，speed速度百分比25到250，size大小2到12，"
             "motion播放、fade透明渐变、interact随机互动均为0关1开。不要输出文件地址或其他配置协议，用户确认前不生效。");
     }
+    // 只向本地交互回合说明界面入口，审批、转发和后台任务不接收桌面协议。
+    const auto extensions = s->history.value("inputExtensions").toMap();
+    if (draft && queuedId.isEmpty() && !text.startsWith("/AI外观 ") &&
+        (extensions.isEmpty() || (extensions.size() == 1 &&
+         (extensions.contains("configuration-chat") || extensions.contains("employee-chat"))))) {
+        const auto actions = QStringLiteral(
+            "\n仅在用户要操作 Pini 客户端时结合上下轮追问、改口和省略。打开面板或调整外观时，"
+            "说明意图并输出唯一 pini-open 围栏代码块，块内仅一行下列操作，点击才执行，不得声称已完成。"
+            "入口 teams flows notifications files terminal browser search fileSearch history tasks activity supervision "
+            "mobile sharing lan ssh bots network mail；设置 settings0 到 settings6 依次为外观、布局、聊天、编辑器、终端、Agent、插件。"
+            "直接设置主题 light默认蓝、midnight午夜蓝、sakura樱花、forest森林、aurora极光、paper暖纸、dark石墨，"
+            "语言 en 或 zh-CN，动画 motionOn 或 motionOff。禁止与其他方案混用。"
+            "新建项目用 newProject 项目名，预览当前工作区文件用 previewFile 相对路径，"
+            "字号用 editorSize 数字 或 terminalSize 数字（10到24），编辑器换行 wrapOn 或 wrapOff。"
+            "参数与动作以一个空格分隔，缺少名称或路径请先追问，禁止替用户提交。");
+        if (effectivePrompt.size() + actions.size() <= context::PromptLimit)
+            effectivePrompt += actions;
+    }
     turn.prompt = std::move(effectivePrompt);
     turn.isolateHistory = isolateHistory;
     // 批注和独立派发不消费用户为草稿选择的历史与附件。

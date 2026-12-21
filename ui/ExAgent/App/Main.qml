@@ -19,6 +19,13 @@ Design.WorkbenchWindow {
                                AppearanceRegistry, ChatConfiguration, EditorDisplayPreferences, TerminalPreferences, browserPane),
         WorkspaceCommands.create(controller, workspaceController, filePanel))
     readonly property string desktopCommandCatalog: JSON.stringify(desktopHandlers)
+    // 自然语言只预填项目名，提交与导航仍走原项目对话框。
+    function suggestProject(name: string): bool {
+        if (!controller.projects.writable || controller.previewMode || !sidebar || !name.trim() || name.length > 120)
+            return false
+        sidebar.createProject(null, name)
+        return true
+    }
     function desktopCommand(name: string, payload: string): string {
         if (!Object.prototype.hasOwnProperty.call(desktopHandlers, name))
             return JSON.stringify({failure:"此桌面命令不可用。"})

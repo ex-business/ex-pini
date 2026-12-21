@@ -196,6 +196,7 @@ pini_components(messages
     MessageAttachments.qml
     MessageContent.qml
     StreamBlockRepeater.qml
+    ConversationAction.qml
     MessageDelegate.qml
     MessageFlowBody.qml
     MessageFlowEntry.qml
