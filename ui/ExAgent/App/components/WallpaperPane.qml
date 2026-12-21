@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Dialogs as Dialogs
 import QtQuick.Layouts
 import ExAgent.Chat
@@ -10,7 +9,12 @@ ColumnLayout {
     id: pane
     property bool chat: false
     readonly property var options: chat ? WallpaperStore.chat : WallpaperStore.home
-    spacing: 14
+    function change(field, number) {
+        const patch = {}
+        patch[field] = number
+        WallpaperStore.configure(chat, patch, options.revision)
+    }
+    spacing: 12
     RowLayout {
         Layout.fillWidth: true
         Design.InterfaceLabel {
@@ -32,17 +36,20 @@ ColumnLayout {
     }
     Rectangle {
         Layout.fillWidth: true
-        Layout.preferredHeight: Math.max(132,Math.min(302,width*.45))
+        Layout.preferredHeight: Math.max(120,Math.min(218,width*.35))
         color: Design.Theme.background
         Design.WallpaperSurface {
-            id: preview
+            id: scenePreview
             anchors.fill: parent
             chat: pane.chat
-            intensity: powerSlider.pressed ? Math.round(powerSlider.value) : pane.options.strength
+            options: Object.assign({}, pane.options, {
+                strength: strength.preview, blur: blur.preview, density: density.preview,
+                size: diameter.preview, speed: speed.preview
+            })
         }
         Design.InterfaceLabel {
             anchors.centerIn: parent
-            visible: !preview.sourceData
+            visible: !scenePreview.sourceData && !scenePreview.particles
             text: Design.UiText.get("无背景")
             color: Design.Theme.secondary
         }
@@ -52,7 +59,7 @@ ColumnLayout {
         Layout.fillWidth: true
         spacing: 8
         Repeater {
-            model: ["跟随主题","无背景","极光松林","选择图片…","轻雪","微光粒子"]
+            model: ["跟随主题","无背景","极光松林","选择图片…"]
             delegate: Design.DialogAction {
                 required property int index
                 required property string modelData
@@ -65,30 +72,90 @@ ColumnLayout {
             }
         }
     }
-    RowLayout {
+    Flow {
         Layout.fillWidth: true
-        Design.InterfaceLabel { text: Design.UiText.get("背景强度") }
-        Slider {
-            id: powerSlider
-            Layout.fillWidth: true
-            from: 0; to: 100; stepSize: 1
-            value: pane.options.strength
-            Accessible.name: Design.UiText.get("背景强度")
-            // 拖动只更新预览，松手后一次落盘；键盘调节即时保存。
-            onPressedChanged: if (!pressed) WallpaperStore.adjust(pane.chat, Math.round(value), pane.options.motion)
-            onMoved: if (!pressed) WallpaperStore.adjust(pane.chat, Math.round(value), pane.options.motion)
+        spacing: 8
+        Design.InterfaceLabel { text: Design.UiText.get("叠加效果"); height: 32; verticalAlignment: Text.AlignVCenter }
+        Repeater {
+            model: ["无","轻雪","微光粒子"]
+            delegate: Design.DialogAction {
+                required property int index
+                required property string modelData
+                text: Design.UiText.get(modelData)
+                primary: pane.options.effect === index
+                onClicked: pane.change("effect", index)
+            }
         }
-        Design.InterfaceLabel { text: Math.round(powerSlider.value) + "%"; Layout.preferredWidth: 44 }
     }
-    RowLayout {
+    Design.WallpaperControl {
+        id: strength
         Layout.fillWidth: true
-        Design.InterfaceLabel { Layout.fillWidth: true; text: Design.UiText.get("播放动画") }
-        Design.AppearanceSwitch {
-            checked: pane.options.motion
-            enabled: Design.Theme.motionEnabled && (preview.svg || preview.particles)
-            Accessible.name: Design.UiText.get("播放动画")
-            onToggled: WallpaperStore.adjust(pane.chat, pane.options.strength, checked)
+        label: Design.UiText.get("背景强度")
+        minimum: 0; maximum: 100; suffix: "%"; current: pane.options.strength
+        onEdited: n => pane.change("strength",n)
+    }
+    GridLayout {
+        Layout.fillWidth: true
+        columns: width >= 650 ? 2 : 1
+        columnSpacing: 22
+        Design.WallpaperControl {
+            id: density
+            Layout.fillWidth: true
+            enabled: scenePreview.particles
+            label: Design.UiText.get("粒子密度")
+            minimum: 8; maximum: 128; current: pane.options.density
+            onEdited: n => pane.change("density",n)
         }
+        Design.WallpaperControl {
+            id: speed
+            Layout.fillWidth: true
+            enabled: scenePreview.particles
+            label: Design.UiText.get("速度")
+            minimum: 25; maximum: 250; suffix: "%"; current: pane.options.speed
+            onEdited: n => pane.change("speed",n)
+        }
+        Design.WallpaperControl {
+            id: diameter
+            Layout.fillWidth: true
+            enabled: scenePreview.particles
+            label: Design.UiText.get("大小")
+            minimum: 2; maximum: 12; suffix: " px"; current: pane.options.size
+            onEdited: n => pane.change("size",n)
+        }
+        Design.WallpaperControl {
+            id: blur
+            Layout.fillWidth: true
+            enabled: !!scenePreview.sourceData
+            label: Design.UiText.get("磨砂强度")
+            minimum: 0; maximum: 100; suffix: "%"; current: pane.options.blur
+            onEdited: n => pane.change("blur",n)
+        }
+    }
+    Flow {
+        Layout.fillWidth: true
+        spacing: 18
+        Repeater {
+            model: ["播放动画","透明度渐变","随机互动"]
+            delegate: RowLayout {
+                required property int index
+                required property string modelData
+                Design.InterfaceLabel { id: title; text: Design.UiText.get(parent.modelData) }
+                Design.AppearanceSwitch {
+                    id: toggle
+                    readonly property string keyName: parent.index === 0 ? "motion" : parent.index === 1 ? "fade" : "interact"
+                    checked: !!pane.options[keyName]
+                    enabled: Design.Theme.motionEnabled && (parent.index === 0 || !!pane.options.motion)
+                        && (parent.index !== 2 || scenePreview.particles)
+                    Accessible.name: title.text
+                    onToggled: pane.change(keyName, checked ? 1 : 0)
+                }
+            }
+        }
+    }
+    Design.InterfaceLabel {
+        Layout.fillWidth: true
+        text: Design.UiText.get("聊天输入 /外观 预览设置，或输入 /AI外观 描述你的偏好。")
+        wrapMode: Text.Wrap
     }
     Design.InterfaceLabel {
         Layout.fillWidth: true

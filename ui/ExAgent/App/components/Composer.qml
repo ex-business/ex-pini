@@ -4,6 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.App as Design
 import ExAgent.Chat
+import "WallpaperIntent.js" as WallpaperIntent
 import "ParticipationPresentation.js" as Presentation
 
 ColumnLayout {
@@ -41,7 +42,32 @@ ColumnLayout {
     readonly property bool canAppend: controller.agent.canQueue && !participationBlocked && !participation.request
         && !controller.previewMode && !controller.designCaptureBusy && !controller.designSelection.selector
         && !controller.agent.terminalAgent && !controller.agent.stopping && controller.projects.writable
+    property var localPlan: null
+    property string planHint: ""
+    function clearPlan() { localPlan = null; planHint = "" }
     function send(guide = false) {
+        // 本机指令不进模型、不排队，也不作为审批回复。改写草稿或切换会话立即撤销预览。
+        const inputText = editor.text.trim()
+        if (/^\/(外观|AI外观)(?:\s|$)/.test(inputText)) {
+            if (participationBlocked || participation.request || guide || controller.agent.busy
+                || controller.designCaptureBusy || controller.designSelection.selector || controller.previewMode) {
+                planHint = "请先结束当前操作，再设置外观"
+                return
+            }
+            if (inputText.startsWith("/外观")) {
+                localPlan = WallpaperIntent.local(inputText)
+                planHint = localPlan ? "" : "例如 /外观 聊天 极光 微光粒子 密度48 速度100 大小4 磨砂30 渐变"
+                return
+            }
+            if (!controller.agent.account || controller.agent.terminalAgent) {
+                planHint = "请在已配置模型的普通会话中使用 AI 外观"
+                return
+            }
+            if (!inputText.startsWith("/AI外观 ") || /(?:https?:|file:|[a-zA-Z]:[\\/]|\/|\\)/.test(inputText.slice(5))) {
+                planHint = "仅描述视觉偏好，图片请在本机选择"
+                return
+            }
+        }
         if (participationBlocked) return
         // 忙碌时回车只排队，立即引导必须显式点击；停止始终独立。
         if (controller.agent.busy) {
@@ -78,7 +104,7 @@ ColumnLayout {
     Design.AgentSettings { id: agentSettings; controller: root.controller }
     Connections {
         target: root.controller
-        function onSessionChanged() { root.failedReturn = "" }
+        function onSessionChanged() { root.failedReturn = ""; root.clearPlan() }
         function onDraftChanged() { if (editor.text !== root.controller.draft) editor.text = root.controller.draft }
     }
     Label {
@@ -88,6 +114,27 @@ ColumnLayout {
         font.pixelSize: 12
         color: Design.Theme.secondary
         text: Design.UiText.get("当前回合不支持追加，输入将保留为草稿。")
+    }
+    Design.InterfaceLabel {
+        visible: !!root.planHint
+        Layout.fillWidth: true
+        wrapMode: Text.Wrap
+        text: Design.UiText.get(root.planHint)
+        color: Design.Theme.secondary
+    }
+    Loader {
+        Layout.fillWidth: true
+        active: !!root.localPlan
+        visible: active
+        sourceComponent: Design.WallpaperProposal {
+            plan: root.localPlan
+            identity: root.controller.currentSessionId + editor.text
+            onFinished: applied => {
+                root.clearPlan()
+                if (applied) root.setPrompt("")
+                else editor.forceActiveFocus()
+            }
+        }
     }
     Design.FollowUpQueue {
         Layout.fillWidth: true
@@ -165,6 +212,7 @@ ColumnLayout {
                     background: Item {}
                     Accessible.name: "聊天输入框"
                     onTextChanged: {
+                        root.clearPlan()
                         if (text !== root.controller.draft) root.controller.draft = text
                     }
                     // 中文输入法正在组词时让 Enter 确认候选，不能误发送。

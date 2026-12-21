@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "WallpaperIntent.js" as Intent
 import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.App as Design
@@ -19,7 +20,21 @@ ColumnLayout {
     property bool namingEnabled: false
     property bool naming: false
     signal named(string name)
-    onVisibleChanged: if (!visible) naming = false
+    // 首页未创建项目时也能配置背景，指令不作为项目描述传递。
+    readonly property bool appearance: scope === "new-project" && /^\/(AI)?外观(?:\s|$)/.test(draft.trim())
+    property var proposal: null
+    property string advice: ""
+    onDraftChanged: { proposal = null; advice = "" }
+    onVisibleChanged: if (!visible) { naming = false; proposal = null; advice = "" }
+    function previewAppearance() {
+        if (draft.trim().startsWith("/AI外观")) {
+            advice = "请在已配置模型的普通会话中使用 AI 外观"
+            return
+        }
+        const input = draft.trim()
+        proposal = Intent.local(/聊天|会话|首页/.test(input) ? input : input + " 首页")
+        advice = proposal ? "" : "例如 /外观 聊天 极光 微光粒子 密度48 速度100 大小4 磨砂30 渐变"
+    }
     onScopeChanged: naming = false
     property string guide: ""
     property bool writable: true
@@ -47,6 +62,20 @@ ColumnLayout {
         font.weight: Font.Medium
         color: Design.Theme.text
         wrapMode: Text.Wrap
+    }
+    Loader {
+        Layout.fillWidth: true
+        active: root.appearance && !!root.proposal
+        visible: active
+        sourceComponent: Design.WallpaperProposal {
+            plan: root.proposal
+            identity: root.scope + root.draft
+            onFinished: applied => {
+                root.proposal = null
+                if (applied) root.save(root.scope,"")
+                root.focusEditor()
+            }
+        }
     }
     Rectangle {
         Layout.fillWidth: true
@@ -82,11 +111,11 @@ ColumnLayout {
                     }
                     onTextChanged: if (loaded && loaded === root.scope) root.save(loaded, text)
                     Keys.onPressed: event => {
-                        if (!root.sendMode || !root.writable || inputMethodComposing ||
+                        if ((!root.sendMode && !root.appearance) || !root.writable || inputMethodComposing ||
                             event.modifiers !== Qt.NoModifier ||
                             (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter)) return
                         event.accepted = true
-                        if (!event.isAutoRepeat && root.draft.trim()) root.requested()
+                        if (!event.isAutoRepeat && root.draft.trim()) root.appearance ? root.previewAppearance() : root.requested()
                     }
                     readOnly: !root.writable
                     placeholderText: root.hint
@@ -145,7 +174,7 @@ ColumnLayout {
                     visible: !root.naming && (!root.guide || !!root.draft || !root.writable)
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    text: root.note
+                    text: root.advice ? Design.UiText.get(root.advice) : root.note
                     color: Design.Theme.secondary
                     font.pixelSize: 12
                     wrapMode: Text.Wrap
@@ -158,9 +187,10 @@ ColumnLayout {
                     primary: true
                     enabled: root.writable && (!root.sendMode || !!root.draft.trim()) && (!root.naming || !!nameInput.text.trim())
                     Layout.maximumWidth: Math.max(90,root.width * 0.48)
-                    text: root.naming ? Design.UiText.get("确认创建") : root.action
+                    text: root.appearance ? Design.UiText.get("本机外观预览") : root.naming ? Design.UiText.get("确认创建") : root.action
                     onClicked: {
-                        if (!root.namingEnabled) root.requested()
+                        if (root.appearance) root.previewAppearance()
+                        else if (!root.namingEnabled) root.requested()
                         else if (root.naming) root.named(nameInput.text.trim())
                         else {
                             nameInput.clear()

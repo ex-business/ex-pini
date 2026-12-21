@@ -572,6 +572,19 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
     const bool draft = !worker && reviewNote.isEmpty();
     const auto sessionPath = m_repository.sessionDirectory(s->projectId, s->id);
     context::Turn turn;
+    // 仅用户显式请求外观设计时附加协议；不拼接本机配置、图片或路径，执行和审批不改道。
+    if (draft && text.trimmed().startsWith(QStringLiteral("/AI外观 "))) {
+        // 外观建议只读，不能继承普通开发回合的写入或完全访问权限。
+        runConfig.insert("terminalPolicy", 0);
+        runConfig.insert("write", false);
+        runConfig.insert("fullAccess", false);
+        effectivePrompt += QStringLiteral(
+            "\n只建议本机视觉参数，不访问文件、不调用工具。用一句话说明，再返回一个 pini-appearance 围栏 JSON 代码块。"
+            "格式 {\"scope\":1,\"patch\":{\"effect\":2}}。scope 0首页 1聊天。patch只包含用户要改的整数项。"
+            "mode 0跟随主题 1无底图 2极光，effect 0无 1雪 2微光，strength背景强度0到100，透明度等于100减强度，"
+            "blur磨砂0到100，density密度8到128，speed速度百分比25到250，size大小2到12，"
+            "motion播放、fade透明渐变、interact随机互动均为0关1开。不要输出文件地址或其他配置协议，用户确认前不生效。");
+    }
     turn.prompt = std::move(effectivePrompt);
     turn.isolateHistory = isolateHistory;
     // 批注和独立派发不消费用户为草稿选择的历史与附件。

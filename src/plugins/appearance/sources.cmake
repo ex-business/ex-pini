@@ -4,6 +4,7 @@ list(APPEND EX_BUILTIN_PLUGIN_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/theme_engine.h"
     "${CMAKE_CURRENT_LIST_DIR}/theme_engine.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/wallpaper_store.h" "${CMAKE_CURRENT_LIST_DIR}/wallpaper_store.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/svg_background.h" "${CMAKE_CURRENT_LIST_DIR}/svg_background.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/theme_catalog.h"
     "${CMAKE_CURRENT_LIST_DIR}/theme_catalog.cpp"
 )

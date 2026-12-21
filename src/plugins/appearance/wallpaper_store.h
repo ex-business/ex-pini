@@ -21,6 +21,7 @@ public:
     QString error() const { return m_error; }
     Q_INVOKABLE void choose(bool chat, int mode, const QUrl &file = {});
     Q_INVOKABLE void adjust(bool chat, int strength, bool motion);
+    Q_INVOKABLE bool configure(bool chat, const QVariantMap &patch, int revision);
     Q_INVOKABLE QString scene() const;
 signals:
     void changed();
