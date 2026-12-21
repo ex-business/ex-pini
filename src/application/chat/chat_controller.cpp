@@ -53,6 +53,8 @@ ChatController::ChatController(QObject *parent)
         if(!m_preview && currentSessionId()==session && m_current>=0)m_messages.replace(m_sessions[m_current].messages);
         refreshSessions();emit conversationRowChanged(session,{});
     });
+    // 消息已按行投递，仅同步会话列表的排序和项目摘要。
+    connect(&m_agent, &AgentController::historyAppended, this, &ChatController::refreshSessions);
     connect(&m_agent,&AgentController::saved,this,[this] {
         refreshSessions(); emit sessionChanged(); emit draftChanged();
     });

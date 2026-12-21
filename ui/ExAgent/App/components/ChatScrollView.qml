@@ -285,6 +285,9 @@ ListView {
     acceptedButtons: Qt.NoButton
     model: transcript.controller.messages
     property bool followingEnd: Design.ChatPreferences.followMode === 1
+    // 仅在形成选区时暂停跟随，避免新消息拉走阅读位置，也允许用户主动回到底部。
+    readonly property bool hasReadingSelection: selectionLayer.document.selectionLength > 0
+    onHasReadingSelectionChanged: if (hasReadingSelection) followingEnd = false
     Connections { target: Design.ChatPreferences; function onDisplayChangeStarting() { transcript.captureLayoutAnchor() } function onFollowModeChanged() { transcript.followingEnd = Design.ChatPreferences.followMode === 1 && transcript.atYEnd } }
     property bool loadingOlder: false
     property bool waitingOlder: false

@@ -165,6 +165,7 @@ signals:
     void rowChanged(QString session, exagent::ChatMessage message);
     void terminalHistoryChanged(QString session);
     void saved();
+    void historyAppended();
 
 private:
     QHash<QString,QString> m_teamDispatches;

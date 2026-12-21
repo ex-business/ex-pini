@@ -393,9 +393,9 @@ void MessageListModel::replacePaged(QList<ChatMessage> latest, int total, int ne
 void MessageListModel::append(ChatMessage message)
 {
     const auto row = rowCount();
-    // 追加普通回复不会改变前面的工具组，避免每个大块到达都刷新整列委托。
-    // 新行不属于已有分组，info() 对末尾未分组的行返回空，后续工具消息仍会完整重建。
-    const bool affectsGroups = message.role != MessageRole::Assistant;
+    // 只有工具行可以加入末尾分组。追加指令、状态或回复不应触发整列的布局更新，
+    // 未分组的尾行由 info() 返回空，后续工具行或历史分页仍会重建。
+    const bool affectsGroups = message.role == MessageRole::Tool;
     beginInsertRows({}, row, row);
     m_messages.append(std::move(message));
     if (affectsGroups) m_groups.rebuild(m_messages, m_firstLoaded);
@@ -414,7 +414,9 @@ void MessageListModel::upsertServiceMessage(ChatMessage message)
         // 后台更新不重置展开状态和整份列表，避免打断阅读、滚动和文字选择。
         const auto &previousMessage = m_messages.at(row);
         const bool assistant = previousMessage.role == MessageRole::Assistant && message.role == MessageRole::Assistant;
-        const bool groupChanged = !assistant && (message.status != previousMessage.status || message.title != previousMessage.title
+        // 普通状态回执不参与工具分组。角色跨越工具边界时必须重算原有组。
+        const bool touchesTools = previousMessage.role == MessageRole::Tool || message.role == MessageRole::Tool;
+        const bool groupChanged = touchesTools && (message.status != previousMessage.status || message.title != previousMessage.title
             || message.activity.value("kind") != previousMessage.activity.value("kind")
             || !ActivityGroupProjection::sameGroup(message, previousMessage));
         // 完成回执通常仍共享原正文，只需通知状态与活动。人工参与的显示取决于完成状态，

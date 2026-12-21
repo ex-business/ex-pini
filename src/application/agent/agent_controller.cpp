@@ -653,7 +653,12 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
     if (!queuedId.isEmpty()) emit mailChanged();
     emit rowChanged(s->id, user);
     emit rowChanged(s->id, marker);
-    emit saved();
+    // 已有会话的后台派发只追加历史，不重选工作区或重置正在阅读的草稿。
+    // 首条消息可能修改标题，队列和人工发送仍沿用完整通知。
+    if (worker && queuedId.isEmpty() && reviewNote.isEmpty() && !before.messages.isEmpty())
+        emit historyAppended();
+    else
+        emit saved();
     emit changed();
     if (m_worker.state() == ipc::ServiceState::Ready)
         dispatch();

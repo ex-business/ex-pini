@@ -6,6 +6,7 @@
 #include <QTextCursor>
 #include <QTextTable>
 #include <QRegularExpression>
+#include <algorithm>
 
 namespace exagent {
 QString MarkdownFormatter::pythonPreview(const QString &command) const { return pythonCommandPreview(command); }
@@ -147,12 +148,20 @@ QVariantList MarkdownFormatter::split(const QString &content) const
     while (offset < content.size()) {
         auto end = content.indexOf('\n', offset);
         if (end < 0) end = content.size();
-        const auto line = content.mid(offset, end - offset);
-        const auto match = opening.match(line);
-        // 结束围栏必须同字符且至少同长度，代码中的 ``` 不能提前结束四反引号围栏。
-        const bool closing = inCode && line.trimmed().size() >= fence.size()
-            && line.trimmed() == QString(line.trimmed().size(), fence.front());
-        if ((!inCode && match.hasMatch()) || closing) {
+        const QStringView line = QStringView(content).sliced(offset, end - offset);
+        // 围栏内只需检查结束符，不为每行源码复制字符串、运行起始正则或构造等长分隔符。
+        // 沿用首尾去空白、同字符且长度不短于开头的规则。
+        bool boundary = false;
+        QRegularExpressionMatch match;
+        if (inCode) {
+            const auto candidate = line.trimmed();
+            boundary = candidate.size() >= fence.size() && candidate.front() == fence.front()
+                && std::all_of(candidate.cbegin(), candidate.cend(), [&](QChar ch) { return ch == fence.front(); });
+        } else {
+            match = opening.matchView(line);
+            boundary = match.hasMatch();
+        }
+        if (boundary) {
             append(offset);
             if (!inCode) { fence = match.captured(1); language = match.captured(2).trimmed(); }
             inCode = !inCode;
