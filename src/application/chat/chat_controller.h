@@ -92,7 +92,7 @@ public:
     QObject *teamRuntime() const { return m_teamRuntime.data(); }
     void setTeamRuntime(QObject *value);
     void setBots(QObject *value);
-    bool currentProposalTurn(const QString &session, const QString &message) const;
+    Q_INVOKABLE bool currentProposalTurn(const QString &session, const QString &message) const;
     const ChatMessage *conversationMessage(const QString &session, const QString &message, QString *error) const;
     QString publishSharedAttachment(const QString &session, const QString &message, const QVariantMap &attachment, QString *error);
     QString conversationDirectory(const QString &session) const;

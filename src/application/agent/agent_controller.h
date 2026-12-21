@@ -100,7 +100,8 @@ public:
     bool authenticating() const { return m_login.state() != QProcess::NotRunning; }
     bool submit(const QString &text, const QString &cwd, const QVariantMap &reviewNote = {});
     QString submitWorker(const QString &session, const QString &text);
-    QString submitIndependent(const QString &session, const QString &text);
+    enum class InputOrigin { Background = 0, InteractiveControl = 1 };
+    QString submitIndependent(const QString &session, const QString &text, InputOrigin origin = InputOrigin::Background);
     QJsonObject remoteAgentAccess(const QString &session,int action,const QJsonObject &params,QString *error);
     QString botExecutionKind(const QString &session) const;
     QVariantMap networkSessionIdentity(const QString &session) const;
@@ -170,7 +171,7 @@ signals:
 private:
     QHash<QString,QString> m_teamDispatches;
     bool submitTo(const QString &session, const QString &text, const QString &cwd,
-        const QVariantMap &reviewNote, bool worker, const QString &queuedId = {});
+        const QVariantMap &reviewNote, bool worker, const QString &queuedId = {}, InputOrigin origin = InputOrigin::Background);
     QHash<QString, QString> m_editingInstructions;
     QVariantMap instructionScope(const ChatSession &s) const;
     bool deliverNext(const QString &session, const QString &completedRun);
@@ -178,7 +179,7 @@ private:
     ChatSession *find(const QString &id) const;
     QVariantMap config() const;
     QSet<QString> m_syncing, m_pendingTerminalSync;
-    bool submitNative(const QString &session,const QString &text,const QVariantMap &review,bool worker);
+    bool submitNative(const QString &session,const QString &text,const QVariantMap &review,bool worker,InputOrigin origin);
     bool save();
     void changeCredential(QString key, bool signIn);
     void dispatch();

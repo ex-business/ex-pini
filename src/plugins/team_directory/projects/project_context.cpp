@@ -1,3 +1,4 @@
+#include "plugins/team_directory/orchestration/delivery/delivery_cycle.h"
 #include "plugins/team_directory/skills/skill_catalog.h"
 #include "project_orchestrator.h"
 #include "plugins/team_directory/configuration/configuration_defaults.h"
@@ -215,6 +216,8 @@ QJsonObject TeamRuntime::resolveRoute(const QString &project,
                          .trimmed());
   }
   QJsonObject bindingMap, employeeBindings;
+  QMap<QString, QJsonObject> byEmployee;
+  // 需求流程的并行汇合按真实运行规则识别验证节点，不改变模板或已固定的运行版本。
   QMap<QString, QList<ExecutionSnapshot>> candidates;
   // 只在运行前复核有效任职。重名、重复工作区或缺岗均不猜测，不自动扩大授权。
   for (auto v : m_data["bindings"].toArray()) {
@@ -225,6 +228,7 @@ QJsonObject TeamRuntime::resolveRoute(const QString &project,
         ctx.projectId != project ||
         ctx.execution.teamId != config["team"].toString())
       continue;
+    byEmployee.insert(ctx.execution.memberId, b);
     employeeBindings[ctx.execution.memberId] =
         QJsonObject{{"id", b["id"]},
                     {"workspace", b["workspace"]},
@@ -252,6 +256,13 @@ QJsonObject TeamRuntime::resolveRoute(const QString &project,
       continue;
     }
     auto id = matches.first().memberId;
+    // 在保存新需求之前发现验证岗误配写权限，启动时仍会重新校验任职。
+    QString issue;
+    if (delivery::cycleCheck(graph, n["id"].toString(), true) &&
+        !checkVerifier(byEmployee.value(id), &issue)) {
+      missing << role + QStringLiteral(" · ") + issue;
+      continue;
+    }
     bindingMap[n["id"].toString()] = employeeBindings[id];
     n["employee"] = id;
     nodes[i] = n;

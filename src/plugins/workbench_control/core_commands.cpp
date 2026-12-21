@@ -230,7 +230,7 @@ void registerCore(Host &host)
         if (!chat.transfer()->canRead(p["session"].toString())) {
             *error = QStringLiteral("会话不存在。"); return QJsonObject{};
         }
-        const auto run = chat.agent()->submitIndependent(p["session"].toString(), prompt);
+        const auto run = chat.agent()->submitIndependent(p["session"].toString(), prompt, AgentController::InputOrigin::InteractiveControl);
         if (run.isEmpty()) { *error = chat.errorMessage().isEmpty() ? QStringLiteral("目标会话不能派发，请检查账号、权限和活动任务。") : chat.errorMessage(); return QJsonObject{}; }
         return QJsonObject{{"run", run}, {"session", p["session"]}, {"state", 0}};
     });

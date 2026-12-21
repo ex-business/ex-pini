@@ -1,3 +1,4 @@
+#include "agent/context/operation_skill.h"
 #include "agent/models/request.h"
 #include "agent/cli/session_binding.h"
 #include "agent/codex/thread_input.h"
@@ -61,7 +62,7 @@ bool AgentController::configureNative(const QString &program,
   return true;
 }
 bool AgentController::submitNative(const QString &session, const QString &text,
-                                   const QVariantMap &review, bool worker) {
+                                   const QVariantMap &review, bool worker, InputOrigin origin) {
   auto *s = find(session);
   if (!s || !(worker ? m_repository.writable() : m_writable) ||
       !accountStorageWritable || !accountStorageWritable() ||
@@ -101,6 +102,8 @@ bool AgentController::submitNative(const QString &session, const QString &text,
     return false;
   const auto run = QUuid::createUuid().toString(QUuid::WithoutBraces);
   context::Turn turn;
+  // 终端续接沿用原生权限与历史隔离，只向直接交互的本机输入说明确认入口。
+  operations::attach(prompt, (!worker || origin == InputOrigin::InteractiveControl) && s->history.value("inputExtensions").toMap().isEmpty());
   turn.prompt = std::move(prompt);
   const models::Request request{session, run, source["cwd"].toString()};
   const auto spec = request.native(source, native, turn);

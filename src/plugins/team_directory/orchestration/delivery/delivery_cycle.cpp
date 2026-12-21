@@ -9,10 +9,10 @@ namespace exagent::teams::delivery {
 using namespace runtime_detail;
 using orchestration::VerificationDecision;
 
-bool cycleCheck(const QJsonObject &graph, const QString &node) {
+bool cycleCheck(const QJsonObject &graph, const QString &node, bool requirementPreview) {
   if (verifier(graph, node))
     return true;
-  if (graph["requirementId"].toString().isEmpty())
+  if (!requirementPreview && graph["requirementId"].toString().isEmpty())
     return false;
   // 兼容已发布的并行交付模板，不按员工姓名、标题或报告正文猜测审核结论。
   for (auto n : graph["nodes"].toArray()) {
@@ -107,7 +107,7 @@ QString cyclePrompt(const QJsonObject &root, const QJsonObject &run,
              "复验须保留原检查事实，旧报告将最终签收误作技术检查时，注明移交下游，不得虚报已批准。"
              "summary 写明依据和修复建议。evidence 中 "
              "checked、missing、changes 为字符串数组，files "
-             "只列实际代码、设计和静态资源，路径相对于执行工作区根目录，须包含项目子目录前缀。"
+             "只列实际代码、设计和静态资源，路径从当前执行工作区根目录开始，先核对文件实际存在。不要把工作区本身的名称算进路径。例如在 site 中执行且文件在 site/v2/index.html，填 v2/index.html。"
              "不要列入报告、文档、日志、证据目录或临时文件。含上游 PINI_OUTPUT 去重后最多 %2 个文件，单个不超过 4 MiB，合计不超过 8 MiB。"
              "各证据数组最多 %3 项，每项单行、唯一且不超过 240 字。最后一条回复只写 JSON。"
              "返工时 evidence.target "

@@ -5,6 +5,7 @@ import ExAgent.App as Design
 
 RowLayout {
     id: card
+    required property QtObject controller
     required property string content
     required property string identity
     property string feedback: ""
@@ -38,7 +39,7 @@ RowLayout {
     })
     readonly property bool setting: /^settings[0-6]$/.test(action)
     readonly property bool navigation: Object.prototype.hasOwnProperty.call(pages,action)
-    readonly property bool supported: project || file || sizeChange || wrap ||
+    readonly property bool supported: operation.supported || project || file || sizeChange || wrap ||
                                       (!argument && (navigation || setting || Object.prototype.hasOwnProperty.call(choices,action)))
     readonly property string label: project || file || sizeChange ? parameterLabel + " · " + argument :
                                     wrap ? (action === "wrapOn" ? "开启编辑器换行" : "关闭编辑器换行") : setting ? categories[Number(action.slice(-1))] : navigation ? pages[action] : choices[action] || ""
@@ -94,7 +95,16 @@ RowLayout {
         if (source === identity)
             feedback = response.failure || (setting || navigation || file ? "已请求打开" : "已应用")
     }
+    Design.OperationPreview {
+        id: operation
+        Layout.fillWidth: true
+        controller: card.controller
+        identity: card.identity
+        action: card.action
+        argument: card.argument
+    }
     Design.DialogAction {
+        visible: !operation.supported
         text: Design.UiText.get(card.setting || card.navigation || card.project || card.file ? "打开" : "应用") + " · " + Design.UiText.get(card.label)
         Layout.maximumWidth: card.width
         onClicked: card.apply()
@@ -102,6 +112,7 @@ RowLayout {
     Design.InterfaceLabel {
         Layout.fillWidth: true
         textFormat: Text.PlainText
+        visible: !operation.supported
         text: Design.UiText.get(card.feedback)
         wrapMode: Text.Wrap
         color: Design.Theme.secondary

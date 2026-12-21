@@ -110,8 +110,9 @@ Manager::Manager(control::Host &host) : QObject(&host), m_host(host) {
       {"stop-worker", {"id"}},
       {"list", {"limit", "after"}},
       {"inspect", {"directory"}},
-      {"install", {"directory"}},
-      {"upgrade", {"directory"}},
+      {"preview-package", {"directory"}},
+      {"install", {"directory","expectedHash"}},
+      {"upgrade", {"directory","expectedHash"}},
       {"get", {"id"}},
       {"settings", {"id", "hash"}},
       {"save-settings", {"id", "hash", "values", "revision"}},
@@ -218,10 +219,20 @@ QJsonObject Manager::execute(const QString &action, const QJsonObject &p,
   }
   if (action == "inspect")
     return inspect(p["directory"].toString(), error);
+  if (action == "preview-package") {
+    const auto manifest = inspect(p["directory"].toString(), error);
+    if (manifest.isEmpty()) return {};
+    return {{"manifest",manifest},{"hash",hash(manifest)}};
+  }
   if (action == "install" || action == "upgrade") {
     const auto manifest = inspect(p["directory"].toString(), error);
     if (manifest.isEmpty())
       return {};
+    // 会话确认固定用户核对的清单；旧界面和异步冻结后的内部安装沿用既有契约。
+    if (p.contains("expectedHash") && p["expectedHash"] != hash(manifest)) {
+      *error = QStringLiteral("插件版本已变化，请重新检查能力清单。");
+      return {};
+    }
     const auto input = QUrl(p["directory"].toString());
     if (manifest["execution"].toInt() == Code &&
         !QFileInfo::exists(packageDirectory(hash(manifest))))

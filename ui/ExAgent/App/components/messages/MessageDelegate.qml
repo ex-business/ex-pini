@@ -321,6 +321,7 @@ Item {
                         && root.content.includes("```pini-open")
                 visible: active && !!item?.supported
                 sourceComponent: Design.ConversationAction {
+                    controller: root.controller
                     content: root.content
                     identity: root.controller.currentSessionId + "/" + root.messageId
                 }

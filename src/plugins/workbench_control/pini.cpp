@@ -34,7 +34,10 @@ int main(int argc, char **argv) {
   args.removeAll("--json");
   if (args.isEmpty() || args == QStringList{"--help"} ||
       args == QStringList{"help"}) {
-    std::puts("pini list [module]\n"
+    std::puts("pini skill list [module]\n"
+              "pini skill describe <module.action>\n"
+              "pini skill call <module.action> [JSON | --stdin]\n"
+              "pini list [module]\n"
               "pini describe <module> <action>\n"
               "pini <module> <action> [JSON | --stdin] [--endpoint "
               "<absolute-path>] [--json]\n"
@@ -50,11 +53,25 @@ int main(int argc, char **argv) {
   }
   static const QRegularExpression name("^[a-zA-Z][a-zA-Z0-9_-]*$");
   auto valid = [](const QString &s) { return name.match(s).hasMatch(); };
+  // 技能只是标准 CLI 的入口。保持同一端点、类型协商、认证和错误码，不代理任意脚本。
+  const bool skill = args.first() == "skill";
+  if (skill) {
+    args.removeFirst();
+    const auto verb = args.value(0);
+    if (verb == "call") {
+      args.removeFirst();
+      if (args.isEmpty() || (args.first() != "capabilities" && !args.first().contains('.')) ||
+          args.last() == "--help")
+        return usageError("用法：pini skill call 模块.动作 [JSON | --stdin]");
+    } else if (verb != "list" && verb != "describe") {
+      return usageError("请指定 skill list、describe 或 call。");
+    }
+  }
   QStringList call;
   if (args.first() == "list") {
     if (args.size() > 2 || (args.size() == 2 && !valid(args[1])))
       return usageError("用法：pini list [模块]");
-    call << "commands.list";
+    call << (skill ? "skills.operations" : "commands.list");
     if (args.size() == 2)
       call << QString::fromUtf8(
           QJsonDocument(QJsonObject{{"prefix", args[1] + "."}})
@@ -82,7 +99,7 @@ int main(int argc, char **argv) {
       if (!valid(part))
         return usageError("命令名称无效。");
     if (describe)
-      call << "commands.describe"
+      call << (skill ? "skills.describe" : "commands.describe")
            << QString::fromUtf8(QJsonDocument(QJsonObject{{"method", method}})
                                     .toJson(QJsonDocument::Compact));
     else {
