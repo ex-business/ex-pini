@@ -7,6 +7,9 @@
 #include <QDir>
 #include <QFile>
 #include <QImageReader>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLockFile>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
@@ -84,43 +87,89 @@ QString fromManifest(const QString &directory, const QString &name) {
 }
 }
 static QString prefix(bool chat) { return chat ? "appearance/chat/" : "appearance/home/"; }
-static QString localPath(bool chat) {
+static QString storageBase(bool chat) {
     return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
-        + (chat ? "/wallpapers/chat.img" : "/wallpapers/home.img");
+        + (chat ? "/wallpapers/chat" : "/wallpapers/home");
+}
+static QString imagePath(const QString &base, int slot) {
+    // 旧版固定文件只读。新图片轮换两个独立位置，绝不覆盖当前配置指向的图片。
+    return base + (slot == 1 ? ".1.img" : slot == 2 ? ".2.img" : ".img");
+}
+static bool loadSettings(const QString &base, QJsonObject &record) {
+    QFile file(base + ".json");
+    const QFileInfo info(file);
+    if (info.isSymLink()) return false;
+    if (!info.exists()) return true;
+    if (!info.isFile() || !file.open(QIODevice::ReadOnly) || file.size() > 4096) return false;
+    record = QJsonDocument::fromJson(file.read(4097)).object();
+    const int slot = record.value("slot").toInt(-1);
+    return file.error() == QFile::NoError && record.value("schema") == 1
+        && record.value("revision").toInt() > 0 && slot >= 0 && slot <= 2;
+}
+static bool writeAtomically(const QString &path, const QByteArray &bytes) {
+    QSaveFile file(path);
+    return !QFileInfo(path).isSymLink() && file.open(QIODevice::WriteOnly)
+        && file.write(bytes) == bytes.size() && file.commit();
 }
 WallpaperStore::WallpaperStore(QObject *parent) : QObject(parent), m_home(read(false)), m_chat(read(true)) {}
 QVariantMap WallpaperStore::read(bool chat) {
     const auto key = prefix(chat);
-    QVariantMap values{{"mode", prefs.value(key+"mode", 0).toInt()},
-                       {"strength", qBound(0, prefs.value(key+"strength", chat ? 30 : 66).toInt(), 100)},
-                       {"motion", prefs.value(key+"motion", true).toBool()}};
+    const auto base = storageBase(chat);
+    QJsonObject record;
+    if (!loadSettings(base, record))
+        record = {{"mode", int(wallpaper::Off)}};
+    // 首次成功保存前沿用旧偏好，之后只认已原子提交的配置，避免失败的系统偏好被延迟刷盘。
+    const auto options = record.toVariantMap();
+    const auto value = [&](const QString &field, const QVariant &fallback) {
+        return record.isEmpty() ? prefs.value(key + field, fallback)
+                                : options.value(field, fallback);
+    };
+    QVariantMap values{{"mode", value("mode", 0).toInt()},
+                       {"strength", qBound(0, value("strength", chat ? 30 : 66).toInt(), 100)},
+                       {"motion", value("motion", true).toBool()}};
     // 旧版的雪花和微光是独占背景。迁移为无底图叠加，保留原来的视觉选择。
     const int mode = values["mode"].toInt();
     const bool legacy = mode == wallpaper::Snow || mode == wallpaper::Particles;
     if (legacy) values["mode"] = int(wallpaper::Off);
-    values["effect"] = legacy ? mode - 3 : qBound(0, prefs.value(key+"effect", 0).toInt(), 2);
-    values["density"] = qBound(8, prefs.value(key+"density", mode == wallpaper::Snow ? 76 : 48).toInt(), 128);
-    values["speed"] = qBound(25, prefs.value(key+"speed",100).toInt(), 250);
-    values["size"] = qBound(2, prefs.value(key+"size",4).toInt(), 12);
-    values["blur"] = qBound(0, prefs.value(key+"blur",0).toInt(), 100);
-    values["interact"] = prefs.value(key+"interact",true).toBool();
-    values["fade"] = prefs.value(key+"fade",false).toBool();
-    values["revision"] = prefs.value(key+"revision",0).toInt();
+    values["effect"] = legacy ? mode - 3 : qBound(0, value("effect", 0).toInt(), 2);
+    values["density"] = qBound(8, value("density", mode == wallpaper::Snow ? 76 : 48).toInt(), 128);
+    values["speed"] = qBound(25, value("speed",100).toInt(), 250);
+    values["size"] = qBound(2, value("size",4).toInt(), 12);
+    values["blur"] = qBound(0, value("blur",0).toInt(), 100);
+    values["interact"] = value("interact",true).toBool();
+    values["fade"] = value("fade",false).toBool();
+    values["revision"] = value("revision",0).toInt();
     if (values.value("mode").toInt() == wallpaper::Custom) {
-        QFile file(localPath(chat));
-        if (file.open(QIODevice::ReadOnly)) values["image"] = wallpaper::encode(file.read(wallpaper::ImageLimit+1));
+        QFile file(imagePath(base, record.value("slot").toInt()));
+        if (!QFileInfo(file).isSymLink() && file.open(QIODevice::ReadOnly)) values["image"] = wallpaper::encode(file.read(wallpaper::ImageLimit+1));
         if (values.value("image").toString().isEmpty()) values["mode"] = int(wallpaper::Off);
     }
     return values;
 }
-void WallpaperStore::save(bool chat, QVariantMap values) {
-    const auto key = prefix(chat);
-    // 图片仍只存放于实例目录，偏好只包含参数，禁止将 Base64 写入系统偏好。
-    values["revision"] = values["revision"].toInt() == INT_MAX ? 1 : values["revision"].toInt()+1;
-    for (const auto &field : {"mode","strength","motion","effect","density","speed","size","blur","fade","interact","revision"})
-        prefs.setValue(key+field, values.value(field));
-    prefs.sync();
-    if (prefs.status() != QSettings::NoError) m_error = QStringLiteral("背景设置保存失败，请检查目录权限。");
+void WallpaperStore::save(bool chat, QVariantMap values, const QByteArray &replacement) {
+    const auto base = storageBase(chat);
+    const auto persist = [&]() {
+        if (!QDir().mkpath(QFileInfo(base).absolutePath())) return false;
+        QLockFile lock(base + ".lock");
+        QJsonObject current;
+        if (!lock.tryLock(0) || !loadSettings(base, current)) return false;
+        const int revision = values.value("revision").toInt();
+        // 锁内检查版本，防止旧窗口把新窗口正在使用的图片当成备用位置。
+        if (!current.isEmpty() && current.value("revision").toInt() != revision) return false;
+        int slot = current.value("slot").toInt();
+        if (!replacement.isEmpty()) {
+            slot = slot == 1 ? 2 : 1;
+            if (!writeAtomically(imagePath(base, slot), replacement)) return false;
+        }
+        // 仅配置文件提交成功后切换图片。失败时备用图不可见，下一次换图会复用该位置。
+        values["revision"] = revision == INT_MAX ? 1 : revision + 1;
+        auto settings = values;
+        settings.remove("image");
+        settings["slot"] = slot;
+        settings["schema"] = 1;
+        return writeAtomically(base + ".json", QJsonDocument::fromVariant(settings).toJson(QJsonDocument::Compact));
+    };
+    if (!persist()) m_error = QStringLiteral("背景设置保存失败，请检查目录权限。");
     else {
         (chat ? m_chat : m_home) = values;
         m_error.clear();
@@ -130,10 +179,10 @@ void WallpaperStore::save(bool chat, QVariantMap values) {
 void WallpaperStore::choose(bool chat, int mode, const QUrl &url) {
     if (mode < wallpaper::Follow || mode > wallpaper::Custom) return;
     QVariantMap values = chat ? m_chat : m_home;
+    QByteArray data;
     if (mode == wallpaper::Custom) {
         QFile file(url.toLocalFile());
         const QFileInfo info(file);
-        QByteArray data;
         if (url.isLocalFile() && url.host().isEmpty() && info.isFile() && !info.isSymLink() &&
             info.size() <= wallpaper::ImageLimit && file.open(QIODevice::ReadOnly))
             data = file.read(wallpaper::ImageLimit+1);
@@ -143,24 +192,16 @@ void WallpaperStore::choose(bool chat, int mode, const QUrl &url) {
             emit changed();
             return;
         }
-        // 复制到实例私有位置，用户移动原图不会导致壁纸丢失。
-        QSaveFile output(localPath(chat));
-        if (!QDir().mkpath(QFileInfo(output.fileName()).absolutePath()) || !output.open(QIODevice::WriteOnly)
-            || output.write(data) != data.size() || !output.commit()) {
-            m_error = QStringLiteral("背景设置保存失败，请检查目录权限。");
-            emit changed();
-            return;
-        }
         values["image"] = image;
     } else values.remove("image");
     values["mode"] = mode;
-    save(chat,values);
+    save(chat, values, data);
 }
 void WallpaperStore::adjust(bool chat, int strength, bool motion) {
     auto values = chat ? m_chat : m_home;
     values["strength"] = qBound(0,strength,100);
     values["motion"] = motion;
-    save(chat,values);
+    save(chat, values);
 }
 bool WallpaperStore::configure(bool chat, const QVariantMap &patch, int revision) {
     auto values = chat ? m_chat : m_home;

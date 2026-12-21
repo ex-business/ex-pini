@@ -27,7 +27,7 @@ signals:
     void changed();
 private:
     QVariantMap read(bool chat);
-    void save(bool chat, QVariantMap values);
+    void save(bool chat, QVariantMap values, const QByteArray &replacement = {});
     QSettings prefs;
     QVariantMap m_home, m_chat;
     QString m_error;
