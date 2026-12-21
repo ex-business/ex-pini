@@ -112,12 +112,9 @@ static bool writeAtomically(const QString &path, const QByteArray &bytes) {
         && file.write(bytes) == bytes.size() && file.commit();
 }
 WallpaperStore::WallpaperStore(QObject *parent) : QObject(parent), m_home(read(false)), m_chat(read(true)) {}
-QVariantMap WallpaperStore::read(bool chat) {
+static QVariantMap optionsFor(bool chat, const QJsonObject &record, const QSettings &prefs) {
     const auto key = prefix(chat);
     const auto base = storageBase(chat);
-    QJsonObject record;
-    if (!loadSettings(base, record))
-        record = {{"mode", int(wallpaper::Off)}};
     // 首次成功保存前沿用旧偏好，之后只认已原子提交的配置，避免失败的系统偏好被延迟刷盘。
     const auto options = record.toVariantMap();
     const auto value = [&](const QString &field, const QVariant &fallback) {
@@ -146,20 +143,33 @@ QVariantMap WallpaperStore::read(bool chat) {
     }
     return values;
 }
+QVariantMap WallpaperStore::read(bool chat) {
+    QJsonObject record;
+    if (!loadSettings(storageBase(chat), record))
+        record = {{"mode", int(wallpaper::Off)}};
+    return optionsFor(chat, record, prefs);
+}
 void WallpaperStore::save(bool chat, QVariantMap values, const QByteArray &replacement) {
     const auto base = storageBase(chat);
+    enum class Result { Saved = 1, Conflict = 2, Busy = 3, Invalid = 4, WriteFailed = 5 };
+    auto &active = chat ? m_chat : m_home;
     const auto persist = [&]() {
-        if (!QDir().mkpath(QFileInfo(base).absolutePath())) return false;
+        if (!QDir().mkpath(QFileInfo(base).absolutePath())) return Result::WriteFailed;
         QLockFile lock(base + ".lock");
         QJsonObject current;
-        if (!lock.tryLock(0) || !loadSettings(base, current)) return false;
+        if (!lock.tryLock(0))
+            return lock.error() == QLockFile::LockFailedError ? Result::Busy : Result::WriteFailed;
+        if (!loadSettings(base, current)) return Result::Invalid;
         const int revision = values.value("revision").toInt();
-        // 锁内检查版本，防止旧窗口把新窗口正在使用的图片当成备用位置。
-        if (!current.isEmpty() && current.value("revision").toInt() != revision) return false;
+        // 版本冲突时在锁内读取同一版参数和图片，不自动重放旧操作，避免覆盖其他窗口的选择。
+        if (!current.isEmpty() && current.value("revision").toInt() != revision) {
+            active = optionsFor(chat, current, prefs);
+            return Result::Conflict;
+        }
         int slot = current.value("slot").toInt();
         if (!replacement.isEmpty()) {
             slot = slot == 1 ? 2 : 1;
-            if (!writeAtomically(imagePath(base, slot), replacement)) return false;
+            if (!writeAtomically(imagePath(base, slot), replacement)) return Result::WriteFailed;
         }
         // 仅配置文件提交成功后切换图片。失败时备用图不可见，下一次换图会复用该位置。
         values["revision"] = revision == INT_MAX ? 1 : revision + 1;
@@ -167,12 +177,26 @@ void WallpaperStore::save(bool chat, QVariantMap values, const QByteArray &repla
         settings.remove("image");
         settings["slot"] = slot;
         settings["schema"] = 1;
-        return writeAtomically(base + ".json", QJsonDocument::fromVariant(settings).toJson(QJsonDocument::Compact));
+        return writeAtomically(base + ".json", QJsonDocument::fromVariant(settings).toJson(QJsonDocument::Compact))
+            ? Result::Saved : Result::WriteFailed;
     };
-    if (!persist()) m_error = QStringLiteral("背景设置保存失败，请检查目录权限。");
-    else {
-        (chat ? m_chat : m_home) = values;
+    switch (persist()) {
+    case Result::Saved:
+        active = values;
         m_error.clear();
+        break;
+    case Result::Conflict:
+        m_error = QStringLiteral("其他窗口已更改背景。已载入最新设置，请确认后重试。");
+        break;
+    case Result::Busy:
+        m_error = QStringLiteral("背景设置正在保存，请稍后重试。");
+        break;
+    case Result::Invalid:
+        m_error = QStringLiteral("无法读取背景设置，请检查配置文件。");
+        break;
+    case Result::WriteFailed:
+        m_error = QStringLiteral("背景设置保存失败，请检查目录权限。");
+        break;
     }
     emit changed();
 }
