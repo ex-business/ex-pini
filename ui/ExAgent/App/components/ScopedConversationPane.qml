@@ -466,6 +466,7 @@ ColumnLayout {
         links: transcript.documentLinks
         inputReady: root.inputReady
         onReferenceAdded: session => Qt.callLater(() => root.focusDraft(session))
+        Design.WallpaperSurface { anchors.fill: parent; chat: true }
         Loader {
             anchors.fill:parent
             active:!!root.sessionId && root.controller.currentSessionId===root.sessionId && root.controller.messages.totalCount===0 && root.introduction!==null

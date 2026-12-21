@@ -13,6 +13,14 @@ QtObject {
     readonly property var metrics: AppearanceRegistry.metrics
     readonly property var typography: AppearanceRegistry.typography
     readonly property var tokens: AppearanceRegistry.colors
+    readonly property var syntaxPalette: ({
+        syntaxKeyword: tokens.syntaxKeyword || tokens.accent,
+        syntaxString: tokens.syntaxString || "",
+        syntaxType: tokens.syntaxType || "",
+        syntaxComment: tokens.syntaxComment || tokens.secondary,
+        syntaxNumber: tokens.syntaxNumber || "",
+        syntaxFunction: tokens.syntaxFunction || ""
+    })
     // 终端输出保持深色可读性；外框复用当前深色主题或内置石墨主题。
     readonly property var lightSurfaceTokens: AppearanceRegistry.lightSurfaceColors
     readonly property var terminalTokens: AppearanceRegistry.darkSurfaceColors

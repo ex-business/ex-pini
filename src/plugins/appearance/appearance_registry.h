@@ -1,6 +1,8 @@
 #pragma once
 
-#include "theme_catalog.h"
+#include "theme_engine.h"
+#include <QGuiApplication>
+#include <QStyleHints>
 #include <QDir>
 #include <QUrl>
 #include <QFile>
@@ -33,10 +35,13 @@ class AppearanceRegistry final : public QObject {
     Q_PROPERTY(QVariantMap strings READ strings NOTIFY languageChanged)
     using Packs = QMap<QString,QJsonObject>;
     Packs m_languages;
-    ThemeCatalog catalog;
-    QString m_theme, m_language;
+    QString m_language;
     QString m_configurationError;
     QSettings settings;
+    ThemeEngine engine{settings};
+    Q_PROPERTY(QString previewId READ previewId NOTIFY themeChanged)
+    Q_PROPERTY(bool followSystem READ followSystem WRITE setFollowSystem NOTIFY themeChanged)
+    Q_PROPERTY(QString selectedId READ selectedId NOTIFY themeChanged)
     static bool validMetric(const QString &key, const QVariant &value) {
         const QMap<QString, QPair<int,int>> ranges{
             {"bodySize", {12,20}}, {"controlHeight", {28,44}},
@@ -71,23 +76,26 @@ class AppearanceRegistry final : public QObject {
     }
 public:
     explicit AppearanceRegistry(QObject *parent=nullptr) : QObject(parent) {
-        catalog.load(extensionPath());
+        connect(QGuiApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
+            if (!engine.followSystem) return;
+            engine.syncSystem();
+            emit catalogChanged();
+            emit themeChanged();
+        });
         discover(":/appearance");
         discover(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/plugins/appearance");
-        m_theme = settings.value("appearance/theme","light").toString();
         m_language = settings.value("appearance/language","zh-CN").toString();
-        if (!catalog.contains(m_theme)) m_theme = "light";
         if (!m_languages.contains(m_language)) m_language = "zh-CN";
     }
     QString configurationError() const { return m_configurationError; }
-    QVariantList themes() const { return catalog.options(); }
+    QVariantList themes() const { return engine.catalog.options(); }
     QVariantList languages() const { return options(m_languages); }
-    QString theme() const { return m_theme; }
+    QString theme() const { return engine.current(); }
     QString language() const { return m_language; }
-    bool dark() const { return catalog.dark(m_theme); }
-    QVariantMap colors() const { return catalog.colors(m_theme); }
+    bool dark() const { return engine.catalog.dark(theme()); }
+    QVariantMap colors() const { return engine.catalog.colors(theme()); }
     QVariantMap metrics() const {
-        auto values = catalog.metrics(m_theme);
+        auto values = engine.catalog.metrics(theme());
         const auto overrides = settings.value("appearance/metricOverrides").toMap();
         for (auto it = overrides.begin(); it != overrides.end(); ++it)
             if (validMetric(it.key(), it.value())) values[it.key()] = it.value();
@@ -108,9 +116,9 @@ public:
         m_configurationError = settings.status() == QSettings::NoError ? QString() : QStringLiteral("恢复默认设置未能保存，请检查设置目录权限。");
         emit themeChanged();
     }
-    QVariantMap typography() const { return catalog.typography(m_theme); }
-    QString extensionPath() const { return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/plugins/appearance"; }
-    QStringList warnings() const { return catalog.warnings(); }
+    QVariantMap typography() const { return engine.catalog.typography(theme()); }
+    QString extensionPath() const { return ThemeEngine::directory(); }
+    QStringList warnings() const { return engine.catalog.warnings(); }
     bool motionEnabled() const { return settings.value("appearance/motionEnabled", true).toBool(); }
     void setMotionEnabled(bool value) {
         if (motionEnabled() == value) return;
@@ -119,22 +127,50 @@ public:
     QVariantMap lightSurfaceColors() const { return surfaceColors(false); }
     QVariantMap darkSurfaceColors() const { return surfaceColors(true); }
     QVariantMap surfaceColors(bool darkSurface) const {
-        return catalog.colors(darkSurface == dark() ? m_theme : darkSurface ? "dark" : "light");
+        return engine.catalog.colors(darkSurface == dark() ? theme() : darkSurface ? "dark" : "light");
     }
     Q_INVOKABLE QUrl prepareExtensionDirectory() const {
         if (!QDir().mkpath(extensionPath())) return {};
         return QUrl::fromLocalFile(extensionPath());
     }
     Q_INVOKABLE void reloadThemes() {
-        catalog.load(extensionPath());
-        // 删除当前扩展包后恢复内置浅色，保持持久设置与显示一致。
-        if (!catalog.contains(m_theme)) { m_theme = "light"; settings.setValue("appearance/theme", m_theme); }
+        engine.reload();
         emit catalogChanged(); emit themeChanged();
     }
     QVariantMap strings() const { return m_languages.value(m_language).value("strings").toObject().toVariantMap(); }
-    void setTheme(const QString &id) {
-        if (!catalog.contains(id) || m_theme == id) return;
-        settings.setValue("appearance/theme",id); m_theme=id; emit themeChanged();
+    QString selectedId() const { return engine.selected; }
+    QString previewId() const { return engine.pending; }
+    bool followSystem() const { return engine.followSystem; }
+    void setFollowSystem(bool enabled) { persist(engine.selected, enabled); }
+    void setTheme(const QString &id) { persist(id, false); }
+    void persist(const QString &id, bool follow) {
+        if (!engine.apply(id, follow)) {
+            m_configurationError = QStringLiteral("外观配置保存失败，请检查设置目录权限。");
+        } else {
+            m_configurationError.clear();
+            emit catalogChanged();
+        }
+        emit themeChanged();
+    }
+    Q_INVOKABLE void previewTheme(const QString &id) {
+        if (engine.preview(id)) emit themeChanged();
+    }
+    Q_INVOKABLE void cancelPreview() {
+        if (engine.pending.isEmpty()) return;
+        engine.cancel();
+        emit themeChanged();
+    }
+    Q_INVOKABLE void importTheme(const QUrl &url) {
+        m_configurationError = engine.install(url);
+        emit catalogChanged(); emit themeChanged();
+    }
+    Q_INVOKABLE void exportTheme(const QUrl &url) {
+        m_configurationError = engine.exportTo(url);
+        emit themeChanged();
+    }
+    Q_INVOKABLE void uninstallTheme(const QString &id) {
+        m_configurationError = engine.uninstall(id);
+        emit catalogChanged(); emit themeChanged();
     }
     void setLanguage(const QString &id) {
         if (!m_languages.contains(id) || m_language == id) return;

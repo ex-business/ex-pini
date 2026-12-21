@@ -26,7 +26,11 @@ Control {
         visible = false;
     }
     Keys.onEscapePressed: event => {
-        finish();
+        // 预览优先消费一次 Esc，第二次才返回工作台。
+        if (category === 0 && AppearanceRegistry.previewId.length > 0)
+            AppearanceRegistry.cancelPreview()
+        else
+            finish()
         event.accepted = true;
     }
     palette.window: Design.Theme.background
@@ -178,7 +182,8 @@ Control {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                         color: Design.Theme.secondary
-                        text: Design.UiText.get(root.category === 0 || root.category === 1 ? "显示与布局即时保存；专业配置按各模块的保存、取消和作用范围生效。" : "设置按模块保存与校验；打开配置后可查看作用范围并保存或取消。")
+                        visible: root.category !== 0
+                        text: Design.UiText.get(root.category === 1 ? "显示与布局即时保存；专业配置按各模块的保存、取消和作用范围生效。" : "设置按模块保存与校验；打开配置后可查看作用范围并保存或取消。")
                     }
                     Design.AppearanceSettingsPane {
                         visible: root.category === 0

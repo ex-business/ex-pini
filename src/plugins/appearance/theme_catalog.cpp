@@ -1,3 +1,4 @@
+#include "wallpaper_asset.h"
 #include "theme_catalog.h"
 #include <QColor>
 #include <QDir>
@@ -37,7 +38,7 @@ bool validTypography(const QJsonObject &values) {
 }
 }
 void ThemeCatalog::load(const QString &extensionPath) {
-    packs.clear(); errors.clear();
+    managed.clear(); packs.clear(); errors.clear();
     QFile file(":/appearance/design.json");
     if (file.open(QIODevice::ReadOnly)) defaults = QJsonDocument::fromJson(file.readAll()).object();
     discover(":/appearance");
@@ -45,7 +46,7 @@ void ThemeCatalog::load(const QString &extensionPath) {
 }
 void ThemeCatalog::discover(const QString &path) {
     const QDir directory(path);
-    for (const auto &name : directory.entryList({"*.json"}, QDir::Files, QDir::Name)) {
+    for (const auto &name : directory.entryList({"*.json", "*.pinitheme"}, QDir::Files, QDir::Name)) {
         QFile file(directory.filePath(name));
         if (!file.open(QIODevice::ReadOnly) || file.size() > 2 * 1024 * 1024) { errors << name + QStringLiteral("：主题包无法读取或超过大小限制"); continue; }
         QJsonParseError error;
@@ -54,29 +55,75 @@ void ThemeCatalog::discover(const QString &path) {
         const auto pack = doc.object();
         if (pack.value("type") != "theme") continue;
         const QString id = pack.value("id").toString();
-        bool valid = pack.value("version").toInt() == 1 && !id.isEmpty() && id.size() <= 80
+        const bool valid = validate(pack);
+        if (!valid) { errors << name + QStringLiteral("：主题字段、颜色或设计参数无效"); continue; }
+        // 内置标识不能被外部包覆盖；扩展主题缺省值按其明暗模式回退。
+        if (packs.contains(id)) { errors << name + QStringLiteral("：主题标识重复，已保留原主题"); continue; }
+        packs.insert(id, pack);
+        if (name.startsWith("installed-") && name.endsWith(".pinitheme") && file.symLinkTarget().isEmpty())
+            managed.insert(id, file.fileName());
+    }
+}
+bool ThemeCatalog::validate(const QJsonObject &source) const {
+    const auto id = source.value("id").toString();
+    if (source.value("type") != "theme" || id.trimmed().isEmpty()) return false;
+    if (source.contains("wallpapers")) {
+        if (!source.value("wallpapers").isObject()) return false;
+        const auto images = source.value("wallpapers").toObject();
+        for (auto it = images.begin(); it != images.end(); ++it)
+            if ((it.key() != "home" && it.key() != "chat") || !wallpaper::valid(it->toString())) return false;
+    }
+    auto paletteValid = [&](const QJsonObject &pack) {
+        bool valid = !id.isEmpty() && id.size() <= 80
             && !pack.value("name").toString().trimmed().isEmpty() && pack.value("dark").isBool() && pack.value("colors").isObject();
         for (const auto &color : pack.value("colors").toObject()) valid &= color.isString() && QColor::isValidColorName(color.toString());
         for (const auto &key : {"metrics", "typography"}) if (pack.contains(key) && !pack.value(key).isObject()) valid = false;
         valid &= validMetrics(pack.value("metrics").toObject(), defaults.value("metrics").toObject());
         valid &= validTypography(pack.value("typography").toObject());
-        if (!valid) { errors << name + QStringLiteral("：主题字段、颜色或设计参数无效"); continue; }
-        // 内置标识不能被外部包覆盖；扩展主题缺省值按其明暗模式回退。
-        if (packs.contains(id)) { errors << name + QStringLiteral("：主题标识重复，已保留原主题"); continue; }
-        packs.insert(id, pack);
+        return valid;
+    };
+    if (source.value("version").toInt() == 1) return paletteValid(source);
+    if (source.value("version").toInt() != 2) return false;
+    // 可移植包内嵌明暗配色，不解释外部脚本或资源地址。
+    const auto palettes = source.value("palettes").toObject();
+    if (palettes.isEmpty() || palettes.size() > 2) return false;
+    for (auto it = palettes.begin(); it != palettes.end(); ++it) {
+        if ((it.key() != "light" && it.key() != "dark") || !it->isObject()) return false;
+        auto item = it->toObject();
+        item["name"] = source.value("name");
+        item["dark"] = it.key() == "dark";
+        if (!paletteValid(item)) return false;
     }
+    return true;
 }
-bool ThemeCatalog::dark(const QString &id) const { return packs.value(id).value("dark").toBool(); }
+
+bool ThemeCatalog::supports(const QString &id, bool darkMode) const {
+    const auto pack = packs.value(id);
+    return pack.value("version").toInt() == 2
+        ? pack.value("palettes").toObject().contains(darkMode ? "dark" : "light")
+        : pack.value("dark").toBool() == darkMode;
+}
+
+QJsonObject ThemeCatalog::resolved(const QString &id) const {
+    const auto pack = packs.value(id);
+    if (pack.value("version").toInt() != 2) return pack;
+    const auto pair = pack.value("palettes").toObject();
+    const bool useDark = !pair.contains("light") || (pair.contains("dark") && (follow ? systemDark : pack.value("dark").toBool()));
+    auto palette = pair.value(useDark ? "dark" : "light").toObject();
+    palette["dark"] = useDark;
+    return palette;
+}
+bool ThemeCatalog::dark(const QString &id) const { return resolved(id).value("dark").toBool(); }
 QVariantMap ThemeCatalog::colors(const QString &id) const {
-    return merge(packs.value(dark(id) ? "dark" : "light").value("colors").toObject(), packs.value(id).value("colors").toObject());
+    return merge(packs.value(dark(id) ? "dark" : "light").value("colors").toObject(), resolved(id).value("colors").toObject());
 }
-QVariantMap ThemeCatalog::metrics(const QString &id) const { return merge(defaults.value("metrics").toObject(), packs.value(id).value("metrics").toObject()); }
-QVariantMap ThemeCatalog::typography(const QString &id) const { return packs.value(id).value("typography").toObject().toVariantMap(); }
+QVariantMap ThemeCatalog::metrics(const QString &id) const { return merge(defaults.value("metrics").toObject(), resolved(id).value("metrics").toObject()); }
+QVariantMap ThemeCatalog::typography(const QString &id) const { return resolved(id).value("typography").toObject().toVariantMap(); }
 QVariantList ThemeCatalog::options() const {
     QVariantList list;
-    QStringList order{"light", "dark", "midnight", "paper"};
+    QStringList order{"light", "midnight", "sakura", "forest", "aurora", "paper", "dark"};
     for (const auto &id : packs.keys()) if (!order.contains(id)) order << id;
-    for (const auto &id : order) if (packs.contains(id)) list.append(QVariantMap{{"id", id}, {"name", packs.value(id).value("name").toString()}, {"colors", colors(id)}});
+    for (const auto &id : order) if (packs.contains(id)) list.append(QVariantMap{{"id", id}, {"name", packs.value(id).value("name").toString()}, {"colors", colors(id)}, {"wallpapers", packs.value(id).value("wallpapers").toObject().toVariantMap()}, {"managed", managed.contains(id)}});
     return list;
 }
 }

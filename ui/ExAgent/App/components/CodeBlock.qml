@@ -145,6 +145,7 @@ Rectangle {
                                 ? "go-read-output" : "terminal-output") : root.language
         code: root.code
         dark: Design.Theme.dark
+        syntaxPalette: Design.Theme.syntaxPalette
         onPreparingChanged: {
             if (root.selectionManager) {
                 root.selectionManager.layoutChangeStarting()

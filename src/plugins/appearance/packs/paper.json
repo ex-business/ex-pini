@@ -5,6 +5,7 @@
   "name": "暖纸色",
   "dark": false,
   "colors": {
+    "syntaxString": "#42644a",
     "background": "#faf7f0",
     "sidebar": "#f2eee5",
     "rail": "#eae5da",

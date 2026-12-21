@@ -5,6 +5,7 @@
   "name": "午夜蓝",
   "dark": true,
   "colors": {
+    "syntaxString": "#87d8bf",
     "background": "#141c2b",
     "sidebar": "#182233",
     "rail": "#101827",

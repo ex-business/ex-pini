@@ -9,6 +9,21 @@ ScrollView {
     id: pane
     property real maximumHeight: height
     property bool advancedExpanded: false
+    property bool wallpaperOpen: false
+    onVisibleChanged: if (!visible) {
+        wallpaperOpen = false
+        pathInput.clear()
+        pathRow.visible = false
+    }
+    onWallpaperOpenChanged: {
+        pathInput.clear()
+        pathRow.visible = false
+    }
+    Shortcut {
+        enabled: pane.visible
+        sequence: "Ctrl+L"
+        onActivated: pathButton.clicked()
+    }
     clip: true
     implicitHeight: Math.min(body.implicitHeight, pane.maximumHeight)
     contentWidth: availableWidth
@@ -16,27 +31,64 @@ ScrollView {
         id: body
         width: parent.width
         spacing: 18
-        Design.InterfaceLabel {
-            text: Design.UiText.get("主题")
-            font.pixelSize: 14
-            font.weight: Font.Medium
-            color: Design.Theme.text
-        }
-        GridLayout {
+        Design.WallpaperPane {
+            id: wallpaper
+            onChatChanged: {
+                pathInput.clear()
+                pathRow.visible = false
+            }
             Layout.fillWidth: true
-            uniformCellWidths: true
-            columns: body.width < 460 ? 1 : 2
-            Layout.maximumWidth: 504
-            rowSpacing: 12
-            columnSpacing: 12
-            Repeater {
-                model: AppearanceRegistry.themes
-                delegate: Design.AppearanceThemeCard {
-                    required property var modelData
-                    Layout.fillWidth: true
-                    themeData: modelData
-                    selected: AppearanceRegistry.theme === modelData.id
-                    onClicked: AppearanceRegistry.theme = modelData.id
+            Layout.maximumWidth: 776
+            visible: pane.wallpaperOpen
+            onBack: pane.wallpaperOpen = false
+        }
+        Design.ThemeGallery {
+            visible: !pane.wallpaperOpen
+            onWallpaperRequested: pane.wallpaperOpen = true
+            Layout.fillWidth: true
+            Layout.maximumWidth: 776
+        }
+        Design.DialogAction {
+            id: pathButton
+            text: Design.UiText.get("从本机路径导入") + (Qt.platform.os === "osx" ? "  ⌘L" : "  Ctrl+L")
+            onClicked: {
+                pathRow.visible = !pathRow.visible
+                if (pathRow.visible) pathInput.forceActiveFocus()
+                else pathInput.clear()
+            }
+        }
+        RowLayout {
+            id: pathRow
+            visible: false
+            Layout.fillWidth: true
+            Layout.maximumWidth: 776
+            TextField {
+                id: pathInput
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                placeholderText: Design.UiText.get("本机文件绝对路径")
+                Accessible.name: placeholderText
+                color: Design.Theme.text
+                placeholderTextColor: Design.Theme.secondary
+                background: Rectangle {
+                    color: Design.Theme.surface
+                    radius: 4
+                    border.color: pathInput.activeFocus ? Design.Theme.accent : Design.Theme.border
+                }
+                onAccepted: if (loadFile.enabled) loadFile.clicked()
+                Keys.onEscapePressed: pathButton.clicked()
+            }
+            Design.DialogAction {
+                id: loadFile
+                text: Design.UiText.get("导入")
+                enabled: /^\/(?!\/)|^[A-Za-z]:[\\/]/.test(pathInput.text.trim())
+                onClicked: {
+                    // 仅接受绝对路径，与文件选择框共用校验、预览和保存逻辑。
+                    const path = pathInput.text.trim().replace(/^[A-Za-z]:[\\/]/, s => "/" + s).replace(/\\/g, "/")
+                    const url = "file://" + path.split("/").map(segment => encodeURIComponent(segment)).join("/")
+                    if (pane.wallpaperOpen) WallpaperStore.choose(wallpaper.chat, 3, url)
+                    else AppearanceRegistry.importTheme(url)
+                    pathInput.clear()
                 }
             }
         }

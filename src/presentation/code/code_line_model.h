@@ -20,6 +20,7 @@ class CodeLineModel : public QAbstractListModel {
     QML_NAMED_ELEMENT(CodeLineModel)
     Q_PROPERTY(QString code READ code WRITE setCode NOTIFY codeChanged)
     Q_PROPERTY(QString language READ language WRITE setLanguage NOTIFY languageChanged)
+    Q_PROPERTY(QVariantMap syntaxPalette READ syntaxPalette WRITE setSyntaxPalette NOTIFY syntaxPaletteChanged)
     Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY darkChanged)
     Q_PROPERTY(bool preparing READ preparing NOTIFY preparingChanged)
     Q_PROPERTY(int lineCount READ lineCount NOTIFY codeChanged)
@@ -47,6 +48,8 @@ public:
     int formattedLineCount() const;
     void setCode(const QString &code);
     void setLanguage(const QString &language);
+    QVariantMap syntaxPalette() const { return m_syntaxPalette; }
+    void setSyntaxPalette(const QVariantMap &palette);
     void setDark(bool dark);
     QString selectedText() const;
     int selectionLength() const;
@@ -65,6 +68,7 @@ signals:
     void preparingChanged();
     void codeChanged();
     void languageChanged();
+    void syntaxPaletteChanged();
     void darkChanged();
     void metricsChanged();
     void selectionChanged();
@@ -85,6 +89,7 @@ private:
     QTextLine layoutLine(int row, const QFont &font) const;
     QString m_code;
     QString m_language;
+    QVariantMap m_syntaxPalette;
     bool m_dark = true;
     QVector<Line> m_lines;
     QVector<CodeColorSpan> m_spans;

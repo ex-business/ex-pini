@@ -58,7 +58,7 @@ QVariant CodeLineModel::data(const QModelIndex &index, int role) const
     QString html;
     if (line.spanCount >= 0) html = renderColorSpans(visible, line.spanCount ? m_spans.constData() + line.firstSpan : nullptr, line.spanCount, m_dark);
     else
-        html = SyntaxHighlighter::scan(visible, m_language, line.state, m_dark, true).html;
+        html = SyntaxHighlighter::scan(visible, m_language, line.state, m_dark, true, nullptr, m_syntaxPalette).html;
     if (view.size() > visible.size()) html += "&nbsp;…&nbsp;[超长单行，复制可获取完整内容]";
     const int cacheCost = qMax(1, static_cast<int>((html.size() * 2 + 1023) / 1024));
     m_highlightCache.insert(index.row(), new QString(html), cacheCost);
@@ -99,6 +99,16 @@ void CodeLineModel::setLanguage(const QString &language)
     emit selectionChanged();
     emit codeChanged();
     emit metricsChanged();
+}
+
+void CodeLineModel::setSyntaxPalette(const QVariantMap &palette)
+{
+    // 仅清空可见行颜色缓存，不重建索引，不移动用户选择。
+    if (m_syntaxPalette == palette) return;
+    m_syntaxPalette = palette;
+    m_highlightCache.clear();
+    if (!m_lines.isEmpty()) emit dataChanged(index(0), index(m_lines.size() - 1), {HtmlRole});
+    emit syntaxPaletteChanged();
 }
 
 void CodeLineModel::setDark(bool dark)

@@ -5,6 +5,7 @@
   "name": "简洁浅色",
   "dark": false,
   "colors": {
+    "syntaxString": "#176854",
     "diffAdded": "#246c39",
     "background": "#ffffff",
     "sidebar": "#F8F9FB",

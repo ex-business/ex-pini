@@ -976,6 +976,11 @@ Design.WorkbenchWindow {
                                 // 会话与滚动锚点一起切换，避免正文随侧栏重复闪淡。
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
+                                Design.WallpaperSurface {
+                                    anchors.fill: parent
+                                    chat: true
+                                    visible: !settingsPage.visible && transcript.visible
+                                }
                                 Design.EmptyState {
                                     anchors.fill: parent
                                     visible: (!!window.controller.currentSessionId || window.controller.previewMode) && window.controller.messages.count === 0 && !transcriptContainer.acceptance.id

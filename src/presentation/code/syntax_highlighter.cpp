@@ -1,3 +1,4 @@
+#include <QColor>
 #include "syntax_highlighter.h"
 
 #include <QHash>
@@ -87,7 +88,8 @@ QString SyntaxHighlighter::normalizeLanguage(const QString &language)
 }
 
 SyntaxHighlighter::Result SyntaxHighlighter::scan(QStringView line, const QString &language,
-                                                 int startState, bool dark, bool produceHtml, QVector<Span> *spans)
+                                                 int startState, bool dark, bool produceHtml, QVector<Span> *spans,
+                                                 const QVariantMap &palette)
 {
     Result result;
     int state = startState;
@@ -124,12 +126,20 @@ SyntaxHighlighter::Result SyntaxHighlighter::scan(QStringView line, const QStrin
         && (!python || (!line.contains(u"'''") && !line.contains(u"\"\"\""))))
         return result;
 
-    const QString keywordColor = dark ? "#c792ea" : "#8250df";
-    const QString stringColor = dark ? "#a8d1a0" : "#28733e";
-    const QString numberColor = dark ? "#f2ae75" : "#a34b00";
-    const QString typeColor = dark ? "#82c5e8" : "#0969a8";
-    const QString functionColor = dark ? "#e9ce8b" : "#795e26";
-    const QString commentColor = dark ? "#7f8b97" : "#6b7280";
+    // 颜色会进入富文本属性，只接收规范化后的色值，保留原有词法分类。
+    const auto themed = [&](const QString &key, const char *fallback) {
+        if (!palette.isEmpty()) {
+            const QColor color(palette.value(key).toString());
+            if (color.isValid()) return color.name();
+        }
+        return QString::fromLatin1(fallback);
+    };
+    const QString keywordColor = themed("syntaxKeyword", dark ? "#c792ea" : "#8250df");
+    const QString stringColor = themed("syntaxString", dark ? "#a8d1a0" : "#28733e");
+    const QString numberColor = themed("syntaxNumber", dark ? "#f2ae75" : "#a34b00");
+    const QString typeColor = themed("syntaxType", dark ? "#82c5e8" : "#0969a8");
+    const QString functionColor = themed("syntaxFunction", dark ? "#e9ce8b" : "#795e26");
+    const QString commentColor = themed("syntaxComment", dark ? "#7f8b97" : "#6b7280");
     auto append = [&](qsizetype start, qsizetype length, const QString &color = QString()) {
         if (!produceHtml || length <= 0) return;
         // 编辑器直接使用原文坐标，不经 HTML 往返或把制表符误算为四个字符。
