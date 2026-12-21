@@ -6,8 +6,11 @@ bool cycleCheck(const QJsonObject &graph, const QString &node);
 int reservePrompt(const QJsonObject &graph, const QString &id);
 QString cyclePrompt(const QJsonObject &root, const QJsonObject &run,
                     const QJsonObject &token);
+// 缺证、环境故障和人工输入均等待新信号，不计入开发返工次数。
+enum class WaitReason : int { None = 0, Evidence = 1, Environment = 2, Input = 3 };
 struct NextCheck {
   QString next, error;
+  WaitReason wait = WaitReason::None;
 };
 NextCheck advanceCheck(const QJsonObject &root, const QJsonObject &run,
                        const QJsonObject &token, const QJsonObject &task,

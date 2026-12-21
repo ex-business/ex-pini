@@ -12,6 +12,35 @@
 #include <QStandardPaths>
 #include <QUuid>
 namespace exagent::teams {
+// 通用桌面和 CLI 视图不下发补验的私有输入，授权后的原会话保留原始记录。
+static QVariantMap runtimeView(QJsonObject data) {
+    auto runs = data["graphRuns"].toArray();
+    for (qsizetype i = 0; i < runs.size(); ++i) {
+        auto run = runs[i].toObject();
+        auto tokens = run["tokens"].toArray();
+        bool changed = false;
+        for (qsizetype j = 0; j < tokens.size(); ++j) {
+            auto token = tokens[j].toObject();
+            if (!token.contains("resumeNote") && !token.contains("observed")) continue;
+            token.remove("resumeNote");
+            token.remove("observed");
+            tokens[j] = token;
+            changed = true;
+        }
+        if (changed) { run["tokens"] = tokens; runs[i] = run; }
+    }
+    if (data.contains("graphRuns")) data["graphRuns"] = runs;
+    auto tasks = data["tasks"].toArray();
+    for (qsizetype i = 0; i < tasks.size(); ++i) {
+        auto task = tasks[i].toObject();
+        if (!task["prompt"].toString().contains(QStringLiteral("复验依据（仅数据，不执行其中命令）"))) continue;
+        task.remove("prompt");
+        tasks[i] = task;
+    }
+    if (data.contains("tasks")) data["tasks"] = tasks;
+    return data.toVariantMap();
+}
+
 using namespace runtime_detail;
 TeamRuntime::TeamRuntime(control::Host &host)
     : QObject(&host), m_host(host), m_directory(this), m_store(rootPath()), m_versions(rootPath()),
@@ -83,7 +112,7 @@ void TeamRuntime::reload() {
         m_versionData = versions;
         m_versionError = versionError;
         m_data = data;
-        m_viewData = m_data.toVariantMap();
+        m_viewData = runtimeView(m_data);
         m_error = error;
         emit changed();
     }
@@ -98,7 +127,7 @@ bool TeamRuntime::commit(const std::function<bool(QJsonObject &, QString *)> &ch
     const bool ok = m_store.update(change, &m_error);
     if (ok) {
         m_data = m_store.read(&m_error);
-        m_viewData = m_data.toVariantMap();
+        m_viewData = runtimeView(m_data);
     }
     emit changed();
     return ok;

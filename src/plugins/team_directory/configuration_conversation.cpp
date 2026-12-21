@@ -584,7 +584,13 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
         "ID。循环节点只有 body 和 done 两路，循环体必须回到循环节点。"
         "仅确认保存草稿，不发布、不执行。若请求配置触发器，仅说明需切换到已授权"
         "员工，不生成触发器。");
+  // 仅为新建研发交付流程提供默认结构，不覆盖用户选定的流程或已发布版本。
   if (kind == 2) prompt+=QStringLiteral(
+      "\n新建设计与研发交付流程且用户未指定其他结构时，用员工节点分析目标、形成需求与计划，"
+      "核对人员、所需权限、工具和环境，再交给 UI 设计。前端与后端从设计成果并行开发，"
+      "并行节点的 join 指向只读测试员工，测试完成后连接 kind=5、purpose=1 的用户确认节点，再连接结束。"
+      "验收节点按宿主交付复核协议区分缺陷、缺证、环境和用户问题，不自行添加无条件重试环。"
+      "通过后在主会话提交交付物与验证依据，用户可以提出意见，只有明确确认后完成。"
       "\n需要配置审批时限时，graph 可携带 approvalTiming 对象，remindSeconds 为60到604800的整数，"
       "escalateSeconds 为120到1209600的整数且大于提醒时间。升级不等于批准；不更改时保留原设置。");
   if (kind == 2 && !setup) prompt+=QStringLiteral(

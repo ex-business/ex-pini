@@ -11,6 +11,9 @@
 #include "requirement_flow.h"
 #include "workflow_control.h"
 #include <QJsonDocument>
+#include <QStandardPaths>
+#include <QFileInfo>
+#include <QFile>
 #include <QLoggingCategory>
 namespace exagent::teams {
 using namespace runtime_detail;
@@ -131,6 +134,9 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
   // 运行令牌保留恢复位置；展示读取任务最新状态，取消后不把旧等待令牌误显示成执行中。
   for (qsizetype i = 0; i < tokens.size(); ++i) {
     auto t = tokens[i].toObject();
+    // 恢复凭据仅供调度内部消费，不能通过图详情回传。
+    t.remove("resumeNote");
+    t.remove("observed");
     if (!t["task"].toString().isEmpty()) {
       const auto task = find(m_data, "tasks", t["task"].toString());
       t["taskState"] = task["state"];
@@ -332,6 +338,31 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
           }
           // 未验项是员工自报的数据，禁止交给有写权限的会话。派发仍校验原绑定与设置摘要。
           if ((focused || verifier) && !checkVerifier(chosen,error)) return false;
+          // 派发任何任务前检查本地交付环境，未授权独立工作树时仍由原目录锁串行保护。
+          if (graph.contains("requirementId")) {
+            const auto settings = m_host.chat.agent()->teamSessionSettings(chosen["session"].toString());
+            const auto cwd = settings.value("executionCwd").toString();
+            const QFileInfo directory(cwd);
+            const bool write = settings.value("write").toInt() != 0;
+            if (cwd.isEmpty() || !directory.isDir() || !directory.isReadable() || (write && !directory.isWritable())) {
+              *error = QStringLiteral("节点“%1”的工作区不可访问，请先检查目录与权限。").arg(n["name"].toString());
+              return false;
+            }
+            QFile marker(cwd + "/.git/pini-parallel-v1");
+            if (marker.exists()) {
+              if (!QFileInfo(marker).isFile() || QFileInfo(marker).isSymLink() || !marker.open(QIODevice::ReadOnly) ||
+                  marker.read(4096) != cwd.toUtf8() || QStandardPaths::findExecutable("git").isEmpty() ||
+                  QStandardPaths::findExecutable("ruby").isEmpty()) {
+                *error = QStringLiteral("并行环境不可用，请先核对工作树授权、Git 和 Ruby。");
+                return false;
+              }
+              if (write) for (const auto cap : {"git.stage","git.commit","git.merge"}) {
+                LocalAssignmentContext allowed;
+                if (!context(chosen["assignment"].toString(),chosen["grant"].toString(),
+                             chosen["workspace"].toString(),cap,&allowed,error)) return false;
+              }
+            }
+          }
           if (focused) {
             const auto original=find(root,"tasks",source["task"].toString());
             const auto parent=find(root,"graphRuns",source["run"].toString());
@@ -510,7 +541,17 @@ bool TeamRuntime::applyWorkflowGraphAction(QJsonObject &root,const QString &id,i
     run["updatedAt"] = now();
     return replace(root, "graphRuns", run);
 }
+bool TeamRuntime::recheckDelivery(const QString &id, const QString &task, const QString &path) {
+  if (!writable()) return false;
+  return commit([&](QJsonObject &root,QString *error){
+    auto run = find(root,"graphRuns",id);
+    if (!prepareRecheck(root,run,task,path,error)) return false;
+    return setGraphControl(root,run,0,error) && replace(root,"graphRuns",run);
+  });
+}
+
 void TeamRuntime::pumpGraphRuns() {
+  pollDeliveryWaits();
   bool active = false;
   for (const auto &v : m_data.value("graphRuns").toArray())
     if (v.toObject()["state"] == 1) {
@@ -528,7 +569,7 @@ void TeamRuntime::pumpGraphRuns() {
       continue;
     for (const auto &t : r["tokens"].toArray()) {
       const auto row = t.toObject();
-      if (row["state"] == 0 || row["state"] == 1) {
+      if (!row.contains("wait") && (row["state"] == 0 || row["state"] == 1)) {
         needsWrite = true;
         break;
       }
@@ -544,6 +585,7 @@ void TeamRuntime::pumpGraphRuns() {
       continue;
     for (const auto &tv : r["tokens"].toArray()) {
       const auto t = tv.toObject();
+      if (t.contains("wait")) continue;
       if (t["state"] == 0)
         ready = true;
       if (t["state"] == 1) {
@@ -578,7 +620,7 @@ void TeamRuntime::pumpGraphRuns() {
            ti < tokens.size() && budget > 0 && run["state"] == 1; ++ti) {
         auto t = tokens[ti].toObject();
         int state = t["state"].toInt();
-        if (state == 2 || state == 3 || state == 4)
+        if (t.contains("wait") || state == 2 || state == 3 || state == 4)
           continue;
         --budget;
         if (run["history"].toArray().size() >= 510) {
@@ -613,6 +655,13 @@ void TeamRuntime::pumpGraphRuns() {
           // 先校验本轮回执再推进，返工和补验仍使用原批次、需求修订和冻结的任职。
           const auto normal = links.first().toObject()["to"].toString();
           const auto route = delivery::advanceCheck(root,run,t,task,normal);
+          // 缺证只挂起本令牌，不取消其他分支，也不在下一次心跳重复执行。
+          if (route.wait != delivery::WaitReason::None) {
+            t["wait"] = int(route.wait);
+            tokens[ti] = t;
+            run["detail"] = route.error;
+            continue;
+          }
           if (!route.error.isEmpty()) {
             history(run,t,5);
             const auto gate=node(graph,normal);
@@ -660,6 +709,16 @@ void TeamRuntime::pumpGraphRuns() {
               graph.contains("requirementId") || run.contains("evidenceSource"),
               run.contains("focus"), delivery::cycleCheck(graph,n["id"].toString()));
           instructions += delivery::cyclePrompt(root,run,t);
+          // 恢复到排队之间可能发生撤权、工作区切换或替换文件，派发前复查。
+          if (t.contains("resumeNote")) {
+            const auto prior = find(root,"tasks",t["context"].toArray().last().toString());
+            const auto binding = find(root,"bindings",prior["binding"].toString());
+            if (!checkVerifier(binding,&error) ||
+                !checkDeliverySource(root,prior,prior["workspace"].toString(),&error)) {
+              fail(run,error);
+              break;
+            }
+          }
           auto task = taskRecord(
               {{"binding", run["bindings"].toObject()[n["id"].toString()]},
                {"title", n["name"]},
@@ -700,6 +759,10 @@ void TeamRuntime::pumpGraphRuns() {
               fail(run, controlError);
               break;
             }
+          }
+          if (t.contains("resumeNote")) {
+            t.remove("resumeNote");
+            run["detail"] = "";
           }
           t["task"] = task["id"];
           t["state"] = 1;

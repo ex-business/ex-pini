@@ -108,6 +108,8 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE QString bindProjectRoutes(const QString &project,int revision,const QVariantMap &config);
     Q_INVOKABLE QVariantMap requirementRoute(const QString &project,const QString &requirement,int intent);
     Q_INVOKABLE QString runRequirementRoute(const QString &project,const QString &requirement,int intent,const QString &stamp);
+    bool pendingDeliveryInput(const QString &request) const;
+    bool recheckDelivery(const QString &id, const QString &task, const QString &path);
     Q_INVOKABLE QString startEvidenceGraph(const QString &project, int version, const QString &goal, const QString &run, const QString &task, bool focused = false);
     Q_INVOKABLE QString startWorkflowGraph(const QString &project, int version, const QString &goal);
     Q_INVOKABLE QVariantMap graphRecovery(const QString &id, const QString &task = {});
@@ -179,6 +181,9 @@ class TeamRuntime final : public QObject {
     QList<QPair<QJsonObject,QString>> m_outputQueue;
     QSet<QString> m_outputSeen;
     void pumpGraphRuns();
+    void pollDeliveryWaits();
+    qint64 m_deliveryPoll = 0;
+    QHash<QString,qint64> m_deliveryRetryAt;
     QJsonObject batchTelemetry(const QSet<QString> &workflows, const QJsonArray &jobs, const QString &project, const QSet<QString> *dispatched = nullptr) const;
     QJsonObject flowTelemetry(const QJsonObject &flow) const;
     void pumpRequirementFlows();
@@ -193,6 +198,7 @@ class TeamRuntime final : public QObject {
     QVariantMap participationDetails(const QJsonObject &request);
     bool participationReadable(const QJsonObject &request,QString *error);
     QVariantMap recoveryPreview(const QJsonObject &root, const QString &id, const QString &target);
+    bool prepareRecheck(const QJsonObject &root, QJsonObject &run, const QString &task, const QString &path, QString *error);
     bool checkVerifier(const QJsonObject &binding, QString *error);
     bool checkDeliverySource(const QJsonObject &root, const QJsonObject &task, const QString &workspace, QString *error);
     bool confirmDelivery(const QJsonObject &root, QJsonObject &run, const QJsonObject &token, bool approved, QString *error);

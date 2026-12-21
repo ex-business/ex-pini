@@ -30,7 +30,7 @@ Item {
     property string format: ""
     property bool compact: false
     Design.FlowDisclosure {
-        anchors.left: parent.left; anchors.right: parent.right; anchors.rightMargin: 56
+        anchors.left: parent.left; anchors.right: parent.right; anchors.rightMargin: 40
         visible: !!header.format && !header.detached
         label: header.format; expanded: header.expanded
         onClicked: header.toggleExpanded()
@@ -39,8 +39,9 @@ Item {
     property bool hovered: false
     readonly property bool expanded: viewState.expansion === BlockViewRegistry.Expanded
     implicitHeight: compact ? 38 : format ? 34 : 30
+    // 格式标题独占左侧，操作菜单固定占用右侧槽位，避免隐藏标题后的布局挤到原点。
     RowLayout {
-        anchors.left: header.compact || (!!header.format && !header.detached) ? undefined : parent.left
+        width: header.compact || (!!header.format && !header.detached) ? 32 : header.width
         anchors.right: parent.right
         anchors.rightMargin: header.compact ? 110 : 0
         y: header.compact ? 3 : 0
@@ -63,17 +64,13 @@ Item {
             implicitWidth: 32; implicitHeight: 32
             onClicked: header.toggleExpanded()
         }
-        ToolButton {
+        Design.IconButton {
             id: actions
-            transform: Design.PressFeedback { button: actions }
-            text: "操作"
-            implicitWidth: 50; implicitHeight: 28
-            hoverEnabled: true
-            Accessible.name: "内容操作"
-            contentItem: RowLayout { spacing: 3; Text { text: actions.text; color: Design.Theme.secondary; font.pixelSize: 12 } Design.Icon { name: "down"; implicitWidth: 11; implicitHeight: 11 } }
-            background: Rectangle { radius: Design.Theme.controlRadius; color: actions.hovered || actions.activeFocus || menu.opened ? Design.Theme.hover : "transparent" }
+            iconName: "more"
+            tooltip: "内容操作"
+            Accessible.name: tooltip
+            Layout.preferredWidth: 32; Layout.preferredHeight: 32
             onClicked: menu.popup(actions, Math.min(0, actions.width - menu.width), actions.height + 3)
-            HoverHandler { cursorShape: Qt.PointingHandCursor }
         }
     }
     Design.ContextMenu {

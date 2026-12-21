@@ -1,6 +1,7 @@
 #include "../runtime_helpers.h"
 #include "../team_runtime.h"
 #include "human_participation.h"
+#include "delivery_cycle.h"
 #include "requirement_acceptance.h"
 #include "requirement_flow.h"
 #include <QJsonDocument>
@@ -617,7 +618,19 @@ void TeamRuntime::reconcileHumanParticipation() {
                             reply["result"]=verdict["summary"].toString().left(4096-suffix.size())+suffix;
                         } else if(request["kind"].toInt()>=4) {
                             // 通用询问只归档明确意见，不复用审批或返工动作，不改变其他任务状态。
-                            request["state"]=decision==0?0:3;
+                            // 拒答不等于批准或取消，保留可重新补充的当前询问。
+                            // 回复在途时批次可能已暂停，按本次写事务中的等待令牌归属判断。
+                            bool deferred = false;
+                            if (decision == 2 && request["kind"] == 4 && request["task"] == request["id"]) {
+                                const auto run = find(root,"graphRuns",request["flow"].toString());
+                                for (const auto &v : run["tokens"].toArray()) {
+                                    const auto token = v.toObject();
+                                    if (token["task"] == request["id"] && token["wait"] == int(delivery::WaitReason::Input))
+                                        deferred = true;
+                                }
+                            }
+                            request["state"]=(decision==0 || deferred) ? int(orchestration::ParticipationState::Waiting)
+                                                                        : int(orchestration::ParticipationState::Handled);
                         } else {
                             // 模型只负责解释意见。即使回复明确同意，也必须由用户在原消息中确认。
                             request["state"]=int(orchestration::ParticipationState::Waiting);

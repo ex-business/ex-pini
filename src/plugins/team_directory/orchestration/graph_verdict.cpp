@@ -1,4 +1,5 @@
 #include "graph_delivery.h"
+#include "delivery_cycle.h"
 #include "delivery_lineage.h"
 #include "../parallel_record.h"
 
@@ -159,8 +160,22 @@ bool TeamRuntime::checkDeliverySource(const QJsonObject &root, const QJsonObject
 
 bool TeamRuntime::confirmDelivery(const QJsonObject &root, QJsonObject &run, const QJsonObject &token,
                                   bool approved, QString *error) {
-    if (!delivery::finalGate(find(run["graph"].toObject(), "nodes", token["node"].toString())))
-        return true;
+    const auto graph = run["graph"].toObject();
+    if (!delivery::finalGate(find(graph, "nodes", token["node"].toString()))) {
+        // 历史模板的普通审批仍是人工决定；汇合后验收通过也要在确认时重查原版。
+        const auto chain = token["context"].toArray();
+        if (!approved || chain.isEmpty()) return true;
+        const auto prior = find(root,"tasks",chain.last().toString());
+        const auto source = delivery::dispatchedNode(run,prior);
+        if (source.isEmpty() || !delivery::cycleCheck(graph, source)) return true;
+        const auto report = delivery::receipt(prior);
+        if (report["decision"] != int(orchestration::VerificationDecision::Passed) ||
+            !report["missing"].toArray().isEmpty() || report["checked"].toArray().isEmpty()) {
+            *error = QStringLiteral("技术验收尚未通过。"); return false;
+        }
+        return checkVerifier(find(root,"bindings",prior["binding"].toString()),error) &&
+               checkDeliverySource(root,prior,prior["workspace"].toString(),error);
+    }
     auto review = delivery::assessment(root, run, token);
     if (approved) {
         const auto origin =

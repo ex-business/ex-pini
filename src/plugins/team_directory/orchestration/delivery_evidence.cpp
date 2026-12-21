@@ -117,7 +117,7 @@ bool validEvidence(const QJsonValue &records) {
 }
 namespace {
 // 只读取授权目录中的普通文件。逐段拒绝符号链接，不允许模型指定外部路径或阻塞设备。
-bool matches(const QString &dir, const QString &path, QString &hash, qint64 &remaining) {
+bool matches(const QString &dir, const QString &path, QString &hash, qint64 &remaining, QString *excerpt = nullptr) {
     QFile file;
 #ifdef Q_OS_UNIX
     int fd = ::open(QFile::encodeName(dir).constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
@@ -149,8 +149,25 @@ bool matches(const QString &dir, const QString &path, QString &hash, qint64 &rem
     if (data.size() != size) return false;
     const auto digest = QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
     if (hash == "host") hash = digest;
+    // 并行验收使用独立工作树。附带与摘要同一次读取的有限文本，绝不把二进制当正文。
+    if (excerpt && (path.endsWith(".txt") || path.endsWith(".md") || path.endsWith(".json"))) {
+        const auto text = QString::fromUtf8(data.left(2048));
+        if (!text.contains(QChar::Null)) *excerpt = text.simplified().left(480);
+    }
     return digest == hash;
 }
+}
+// 补充证据与交付清单分开，证据变化不改变原版文件摘要。沿用无链接、普通文件读取限制。
+bool validSupplementPath(const QString &path) {
+    static const QRegularExpression allowed(QStringLiteral(
+        R"(\A(?:[a-zA-Z0-9_-]+/)*evidence/[a-zA-Z0-9_-]+\.(?:txt|md|json|png|jpg|pdf)\z)"));
+    return path.size() <= 200 && allowed.match(path).hasMatch();
+}
+QString supplementalDigest(const QString &directory, const QString &path, QString *excerpt) {
+    if (directory.isEmpty() || !validSupplementPath(path)) return {};
+    QString hash = QStringLiteral("host");
+    qint64 remaining = 4 * 1024 * 1024;
+    return matches(directory, path, hash, remaining, excerpt) ? hash : QString{};
 }
 QJsonObject fileManifest(const QString &directory, const QStringList &paths) {
     if (directory.isEmpty() || paths.isEmpty() || paths.size() > graphFileLimit) return {};

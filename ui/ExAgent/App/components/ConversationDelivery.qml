@@ -28,7 +28,12 @@ ColumnLayout {
         if (unresolved) recovery.begin(batch.id)
         else if (gates.length === 1) participationRequested(batch.id,gates[0].id)
         else if (gates.length) { if (!showingProgress) progressRequested() }
-        else if (attention) inspect(attention.id,false)
+        else if (batch.waitingReason === 3 && attention) {
+            // 进入原询问并保留参与标签，避免将补充信息发到普通任务会话。
+            const opened = runtime.openParticipationNotice(attention.id)
+            failure = opened.error || (opened.session ? "" : Design.UiText.get("询问尚未就绪，请稍后再试。"))
+            if (opened.session) conversationRequested(opened.session, attention.id, null)
+        } else if (attention) inspect(attention.id,false)
     }
     property bool usageVisible: false
     required property string goal
@@ -36,9 +41,12 @@ ColumnLayout {
     signal goalRequested()
     readonly property int reportCount: rows.filter(t => t.report === 1).length
     readonly property bool unresolved: batch.state === 7
-    readonly property string phase: Design.UiText.get(!unresolved && gates.length && !batch.deliveryGate ? "待审批" :
+    readonly property string phase: Design.UiText.get(batch.waitingReason === 3 ? "等你补充信息" :
+        batch.waitingReason === 2 ? "等待环境恢复" : batch.waitingReason === 1 ? "等待新证据" :
+        gates.length && batch.deliveryDecision === 1 ? "技术验收通过 · 等你确认" :
+        !unresolved && gates.length && !batch.deliveryGate ? "待审批" :
         Graph.runLabel(batch))
-    readonly property string summary: unresolved ? Design.UiText.get("请核对原执行后继续。") : gates.length ? Graph.runDetail(batch,Design.UiText.get) || gates[0].name :
+    readonly property string summary: batch.waitingReason ? batch.detail : unresolved ? Design.UiText.get("请核对原执行后继续。") : gates.length ? Graph.runDetail(batch,Design.UiText.get) || gates[0].name :
         batch.state === 4 ? Design.UiText.format("团队已完成 %1 项任务，整理了 %2 份成果。",[rows.length,reportCount]) :
         focusTask ? [name(focusTask),focusTask.title,status(focusTask)].filter(Boolean).join(" · ") :
         batch.detail || Design.UiText.format("%1 份成果 · %2 项任务",[reportCount,rows.length])
@@ -46,7 +54,7 @@ ColumnLayout {
     property string failure: ""
     readonly property var rows: batch.tasks || []
     readonly property var gates: batch.gates || []
-    readonly property var attention: rows.find(t => t.signal === 1) || rows.find(t => t.treeState === 3 || t.state === 7 || t.state === 5 || t.state === 8)
+    readonly property var attention: rows.find(t => t.id === batch.waitingTask) || rows.find(t => t.signal === 1) || rows.find(t => t.treeState === 3 || t.state === 7 || t.state === 5 || t.state === 8)
     readonly property var active: attention || rows.find(t => [2,3].includes(t.state)) || rows.find(t => t.state === 1)
     readonly property var focusTask: gates.length ? null : active
     readonly property bool live: [1,2,7].includes(batch.state)
@@ -132,7 +140,7 @@ ColumnLayout {
             root.gates.length || root.focusTask || root.batch.state !== 4 ? root.summary : ""].filter(Boolean).join(" · ")
         // 图中只统计实际派发，未走到的分支不能算作未完成任务。
         count: root.rows.length ? Design.UiText.format("已完成 %1 项",[root.rows.filter(t => t.state === 4).length]) : ""
-        action: root.unresolved ? Design.UiText.get("核对执行") : root.gates.length ? Design.UiText.get("在会话中处理") : root.attention ? Design.UiText.get("查看任务") : ""
+        action: root.unresolved ? Design.UiText.get("核对执行") : root.gates.length ? Design.UiText.get("在会话中处理") : root.batch.waitingReason === 3 ? Design.UiText.get("回答问题") : root.attention ? Design.UiText.get("查看任务") : ""
         onActionRequested: root.handleAttention()
         onToggleRequested: root.expanded = !root.expanded
     }

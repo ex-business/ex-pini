@@ -9,6 +9,8 @@ bool needsEvidence(const QJsonObject &root, const QJsonObject &task);
 QString evidenceInstructions(const QJsonObject &root, const QJsonObject &task);
 // 两条验收路径共用相同的文件类型限制、无链接读取和摘要校验。
 QJsonObject fileManifest(const QString &directory, const QStringList &paths);
+bool validSupplementPath(const QString &path);
+QString supplementalDigest(const QString &directory, const QString &path, QString *excerpt = nullptr);
 bool validEvidence(const QJsonValue &records);
 QString verifyDelivery(const QJsonObject &root, QJsonObject &task, const QString &directory, bool capture);
 }

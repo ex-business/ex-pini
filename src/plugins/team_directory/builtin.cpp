@@ -30,6 +30,12 @@ void install_team_directory(control::Host &host) {
     host.add("teams.graph-start", {"project","version","goal"}, [runtime](const QJsonObject &p,QString *error){QString id;if(ipc::integer(p["version"],1,30))id=runtime->startWorkflowGraph(p["project"].toString(),p["version"].toInt(),p["goal"].toString());if(id.isEmpty())*error=runtime->error().isEmpty()?QStringLiteral("运行参数无效。"):runtime->error();return QJsonObject{{"id",id}};});
     host.add("teams.graph-run", {"id"}, [runtime](const QJsonObject &p,QString *error){runtime->reload();const auto result=runtime->workflowGraphRunDetails(p["id"].toString());if(result.contains("error"))*error=result.value("error").toString();return QJsonObject::fromVariantMap(result);});
     host.add("teams.graph-runs", {"project"}, [runtime](const QJsonObject &p,QString *error){runtime->reload();if(!runtime->error().isEmpty())*error=runtime->error();return QJsonObject{{"items",QJsonArray::fromVariantList(runtime->workflowGraphRuns(p["project"].toString()))}};});
+    host.addTyped("teams.graph-recheck", "为原批次提交新增验证证据，仅重验当前报告，不批准交付。",
+                  {{"id","string"},{"task","string"},{"path","string"}}, [runtime](const QJsonObject &p, QString *error) {
+        if (!runtime->recheckDelivery(p["id"].toString(),p["task"].toString(),p["path"].toString()))
+            *error = runtime->error().isEmpty() ? QStringLiteral("无法补验当前交付。") : runtime->error();
+        return QJsonObject{{"ok",error->isEmpty()}};
+    });
     host.addTyped("teams.graph-recovery", "读取待核对派发及确认凭据。mode 0 不可继续，1 可重试，2 可沿用成功回执。",
                   {{"id","string"}}, [runtime](const QJsonObject &p, QString *error) {
         const auto result = runtime->graphRecovery(p["id"].toString());

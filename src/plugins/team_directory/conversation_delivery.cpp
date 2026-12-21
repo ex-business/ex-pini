@@ -73,6 +73,11 @@ QVariantMap TeamRuntime::conversationDelivery(const QString &project,
     QJsonArray gates;
     for (const auto &value : run["tokens"].toArray()) {
         const auto token = value.toObject();
+        // 只提供可见任务的定位信息；不向主会话泄露工具输出或用户答复。
+        if (run["state"] == 1 && token.contains("wait") && allowed.contains(token["task"].toString())) {
+            summary["waitingTask"] = token["task"];
+            summary["waitingReason"] = token["wait"];
+        }
         if (run["state"] == int(orchestration::GraphRunState::Running) &&
             token["state"] == int(orchestration::GraphTokenState::Approval)) {
             const auto context=token["context"].toArray();

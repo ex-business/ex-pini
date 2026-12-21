@@ -72,6 +72,29 @@ void registerConversationCommands(control::Host &host, teams::TeamRuntime *r) {
                   }
                   return Object{{"session",id},{"run",chat.agent()->executionInfo(id, {})["id"].toString()}};
                 });
+  host.addTyped("teams.recheck-reply", "确认发送当前补验询问的纯文本草稿，不能用于批准交付。",
+                {{"session","string"},{"request","string"},{"digest","string"},{"confirm","boolean"}},
+                [r, &host](const Object &p, QString *e) {
+                  auto &chat = host.chat;
+                  const auto id = p["session"].toString();
+                  const auto tag = r->participationTag(id);
+                  const auto digest = QString::fromLatin1(QCryptographicHash::hash(
+                      chat.draft().toUtf8(), QCryptographicHash::Sha256).toHex());
+                  // 后台派发不保留人工标签。只允许显式确认的当前草稿沿桌面聊天入口发送。
+                  if (p["confirm"] != true || id.isEmpty() || id != chat.currentSessionId() ||
+                      !r->pendingDeliveryInput(p["request"].toString()) || tag["kind"].toInt() != 4 || tag["request"].toString() != p["request"].toString() ||
+                      p["digest"] != digest || NavigationGuard().blocked() || chat.agent()->busy() ||
+                      !chat.agent()->account() || !chat.designSelection().isEmpty() ||
+                      !chat.agent()->contextLabel().isEmpty() || chat.draft().trimmed().isEmpty()) {
+                    *e = QStringLiteral("请核对当前询问、人工参与标签和草稿。");
+                    return Object{};
+                  }
+                  if (!chat.sendMessage()) {
+                    *e = chat.errorMessage().isEmpty() ? QStringLiteral("请核对当前会话和执行状态。") : chat.errorMessage();
+                    return Object{};
+                  }
+                  return Object{{"session",id},{"request",p["request"]}};
+                });
   host.addTyped("projects.context",
                 "读取项目的团队、员工、技能标识、流程库与绑定版本。",
                 {{"project", "string"}}, [r](const Object &p, QString *e) {

@@ -443,7 +443,24 @@ bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJs
     }
     for (const auto &item : r["tokens"].toArray()) {
       const auto t = item.toObject();
-      if (t.size() != 7 || (t["state"] == 1 && t["task"].toString().isEmpty()))
+      // 旧令牌保持七个字段；只有等待验证与继续派发时才允许携带受限的恢复状态。
+      const int extras = int(t.contains("wait")) + int(t.contains("observed")) + int(t.contains("resumeNote"));
+      if (t.contains("wait") && (!integer(t["wait"],1,3) || t["state"] != 1 ||
+          tasks.value(t["task"].toString())["state"] != 4)) return false;
+      if (t.contains("resumeNote") && (t["state"] != 0 || !bounded(t["resumeNote"],800) ||
+          t["context"].toArray().isEmpty() || !t.contains("observed"))) return false;
+      if (t.contains("observed")) {
+        const auto hashes = t["observed"].toArray();
+        if (!t["observed"].isArray() || hashes.size() > 64) return false;
+        static const QRegularExpression digest(QStringLiteral("^[a-f0-9]{64}$"));
+        QSet<QString> unique;
+        for (auto entry : hashes) {
+          const auto value = entry.toString();
+          if (value.size()!=64 || !digest.match(value).hasMatch() || unique.contains(value)) return false;
+          unique.insert(value);
+        }
+      }
+      if (t.size() != 7 + extras || (t["state"] == 1 && t["task"].toString().isEmpty()))
         return false;
       for (const auto &value : t["frames"].toArray()) {
         const auto frame = value.toObject();
