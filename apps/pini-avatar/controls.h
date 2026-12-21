@@ -11,5 +11,6 @@ public:
   bool shown() const { return inside || focused != None; }
   Item hit(QPoint pos, bool employees) const;
   void cycle(bool reverse, bool employees);
-  QImage paint(qreal scale, QString name, QString status, bool employees) const;
+  QImage paint(qreal scale, QString name, QString status, bool employees,
+               bool dark) const;
 };

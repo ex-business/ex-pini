@@ -544,6 +544,7 @@ Design.WorkbenchWindow {
     // 宽窄导航共享同一只桌面助手，切换布局时保留位置。
     Design.PiniMascot {
         id: desktopPet
+        host: window
         agent: window.canShowConversationFiles ? window.controller.agent : null
         delivery: window.requirementMode ? requirementWorkspace.deliverySummary : null
     }

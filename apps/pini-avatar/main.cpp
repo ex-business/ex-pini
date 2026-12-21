@@ -1,4 +1,5 @@
 #include "controls.h"
+#include "interaction.h"
 #include "metal_renderer.h"
 #include <QCursor>
 #include <QElapsedTimer>
@@ -11,10 +12,12 @@
 
 #include <QScreen>
 #include <QSocketNotifier>
+#include <QThreadPool>
 #include <QTimer>
 #include <algorithm>
 #include <csignal>
 #include <fcntl.h>
+#include <optional>
 #include <unistd.h>
 
 enum Mode { Concealed, Preview, Pinned, Employee, Dragging };
@@ -23,18 +26,67 @@ static const QStringList labels = {"空闲",     "工作中",   "运行中", "�
 class Stage final : public QWindow {
 
   Renderer renderer;
+  // 仅一帧在渲染线程执行。交换链繁忙时覆盖待发帧，鼠标和宿主消息不等待 Metal。
+  QThreadPool renderQueue;
+  struct Submission {
+    avatar::Frame sample;
+    QImage labels;
+    float alpha;
+  };
+  std::optional<Submission> queuedFrame;
+  bool rendering = false;
+  quint64 generation = 0;
+  void invalidateFrame() {
+    ++generation;
+    queuedFrame.reset();
+  }
   avatar::Motion actor;
   avatar::Pose pose = avatar::Idle;
   QTimer frame, retry, hoverTimer;
   int failures = 0;
   QElapsedTimer clock, wheel;
   QImage text;
+  QThreadPool labelQueue;
+  bool painting = false, dirty = true;
+  quint64 labelRevision = 0;
+  void dirtyLabels() {
+    ++labelRevision;
+    dirty = true;
+  }
   QString name = "Pini";
   bool linked, animated = true, grabbed = false, moving = false;
   Mode mode = Concealed;
   QPoint grabPoint, previous;
-  int slot = 0, total = 0, count = 0;
+  int projection = 0, slot = 0, total = 0, count = 0;
 
+  avatar::Frame last{};
+  Interaction gestures;
+  Dock dock;
+  QTimer pending;
+  int ticket = 0;
+  float strength = 0;
+  bool secondPress = false;
+  void settle() {
+    if (!dock.edge)
+      return;
+    if (dock.window.height() >= 350) {
+      auto p = dock.anchor();
+      auto *s = QGuiApplication::screenAt(p + QPoint(90, 105));
+      if (s && s->availableGeometry().contains(QRect(p, size()))) {
+        setPosition(p);
+        return;
+      }
+    }
+    dock.edge = 0;
+    moveInside(position());
+  }
+  void cancelTouch() {
+    pending.stop();
+    gestures = {};
+    actor.cancel();
+    grabbed = moving = false;
+    dock.hint = 0;
+  }
   void moveInside(QPoint point) {
     auto *s = QGuiApplication::screenAt(point + QPoint(90, 96));
     auto area = (s ? s : screen())->availableGeometry();
@@ -52,18 +104,19 @@ class Stage final : public QWindow {
       return;
     const auto point = mapFromGlobal(QCursor::pos());
     actor.lookAt(point.x(), point.y());
-    const bool inside = QRect(QPoint(), size()).contains(point);
+    actor.nearby = QRect(QPoint(), size()).contains(point);
+    const bool inside = gestures.hover(point, actor.nearby, actor.mood);
     const bool changed = controls.inside != inside;
     controls.inside = inside;
     const auto hovered =
         inside ? controls.hit(point, total > 0) : Controls::None;
     if (changed || hovered != controls.hovered) {
       controls.hovered = hovered;
-      text = {};
+      dirtyLabels();
     }
   }
   void updateControls() {
-    text = {};
+    dirtyLabels();
     if (!frame.isActive())
       render();
   }
@@ -79,21 +132,99 @@ class Stage final : public QWindow {
   void makeLabels() {
     const auto suffix =
         labels[pose] + (count > 1 ? QString(" ×%1").arg(count) : QString());
-    text = controls.paint(devicePixelRatio(), name, suffix, total > 0);
+    // 中文字体首次回退可能耗时。离屏排版不占用交互或 Metal
+    // 线程，只接收最新状态。
+    const bool dark =
+        QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
+    painting = true;
+    labelQueue.start([this, suffix, dark, scale = devicePixelRatio(),
+                      employee = name, multiple = total > 0, layout = controls,
+                      version = labelRevision] {
+      const auto image = layout.paint(scale, employee, suffix, multiple, dark);
+      QMetaObject::invokeMethod(
+          this,
+          [this, version, image] {
+            painting = false;
+            if (!isExposed() || mode == Concealed)
+              return;
+            if (version == labelRevision) {
+              text = image;
+              dirty = false;
+            }
+            if (!frame.isActive())
+              render();
+          },
+          Qt::QueuedConnection);
+    });
   }
   void render() {
     if (!isExposed() || mode == Concealed)
       return;
     syncPointer();
-    if (text.isNull() || text.devicePixelRatio() != devicePixelRatio())
+    if (text.isNull() || text.devicePixelRatio() != devicePixelRatio()) {
+      dirtyLabels();
+      text = QImage(size() * devicePixelRatio(), QImage::Format_RGBA8888);
+      text.setDevicePixelRatio(devicePixelRatio());
+      text.fill(Qt::transparent);
+      opacity = 0;
+    }
+    if (dirty && !painting)
       makeLabels();
     float dt = float(clock.restart()) / 1000;
-    auto sample = actor.advance(pose, slot, dt, animated);
+    auto sample = actor.advance(pose, slot, projection, dt, animated);
+    sample.prop[1] = dock.hint;
+    // 互动时提升刷新率，静置后退回低频；关闭动态时由事件驱动。
+    if (animated) {
+      // 向上取整，避免 16ms 定时器持续领先 60Hz 交换链并阻塞点击。
+      const auto hz = screen()->refreshRate();
+      const int interactive =
+          qCeil(1000. / (hz >= 24 ? std::min(60., double(hz)) : 60.));
+      const int period =
+          (grabbed || mode == Dragging || actor.nearby || actor.active() ||
+           pose == avatar::Work || pose == avatar::Run || opacity > 0)
+              ? interactive
+              : 66;
+      if (frame.interval() != period)
+        frame.setInterval(period);
+    }
     // 只调整叠加层透明度，不移动骨架，不在淡入期间反复上传文字纹理。
     float delta = animated ? std::min(dt, .05f) / .12f : 1.f;
-    opacity =
-        std::clamp(opacity + (controls.shown() ? delta : -delta), 0.f, 1.f);
-    if (!renderer.draw(*this, text, sample, opacity)) {
+    opacity = std::clamp(
+        opacity + (controls.shown() ? (dirty ? 0.f : delta) : -delta), 0.f,
+        1.f);
+    submit({sample, text, opacity});
+  }
+  void submit(const Submission &packet) {
+    if (rendering) {
+      queuedFrame = packet;
+      return;
+    }
+    rendering = true;
+    renderQueue.start([this, packet, epoch = generation] {
+      // 工作线程仅读取帧快照，不访问 QWindow 或可变交互状态。
+      const bool ok = renderer.draw(packet.labels, packet.sample, packet.alpha);
+      QMetaObject::invokeMethod(
+          this,
+          [this, sample = packet.sample, epoch, ok] {
+            rendering = false;
+            if (!isExposed() || mode == Concealed) {
+              queuedFrame.reset();
+              return;
+            }
+            if (epoch == generation)
+              completeFrame(sample, ok);
+            if (queuedFrame) {
+              auto latest = *queuedFrame;
+              queuedFrame.reset();
+              submit(latest);
+            }
+          },
+          Qt::QueuedConnection);
+    });
+  }
+  void completeFrame(const avatar::Frame &sample, bool ok) {
+    if (!ok) {
+      queuedFrame.reset();
       frame.stop();
       // 唤醒或换屏时 drawable 可能暂不可用，限次退避后等待下一次曝光。
       if (++failures <= 4)
@@ -102,11 +233,12 @@ class Stage final : public QWindow {
         qWarning() << "角色帧暂不可用";
       return;
     }
+    last = sample;
     if (failures) {
       failures = 0;
       retry.stop();
       if (animated)
-        frame.start(33);
+        frame.start();
     }
   }
   void send(const char *line) {
@@ -128,13 +260,18 @@ class Stage final : public QWindow {
     name = names[slot];
     pose = avatar::Pose(slot);
     text = {};
-    actor.press();
-    actor.release();
     render();
   }
 
 public:
+  ~Stage() override {
+    // 必须先收回渲染线程，再释放图层与网格。
+    labelQueue.waitForDone();
+    renderQueue.waitForDone();
+  }
   explicit Stage(bool ipc) : linked(ipc) {
+    renderQueue.setMaxThreadCount(1);
+    labelQueue.setMaxThreadCount(1);
     setSurfaceType(QSurface::MetalSurface);
     auto fmt = format();
     fmt.setAlphaBufferSize(8);
@@ -148,12 +285,32 @@ public:
     resize(180, 210);
     setTitle(ipc ? "Pini Avatar" : "Pini Avatar · 独立演示");
     setPosition(screen()->availableGeometry().topLeft() + QPoint(60, 90));
+    frame.setTimerType(Qt::PreciseTimer);
+    frame.setInterval(66);
+    pending.setSingleShot(true);
+    pending.setTimerType(Qt::PreciseTimer);
+    connect(&pending, &QTimer::timeout, this, [this] {
+      if (!grabbed && animated && isExposed())
+        actor.jump(strength);
+    });
+    connect(qGuiApp, &QGuiApplication::screenRemoved, this, [this] {
+      cancelTouch();
+      dock.edge = 0;
+      moveInside(position());
+    });
+    connect(qGuiApp, &QGuiApplication::applicationStateChanged, this,
+            [this](Qt::ApplicationState state) {
+              if (state == Qt::ApplicationActive) {
+                moveInside(position());
+                settle();
+              }
+            });
     connect(&frame, &QTimer::timeout, this, &Stage::render);
     // 动画开启时共享现有帧时钟，关闭动画时仅命中状态变更才重绘。
     hoverTimer.setInterval(80);
     connect(&hoverTimer, &QTimer::timeout, this, [this] {
       syncPointer();
-      if (text.isNull())
+      if (dirty || text.isNull())
         render();
     });
     retry.setSingleShot(true);
@@ -181,6 +338,10 @@ public:
     auto previousMode = mode;
     mode = Mode(value);
     if (mode == Concealed) {
+      cancelTouch();
+      dock = {};
+      ticket = 0;
+      invalidateFrame();
       hide();
       retry.stop();
       hoverTimer.stop();
@@ -198,10 +359,23 @@ public:
     int next = json["slot"].toInt(-1);
     if (next < 0 || next > json["total"].toInt(-1) || next == INT_MAX)
       return false;
-    if (slot != next && mode != Dragging) {
-      actor.press();
-      actor.release();
+    // 只根据当前投影的连续状态决定是否庆祝，切换员工不再模拟点击。
+    const int serial = json["ticket"].toInt();
+    if (slot != next || projection != json["projection"].toInt() ||
+        ticket != serial) {
+      invalidateFrame();
+      cancelTouch();
+      actor = {};
     }
+    ticket = serial;
+    actor.job = std::clamp(json["job"].toInt(), 0, int(avatar::Reviewer));
+    dock.window = QRect(json["left"].toInt(), json["top"].toInt(),
+                        json["width"].toInt(), json["height"].toInt());
+    if (mode == Dragging || mode == Preview)
+      dock.edge = 0;
+    else if (!grabbed)
+      settle();
+    projection = json["projection"].toInt();
     const QString label =
         next ? json["name"].toString().simplified().left(16) : QString("Pini");
     if (slot != next || pose != action || name != label ||
@@ -235,8 +409,8 @@ public:
       hoverTimer.start();
     else
       hoverTimer.stop();
-    if (animated && isExposed())
-      frame.start(33);
+    if (animated && isExposed() && !frame.isActive())
+      frame.start();
     else if (!animated)
       frame.stop();
     render();
@@ -247,10 +421,11 @@ public:
       failures = 0;
       render();
       if (animated && !failures)
-        frame.start(33);
+        frame.start();
       if (!animated)
         hoverTimer.start();
     } else {
+      invalidateFrame();
       frame.stop();
       hoverTimer.stop();
     }
@@ -266,8 +441,11 @@ public:
   }
   bool event(QEvent *e) override {
     switch (e->type()) {
+    case QEvent::UngrabMouse:
+      if (grabbed)
+        cancelTouch();
+      break;
     case QEvent::Enter:
-      controls.inside = true;
       updateControls();
       break;
     case QEvent::Leave:
@@ -275,7 +453,11 @@ public:
       controls.hovered = Controls::None;
       updateControls();
       break;
+    // 原生响应视图持有键盘焦点时，窗口失活也要取消未完成的抓取。
+    case QEvent::WindowDeactivate:
     case QEvent::FocusOut:
+      if (grabbed)
+        cancelTouch();
       controls.focused = Controls::None;
       updateControls();
       break;
@@ -330,19 +512,31 @@ public:
     if (item != Controls::None && opacity < .15f)
       return;
     controls.focused = Controls::None;
-    controls.inside = true;
+
     updateControls();
     if (item != Controls::None) {
       activateControl(item);
       return;
     }
-    if (point.y() >= 175 || point.y() < 28)
+    gestures.pressed = renderer.pick(point, last);
+    if (gestures.pressed == avatar::Outside)
       return;
+    // 部分系统只投递两组按下和松开。统一在第二次松开后判定，允许中途转为拖动。
+    secondPress =
+        pending.isActive() && gestures.pressed == avatar::Body &&
+        (e->globalPosition().toPoint() - previous).manhattanLength() <=
+            QGuiApplication::styleHints()->mouseDoubleClickDistance();
+    pending.stop();
+    gestures.held.start();
     previous = e->globalPosition().toPoint();
     grabPoint = previous - position();
     grabbed = true;
     moving = false;
     actor.press();
+  }
+  void mouseDoubleClickEvent(QMouseEvent *e) override {
+    if (!grabbed)
+      mousePressEvent(e);
   }
   void mouseMoveEvent(QMouseEvent *e) override {
     if (!grabbed) {
@@ -355,20 +549,46 @@ public:
     }
     auto point = e->globalPosition().toPoint(), delta = point - previous;
     if (!moving) {
-      if (delta.manhattanLength() < 6)
+      if (delta.manhattanLength() <
+          QGuiApplication::styleHints()->startDragDistance())
         return;
       moving = true;
+      dock.edge = 0;
       actor.grab(true);
     }
     previous = point;
     actor.drag(delta.x(), delta.y());
     moveInside(point - grabPoint);
+    dock.approach(position());
+    if (!animated)
+      render();
   }
-  void mouseReleaseEvent(QMouseEvent *) override {
-    if (!grabbed)
+  void mouseReleaseEvent(QMouseEvent *e) override {
+    if (!grabbed || e->button() != Qt::LeftButton)
       return;
     grabbed = false;
-    actor.release();
+    if (moving) {
+      moving = false;
+      actor.release();
+      dock.edge = dock.hint;
+      dock.hint = 0;
+      settle();
+      if (!animated)
+        render();
+      return;
+    }
+    actor.cancel();
+    auto zone = gestures.tap();
+    if (secondPress && ticket > 0 && slot > 0 && mode == Employee &&
+        zone == avatar::Body) {
+      send(("OPEN " + QByteArray::number(ticket)).constData());
+      return;
+    }
+    if (zone == avatar::Body) {
+      strength = std::min(550LL, gestures.held.elapsed()) / 1000.f;
+      pending.start(QGuiApplication::styleHints()->mouseDoubleClickInterval());
+    } else if (animated)
+      actor.mood.touch(zone);
   }
 };
 int main(int argc, char **argv) {

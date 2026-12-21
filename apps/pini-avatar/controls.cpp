@@ -1,7 +1,5 @@
 #include "controls.h"
-#include <QGuiApplication>
 #include <QPainter>
-#include <QStyleHints>
 
 namespace {
 const QRect bar(4, 175, 172, 28);
@@ -27,14 +25,12 @@ void Controls::cycle(bool reverse, bool employees) {
     focused = Item(1 + (focused - 1 + (reverse ? 2 : 1)) % 3);
 }
 QImage Controls::paint(qreal scale, QString name, QString status,
-                       bool employees) const {
+                       bool employees, bool dark) const {
   QImage img(QSize(180, 210) * scale, QImage::Format_RGBA8888);
   img.setDevicePixelRatio(scale);
   img.fill(Qt::transparent);
   QPainter p(&img);
   p.setRenderHint(QPainter::Antialiasing);
-  bool dark =
-      QGuiApplication::styleHints()->colorScheme() == Qt::ColorScheme::Dark;
   QColor base(dark ? "#2D3954" : "#FFFFFF"), ink(dark ? "#F4F7FF" : "#263552");
   auto pill = [&](QRectF rect) {
     p.setPen(Qt::NoPen);

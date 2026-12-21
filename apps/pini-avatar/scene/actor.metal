@@ -1,21 +1,56 @@
 #include <metal_stdlib>
 using namespace metal;
 
-struct Frame { float4x4 bones[23]; float face[8]; float4 coat; float4 effects; float4 dynamics; float4 gaze; };
+struct Frame { float4x4 bones[23]; float face[8]; float4 coat; float4 effects; float4 dynamics; float4 gaze; float4 prop; float4 gesture; };
 struct Pixel { float4 position [[position]]; float2 uv; };
 vertex Pixel avatarVertex(uint id [[vertex_id]]) {
     float2 uv=float2((id<<1)&2,id&2);
     return {float4(uv.x*2-1,1-uv.y*2,0,1),uv};
 }
-fragment float4 overlay(Pixel in [[stage_in]],texture2d<float> image [[texture(0)]],constant float &opacity [[buffer(1)]]) {
-    constexpr sampler sample2d(filter::linear);
-    float4 c=image.sample(sample2d,in.uv);
-    c.a*=opacity;
-    return c;
-}
 float oval(float2 p,float x,float y) {return (length(p/float2(x,y))-1)*min(x,y);}
 void ink(thread float4 &c,float d,float3 rgb,float aa) {
     c=mix(c,float4(rgb,1.),1.-smoothstep(-aa,aa,d));
+}
+float box(float2 p,float2 halfSize,float radius){
+    float2 d=abs(p)-halfSize+radius;
+    return length(max(d,0.))+min(max(d.x,d.y),0.)-radius;
+}
+fragment float4 overlay(Pixel in [[stage_in]],texture2d<float> image [[texture(0)]],
+                        constant float &opacity [[buffer(1)]],constant Frame &f [[buffer(0)]]) {
+    constexpr sampler sample2d(filter::linear);
+    float4 c=image.sample(sample2d,in.uv);
+    c.a*=opacity;
+    float2 xy=in.uv*float2(180,210);
+    float aa=max(.38f,fwidth(xy.x)*.6f);
+    float3 navy=float3(.09,.17,.38),paper=float3(.96,.98,1.),gold=float3(1.,.69,.22);
+    if(f.prop.y!=0.)ink(c,box(xy-float2(f.prop.y<0.?177.:3.,105.),float2(1.6,32.),1.5),float3(.3,.5,1.),aa);
+    int job=int(f.prop.x);
+    if(!job)return c;
+    // 小尺寸道具使用逻辑像素距离场，随工作节奏变化，避免额外贴图。
+    float t=f.effects.w;
+    float2 p=xy-float2(87.,137.-f.effects.y-2.*f.dynamics.z);
+    if(job==3){
+        ink(c,box(p,float2(24,9),3.),navy,aa);
+        for(int i=0;i<2;i++)for(int j=0;j<7;j++)
+            ink(c,box(p-float2(j*6-18,i*6-3),float2(2.3,2),.8),sin(t*17.+j+i)> .86?gold:paper,aa);
+    }else if(job==4){
+        p-=float2(15.+4.*sin(t*5.),-6.);
+        ink(c,length(p-clamp(dot(p,float2(1,1))/2.,7.,18.))-3.,navy,aa);
+        ink(c,length(p)-12.,navy,aa);
+        ink(c,length(p)-9.,float3(.57,.9,1.),aa);
+        ink(c,length(p+float2(3,4))-2.6,paper,aa);
+    }else {
+        ink(c,box(p,float2(15,13),3.),navy,aa);
+        ink(c,box(p,float2(13,11),2.),paper,aa);
+        if(job==2)ink(c,length(p+float2(3,0))-6.,float3(.98,.45,.52),aa);
+        else for(int i=0;i<3;i++)ink(c,box(p-float2(-2,i*6-6),float2(8,1),1.),navy,aa);
+        if(job!=5){
+            float2 q=p-float2(4.+sin(t*7.)*4.,2.);
+            ink(c,length(q-clamp(dot(q,float2(1,-1))/2.,0.,15.)*float2(1,-1))-3.,navy,aa);
+            ink(c,length(q-clamp(dot(q,float2(1,-1))/2.,2.,14.)*float2(1,-1))-2.,gold,aa);
+        }else ink(c,box(p-float2(8.+sin(t*3.)*5.,0),float2(2,11),1.),float3(.39,.65,1.),aa);
+    }
+    return c;
 }
 constant float3 ice=float3(.63,.97,1.);
 fragment float4 character(Pixel in [[stage_in]],constant Frame &f [[buffer(0)]]) {
@@ -80,6 +115,8 @@ vertex Sample skin(uint id [[vertex_id]],device const Vertex *vertices [[buffer(
     }
     float4x4 m=f.bones[v.joints.x]*float(v.weights[0]);
     for(int i=1;i<4;i++)m+=f.bones[v.joints[i]]*float(v.weights[i]);
+    // 连点时面颊轻微鼓起。
+    p.x*=1.+.09*f.gesture.w*exp(-powr(abs(p.y-1.89)*5.,2.));
     p=(m*float4(p,1)).xyz;
     float3 n=(m*float4(float3(v.normal),0)).xyz;
     float a=-f.dynamics.x;

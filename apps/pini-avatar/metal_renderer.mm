@@ -7,6 +7,17 @@
 #include <QFile>
 #import <QuartzCore/CAMetalLayer.h>
 
+// 角色只接受手势和快捷键。让 AppKit 跳过文本输入服务的首次激活，
+// 鼠标和按键仍沿原生响应链交给父视图中的 Qt 窗口。
+@interface PiniCommandView : NSView
+@end
+
+@implementation PiniCommandView
+- (BOOL)acceptsFirstResponder { return YES; }
+- (NSTextInputContext *)inputContext { return nil; }
+- (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
+@end
+
 struct Renderer::Impl {
   CAMetalLayer *layer;
   id<MTLCommandQueue> queue;
@@ -32,6 +43,11 @@ bool Renderer::init(QWindow &window) {
     return false;
   impl = new Impl{};
   auto &r = *impl;
+  // 仅限独立角色窗口，不改变桌面会话输入框，也不主动激活窗口。
+  PiniCommandView *keys = [[PiniCommandView alloc] initWithFrame:view.bounds];
+  keys.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
+  [view addSubview:keys];
+  [view.window makeFirstResponder:keys];
   r.layer = [CAMetalLayer layer];
   r.layer.frame = view.layer.bounds;
   r.layer.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
@@ -93,6 +109,7 @@ bool Renderer::init(QWindow &window) {
     return false;
   }
   const auto data = mesh.readAll();
+  this->mesh=data;
   if (data.size() != mesh.size())
     return false;
   const char *bytes = data.constData();
@@ -109,7 +126,7 @@ bool Renderer::init(QWindow &window) {
   return r.queue && r.body && r.overlay && r.skin && r.vertices && r.morphs &&
          r.indices && r.flat && r.depthTest;
 }
-bool Renderer::draw(QWindow &window, const QImage &image,
+bool Renderer::draw(const QImage &image,
                     const avatar::Frame &actor, float opacity) {
   @autoreleasepool {
     auto &r = *impl;
@@ -192,7 +209,7 @@ bool Renderer::draw(QWindow &window, const QImage &image,
                       indexType:MTLIndexTypeUInt32
                     indexBuffer:r.indices
               indexBufferOffset:0];
-    if (opacity > 0) {
+    if (opacity > 0 || actor.prop[0] || actor.prop[1]) {
       [draw setDepthStencilState:r.flat];
       [draw setFragmentBytes:&opacity length:sizeof(opacity) atIndex:1];
       [draw setRenderPipelineState:r.overlay];

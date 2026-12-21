@@ -4,6 +4,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <limits>
 
 namespace {
 constexpr int frameSize = 4096;
@@ -130,7 +131,11 @@ void AvatarPlugin::receive() {
       send();
     } else if (line == "HIDE" && status == Running)
       present(Hidden);
-    else if (line == "NEXT" && status == Running)
+    else if (status == Running && display == Team && selected && ticket &&
+             line == QByteArray("OPEN ") + QByteArray::number(ticket)) {
+      // 回执只接受当前快照序号，不信任子进程传来的路径、命令或业务标识。
+      emit locate(currentBatch, currentMember, scope);
+    } else if (line == "NEXT" && status == Running)
       present(Team);
     else if (line == "PREV" && status == Running) {
       selected = selected == 0 ? total : selected - 1;
@@ -164,7 +169,8 @@ void AvatarPlugin::send() {
   // 由 QML 在状态变化时投递当前快照，位置更新只重用已经过滤的数据。
   emit projectionRequested();
 }
-void AvatarPlugin::update(int pose, const QVariantList &members, bool motion) {
+void AvatarPlugin::update(int pose, const QVariantList &members, bool motion,
+                          const QString &batch, const QRect &bounds) {
   if (status != Running)
     return;
   total = int(members.size());
@@ -175,8 +181,29 @@ void AvatarPlugin::update(int pose, const QVariantList &members, bool motion) {
   const int action = selected ? row.value("pose").toInt() : pose;
   if (action < 0 || action > 6)
     return;
+  // 仅传进程内序号。切换批次或同一位置换人时，历史完成状态不触发庆祝。
+  const auto member = row.value("member").toString();
+  if (currentBatch != batch || currentMember != member) {
+    currentBatch = batch;
+    currentMember = member;
+    projection =
+        projection == std::numeric_limits<int>::max() ? 1 : projection + 1;
+  }
+  const auto nextScope = row.value("scope").toString();
+  if (scope != nextScope || !ticket) {
+    scope = nextScope;
+    emit changed();
+    ticket = ticket == std::numeric_limits<int>::max() ? 1 : ticket + 1;
+  }
   QJsonObject data{{"v", 1},
+                   {"projection", batch.isEmpty() ? 0 : projection},
                    {"mode", int(display)},
+                   {"ticket", selected ? ticket : 0},
+                   {"job", row.value("job").toInt()},
+                   {"left", bounds.x()},
+                   {"top", bounds.y()},
+                   {"width", bounds.width()},
+                   {"height", bounds.height()},
                    {"x", qRound(location.x())},
                    {"y", qRound(location.y())},
                    {"motion", motion},

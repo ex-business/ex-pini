@@ -15,10 +15,10 @@ add_custom_command(OUTPUT "${scene}" "${CMAKE_CURRENT_BINARY_DIR}/model.h"
         "${CMAKE_CURRENT_SOURCE_DIR}/scene/Pini.glb" "${CMAKE_CURRENT_BINARY_DIR}"
     DEPENDS pack_model.py scene/Pini.glb VERBATIM)
 set_source_files_properties("${scene}" PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
-add_library(avatar_motion STATIC gaze.cpp motion.cpp skeleton.cpp "${CMAKE_CURRENT_BINARY_DIR}/model.h")
+add_library(avatar_motion STATIC behavior.cpp blend.cpp gaze.cpp motion.cpp skeleton.cpp "${CMAKE_CURRENT_BINARY_DIR}/model.h")
 target_include_directories(avatar_motion PUBLIC "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(avatar_motion PUBLIC Qt6::Gui)
-add_executable(PiniAvatar MACOSX_BUNDLE main.cpp controls.cpp "${scene}" metal_renderer.mm)
+add_executable(PiniAvatar MACOSX_BUNDLE main.cpp interaction.cpp picking.cpp controls.cpp "${scene}" metal_renderer.mm)
 target_compile_options(PiniAvatar PRIVATE "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
 target_link_libraries(PiniAvatar PRIVATE avatar_motion Qt6::Gui Qt6::Core
     "-framework AppKit" "-framework Metal" "-framework QuartzCore")

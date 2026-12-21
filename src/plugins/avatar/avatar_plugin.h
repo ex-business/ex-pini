@@ -2,6 +2,7 @@
 #include <QObject>
 #include <QPointF>
 #include <QProcess>
+#include <QRect>
 #include <QTimer>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
@@ -26,10 +27,12 @@ public:
   Q_INVOKABLE void start();
   Q_INVOKABLE void stop();
   Q_INVOKABLE void present(int mode, QPointF point = {});
-  Q_INVOKABLE void update(int pose, const QVariantList &members, bool motion);
+  Q_INVOKABLE void update(int pose, const QVariantList &members, bool motion,
+                          const QString &batch, const QRect &bounds);
 signals:
   void changed();
   void projectionRequested();
+  void locate(QString batch, QString member, QString scope);
 
 private:
   void send();
@@ -40,6 +43,9 @@ private:
   QTimer startup, drain, shutdown;
   QByteArray snapshot, input;
   int selected = 0, total = 0;
+  QString currentBatch, currentMember;
+  QString scope;
+  int projection = 0, ticket = 0;
   State status = Missing;
   Mode display = Hidden;
   QPointF location;
