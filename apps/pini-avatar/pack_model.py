@@ -95,6 +95,9 @@ for ni, node in enumerate(nodes):
                 raise ValueError('顶点索引越界')
             indices.append(base+index)
         targets = [read(t['POSITION']) for t in prim.get('targets', [])]
+        # 沿用原顶点步长，区分眼睑和眉毛，眨眼只影响眼睑。
+        feature = 1 if node['name'].startswith('眼睛') else (
+            2 if node['name'].startswith('眉毛') else 0)
         for i, v in enumerate(pos):
             offset = len(morphs)//12 if targets else -1
             if targets:
@@ -105,7 +108,7 @@ for ni, node in enumerate(nodes):
                 raise ValueError('蒙皮索引越界')
             vertices.extend(struct.pack('<6f4B4eIiI', *v, *normal[i], *bones[i],
                                         *weights[i], material, offset,
-                                        int(node['name'].startswith('眼睛'))))
+                                        feature))
 index_data = struct.pack('<%dI' % len(indices), *indices)
 for name, block in [('vertices',vertices),('morphs',morphs),('indices',index_data)]:
     header.append(f'inline constexpr int {name}Bytes = {len(block)};')

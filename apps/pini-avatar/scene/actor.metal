@@ -1,7 +1,7 @@
 #include <metal_stdlib>
 using namespace metal;
 
-struct Frame { float4x4 bones[23]; float face[8]; float4 coat; float4 effects; float4 dynamics; };
+struct Frame { float4x4 bones[23]; float face[8]; float4 coat; float4 effects; float4 dynamics; float4 gaze; };
 struct Pixel { float4 position [[position]]; float2 uv; };
 vertex Pixel avatarVertex(uint id [[vertex_id]]) {
     float2 uv=float2((id<<1)&2,id&2);
@@ -52,7 +52,7 @@ struct Vertex {
     half weights[4];
     uint material;
     int offset;
-    uint eyelid;
+    uint feature;
 };
 static_assert(sizeof(Vertex)==48, "vertex stride");
 struct Sample {
@@ -67,9 +67,17 @@ vertex Sample skin(uint id [[vertex_id]],device const Vertex *vertices [[buffer(
     float3 p=v.point;
     if(v.offset>=0)
         for(int i=0;i<8;i++){
-            float weight=v.eyelid?mix(f.face[i],i==1?1.f:0.f,f.dynamics.w):f.face[i];
+            float weight=v.feature==1?mix(f.face[i],i==1?1.f:0.f,f.dynamics.w):f.face[i];
             p+=float3(morphs[v.offset+i])*weight;
         }
+    // 在蒙皮前沿弧面平移，眼睛先行，头部跟上后收回部分偏移。
+    if(v.feature!=0) {
+        float2 shift=f.gaze.xy*float2(.103,.056)*(1.-.32*f.gaze.z);
+        if(v.feature==2) shift.y+=.038*max(0.,sign(p.x)*f.gaze.x);
+        float2 relative=p.xy-float2(0.,2.08);
+        p.z-=dot(shift*(2.*relative+shift),float2(.29,.48));
+        p.xy+=shift;
+    }
     float4x4 m=f.bones[v.joints.x]*float(v.weights[0]);
     for(int i=1;i<4;i++)m+=f.bones[v.joints[i]]*float(v.weights[i]);
     p=(m*float4(p,1)).xyz;

@@ -51,6 +51,7 @@ class Stage final : public QWindow {
     if (grabbed || mode == Dragging || mode == Concealed || !isExposed())
       return;
     const auto point = mapFromGlobal(QCursor::pos());
+    actor.lookAt(point.x(), point.y());
     const bool inside = QRect(QPoint(), size()).contains(point);
     const bool changed = controls.inside != inside;
     controls.inside = inside;

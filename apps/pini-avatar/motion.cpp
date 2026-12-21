@@ -129,8 +129,12 @@ Frame Motion::advance(Pose pose, int slot, float delta, bool animated) {
   wave += ((action == Normal && pose == Waiting ? 1.f : 0.f) - wave) * mix;
   celebrate +=
       ((action == Normal && pose == Done ? 1.f : 0.f) - celebrate) * mix;
+  const auto attention = gaze.advance(dt, animated, action == Normal);
+  frame.gaze[0] = attention.eyes.x();
+  frame.gaze[1] = attention.eyes.y();
+  frame.gaze[2] = attention.head.length();
   solve(frame, action == Normal ? pose : Idle, t, animated ? 1.f : 0.f,
-        tail.value, (swing || grip) ? 1.f : 0.f, wave, celebrate);
+        tail.value, (swing || grip) ? 1.f : 0.f, wave, celebrate, attention);
   return frame;
 }
 } // namespace avatar
