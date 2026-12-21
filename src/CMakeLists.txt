@@ -59,6 +59,7 @@ qt_add_qml_module(ex_agent_chat
         domain/project/project_catalog.cpp
         application/project/project_navigator.h
         application/project/project_navigator.cpp
+        application/project/project_resource_manager.cpp
         application/project/project_resources.cpp
         application/project/project_launch_config.cpp
         infrastructure/storage/conversation_image.h

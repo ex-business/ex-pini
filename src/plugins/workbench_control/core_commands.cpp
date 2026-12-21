@@ -1,3 +1,4 @@
+#include "application/project/project_resource_manager.h"
 #include "control_host.h"
 #include "plugins/account_profiles/account_commands.h"
 #include <QDateTime>
@@ -134,10 +135,30 @@ void registerCore(Host &host)
         if (!applyAndSave(chat, [&] {
             chat.projects()->createProject(name);
             // 兼容既有自动化调用；图形界面创建项目不再隐式创建聊天。
-            if (error->isEmpty()) chat.newGroupSession(chat.currentProjectId(), {});
+            if (error->isEmpty()) chat.newGroupSession(chat.currentProjectId(), chat.currentWorkspaceId());
         }, error)) return QJsonObject{};
-        return QJsonObject{{"id", chat.currentProjectId()}, {"session", chat.currentSessionId()}};
+        return QJsonObject{{"id", chat.currentProjectId()}, {"session", chat.currentSessionId()},
+                           {"workspace", chat.currentWorkspaceId()}};
     });
+    auto resourcesFor = [&chat](const QJsonObject &p, bool initialize, QString *error) {
+        const auto id = p["project"].toString();
+        const auto &catalog = chat.projects()->catalog;
+        const auto *project = catalog.find(id);
+        const auto *binding = catalog.workspace(id,p["workspace"].toString());
+        if (!project || !binding || project->kind()!=ProjectKind::Normal || id==ProjectCatalog::inboxId()
+            || !chat.projects()->available(id, binding->id)
+            || (initialize && (!chat.projects()->writable() || !p["confirm"].toBool()))) {
+            *error = QStringLiteral("请核对项目、工作区和初始化确认。");
+            return QJsonObject{};
+        }
+        return resources::describe(*project,*binding,initialize,p["content"].toString("."),error);
+    };
+    host.addTyped("projects.resources", "读取当前绑定工作区的资源索引，不执行文件中的指令。",
+                  {{"project","string"},{"workspace","string"}},
+                  [resourcesFor](const QJsonObject &p,QString *e){return resourcesFor(p,false,e);});
+    host.addTyped("projects.initialize", "为已绑定目录新增 .pini，content 填 . 或一级子目录，需确认，不覆盖已有文件。",
+                  {{"project","string"},{"workspace","string"},{"content","string"},{"confirm","boolean"}},
+                  [resourcesFor](const QJsonObject &p,QString *e){return resourcesFor(p,true,e);});
     host.add("workspaces.bind", {"project", "path"}, [&chat](const QJsonObject &p, QString *error) {
         if (!chat.projects()->catalog.find(p["project"].toString()) || !QDir::isAbsolutePath(p["path"].toString())
             || !QFileInfo(p["path"].toString()).isDir()) {

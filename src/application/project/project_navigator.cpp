@@ -1,3 +1,4 @@
+#include "project_resource_manager.h"
 #include "workspace_binding.h"
 #include "project_navigator.h"
 #include "project_launch_config.h"
@@ -131,8 +132,20 @@ void ProjectNavigator::createProject(const QString &name)
         return;
     }
     const auto id = newId();
-    catalog.projects.append({id, title, {}});
-    emit openGroup(id, {});
+    Project project{id, title, {}};
+    QString error;
+    if (!saveCatalog || !resources::prepare(catalog, project, &error)) {
+        emit failure(error.isEmpty() ? QStringLiteral("项目存储尚未就绪。") : error);
+        return;
+    }
+    // 先持久化目录归属再通知界面，保存失败时保留已发布的目录供核对。
+    catalog.projects.append(project);
+    if (!saveCatalog()) {
+        catalog.projects.removeLast();
+        emit failure(QStringLiteral("项目索引写入失败，已保留工作目录：%1").arg(project.workspaces.first().path));
+        return;
+    }
+    emit openGroup(id, project.workspaces.first().id);
 }
 
 void ProjectNavigator::bindWorkspace(const QString &projectId, const QUrl &folder)

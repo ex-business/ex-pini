@@ -65,9 +65,18 @@ QJsonObject publishNodeOutputs(const QString &root,const QJsonObject &task,const
     const auto base=QFileInfo(workspace).canonicalFilePath();
     auto links=QRegularExpression("!?\\[([^\\]\\n]{0,120})\\]\\(([^)\\n]{1,1024})\\)").globalMatch(body);int count=0;
     while(links.hasNext() && count<24 && items.size()<32){const auto m=links.next();const auto target=m.captured(2);const QUrl url(target);if(!url.scheme().isEmpty() || target.startsWith('#'))continue;++count;
-        const QFileInfo file(QDir(workspace).filePath(target));const auto canonical=file.canonicalFilePath();const auto suffix=file.suffix().toLower();
-        const QSet<QString> allowed{"md","txt","json","yaml","yml","toml","mmd","svg","png","jpg","jpeg","webp","pdf","fig","go","c","cpp","h","hpp","js","ts","tsx","qml","css","html","py","sh","csv"};
-        if(base.isEmpty() || !canonical.startsWith(base+'/') || canonical.mid(base.size()+1).split('/').contains(".git") || file.isSymLink() || !file.isFile() || file.size()>MaxFile || !allowed.contains(suffix)){missing.append(target);continue;}
+        // 行号和查询参数属于引用，不能作为文件名。路径解码后仍须经过原有工作区边界校验。
+        const auto path = url.path(QUrl::FullyDecoded);
+        if (!url.isValid() || !url.authority().isEmpty() || path.isEmpty() || path.contains(QChar::Null)
+            || path.contains('\\') || path.split('/').contains("..")
+            || path.split('/').contains(".pini",Qt::CaseInsensitive)) {missing.append(target);continue;}
+        const QFileInfo file(QDir(workspace).filePath(path));const auto canonical=file.canonicalFilePath();const auto suffix=file.suffix().toLower();
+        const QSet<QString> allowed{"md","txt","json","yaml","yml","toml","mmd","svg","png","jpg","jpeg","webp","pdf","fig","go","c","cpp","h","hpp","js","mjs","ts","tsx","qml","css","html","py","sh","csv"};
+        // macOS 默认卷不区分大小写，链接经过中间目录时还须复核真实目标。
+        const auto parts=canonical.mid(base.size()+1).split('/');
+        if(base.isEmpty() || !canonical.startsWith(base+'/')
+            || parts.contains(".git",Qt::CaseInsensitive) || parts.contains(".pini",Qt::CaseInsensitive)
+            || file.isSymLink() || !file.isFile() || file.size()>MaxFile || !allowed.contains(suffix)){missing.append(target);continue;}
         QFile input(canonical);if(!input.open(QIODevice::ReadOnly)){missing.append(target);continue;}
         // 打开后校验FD和路径身份；并发替换或路径逃逸时拒绝收集，不仅依赖打开前的canonical检查。
         auto stable=[&] {
