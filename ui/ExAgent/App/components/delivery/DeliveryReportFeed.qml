@@ -71,6 +71,8 @@ ColumnLayout {
         // 摘录按纯文本展示，链接只保留标题。阅读器、复制及文件校验仍使用原文。
         first = first.replace(/\[([^\]]+)\]\([^)]*\)/g,"$1")
                      .replace(/\*\*([^*]+)\*\*/g,"$1").replace(/\x60([^\x60]+)\x60/g,"$1")
+        // 摘要里缩短内部标识，完整编号仍可从原报告读取。
+        first = first.replace(/\b([a-f0-9]{8})-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\b/gi, "#$1")
         return first.length > 108 ? first.slice(0,108) + "…" : first
     }
 
@@ -266,8 +268,7 @@ ColumnLayout {
                     Design.Icon { visible: artifact.card; name: "file"; color: artifact.highlighted ? Design.Theme.accent : Design.Theme.secondary }
                     Design.InterfaceLabel {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
-                        text: artifact.card ? feed.delivery.taskLabel(row.modelData)
-                            : Design.UiText.format("查看%1",[feed.delivery.taskLabel(row.modelData)])
+                        text: feed.delivery.taskLabel(row.modelData)
                         textFormat: Text.PlainText; elide: Text.ElideRight
                         font.pixelSize: 13; color: artifact.card ? Design.Theme.text : Design.Theme.accent
                     }
