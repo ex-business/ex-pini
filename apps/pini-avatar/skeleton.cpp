@@ -7,7 +7,8 @@
 
 namespace avatar {
 // 每个姿态独立保存局部旋转。四元数先对齐半球，避免插值时绕远路翻转。
-void solve(Frame &f, Pose pose, float t, float speed, float lag, float held) {
+void solve(Frame &f, Pose pose, float t, float speed, float lag, float held,
+           float wave, float celebrate) {
   QMatrix4x4 world[23];
   const float step = std::sin(t * 15) * speed;
   for (int j = 0; j < 23; ++j) {
@@ -36,8 +37,19 @@ void solve(Frame &f, Pose pose, float t, float speed, float lag, float held) {
         m.rotate(side * step * 12, 1, 0, 0);
       if (pose == Run || held)
         m.rotate(-side * step * 32, 1, 0, 0);
-      if (pose == Waiting && side == 1)
-        m.rotate(56 + 9 * speed * std::sin(t * 6), 0, 0, 1);
+      // 在画面平面绕肩抬手，减少手掌与头壳、尾巴的重叠。
+      const float raise = side == 1 ? wave : 0.f;
+      if (raise + celebrate > .001f) {
+        const auto shoulder = m.column(3).toVector3D();
+        QMatrix4x4 lift;
+        lift.translate(shoulder +
+                       QVector3D(side * .09f, 0, .26f) * (raise + celebrate));
+        lift.rotate(side * (-18.f * celebrate +
+                            raise * (44.f + 7.f * speed * std::sin(t * 6))),
+                    0, 0, 1);
+        lift.translate(-shoulder);
+        m = lift * m;
+      }
     }
     if (j == model::Thigh1 || j == model::ThighMinus1)
       m.rotate((pose == Run || held) ? side * step * 36 : 0, 1, 0, 0);

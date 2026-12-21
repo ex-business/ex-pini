@@ -125,8 +125,12 @@ Frame Motion::advance(Pose pose, int slot, float delta, bool animated) {
                                   {.94, .53, .14, 1},
                                   {.92, .32, .49, 1}};
   std::copy_n(palette[slot % 5], 4, frame.color);
+  // 与表情使用同一过渡节奏，排队与等待共用表情但不共用招手动作。
+  wave += ((action == Normal && pose == Waiting ? 1.f : 0.f) - wave) * mix;
+  celebrate +=
+      ((action == Normal && pose == Done ? 1.f : 0.f) - celebrate) * mix;
   solve(frame, action == Normal ? pose : Idle, t, animated ? 1.f : 0.f,
-        tail.value, (swing || grip) ? 1.f : 0.f);
+        tail.value, (swing || grip) ? 1.f : 0.f, wave, celebrate);
   return frame;
 }
 } // namespace avatar

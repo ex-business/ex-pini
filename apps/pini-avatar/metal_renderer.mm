@@ -12,7 +12,8 @@ struct Renderer::Impl {
   id<MTLCommandQueue> queue;
   id<MTLRenderPipelineState> body, overlay, skin;
   id<MTLBuffer> vertices, morphs, indices;
-  id<MTLTexture> depth;
+  id<MTLTexture> depth, multisample;
+  NSUInteger samples = 1;
   id<MTLDepthStencilState> depthTest, flat;
   id<MTLTexture> labels;
   qint64 labelKey = 0;
@@ -56,6 +57,9 @@ bool Renderer::init(QWindow &window) {
     return false;
   }
   auto descriptor = [MTLRenderPipelineDescriptor new];
+  // 小窗口耳尖和指缘优先使用四倍采样，设备不支持时沿用单采样。
+  r.samples = [device supportsTextureSampleCount:4] ? 4 : 1;
+  descriptor.rasterSampleCount = r.samples;
   descriptor.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
   descriptor.vertexFunction = [lib newFunctionWithName:@"avatarVertex"];
   auto attachment = descriptor.colorAttachments[0];
@@ -106,7 +110,7 @@ bool Renderer::init(QWindow &window) {
          r.indices && r.flat && r.depthTest;
 }
 bool Renderer::draw(QWindow &window, const QImage &image,
-                    const avatar::Frame &actor) {
+                    const avatar::Frame &actor, float opacity) {
   @autoreleasepool {
     auto &r = *impl;
     // 文字仅在状态、比例或窗口发生变化时上传，动画帧只更新关节数据。
@@ -139,9 +143,21 @@ bool Renderer::draw(QWindow &window, const QImage &image,
                                    mipmapped:NO];
       depth.storageMode = MTLStorageModePrivate;
       depth.usage = MTLTextureUsageRenderTarget;
-      r.depth = [r.layer.device newTextureWithDescriptor:depth];
-      if (!r.depth)
+      if (r.samples > 1) {
+        depth.textureType = MTLTextureType2DMultisample;
+        depth.sampleCount = r.samples;
+      }
+      auto z = [r.layer.device newTextureWithDescriptor:depth];
+      // 换屏时只有颜色和深度附件都分配成功才一起替换。
+      id<MTLTexture> color = nil;
+      if (r.samples > 1) {
+        depth.pixelFormat = r.layer.pixelFormat;
+        color = [r.layer.device newTextureWithDescriptor:depth];
+      }
+      if (!z || (r.samples > 1 && !color))
         return false;
+      r.depth = z;
+      r.multisample = color;
     }
     auto surface = [r.layer nextDrawable];
     if (!surface)
@@ -153,10 +169,13 @@ bool Renderer::draw(QWindow &window, const QImage &image,
     pass.depthAttachment.clearDepth = 1;
     pass.depthAttachment.storeAction = MTLStoreActionDontCare;
     auto target = pass.colorAttachments[0];
-    target.texture = surface.texture;
+    target.texture = r.samples > 1 ? r.multisample : surface.texture;
+    if (r.samples > 1)
+      target.resolveTexture = surface.texture;
     target.loadAction = MTLLoadActionClear;
     target.clearColor = MTLClearColorMake(0, 0, 0, 0);
-    target.storeAction = MTLStoreActionStore;
+    target.storeAction =
+        r.samples > 1 ? MTLStoreActionMultisampleResolve : MTLStoreActionStore;
     auto draw = [cmd renderCommandEncoderWithDescriptor:pass];
     [draw setRenderPipelineState:r.body];
     [draw setViewport:MTLViewport{0, 0, size.width, size.height, 0, 1}];
@@ -173,10 +192,15 @@ bool Renderer::draw(QWindow &window, const QImage &image,
                       indexType:MTLIndexTypeUInt32
                     indexBuffer:r.indices
               indexBufferOffset:0];
-    [draw setDepthStencilState:r.flat];
-    [draw setRenderPipelineState:r.overlay];
-    [draw setFragmentTexture:r.labels atIndex:0];
-    [draw drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    if (opacity > 0) {
+      [draw setDepthStencilState:r.flat];
+      [draw setFragmentBytes:&opacity length:sizeof(opacity) atIndex:1];
+      [draw setRenderPipelineState:r.overlay];
+      [draw setFragmentTexture:r.labels atIndex:0];
+      [draw drawPrimitives:MTLPrimitiveTypeTriangle
+               vertexStart:0
+               vertexCount:3];
+    }
     [draw endEncoding];
     [cmd presentDrawable:surface];
     [cmd commit];

@@ -11,5 +11,6 @@ public:
   Renderer(const Renderer &) = delete;
   ~Renderer();
   bool init(QWindow &window);
-  bool draw(QWindow &window, const QImage &labels, const avatar::Frame &actor);
+  bool draw(QWindow &window, const QImage &labels, const avatar::Frame &actor,
+            float opacity);
 };

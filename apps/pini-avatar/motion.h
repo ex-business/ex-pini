@@ -20,7 +20,8 @@ struct Frame {
   float effects[4];
   float dynamics[4];
 };
-void solve(Frame &, Pose, float, float, float, float);
+void solve(Frame &, Pose, float, float, float, float, float wave,
+           float celebrate);
 struct Spring {
   float value = 0, speed = 0;
   void advance(float target, float stiffness, float damping, float dt);
@@ -29,6 +30,7 @@ class Motion {
   enum Action { Normal, Grip, Swing, Landing, Charge, Jump };
   Action action = Normal;
   std::array<float, 8> weights{};
+  float wave = 0, celebrate = 0;
   Spring tilt, bounce, tail;
   float power = 0, elapsed = 0, phase = 0, distance = 0, direction = 1, dx = 0,
         dy = 0;

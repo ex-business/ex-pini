@@ -7,9 +7,11 @@ vertex Pixel avatarVertex(uint id [[vertex_id]]) {
     float2 uv=float2((id<<1)&2,id&2);
     return {float4(uv.x*2-1,1-uv.y*2,0,1),uv};
 }
-fragment float4 overlay(Pixel in [[stage_in]],texture2d<float> image [[texture(0)]]) {
+fragment float4 overlay(Pixel in [[stage_in]],texture2d<float> image [[texture(0)]],constant float &opacity [[buffer(1)]]) {
     constexpr sampler sample2d(filter::linear);
-    return image.sample(sample2d,in.uv);
+    float4 c=image.sample(sample2d,in.uv);
+    c.a*=opacity;
+    return c;
 }
 float oval(float2 p,float x,float y) {return (length(p/float2(x,y))-1)*min(x,y);}
 void ink(thread float4 &c,float d,float3 rgb,float aa) {
@@ -21,8 +23,11 @@ fragment float4 character(Pixel in [[stage_in]],constant Frame &f [[buffer(0)]])
     float aa=max(.35f,fwidth(p.x)*.6f);
     float4 c=float4(0.);
     float2 ground=p-float2(62,119);
-    float shadow=oval(ground,29.-.43*f.effects.y,4.);
-    c=float4(.04,.09,.24,.18*(1.-smoothstep(-1.,1.,shadow)));
+    // 脚下窄阴影随起跳散开，环境阴影留在地面。
+    float contact=saturate(1.-f.effects.y/18.);
+    float2 base=(ground+float2(4.,0.))/float2(26.,4.);
+    float2 foot=float2((abs(ground.x+4.)-10.)/8.,ground.y/2.);
+    c=float4(.04,.09,.24,.14*exp(-dot(base,base))+.26*contact*exp(-dot(foot,foot)));
     // 粒子随落地时刻产生，按速度和重力散开，不需要纹理或粒子常驻对象。
     float k=f.effects.x;
     if(k>=0. && k<1.) {
@@ -80,18 +85,23 @@ vertex Sample skin(uint id [[vertex_id]],device const Vertex *vertices [[buffer(
 fragment float4 paint(Sample v [[stage_in]],constant Frame &f [[buffer(0)]]) {
     float3 n=normalize(v.normal);
     float3 key=normalize(float3(-.48,.84,.65));
-    float diffuse=.78+.25*dot(n,key);
-    float rim=pow(1.-abs(n.z),3.);
-    float spec=pow(max(0.,dot(n,normalize(float3(-.46,.6,1.)))),32.);
+    float diffuse=.69+.35*smoothstep(-.85,.95,dot(n,key));
+    float rim=pow(saturate(1.-abs(n.z)),3.);
+    float sheen=pow(saturate(dot(n,normalize(float3(-.46,.6,1.)))),9.);
     float3 color=f.coat.rgb;
     switch(v.material) {
         case 0:color=float3(.57,.74,1.);break;
         case 1:color=float3(1.,.98,1.);break;
         case 2:return float4(.97,.36,.45,1.);
-        case 3:return float4(float3(.054,.09,.24)+.06*n.y+.35*spec+.12*rim,1.);
+        case 3:{
+            // 将柔光限制在面罩上缘，眉眼保持清晰。
+            float2 glint=(n.xy-float2(-.38,.62))/float2(.27,.095);
+            float3 glass=mix(float3(.045,.069,.175),float3(.115,.20,.39),smoothstep(-.5,.88,n.y));
+            return float4(glass+.19*exp(-dot(glint,glint))+.08*rim,1.);
+        }
         case 4:return float4(1.,.985,.91,1.);
         case 6:return float4(1.,.51,.47,1.);
         case 7:color=float3(.14,.21,.53);break;
     }
-    return float4(color*diffuse+float3(.19,.21,.34)*rim+spec*.13,1.);
+    return float4(color*diffuse+float3(.12,.16,.21)*rim+sheen*.105,1.);
 }
