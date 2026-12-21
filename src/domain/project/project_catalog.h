@@ -23,6 +23,7 @@ struct WorkspaceBinding {
   WorkspaceState state = WorkspaceState::Active;
   QString branch = {};
   QVariantMap checkpoint = {};
+  QVariantMap location = {};
 };
 
 enum class ProjectKind { Normal = 1, Group = 2 };

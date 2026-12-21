@@ -6,6 +6,7 @@
 #include <QSettings>
 #include "plugins/design_mode/design_selection.h"
 #include "infrastructure/storage/conversation_image.h"
+#include "application/project/project_resource_manager.h"
 #include "application/services/media_file_exporter.h"
 
 #include <QClipboard>
@@ -110,6 +111,12 @@ ChatController::ChatController(QObject *parent)
     });
     QString error;
     m_sessions = m_repository.load(m_projects.catalog, &error);
+    // 必须先持久化恢复后的绑定，再交给执行器，写入失败时继续保留原索引。
+    if (error.isEmpty()) {
+        auto restored = m_projects.catalog;
+        if (resources::restoreLocations(restored) && m_repository.save(restored, m_sessions, &error))
+            m_projects.catalog = std::move(restored);
+    }
     m_agent.indexWorkspaceActivity();
     m_storageWritable = error.isEmpty();
     m_projects.setWritable(m_storageWritable);

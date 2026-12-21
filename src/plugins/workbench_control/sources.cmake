@@ -3,6 +3,7 @@ list(APPEND EX_BUILTIN_PLUGIN_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/control_host.h"
     "${CMAKE_CURRENT_LIST_DIR}/control_host.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/core_commands.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/design_sync.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/skill_commands.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/automation_service.h"
     "${CMAKE_CURRENT_LIST_DIR}/automation_service.cpp"

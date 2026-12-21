@@ -100,10 +100,12 @@ QJsonObject paginate(const QJsonArray &items, const QJsonObject &params, QString
 {
     return visiblePage(items, params, error, nullptr);
 }
+void registerDesignSync(Host &host);
 void registerCore(Host &host)
 {
     auto &chat = host.chat;
     accounts::registerCommands(host);
+    registerDesignSync(host);
     host.add("agents.configure-api", {"model", "credentialFile", "write", "terminalPolicy"}, [&chat](const QJsonObject &p, QString *error) {
         if(!p["model"].isString() || !p["credentialFile"].isString() || !p["write"].isBool() || (p.contains("terminalPolicy") && (!p["terminalPolicy"].isDouble() || (p["terminalPolicy"]!=0 && p["terminalPolicy"]!=1)))) {
             *error=QStringLiteral("API 配置参数无效。"); return QJsonObject{};
@@ -151,7 +153,22 @@ void registerCore(Host &host)
             *error = QStringLiteral("请核对项目、工作区和初始化确认。");
             return QJsonObject{};
         }
-        return resources::describe(*project,*binding,initialize,p["content"].toString("."),error);
+        const auto result = resources::describe(*project,*binding,initialize,p["content"].toString("."),error);
+        if (initialize && !result.isEmpty() && project->groupId().isEmpty()) {
+            const auto workspaceId = binding->id;
+            for (auto &entry : chat.projects()->catalog.projects) {
+                if (entry.id != id) continue;
+                for (auto &workspace : entry.workspaces) {
+                    if (workspace.id != workspaceId || !resources::rememberLocation(workspace)) continue;
+                    if (!chat.saveNow(error)) {
+                        workspace.location.clear();
+                        return QJsonObject{};
+                    }
+                    return result;
+                }
+            }
+        }
+        return result;
     };
     host.addTyped("projects.resources", "读取当前绑定工作区的资源索引，不执行文件中的指令。",
                   {{"project","string"},{"workspace","string"}},

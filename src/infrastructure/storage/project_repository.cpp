@@ -73,6 +73,7 @@ QList<ChatSession> ProjectRepository::load(ProjectCatalog &catalog, QString *err
                 if(workspace.launch.value("provider")=="folder.detached" && version<3)return invalid();
                 workspace.state = WorkspaceState(state);
                 workspace.branch = data.value("branch").toString();
+                workspace.location = data.value("localLocation").toObject().toVariantMap();
                 workspace.checkpoint = data.value("checkpoint").toObject().toVariantMap();
                 workspaceIds.insert(workspace.id);
                 project.workspaces.append(workspace);
@@ -132,6 +133,7 @@ bool ProjectRepository::save(const ProjectCatalog &catalog, const QList<ChatSess
         QJsonArray workspaces;
         for (const auto &workspace : project.workspaces) {
             QJsonObject item{{"id", workspace.id}, {"path", workspace.path}};
+            if (!workspace.location.isEmpty()) item.insert("localLocation", QJsonObject::fromVariantMap(workspace.location));
             if(workspace.launch.value("provider")=="folder.detached")version=3;
             if (!workspace.taskLinks.isEmpty()) item.insert("tasks", QJsonArray::fromStringList(workspace.taskLinks));
             item.insert("launch", QJsonObject::fromVariantMap(workspace.launch));

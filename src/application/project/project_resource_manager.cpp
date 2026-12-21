@@ -156,6 +156,7 @@ bool prepare(const ProjectCatalog &catalog, Project &project, QString *error) {
   temp.setAutoRemove(false);
   project.workspaces.append(
       WorkspaceBinding{id, QFileInfo(path).canonicalFilePath()});
+  rememberLocation(project.workspaces.last());
   error->clear();
   return true;
 }
