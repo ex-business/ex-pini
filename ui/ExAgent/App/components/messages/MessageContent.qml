@@ -50,13 +50,13 @@ ColumnLayout {
         return Qt.vector3d(expected, loaded, ready)
     }
     spacing: 14
-    Repeater {
+    Design.StreamBlockRepeater {
         id: slots
         // Repeater的count可能先于item创建完成，显式跟踪槽位就绪，避免缓存永久停在占位高度。
         onItemAdded: ++root.slotRevision
         onItemRemoved: ++root.slotRevision
         // 按槽位数量复用组件；同样一个正文块换消息时只更新绑定，不销毁再新建整棵控件树。
-        model: root.blocks.length
+        slotCount: root.blocks.length
         delegate: Design.BlockRenderer {
             readonly property var modelData: root.blocks[index] || ({})
             required property int index

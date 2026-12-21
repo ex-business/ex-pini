@@ -38,7 +38,7 @@ ColumnLayout {
         result.ensurePolished()
         for (let i = 0; i < sections.count; ++i) {
             const slot = sections.itemAt(i) as Loader
-            const anchor = (slot?.modelData.anchors || []).find(a => a.name === name)
+            const anchor = (slot?.blockData.anchors || []).find(a => a.name === name)
             if (anchor && slot.item && typeof slot.item.textRectangle === "function")
                 return { item: slot.item, y: slot.item.textRectangle(anchor.position).y }
         }
@@ -88,20 +88,20 @@ ColumnLayout {
     spacing: 14
     Label { visible: !result.source; text: Design.UiText.get("暂无任务结果"); color: Design.Theme.secondary }
     Label { visible: !!prepared.error; textFormat: Text.PlainText; text: Design.UiText.error(prepared.error); wrapMode: Text.Wrap; Layout.fillWidth: true; color: Design.Theme.warning }
-    Repeater {
+    Design.StreamBlockRepeater {
         id: sections
-        model: prepared.blocks
+        slotCount: prepared.blocks.length
         delegate: Loader {
             id: slot
-            required property var modelData
+            readonly property var blockData: prepared.blocks[index] || ({text: "", language: ""})
             required property int index
             Layout.fillWidth: true
-            sourceComponent: modelData.kind === 1 ? code : prose
+            sourceComponent: blockData.kind === 1 ? code : prose
             Component {
                 id: code
                 Design.CodeBlock {
-                    code: slot.modelData.text
-                    language: slot.modelData.language
+                    code: slot.blockData.text
+                    language: slot.blockData.language
                     controller: result.controller
                     threadArtifact: result.threadArtifact
                     threadSession: result.threadSession
@@ -117,8 +117,8 @@ ColumnLayout {
                 id: prose
                 Design.MarkdownText {
                     id: paragraph
-                    block: slot.modelData; messageId: result.identity; blockIndex: slot.index
-                    suppliedPresentation: slot.modelData
+                    block: slot.blockData; messageId: result.identity; blockIndex: slot.index
+                    suppliedPresentation: slot.blockData
                     preparation: Design.ProsePreparation { slot: paragraph; source: "" }
                     onSelectionChanged: text => result.updateSelection(slot.index, text)
                     // 结果不提供文件系统根目录，链接不能借此打开任意本机路径。

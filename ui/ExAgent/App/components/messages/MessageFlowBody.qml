@@ -41,29 +41,29 @@ ColumnLayout {
         color: Design.Theme.text; font.family: Design.Theme.monoFont
         background: Rectangle { color: Design.Theme.surface; radius: Design.Theme.controlRadius }
     }
-    Repeater {
-        model: root.showRaw ? [] : root.sections
+    Design.StreamBlockRepeater {
+        slotCount: root.showRaw ? 0 : root.sections.length
         delegate: ColumnLayout {
             id: part
-            required property var modelData
+            readonly property var sectionData: root.sections[index] || ({format: "", body: ""})
             required property int index
-            readonly property int pluginKind: Design.BlockRendererRegistry.messageKind(modelData.format)
+            readonly property int pluginKind: Design.BlockRendererRegistry.messageKind(sectionData.format)
             readonly property bool unsupported: pluginKind === 0
-            readonly property bool formatted: modelData.format === "Markdown" || modelData.format === "JSON"
-            readonly property bool longBody: root.collapsible && modelData.body.length > 1600
+            readonly property bool formatted: sectionData.format === "Markdown" || sectionData.format === "JSON"
+            readonly property bool longBody: root.collapsible && sectionData.body.length > 1600
             readonly property bool expanded: (formatted || longBody) ? (longBody === !!root.opened[index]) : true
             Layout.fillWidth: true
             spacing: 10
             Design.FlowDisclosure {
                 visible: part.formatted && !part.unsupported
                 Layout.fillWidth: true
-                label: part.modelData.format; expanded: part.expanded
+                label: part.sectionData.format; expanded: part.expanded
                 onClicked: root.toggle(part.index)
             }
             Design.InterfaceLabel {
                 visible: !part.expanded && !part.formatted && !part.unsupported
                 Layout.fillWidth: true
-                text: part.modelData.body.slice(0, 240).trim() + "…"
+                text: part.sectionData.body.slice(0, 240).trim() + "…"
                 textFormat: Text.PlainText; wrapMode: Text.Wrap; maximumLineCount: 4; elide: Text.ElideRight
                 color: Design.Theme.secondary
             }
@@ -72,7 +72,7 @@ ColumnLayout {
                 Layout.fillWidth: true
                 id: sectionBody
                 Design.DisclosureEntrance { surface: sectionBody; contentKey: root.identity; expanded: part.expanded; contentReady: sectionBody.status === Loader.Ready }
-                active: (part.expanded || part.unsupported) && !!part.modelData.body.trim()
+                active: (part.expanded || part.unsupported) && !!part.sectionData.body.trim()
                 sourceComponent: part.unsupported ? unavailable : part.pluginKind === 2 ? jsonPlugin : markdownPlugin
                 Component { id: unavailable; Design.UnknownBlockRenderer {} }
                 Component {
@@ -82,7 +82,7 @@ ColumnLayout {
                         messageId: root.identity
                         blockIndex: part.index
                         language: "json"
-                        code: Formats.displayBlock({text:part.modelData.body}, "JSON").text
+                        code: Formats.displayBlock({text:part.sectionData.body}, "JSON").text
                         maximumCodeHeight: 320
                     }
                 }
@@ -90,7 +90,7 @@ ColumnLayout {
                     id: markdownPlugin
                     Design.ProjectTaskResult {
                         controller: root.controller
-                        source: Presentation.readable(part.modelData.body)
+                        source: Presentation.readable(part.sectionData.body)
                         identity: root.identity + ":section:" + part.index
                     }
                 }

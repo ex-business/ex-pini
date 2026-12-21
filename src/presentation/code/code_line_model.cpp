@@ -76,6 +76,19 @@ QHash<int, QByteArray> CodeLineModel::roleNames() const
 void CodeLineModel::setCode(const QString &code)
 {
     if (code == m_code) return;
+    // 仅追加时旧行的偏移仍有效，后台索引完成前保留已显示的代码和选区。
+    if (!m_lines.isEmpty() && code.startsWith(m_code)) {
+        m_code = code;
+        ++m_indexGeneration;
+        if (m_indexCancel) m_indexCancel->store(true);
+        if (!m_preparing) {
+            m_preparing = true;
+            emit preparingChanged();
+        }
+        m_indexSchedule.start(0);
+        emit codeChanged();
+        return;
+    }
     beginResetModel();
     m_code = code;
     if (code.isEmpty()) m_goSession.reset();
@@ -155,11 +168,25 @@ void CodeLineModel::startIndex()
         if (generation == m_indexGeneration && !cancel->load()) {
             PreparedIndex result;
             try { result = watcher->result(); } catch (...) { qWarning("代码索引准备失败，原始代码仍可复制"); }
-            beginResetModel();
+            // 纯追加只插入新增行，原行原位刷新高亮，避免视口回到顶部。
+            const int previous = lineCount();
+            const int next = int(result.lines.size());
+            const bool append = previous > 0 && next >= previous;
+            if (!append) beginResetModel();
+            else if (next > previous) beginInsertRows({}, previous, next - 1);
+            m_layoutRow = -1;
+            m_hitLayout.reset();
+            m_highlightCache.clear();
+            m_formattedLineCount = 0;
             m_spans = std::move(result.spans);
             m_lines = std::move(result.lines);
             m_maximumColumns = result.maximumColumns;
-            endResetModel();
+            if (append) {
+                if (next > previous) endInsertRows();
+                emit dataChanged(index(0), index(previous - 1));
+            } else {
+                endResetModel();
+            }
             m_preparing = false;
             emit preparingChanged(); emit codeChanged(); emit metricsChanged();
         } else startIndex();
@@ -338,7 +365,12 @@ QVariantMap CodeLineModel::rangeAt(int position, int unit) const
     const int row = qMax(0, int(found - m_lines.cbegin()) - 1);
     const auto &line = m_lines[row];
     // 三击整行保留完整 CRLF，不能只复制 CR 而遗漏 LF。
-    if (unit == 2) return {{"start", int(line.offset)}, {"end", row + 1 < m_lines.size() ? int(m_lines[row + 1].offset) : int(m_code.size())}};
+    // 追加索引尚未就绪时，末行只能选择当前已显示的文字。
+    if (unit == 2) {
+        const int end = row + 1 < m_lines.size() ? int(m_lines[row + 1].offset)
+                        : m_preparing ? int(line.offset + line.length) : int(m_code.size());
+        return {{"start", int(line.offset)}, {"end", end}};
+    }
     // 选词只分析命中的一行，拖动大代码选区不重复扫描整份文件。
     auto range = TextSelectionRules().range(m_code.mid(line.offset, line.length), position - line.offset, unit, true);
     range["start"] = range["start"].toInt() + int(line.offset);

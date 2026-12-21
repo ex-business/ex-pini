@@ -154,7 +154,7 @@ Rectangle {
         }
     }
     Text {
-        visible: lines.preparing
+        visible: lines.preparing && lines.lineCount === 0
         x: 15; y: 46
         text: "正在准备代码…"
         color: Design.Theme.muted
