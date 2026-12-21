@@ -1,3 +1,4 @@
+#include "skill_catalog.h"
 #include "team_runtime.h"
 #include "runtime_helpers.h"
 #include "employee_configuration_store.h"
@@ -73,6 +74,8 @@ QVariantList TeamRuntime::conversationContexts(const QString &member, const QStr
     QVariantList rows;
     if (!m_directory.error().isEmpty() || find(definitions, "members", member).isEmpty()) return rows;
     QString configurationError;
+    // 权限探测不加载技能正文；列表只汇总当前有效任职可用的引用。
+    const auto catalog=onlyBinding.isEmpty()?skills::load(&configurationError):QJsonObject{};
     const auto employeeConfiguration=onlyBinding.isEmpty() ? EmployeeConfigurationStore(rootPath()+"/employee-configurations").read(member,&configurationError) : QJsonObject{};
     for (const auto &value : m_data["bindings"].toArray()) {
         const auto binding = value.toObject();
@@ -92,6 +95,8 @@ QVariantList TeamRuntime::conversationContexts(const QString &member, const QStr
         if (!onlyBinding.isEmpty()) return {QVariantMap{{"binding", onlyBinding}}};
         const auto *w = m_host.chat.projects()->catalog.workspace(p->id, binding["workspace"].toString());
         QSet<QString> skillIds;
+        for(const auto &v:skills::applicable(catalog,valid.execution.teamId,valid.projectId,{},&configurationError))
+            skillIds.insert(v.toObject()["id"].toString());
         for (const auto &skill:valid.execution.skills) skillIds.insert(skill.id);
         for (const auto &value:employeeConfiguration["skills"].toArray()) skillIds.insert(value.toObject()["id"].toString());
         const auto session = m_host.chat.employeeConversation(binding["id"].toString());

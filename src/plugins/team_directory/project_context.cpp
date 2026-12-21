@@ -1,3 +1,4 @@
+#include "skill_catalog.h"
 #include "project_orchestrator.h"
 #include "configuration_defaults.h"
 #include "domain/project/project_catalog.h"
@@ -29,6 +30,8 @@ QJsonObject TeamRuntime::capabilityContext(const QString &project,
   if (!error.isEmpty())
     return {};
   auto d = QJsonObject::fromVariantMap(m_directory.data());
+  const auto center=skills::load(&error);
+  if(!error.isEmpty())return {};
   QJsonArray teams, people, skills;
   QSet<QString> ids;
   for (auto v : d["bindings"].toArray()) {
@@ -62,6 +65,9 @@ QJsonObject TeamRuntime::capabilityContext(const QString &project,
     auto p = find(d, "positions", m["positionId"].toString()),
          g = find(d, "grades", m["gradeId"].toString());
     QJsonArray refs;
+    // 上下文只共享技能标识；节点专属技能不泄漏到其他对话。
+    for(const auto &pin:exagent::teams::skills::applicable(center,m["teamId"].toString(),project,{},&error))
+      refs.append(pin.toObject()["id"]);
     for (auto src : {p, g})
       for (auto s : src["skills"].toArray()) {
         auto id = s.toObject()["id"].toString();

@@ -1,5 +1,6 @@
 #include "plugins/team_directory/project_orchestrator.h"
 #include "control_host.h"
+#include "plugins/team_directory/skill_catalog.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -23,10 +24,18 @@ QString skillBody(const QString &root, const QString &skill, QString *error)
 {
     if (Builtins.contains(skill)) return Builtins.value(skill);
     static const QRegularExpression name("^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$");
-    if (root.isEmpty() || !name.match(skill).hasMatch()) { *error = QStringLiteral("技能或工作区无效。"); return {}; }
+    if (!name.match(skill).hasMatch()) { *error = QStringLiteral("技能或工作区无效。"); return {}; }
+    // 工作区已有的同名文件保留原语义，绑定的摘要仍须与实际内容相符。
+    if (root.isEmpty() || !QFileInfo::exists(QDir(root).filePath(".agents/skills/"+skill+"/SKILL.md"))) {
+        const auto catalog=teams::skills::load(error);
+        if(!error->isEmpty()) return {};
+        const auto item=catalog["items"].toObject()[skill].toObject();
+        if(!item.isEmpty())return item["text"].toString();
+        *error=QStringLiteral("技能尚未安装。");return {};
+    }
     const auto base = QFileInfo(QDir(root).filePath(".agents/skills")).canonicalFilePath();
     const QFileInfo info(QDir(base).filePath(skill + "/SKILL.md"));
-    if (base.isEmpty() || !info.isFile() || info.isSymLink() || !info.canonicalFilePath().startsWith(base + '/')) {
+    if (base.isEmpty() || !base.startsWith(QFileInfo(root).canonicalFilePath() + '/') || !info.isFile() || info.isSymLink() || !info.canonicalFilePath().startsWith(base + '/')) {
         *error = QStringLiteral("工作区技能不存在或路径超出技能目录。"); return {};
     }
     QFile file(info.canonicalFilePath());
@@ -45,6 +54,11 @@ void registerSkills(Host &host)
         if ((!p["project"].isUndefined() || !p["workspace"].isUndefined()) && root.isEmpty()) {
             *error = QStringLiteral("工作区不存在。"); return QJsonObject{};
         }
+        const auto managed=teams::skills::load(error)["items"].toObject();
+        if(!error->isEmpty())return QJsonObject{};
+        for(auto it=managed.begin();it!=managed.end();++it)
+            if(!Builtins.contains(it.key()) && (root.isEmpty() || !QFileInfo::exists(QDir(root).filePath(".agents/skills/"+it.key()+"/SKILL.md"))))
+                items.append(QJsonObject{{"id",it.key()},{"source",it.value().toObject()["source"]}});
         const auto base = QDir(root).filePath(".agents/skills");
         if (!root.isEmpty()) {
             const auto dirs = QDir(base).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);

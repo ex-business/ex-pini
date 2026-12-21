@@ -109,6 +109,7 @@ qt_add_qml_module(ex_agent_chat
         presentation/text/presentation_publish_queue.h
         presentation/text/presentation_publish_queue.cpp
         presentation/text/markdown_formatter.h
+        presentation/text/skill_import.h
         presentation/text/markdown_formatter.cpp
         presentation/text/selection_scroll_clock.h
         presentation/text/selection_scroll_clock.cpp

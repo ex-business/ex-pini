@@ -46,6 +46,7 @@ class TeamRuntime final : public QObject {
         return m_owner.isLocked() && m_host.chat.projects()->writable();
     }
     QString versionError() const { return m_versionError; }
+    Q_INVOKABLE QVariantMap skillCenter(const QVariantMap &request);
     Q_INVOKABLE QVariantList graphParticipationContexts(const QString &run,const QString &token);
     Q_INVOKABLE QVariantMap openGraphParticipation(const QString &run,const QString &token,const QString &binding);
     Q_INVOKABLE QVariantList pendingParticipationNotices();
@@ -215,7 +216,7 @@ class TeamRuntime final : public QObject {
     void stopCancelledWorkflows();
     QString planningPrompt(const QJsonObject &data, const QString &binding, const QString &goal,
                            const QString &planId, const QString &extra, QJsonArray *allowed, QString *error);
-    QJsonObject taskRecord(const QJsonObject &, const QJsonObject &, QString *error);
+    QJsonObject taskRecord(const QJsonObject &, const QJsonObject &, QString *error, bool graphNode = false);
     QJsonArray planRecords(const QString &goal, const QJsonObject &plan, const QJsonObject &data, QString *error);
     bool context(const QString &assignment, const QString &grant, const QString &workspace,
                  const QString &capability, LocalAssignmentContext *, QString *error);

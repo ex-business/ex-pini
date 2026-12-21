@@ -97,6 +97,8 @@ Rectangle {
     readonly property var resourceEntries: controller.resourceConversations
     // 同一次导航投影复用同一份运行数据，避免需求与任务分别读取不同修订。
     readonly property var runtime: controller.teamRuntime
+    // 技能可在组建团队前安装，打开时保持当前项目与会话不变。
+    Design.SkillCenter { id: skillCenter; runtime: root.runtime }
     // sessionChanged 也会触发 workspaceChanged，先按实际 ID 去重，避免同项目切换反复重建整棵树。
     readonly property string treeProject: controller.currentProjectId
     readonly property string treeWorkspace: controller.currentWorkspaceId
@@ -650,8 +652,8 @@ Rectangle {
             Design.ContextMenu {
                 id: managementMenu
                 width: management.width
-                // 首次显示前菜单尚未完成布局，按三项固定高度向上定位。
-                height: 3 * Design.Theme.metrics.menuItemHeight + topPadding + bottomPadding
+                // 首次显示前菜单尚未完成布局，按四项固定高度向上定位。
+                height: 4 * Design.Theme.metrics.menuItemHeight + topPadding + bottomPadding
                 Design.ContextMenuItem {
                     text: Design.UiText.get("团队"); iconName: "team"
                     onTriggered: root.teamRequested(management)
@@ -663,6 +665,10 @@ Rectangle {
                 Design.ContextMenuItem {
                     text: Design.UiText.get("连接"); iconName: "link"
                     onTriggered: root.connectionsRequested(management)
+                }
+                Design.ContextMenuItem {
+                    text: Design.UiText.get("Skill 中心"); iconName: "files"
+                    onTriggered: skillCenter.open()
                 }
             }
         }

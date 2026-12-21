@@ -1,3 +1,4 @@
+#include "skill_catalog.h"
 #include "parallel_record.h"
 #include "orchestration/delivery_cycle.h"
 #include "plugins/network_workers/protocol.h"
@@ -62,41 +63,9 @@ QString TeamRuntime::readSkill(const SkillReference &skill, const LocalAssignmen
     if (!error->isEmpty())
         return {};
     const auto body = data["text"].toString();
-    const auto actual =
-        QString::fromLatin1(QCryptographicHash::hash(body.toUtf8(), QCryptographicHash::Sha256).toHex());
-    // 技能引用是固定内容摘要；无版本元数据的原有技能采用版本 1，不默默使用改动后的正文。
-    QString installedVersion = "1";
-    if (body.startsWith("---\n") || body.startsWith("---\r\n")) {
-        const QRegularExpression separator(R"(^---[ \t]*\r?$)", QRegularExpression::MultilineOption);
-        const auto end = separator.match(body, 4);
-        if (!end.hasMatch()) {
-            *error = QStringLiteral("技能 %1 的元数据没有完整结束分隔行。").arg(skill.id);
-            return {};
-        }
-        const auto metadata = body.mid(4, end.capturedStart() - 4);
-        const QRegularExpression versionLine(R"(^version:[^\r\n]*\r?$)",
-                                             QRegularExpression::MultilineOption);
-        auto versions = versionLine.globalMatch(metadata);
-        QString versionText;
-        if (versions.hasNext())
-            versionText = versions.next().captured();
-        if (versions.hasNext()) {
-            *error = QStringLiteral("技能 %1 包含重复版本声明。").arg(skill.id);
-            return {};
-        }
-        if (!versionText.isEmpty()) {
-            const QRegularExpression value(
-                R"re(^version:[ \t]*(?:"([A-Za-z0-9][A-Za-z0-9._+\-]{0,127})"|'([A-Za-z0-9][A-Za-z0-9._+\-]{0,127})'|([A-Za-z0-9][A-Za-z0-9._+\-]{0,127}))[ \t]*(?:#.*)?\r?$)re");
-            const auto match = value.match(versionText);
-            if (!match.hasMatch()) {
-                *error = QStringLiteral("技能 %1 的版本声明格式无效。").arg(skill.id);
-                return {};
-            }
-            for (int i = 1; i <= 3; ++i)
-                if (!match.captured(i).isEmpty())
-                    installedVersion = match.captured(i);
-        }
-    }
+    const auto pin=skills::reference(skill.id,body,error);
+    if(!error->isEmpty())return {};
+    const auto actual=pin["digest"].toString(),installedVersion=pin["version"].toString();
     if (installed) *installed = {skill.id, installedVersion, actual};
     else if (actual != skill.digest || skill.version != installedVersion) {
         *error = QStringLiteral("技能 %1 的版本或 SHA-256 摘要不匹配，请重新确认引用。").arg(skill.id);
@@ -121,7 +90,22 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
     const auto position = find(definitions, "positions", ctx.execution.positionId);
     prompt += QStringLiteral("\n\n任职：%1\n职责（不扩大工具权限）：\n%2")
                   .arg(position["name"].toString(), position["responsibility"].toString());
-    for (const auto &skill : ctx.execution.skills) {
+    // 各层固定引用合并后再展开，员工专属引用仍走原有容量、记忆与权限检查。
+    QJsonObject unique;
+    for(const auto &v:task["employeeConfiguration"].toObject()["skills"].toArray())
+        unique[v.toObject()["id"].toString()]=v;
+    auto combined=ctx.execution.skills;
+    for(const auto &v:task["scopeSkills"].toArray()){
+        const auto ref=v.toObject();
+        combined.append(SkillReference{ref["id"].toString(),ref["version"].toString(),ref["digest"].toString()});
+    }
+    for (const auto &skill : combined) {
+        const QJsonObject ref{{"id",skill.id},{"version",skill.version},{"digest",skill.digest}};
+        if(unique.contains(skill.id)){
+            if(unique[skill.id]!=ref){*error=QStringLiteral("技能版本冲突：%1").arg(skill.id);return {};}
+            continue;
+        }
+        unique[skill.id]=ref;
         const auto body = readSkill(skill, ctx, error);
         if (!error->isEmpty()) return {};
         prompt += QStringLiteral("\n\n已授权技能参考 %1\n%2").arg(skill.id, body);

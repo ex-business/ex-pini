@@ -65,6 +65,8 @@ list(APPEND EX_BUILTIN_PLUGIN_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/runtime_helpers.h"
     "${CMAKE_CURRENT_LIST_DIR}/runtime_bindings.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/runtime_tasks.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/skill_catalog.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/skill_center.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/runtime_execution.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/runtime_messages.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/instance_profile.h"

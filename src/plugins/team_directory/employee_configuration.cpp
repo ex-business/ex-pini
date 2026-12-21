@@ -27,7 +27,7 @@ QString TeamRuntime::employeeConfigurationPrompt(const QJsonObject &configuratio
             continue;
         }
         skillCharacters += body.size();
-        if (skillCharacters > 16000) {
+        if (skillCharacters > EmployeeConfigurationStore::SkillCharacterLimit) {
             if (!configurationConversation) {
                 *error=QStringLiteral("员工技能正文合计超过 16000 字，请减少技能后重新预览。");
                 return {};

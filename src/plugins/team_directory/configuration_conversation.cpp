@@ -1,3 +1,4 @@
+#include "skill_catalog.h"
 #include "project_orchestrator.h"
 #include "configuration_defaults.h"
 #include "runtime_helpers.h"
@@ -144,6 +145,8 @@ TeamRuntime::configurationConversationContexts(int kind, const QString &owner,
   m_directory.reload();
   reload();
   QVariantList result;
+  QString catalogError;
+  const auto center=skills::load(&catalogError);
   if (!m_directory.error().isEmpty() || kind < 1 || kind > 4 || owner.isEmpty())
     return result;
   const auto definitions = QJsonObject::fromVariantMap(m_directory.data());
@@ -172,6 +175,10 @@ TeamRuntime::configurationConversationContexts(int kind, const QString &owner,
     const auto *w = m_host.chat.projects()->catalog.workspace(ctx.projectId,
                                                               ctx.workspaceId);
     const auto member = find(definitions, "members", ctx.execution.memberId);
+    QSet<QString> skillIds;
+    for(const auto &skill:ctx.execution.skills)skillIds.insert(skill.id);
+    for(const auto &v:skills::applicable(center,ctx.execution.teamId,ctx.projectId,{},&catalogError))
+      skillIds.insert(v.toObject()["id"].toString());
     const auto session = m_host.chat.configurationConversation(kind, owner, binding["id"].toString());
     const auto &catalog = m_host.chat.projects()->catalog;
     result.append(QVariantMap{
@@ -186,7 +193,7 @@ TeamRuntime::configurationConversationContexts(int kind, const QString &owner,
                       ? (ctx.execution.model.adapter == "codex" ? configuration::model()
                                                                 : ctx.execution.model.modelId)
                       : m_host.chat.agent()->teamSessionSettings(session)["model"].toString()},
-        {"skillCount", ctx.execution.skills.size()},
+        {"skillCount", skillIds.size()},
         {"ready", bindingReady ? 1 : 0},
         // 仅为已经通过读取授权的同项目、同工作区会话标记恢复偏好，不能由此授予访问权。
         {"workspace", ctx.workspaceId},

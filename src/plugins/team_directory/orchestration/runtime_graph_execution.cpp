@@ -1,3 +1,4 @@
+#include "plugins/team_directory/skill_catalog.h"
 #include "delivery_cycle.h"
 #include "runtime/workflow/engine.h"
 #include "flow_recovery.h"
@@ -294,7 +295,9 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
               "图运行历史已达64项，请先导出后在资源管理中处理。");
           return false;
         }
-        QJsonObject routes, snapshots;
+        QJsonObject routes, snapshots, scoped;
+        const auto catalog=skills::load(error);
+        if(!error->isEmpty())return false;
         QString team = expectedTeam;
         // 每个员工节点必须唯一匹配当前项目的有效专属会话；不猜测工作区或扩大权限。
         for (const auto &v : graph["nodes"].toArray()) {
@@ -396,6 +399,13 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
             return false;
           }
           team = scope;
+          // 仅按真实发布版本匹配节点，不让其他模板的同名节点继承配置。
+          const auto nodeId=n["id"].toString();
+          const auto nodeScope=skills::nodeKey(project+":"+graph["templateId"].toString(),version,nodeId);
+          const auto pins=skills::applicable(catalog,snapshot["team"].toString(),project,
+              nodeScope,error);
+          if(!error->isEmpty())return false;
+          if(!pins.isEmpty())scoped[nodeId]=pins;
           routes[n["id"].toString()] = chosen["id"];
           snapshots[n["id"].toString()] = snapshot;
         }
@@ -425,6 +435,7 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
                         {"history", QJsonArray{}},
                         {"createdAt", now()},
                         {"updatedAt", now()}};
+        if(!scoped.isEmpty())run["scopeSkills"]=scoped;
         run["deliveryPolicy"]=1;
         if (!pin.isEmpty()) {
           run["focus"]=pin;
@@ -726,7 +737,10 @@ void TeamRuntime::pumpGraphRuns() {
                {"dependencies", t["context"]},
                {"run", run["id"]},
                {"kind", 1}},
-              root, &error);
+              root, &error,true);
+          // 老批次或未分配技能时不能隐式创建空字段，否则严格快照校验会拒绝派发。
+          const auto pins = run.value("scopeSkills").toObject().value(n["id"].toString()).toArray();
+          if(!task.isEmpty()&&!pins.isEmpty())task["scopeSkills"]=pins;
           if (task.isEmpty() ||
               task["executionSnapshot"] !=
                   run["snapshots"].toObject()[n["id"].toString()]) {

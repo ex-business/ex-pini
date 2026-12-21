@@ -8,6 +8,7 @@ import "TeamOverview.js" as Overview
 import ExAgent.App as Design
 Control {
     id:root
+    Design.SkillCenter { id:skillCenter; runtime:root.runtime; onApplied:root.refresh() }
     property bool notificationsOpen: false
     required property QtObject controller
     required property NotificationCenter notificationCenter
@@ -241,6 +242,11 @@ Control {
     Timer {interval:2000;repeat:true;running:root.visible && [1,2,3].includes(root.record.state);onTriggered:root.readDetails()}
     ColumnLayout {
         anchors.fill:parent;spacing:0
+        Design.DialogAction {
+            visible:root.emptyDirectory || (root.compact && !root.membersOpen)
+            Layout.alignment:Qt.AlignRight
+            text:Design.UiText.get("Skill 中心");quiet:true;onClicked:skillCenter.open()
+        }
         Design.InterfaceLabel {id: employeeWarning;visible:(!!root.failure && !(root.participationOpen && employeeLayout.contextVisible && root.historyError)) || !!directory.error;Layout.fillWidth:true;text:Design.UiText.error(root.failure || directory.error);color:Design.Theme.warning;wrapMode:Text.Wrap}
         RowLayout {
             Layout.fillWidth:true;Layout.fillHeight:true;spacing:0
@@ -282,7 +288,10 @@ Control {
                     text:Design.UiText.get("团队主会话");quiet:true
                     onClicked:root.filterTeam(root.employee.team)
                 }
-                Design.DialogAction {text:Design.UiText.get("管理团队");quiet:true;onClicked:root.configurationRequested(root.teamId)}
+                RowLayout {
+                    Design.DialogAction {text:Design.UiText.get("管理团队");quiet:true;onClicked:root.configurationRequested(root.teamId)}
+                    Design.DialogAction {text:Design.UiText.get("Skill 中心");quiet:true;onClicked:skillCenter.open()}
+                }
                 }
             }
             Rectangle {visible:!root.compact && !root.emptyDirectory;Layout.fillHeight:true;implicitWidth:1;color:Design.Theme.border}

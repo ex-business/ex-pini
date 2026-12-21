@@ -1,3 +1,4 @@
+#include "plugins/team_directory/skill_catalog.h"
 #include "domain/ipc/protocol.h"
 #include "orchestration/plan_contract.h"
 #include "orchestration/graph_execution.h"
@@ -17,7 +18,7 @@
 #include <QUuid>
 namespace exagent::teams {
 using namespace runtime_detail;
-QJsonObject TeamRuntime::taskRecord(const QJsonObject &p, const QJsonObject &data, QString *error) {
+QJsonObject TeamRuntime::taskRecord(const QJsonObject &p, const QJsonObject &data, QString *error, bool graphNode) {
     const QSet<QString> fields{"binding", "title", "prompt",         "dependencies",
                                "run",     "kind",  "timeoutSeconds", "purpose"};
     for (auto it = p.begin(); it != p.end(); ++it)
@@ -139,6 +140,14 @@ QJsonObject TeamRuntime::taskRecord(const QJsonObject &p, const QJsonObject &dat
                      {"updatedAt", now()},
                      {"run", ""},
                      {"result", ""}};
+    // 普通任务在创建时固定范围；流程任务使用启动时的节点快照。
+    if(!graphNode){
+        const auto catalog=skills::load(error);
+        if(!error->isEmpty())return {};
+        const auto pins=skills::applicable(catalog,ctx.execution.teamId,ctx.projectId,{},error);
+        if(!error->isEmpty())return {};
+        if(!pins.isEmpty())task["scopeSkills"]=pins;
+    }
     if (p.contains("purpose"))
         task["purpose"] = p["purpose"];
     const auto employee=EmployeeConfigurationStore(rootPath()+"/employee-configurations").read(ctx.execution.memberId,error);

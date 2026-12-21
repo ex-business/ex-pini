@@ -1,3 +1,4 @@
+#include "plugins/team_directory/skill_catalog.h"
 #include "parallel_record.h"
 #include "orchestration/delivery_evidence.h"
 #include "runtime_repository.h"
@@ -160,6 +161,10 @@ bool valid(const QJsonObject &root) {
             if ((!r.contains("plan") && !r.contains("parallel") && !graphTask) ||
                 !orchestration::validCheckpoints(r, dispatches, graphTask)) return false;
             legacy.remove("checkpoints");
+        }
+        if(r.contains("scopeSkills")){
+            if(!r["scopeSkills"].isArray() || !skills::validPins(r["scopeSkills"].toArray()))return false;
+            legacy.remove("scopeSkills");
         }
         if(r.contains("employeeConfiguration")) {
             const auto configuration=r["employeeConfiguration"].toObject();

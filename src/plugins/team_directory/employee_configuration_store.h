@@ -6,6 +6,7 @@
 namespace exagent::teams {
 class EmployeeConfigurationStore {
   public:
+    static constexpr qsizetype SkillCharacterLimit = 16000;
     explicit EmployeeConfigurationStore(QString directory);
     QJsonObject read(const QString &member, QString *error) const;
     bool save(const QString &member, int revision, const QJsonObject &next, QString *error) const;

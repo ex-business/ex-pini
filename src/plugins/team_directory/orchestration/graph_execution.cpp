@@ -1,3 +1,4 @@
+#include "runtime/workflow/skill_reference.h"
 #include "graph_execution.h"
 #include "graph_delivery.h"
 #include <QDateTime>
@@ -367,6 +368,13 @@ bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJs
       const auto source = r["evidenceSource"].toObject();
       if (source.size() != 2 || !uuid(source["run"]) || !uuid(source["task"])) return false;
       fields.insert("evidenceSource");
+    }
+    if(r.contains("scopeSkills")){
+      if(!r["scopeSkills"].isObject())return false;
+      const auto scopes=r["scopeSkills"].toObject();
+      for(auto it=scopes.begin();it!=scopes.end();++it)
+        if(!r["bindings"].toObject().contains(it.key()) || !it.value().isArray() || !skills::validPins(it.value().toArray()))return false;
+      fields.insert("scopeSkills");
     }
     if (!validDelivery(r)) return false;
     for (auto key : {"deliveryPolicy","deliveryVerdict","focus"})
