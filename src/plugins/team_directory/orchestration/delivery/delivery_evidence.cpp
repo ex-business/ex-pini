@@ -174,7 +174,7 @@ bool browserProofMatches(const QString &directory, const QJsonObject &proof, con
     auto logHash = proof["recordHash"].toString();
     if (imageHash.size() != 64 || logHash.size() != 64) return false;
     QByteArray image, raw;
-    qint64 limit = 64 * 1024;
+    qint64 limit = browserRecordBytes;
     if (!matches(directory,log,logHash,limit,nullptr,&raw)) return false;
     limit = 4 * 1024 * 1024;
     if (!matches(directory,shot,imageHash,limit,nullptr,&image) || image.size() < 45 ||
@@ -194,7 +194,7 @@ bool browserProofMatches(const QString &directory, const QJsonObject &proof, con
             return false;
     }
     const auto steps = record["steps"].toArray();
-    if (steps.isEmpty() || steps.size() > 64) return false;
+    if (steps.isEmpty() || steps.size() > browserRecordSteps) return false;
     for (const auto &step : steps) {
         const auto action = step.toObject()["action"].toString().trimmed();
         const auto observed = step.toObject()["observed"].toString().trimmed();

@@ -64,12 +64,14 @@ int runCli(QStringList args, bool standard)
         return status(code);
     };
     if (args.size() > 1) return fail(-32602, QStringLiteral("请提供单个 JSON 对象或 --stdin。"));
+    // 发布需回传不可变历史与技能确认。仅流程保存扩大输入，给 JSON-RPC 信封预留 1 KiB。
+    const qsizetype inputLimit = method == "teams.graph-save" ? ipc::MaxFrame - 1024 : 64 * 1024;
     QByteArray input;
     if (args.value(0) == "--stdin") {
         QFile stream;
         if (!stream.open(stdin, QIODevice::ReadOnly)) return fail(-32602, QStringLiteral("无法读取标准输入。"));
-        while (input.size() < 65537) {
-            auto bytes = stream.read(65537 - input.size());
+        while (input.size() < inputLimit + 1) {
+            auto bytes = stream.read(inputLimit + 1 - input.size());
             if (bytes.isEmpty()) {
                 if (stream.error() != QFileDevice::NoError) return fail(-32602, QStringLiteral("读取标准输入失败。"));
                 break;
@@ -77,8 +79,11 @@ int runCli(QStringList args, bool standard)
             input += bytes;
         }
     } else input = args.value(0, "{}").toUtf8();
+    const auto invalid = [&] { return fail(-32602, QStringLiteral("参数必须是 %1 KiB 内的 JSON 对象。").arg(inputLimit / 1024)); };
+    if (input.size() > inputLimit) return invalid();
     const auto document = QJsonDocument::fromJson(input);
-    if (input.size() > 65536 || !document.isObject()) return fail(-32602, QStringLiteral("参数必须是 64 KiB 内的 JSON 对象。"));
+    if (!document.isObject() || (method == "teams.graph-save" && document.toJson(QJsonDocument::Compact).size() > inputLimit))
+        return invalid();
     QFile file(endpoint);
     const QFileInfo info(endpoint);
     if (!info.isAbsolute() || info.isSymLink() || info.size() > 4096 || !file.open(QIODevice::ReadOnly))

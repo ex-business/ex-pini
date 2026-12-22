@@ -255,7 +255,8 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
             prompt += QStringLiteral("\n若交付清单 evidence.files 或上游 PINI_OUTPUT 含 index.html，独立查看本版页面实拍、交互记录，核对源码及主要资源。"
                 "通过时 evidence.browser 必填，字段 screenshot、record 为 evidence/ 下 PNG、JSON 相对路径，"
                 "imageHash、recordHash 为两文件实际 SHA-256 小写十六进制。核对记录 assets 含入口目录内交付的全部 js、mjs 和 css 的相对路径及摘要。checked 列出对应操作、结果与证据路径。"
-                "旧版或没有实际记录、无法读取原图时返回 decision=3，missing 写明缺项，可用 watch 等待新记录，禁止代填。");
+                "若上游原始记录超限，检查同一取证目录中与当前交付摘要一致的精简记录，逐项比对原始数据后引用合规记录。旧版或没有实际记录、无法读取原图时返回 decision=3，missing 写明缺项，可用 watch 等待新记录，禁止代填。");
+            prompt += orchestration::browserRecordInstructions();
         } else {
             for (auto edge : graph["edges"].toArray()) {
                 const auto link = edge.toObject();
@@ -267,6 +268,7 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
                     "assets 对象（入口目录及子目录中每个 js、mjs、css 的工作区相对路径映射到文件摘要），steps 数组，每项 action 和 observed 记录具体操作和实际结果。摘要均为小写 SHA-256。"
                     "如环境受限保留缺项，不得安装工具、扩大权限或模拟成功。回执格式允许时单独一行 PINI_OUTPUT=入口相对路径，列出取证路径。")
                     .arg(task["id"].toString());
+                prompt += orchestration::browserRecordInstructions();
                 break;
             }
         }
