@@ -12,7 +12,7 @@ namespace exagent::teams {
 // 每轮调度只索引在途目录。任务数增长时不为每个候选重新遍历历史任务和读取执行器配置。
 class WorkspaceOccupancy {
     struct Scope {
-        QString project, workspace, path;
+        QString project, workspace, path, task, workflow;
         QSet<QString> ancestors;
         bool write = true;
     };
@@ -29,6 +29,8 @@ class WorkspaceOccupancy {
   public:
     static Scope scope(const QJsonObject &task, const QVariantMap &settings) {
         Scope entry;
+        entry.task = task["id"].toString();
+        entry.workflow = task["workflow"].toString();
         entry.project = task["project"].toString();
         entry.workspace = task["workspace"].toString();
         entry.write = settings.value("write", 1).toInt() != 0;
@@ -54,13 +56,18 @@ class WorkspaceOccupancy {
         return entry;
     }
     void reserve(const Scope &entry) { active.append(entry); }
-    bool conflicts(const Scope &candidate) const {
+    bool conflicts(const Scope &candidate, QString *blocker) const {
+        // 仅允许在当前批次显示阻塞来源，不能外泄其他项目的任务或目录。
         if (candidate.path.isEmpty()) return true;
         for (const auto &owner : active) {
             if (owner.path.isEmpty()) return true;
             if (!owner.write && !candidate.write) continue;
             if ((owner.workspace == candidate.workspace && owner.project == candidate.project) ||
-                owner.ancestors.contains(candidate.path) || candidate.ancestors.contains(owner.path)) return true;
+                owner.ancestors.contains(candidate.path) || candidate.ancestors.contains(owner.path)) {
+                if (candidate.project == owner.project && candidate.workflow == owner.workflow)
+                    *blocker = owner.task;
+                return true;
+            }
         }
         return false;
     }

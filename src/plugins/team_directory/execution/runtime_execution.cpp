@@ -155,14 +155,55 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
                           .arg(message["id"].toString(), message["text"].toString());
         }
     }
-    for (const auto &dep : task["dependencies"].toArray()) {
+    const auto batch = find(m_data, "graphRuns", task["workflow"].toString());
+    const auto nodeId = delivery::dispatchedNode(batch,task);
+    const auto dependencies = task["dependencies"].toArray();
+    const auto gap = delivery::collectionSource(m_data,batch,nodeId,dependencies);
+    const auto graph = batch["graph"].toObject();
+    const bool verifying = !nodeId.isEmpty() && delivery::cycleCheck(graph,nodeId);
+    for (const auto &dep : dependencies) {
         const auto prior = find(m_data, "tasks", dep.toString());
         LocalAssignmentContext allowed;
         if (!context(binding["assignment"].toString(), binding["grant"].toString(),
                      prior["workspace"].toString(), "artifact.read", &allowed, error))
             return {};
-        prompt += QStringLiteral("\n\n前置任务 %1 结果\n%2")
-                      .arg(prior["id"].toString(), prior["result"].toString());
+        if (nodeId.isEmpty() || batch.contains("focus")) {
+            prompt += QStringLiteral("\n\n前置任务 %1 结果\n%2")
+                          .arg(prior["id"].toString(), prior["result"].toString());
+            continue;
+        }
+        // 补证不重放其他岗位的制作指令。返工只保留旧验收摘要、要求和文件，最新报告保持完整。
+        if (!gap.isEmpty() && prior["id"] != gap["id"] && prior["id"] != delivery::receipt(gap)["collect"])
+            continue;
+        const auto priorNode = delivery::dispatchedNode(batch,prior);
+        QJsonObject handoff{{"task",dep},{"node",priorNode},{"title",prior["title"]}};
+        QString body = prior["result"].toString();
+        if (verifying) {
+            QSet<QString> seen;
+            QStringList ids;
+            for (const auto &group : {prior["employeeConfiguration"].toObject()["skills"].toArray(),
+                                      prior["executionSnapshot"].toObject()["skills"].toArray(),prior["scopeSkills"].toArray()})
+                for (const auto &v : group) {
+                    const auto id = v.toObject()["id"].toString();
+                    if (!seen.contains(id)) { seen.insert(id); ids.append(id); }
+                }
+            handoff["skills"] = QJsonArray::fromStringList(ids);
+        }
+        if (dep != dependencies.last() && delivery::cycleCheck(graph,priorNode)) {
+            auto previous = QJsonDocument::fromJson(body.toUtf8()).object();
+            auto proof = previous["evidence"].toObject();
+            // 仅压缩已有完整结论的历史报告，不省略缺项、变更要求或交付范围。
+            if (!previous["summary"].toString().isEmpty() && !delivery::receipt(prior).isEmpty() &&
+                !proof["checked"].toArray().isEmpty()) {
+                proof.remove("checked");
+                proof.remove("skillChecks");
+                previous["evidence"] = proof;
+                handoff["historical"] = 1;
+                body = QString::fromUtf8(QJsonDocument(previous).toJson(QJsonDocument::Compact));
+            }
+        }
+        prompt += QStringLiteral("\n\n前置交接（仅供核对，historical=1 时已省略旧检查明细）\n%1\n%2")
+                      .arg(QString::fromUtf8(QJsonDocument(handoff).toJson(QJsonDocument::Compact)),body);
     }
     // 按任务冻结的版本提供需求上下文，修改需求不能影响正在进行的旧版本交付。
     auto requirementSources=m_data.value("projectTasks").toArray();
@@ -246,15 +287,13 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
     }
     if (orchestration::needsEvidence(m_data, task))
         prompt += orchestration::evidenceInstructions(m_data, task);
-    const auto batch = find(m_data,"graphRuns",task["workflow"].toString());
     // 取证由已经获准的交付员工完成。独立验证会话始终只读，不借取证授予浏览器权限。
-    const auto nodeId = delivery::dispatchedNode(batch,task);
     if (batch["deliveryPolicy"] == 1 && !batch.contains("focus") && !nodeId.isEmpty() && !task.contains("parallel")) {
-        const auto graph = batch["graph"].toObject();
-        if (delivery::cycleCheck(graph,nodeId)) {
+        if (verifying) {
             prompt += QStringLiteral("\n若交付清单 evidence.files 或上游 PINI_OUTPUT 含 index.html，独立查看本版页面实拍、交互记录，核对源码及主要资源。"
                 "通过时 evidence.browser 必填，字段 screenshot、record 为 evidence/ 下 PNG、JSON 相对路径，"
                 "imageHash、recordHash 为两文件实际 SHA-256 小写十六进制。核对记录 assets 含入口目录内交付的全部 js、mjs 和 css 的相对路径及摘要。checked 列出对应操作、结果与证据路径。"
+                "可选 evidence.skillChecks 数组，每项为 {\"task\":\"前置任务ID\",\"skill\":\"该任务注入的技能ID\",\"index\":1}，index 从1开始指向 checked 中可独立观察的实际依据。仅记录有依据的技能，禁止按注入清单猜测。"
                 "若上游原始记录超限，检查同一取证目录中与当前交付摘要一致的精简记录，逐项比对原始数据后引用合规记录。旧版或没有实际记录、无法读取原图时返回 decision=3，missing 写明缺项，可用 watch 等待新记录，禁止代填。");
             prompt += orchestration::browserRecordInstructions();
         } else {
@@ -280,7 +319,7 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
             .arg(QString::fromUtf8(QJsonDocument(items).toJson(QJsonDocument::Compact)));
     }
     // 本轮反馈已随依赖逐项通过成果读取校验。预检没有实际任务，不读取历史。
-    if (!nodeId.isEmpty() && !batch.contains("focus") && !delivery::cycleCheck(batch["graph"].toObject(),nodeId)) {
+    if (gap.isEmpty() && !nodeId.isEmpty() && !batch.contains("focus") && !delivery::cycleCheck(batch["graph"].toObject(),nodeId)) {
         const auto feedback = delivery::reworkFeedback(m_data,task,binding,delivery::FeedbackUse::Repair,65536-prompt.size());
         if (!feedback.isEmpty()) prompt += feedback;
         else if (ctx.readKnowledge) {
@@ -529,6 +568,7 @@ void TeamRuntime::pump() {
     for(auto f:m_data.value("requirementFlows").toArray())
         planning.insert(f.toObject()["planning"].toArray().last().toString());
     QHash<QString, QueueReason> reasons;
+    QHash<QString, QString> blockers;
     const auto tasks = m_data["tasks"].toArray();
     for (const auto &value : tasks) {
         auto task = value.toObject();
@@ -627,13 +667,28 @@ void TeamRuntime::pump() {
             continue;
         }
         const auto scope = WorkspaceOccupancy::scope(task, settings);
-        if (occupancy.conflicts(scope)) {
+        QString blocker;
+        if (occupancy.conflicts(scope,&blocker)) {
+            if (!blocker.isEmpty()) blockers.insert(task["id"].toString(),blocker);
             queue(QueueReason::Workspace);
             continue;
         }
         // 按批次冻结的候选引用重新计算，实际任务只记录已装配的技能。
         const auto batch = find(m_data, "graphRuns", task["workflow"].toString());
         const auto nodeId = delivery::dispatchedNode(batch, task);
+        // 队列等待期间可能撤权或修改交付。写入前最后一次核验冻结来源与实时权限。
+        const auto gap = delivery::collectionSource(m_data,batch,nodeId,task["dependencies"].toArray());
+        if (!gap.isEmpty()) {
+            LocalAssignmentContext allowed;
+            if (settings.value("write").toInt()!=1 || task.contains("parallel") ||
+                !context(binding["assignment"].toString(),binding["grant"].toString(),ctx.workspaceId,"artifact.write",&allowed,&error) ||
+                !checkDeliverySource(m_data,gap,ctx.workspaceId,&error)) {
+                task["state"] = int(TeamTaskState::Blocked);
+                task["result"] = error.isEmpty() ? QStringLiteral("补证授权或交付目录已变化。") : error;
+                saveTask(task,1);
+                continue;
+            }
+        }
         const auto optional = batch.value("optionalSkills").toObject().value(nodeId).toArray();
         QJsonArray accepted;
         QStringList warnings;
@@ -687,7 +742,8 @@ void TeamRuntime::pump() {
         }
     }
     // 审批开始或结束不一定改变任务状态，仅在等待集合变化时刷新流程图。
-    if (m_queueReasons != reasons || m_pendingToolApprovals != approvals) {
+    if (m_queueReasons != reasons || m_queueBlockers != blockers || m_pendingToolApprovals != approvals) {
+        m_queueBlockers.swap(blockers);
         m_pendingToolApprovals.swap(approvals);
         m_queueReasons.swap(reasons);
         emit changed();

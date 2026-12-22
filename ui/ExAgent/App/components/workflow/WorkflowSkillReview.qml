@@ -60,6 +60,8 @@ Design.WorkbenchDialog {
                 name:(node?.name || r.node) + "  ·  " + r.task.slice(0,8),
                 message:(r.submitted ? "已注入  " + ((r.injectedRefs || []).map(s=>s.id+" · v"+s.version+" · "+s.digest).join("\n") || r.injected.join("、") || "无") : "尚无成功派发记录") +
                   (r.skipped.length ? "\n跳过可选技能  " + r.skipped.join("、") : "") +
+                  (r.skillChecks ? "\n独立复验引用  " + r.reviewTask.slice(0,8) + "\n" +
+                    Object.keys(r.skillChecks).map(s => s+" · 检查项 "+r.skillChecks[s]).join("\n") : "\n暂无逐项技能引用") +
                   "\n产出有证据  " + (r.evidence ? "有" : "未记录") }
         })}
         body.contentItem.contentY = 0

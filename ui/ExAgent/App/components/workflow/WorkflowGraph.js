@@ -136,10 +136,17 @@ function progressRecords(record, employees, translate) {
             const approval = tokens.some(t => t.approvalPending === 1);
             const executing = tokens.some(t => t.state === 1 && t.taskState === TaskRunning && t.approvalPending !== 1);
             const starting = hasTask(TaskStarting);
-            const reason = tokens.find(t => t.taskState === TaskQueued)?.queueReason;
+            const queued = tokens.find(t => t.taskState === TaskQueued);
+            const reason = queued?.queueReason;
+            const blocker = queued?.blockedByNode && record.graph.nodes.find(x => x.id === queued.blockedByNode);
+            const live = tokens.find(t => t.taskState === TaskRunning);
+            const duration = ms => ms >= 1000 ? " · " + Math.floor(ms/1000) + "秒" : "";
             const queue = ["排队中","等待前置任务","员工会话占用","实例并发已满","等待会话就绪","准备独立目录","工作区占用","等待执行名额"][reason] || "排队中";
             const running = executing || starting;
-            const activity = executing ? "执行中" : starting ? "启动中" : approval ? "等待工具审批" : hasTask(TaskQueued) ? queue : "";
+            // 审批和实际执行分别计时，排队只展示同一批次内的占用节点。
+            const activity = executing ? (live?.collecting === 1 ? "自动补证" : "执行中") + duration(live?.executionMs) :
+                starting ? "启动中" : approval ? "等待工具审批" + duration(live?.approvalWaitMs) :
+                queued ? queue + (blocker ? " · " + blocker.name : "") + duration(queued.queueMs) : "";
             const task = tokens.find(t => !!t.task)?.task || [...events].reverse().find(e => !!e.task)?.task || "";
 
             return {

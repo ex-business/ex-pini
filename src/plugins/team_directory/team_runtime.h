@@ -257,6 +257,7 @@ class TeamRuntime final : public QObject {
     enum class QueueReason : int { Dependency = 1, Session = 2, Capacity = 3, Settings = 4,
                                    Worktree = 5, Workspace = 6, Lease = 7 };
     QHash<QString, QueueReason> m_queueReasons;
+    QHash<QString, QString> m_queueBlockers;
     QSet<QString> m_pendingToolApprovals;
     QHash<QString, EndpointLease> m_leases;
     QHash<QString, QString> m_inputs;

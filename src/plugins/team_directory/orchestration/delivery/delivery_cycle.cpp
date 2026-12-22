@@ -67,7 +67,7 @@ static bool revisionCheck(const QJsonObject &run, const QString &id, const QStri
 }
 
 int reservePrompt(const QJsonObject &graph, const QString &id) {
-  int reserve = cycleCheck(graph, id) ? 1800 : 0;
+  int reserve = cycleCheck(graph, id) ? 2100 : 0;
   for (auto v : graph["edges"].toArray()) {
     const auto edge = v.toObject();
     if (edge["from"] == id && cycleCheck(graph, edge["to"].toString()))
@@ -79,6 +79,24 @@ int reservePrompt(const QJsonObject &graph, const QString &id) {
                  38;
   }
   return reserve;
+}
+
+// 缺证派回由宿主历史确认，不解析员工自由文本，也不把正常返工当作补证。
+QJsonObject collectionSource(const QJsonObject &root, const QJsonObject &run,
+                             const QString &node, const QJsonArray &chain) {
+  if (chain.isEmpty()) return {};
+  const auto prior = find(root,"tasks",chain.last().toString());
+  const auto gate = dispatchedNode(run,prior);
+  if (gate.isEmpty() || !cycleCheck(run["graph"].toObject(),gate)) return {};
+  const auto report = receipt(prior);
+  if (report["decision"] != int(VerificationDecision::Missing) ||
+      report["reason"] != int(WaitReason::Evidence) || report["collect"].toString().isEmpty()) return {};
+  for (const auto &v : run["history"].toArray()) {
+    const auto event = v.toObject();
+    if (event["task"] == prior["id"] && event["state"] == 4 &&
+        event["node"] == gate && event["target"] == node) return prior;
+  }
+  return {};
 }
 
 QString cyclePrompt(const QJsonObject &root, const QJsonObject &run,
@@ -120,6 +138,7 @@ QString cyclePrompt(const QJsonObject &root, const QJsonObject &run,
              "每项评分须在 checked 标明实际文件或截图、动作和观察结果，写清扣分依据。不能用自评分、计划或未做的访谈替代验证。"
              "技术通过后由下游审批，最终用户签收不是技术缺项，不得提前代签。"
              "缺证时 evidence.reason 整数 1 缺少实测、2 工具环境故障、3 需用户补充业务信息。"
+             "静态网页仅缺浏览器实测且原开发节点获准取证时，decision=3、evidence.reason=1、evidence.collect 填直达此次验收的原开发任务编号，勿填 watch。系统最多派回一次补证，必须保留完整 files。"
              "若能等待证据文件，在 evidence.watch 给出工作区相对路径 evidence/ 下的具体文件；"
              "确因缺少可执行文件时，evidence.tool 可填写 node、python3、ruby、git、cmake 或 ninja。"
              "环境故障先尝试已授权的等效工具，不能扩大权限。需要用户输入时在 evidence.question 写清问题。"
@@ -191,6 +210,24 @@ NextCheck advanceCheck(const QJsonObject &root, const QJsonObject &run,
     const auto reason = report.value("reason").toInt(1);
     if (report.contains("reason") && (report["reason"] != reason || reason < 1 || reason > 3))
       return {{}, QStringLiteral("验收缺项分类无效，未进入审批。")};
+    // 只给本轮明确申报入口的直接责任人补证一次。验收人、旧版本和外部信号不能触发写任务。
+    const auto source = report["collect"].toString();
+    if (!source.isEmpty() && reason == int(WaitReason::Evidence) && report["reason"] == reason &&
+        !report.contains("watch") && !task.contains("parallel") && !run.contains("focus") &&
+        !run.contains("evidenceSource") && !deps.isEmpty() && run["deliveryPolicy"] == 1) {
+      const auto owner = find(root,"tasks",source);
+      const auto destination = owners(root,run,token).value(source);
+      const auto body = owner["result"].toString();
+      const auto pos = body.lastIndexOf("PINI_OUTPUT=");
+      const auto entry = pos < 0 ? QString{} : body.mid(pos+12).section('\n',0,0).trimmed();
+      if (!destination.isEmpty() && owner["workspace"] == task["workspace"] &&
+          !owner.contains("parallel") && !cycleCheck(graph,destination) &&
+          dispatchedNode(run,find(root,"tasks",deps.last().toString())) != id &&
+          entry.section('/',-1).compare("index.html",Qt::CaseInsensitive)==0 &&
+          task["deliveryFiles"].toObject().contains(entry))
+        return {destination, {}};
+      return {{}, QStringLiteral("已达到本版自动补证上限或来源不匹配，等待同版证据。"), WaitReason::Evidence};
+    }
     // 未指定外部信号时自动收集一次。已做过同节点补验则等待新证据，重启和轮询不重置预算。
     if (reason != int(WaitReason::Input) && !orchestration::validSupplementPath(report["watch"].toString()) &&
         !deps.isEmpty() && dispatchedNode(run,find(root,"tasks",deps.last().toString())) != id)

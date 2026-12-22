@@ -181,12 +181,27 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
       currentTasks.insert(t["task"].toString(),task);
       t["taskState"] = task["state"];
       const auto id = task["id"].toString();
-      if (task["state"] == int(TeamTaskState::Queued) && m_queueReasons.contains(id))
-        t["queueReason"] = int(m_queueReasons.value(id));
+      const auto created = QDateTime::fromString(task["createdAt"].toString(),Qt::ISODateWithMs);
+      const auto started = QDateTime::fromString(task["startedAt"].toString(),Qt::ISODateWithMs);
+      const auto time = QDateTime::currentDateTimeUtc();
+      if (task["state"] == int(TeamTaskState::Queued)) {
+        if (m_queueReasons.contains(id)) t["queueReason"] = int(m_queueReasons.value(id));
+        if (created.isValid()) t["queueMs"] = qMax<qint64>(0,created.msecsTo(time));
+        const auto blocker = m_queueBlockers.value(id);
+        if (!blocker.isEmpty()) {
+          const auto owner = find(m_data,"tasks",blocker);
+          const auto source = delivery::dispatchedNode(run,owner);
+          if (!source.isEmpty()) t["blockedByNode"] = source;
+        }
+      }
+      if (!delivery::collectionSource(m_data,run,t["node"].toString(),task["dependencies"].toArray()).isEmpty())
+        t["collecting"] = 1;
       if (task["state"] == int(TeamTaskState::Running)) {
         const auto session = executionSession(task, find(m_data, "bindings", task["binding"].toString()));
         const auto runId = task["run"].toString();
         t["approvalWaitMs"] = m_host.chat.agent()->approvalWaitMs(session, runId);
+        if (started.isValid())
+          t["executionMs"] = qMax<qint64>(0,started.msecsTo(time) - t["approvalWaitMs"].toInteger());
         t["approvalPending"] = m_host.chat.agent()->awaitingApproval(session, runId) ? 1 : 0;
       }
     }
@@ -242,6 +257,38 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
                            {"injected",ids},{"injectedRefs",injected.toVariantList()},{"skipped",skipped},{"submitted",submitted?1:0},
                            {"evidence",task["state"]==4 && (task.contains("receiptDigest") ||
                               !task["deliveryFiles"].toObject().isEmpty()) ? 1:0}};
+  }
+  // 只投影最新独立验收实际引用的技能和检查序号。复验未通过时不沿用旧版本的技能结论。
+  for (qsizetype i=records.size(); i>0; --i) {
+    const auto check = records.at(i-1).toMap();
+    if (!delivery::cycleCheck(run["graph"].toObject(),check["node"].toString())) continue;
+    const auto reviewTask = find(m_data,"tasks",check["task"].toString());
+    const auto report = delivery::receipt(reviewTask);
+    const auto links = report["skillChecks"].toArray();
+    if (reviewTask["state"] != 4 || report["decision"] != int(orchestration::VerificationDecision::Passed) ||
+        !report["missing"].toArray().isEmpty() || delivery::version(reviewTask).isEmpty() ||
+        links.isEmpty() || links.size()>delivery::graphItemLimit) break;
+    const auto dependencies = reviewTask["dependencies"].toArray();
+    const auto count = report["checked"].toArray().size();
+    for (auto &record : records) {
+      auto row = record.toMap();
+      const auto taskId = row["task"].toString();
+      if (!dependencies.contains(taskId)) continue;
+      QVariantMap checks;
+      for (const auto &link : links) {
+        const auto ref = link.toObject();
+        const auto skill = ref["skill"].toString();
+        const int index = ref["index"].toInt();
+        if (ref["task"] == taskId && index>0 && index<=count && row["injected"].toStringList().contains(skill))
+          checks[skill] = index;
+      }
+      if (!checks.isEmpty()) {
+        row["skillChecks"] = checks;
+        row["reviewTask"] = check["task"];
+        record = row;
+      }
+    }
+    break;
   }
   details["skillRecords"] = records;
   return details;
@@ -872,6 +919,69 @@ void TeamRuntime::pumpGraphRuns() {
           }
           // 等待人工重试的分支不取消其他并行任务。
           if (ts == 5 && task.value("parallel").toObject()["retryDispatch"]==task["dispatch"]) continue;
+          const auto gap = delivery::collectionSource(root,run,t["node"].toString(),t["context"].toArray());
+          if (!gap.isEmpty()) {
+            // 补证只提供验证信号，不取代原报告或成为新业务依赖。失败仍可从原缺项继续补验。
+            const auto verifier = delivery::dispatchedNode(run,gap);
+            history(run,t,ts == 4 ? 4 : 5,verifier);
+            t["node"] = verifier;
+            t["task"] = gap["id"];
+            t["wait"] = int(delivery::WaitReason::Evidence);
+            const auto reader = find(root,"bindings",gap["binding"].toString());
+            QString issue;
+            if (!checkVerifier(reader,&issue) || !checkDeliverySource(root,gap,task["workspace"].toString(),&issue)) {
+              fail(run,issue);
+              break;
+            }
+            const auto cwd = m_host.chat.agent()->teamSessionSettings(reader["session"].toString())
+                                 .value("executionCwd").toString();
+            const auto prefix = QStringLiteral("evidence/") + task["id"].toString();
+            const auto path = prefix + ".json";
+            const auto owner = find(root,"tasks",delivery::receipt(gap)["collect"].toString());
+            const auto output = owner["result"].toString();
+            const auto entry = output.mid(output.lastIndexOf("PINI_OUTPUT=")+12).section('\n',0,0).trimmed();
+            const auto digest = ts == 4 ? orchestration::supplementalDigest(cwd,path) : QString{};
+            const auto image = digest.isEmpty() ? QString{} : orchestration::supplementalDigest(cwd,prefix+".png");
+            const auto proof = QJsonObject{{"record",path},{"recordHash",digest},
+                                           {"screenshot",prefix+".png"},{"imageHash",image}};
+            // 非 const 下标读取缺失键会插入 null，导致等待令牌无法持久化。
+            auto observed = t.value("observed").toArray();
+            if (!image.isEmpty() && !observed.contains(digest) && observed.size()<64 &&
+                orchestration::browserProofMatches(cwd,proof,gap["deliveryFiles"].toObject(),{entry})) {
+              observed.append(digest);
+              t["observed"] = observed;
+              t.remove("wait");
+              t["state"] = 0;
+              t["task"] = "";
+              t["resumeNote"] = QString::fromUtf8(QJsonDocument(proof).toJson(QJsonDocument::Compact));
+              run["detail"] = QStringLiteral("补证文件已核对，等待原验收人独立复验。");
+              qInfo() << "自动补证已完成，准备同版复验" << run["id"] << task["id"];
+            } else {
+              // 只对已正常结束且证据不合规的首次补证重试。按原报告统计，重启也不会重置次数。
+              int attempts = 0;
+              for (const auto &v : run["history"].toArray()) {
+                const auto event = v.toObject();
+                if (event["state"] != 1 || event["node"] != n["id"]) continue;
+                const auto deps = find(root,"tasks",event["task"].toString())["dependencies"].toArray();
+                if (!deps.isEmpty() && deps.last() == gap["id"]) ++attempts;
+              }
+              if (ts == 4 && attempts == 1 && run["history"].toArray().size()<506 &&
+                  t["context"].toArray().size()<62) {
+                t.remove("wait");
+                t["state"] = 0;
+                t["node"] = n["id"];
+                t["task"] = "";
+                run["detail"] = QStringLiteral("首次取证未取得有效记录，保留原始文件并定向重试一次。");
+                qInfo() << "首次补证无效，安排同版重试" << run["id"] << task["id"];
+                tokens[ti] = t;
+                continue;
+              }
+              run["detail"] = QStringLiteral("自动补证未生成有效同版记录，请检查取证任务 %1 再补验。").arg(task["id"].toString());
+              qWarning() << "自动补证未通过，保留原报告" << run["id"] << task["id"];
+            }
+            tokens[ti] = t;
+            continue;
+          }
           if (ts != 4) {
             fail(run, QStringLiteral(
                           "节点任务失败或取消，请查看操作记录；未自动重放。"));
@@ -885,6 +995,25 @@ void TeamRuntime::pumpGraphRuns() {
           const auto normal = links.first().toObject()["to"].toString();
           const auto route = delivery::advanceCheck(root,run,t,task,normal);
           // 缺证只挂起本令牌，不取消其他分支，也不在下一次心跳重复执行。
+          if (route.wait == delivery::WaitReason::None && route.error.isEmpty() && route.next != normal &&
+              delivery::receipt(task)["decision"] == int(orchestration::VerificationDecision::Missing)) {
+            const auto writer = find(root,"bindings",run["bindings"].toObject()[route.next].toString());
+            const auto reader = find(root,"bindings",task["binding"].toString());
+            LocalAssignmentContext allowed;
+            QString issue;
+            if (!checkVerifier(reader,&issue) || !checkDeliverySource(root,task,writer["workspace"].toString(),&issue) ||
+                !validateBinding(writer,&allowed,&issue,run["snapshots"].toObject()[route.next].toObject()) ||
+                m_host.chat.agent()->teamSessionSettings(writer["session"].toString()).value("write").toInt()!=1 ||
+                !this->context(writer["assignment"].toString(),writer["grant"].toString(),writer["workspace"].toString(),
+                         "artifact.write",&allowed,&issue)) {
+              t["wait"] = int(delivery::WaitReason::Evidence);
+              tokens[ti] = t;
+              run["detail"] = QStringLiteral("原版本或取证授权不可用，等待补证。") + issue.left(200);
+              continue;
+            }
+            run["detail"] = QStringLiteral("已将缺失的浏览器证据派回原开发节点，交付文件保持不变。");
+            qInfo() << "自动派回取证" << run["id"] << task["id"] << route.next;
+          }
           if (route.wait != delivery::WaitReason::None) {
             t["wait"] = int(route.wait);
             tokens[ti] = t;
@@ -937,7 +1066,12 @@ void TeamRuntime::pumpGraphRuns() {
           auto instructions = deliveryPrompt(run["goal"].toString(), n,
               graph.contains("requirementId") || run.contains("evidenceSource"),
               run.contains("focus"), delivery::cycleCheck(graph,n["id"].toString()));
-          instructions += delivery::cyclePrompt(root,run,t);
+          const auto gap = delivery::collectionSource(root,run,n["id"].toString(),t["context"].toArray());
+          if (!gap.isEmpty()) {
+            // 责任人只能补录证据，原需求和开发指令不能重新触发一次制作。
+            instructions = QStringLiteral("同版补证。若已有失败记录，先读原因并复用已有取证脚本，改用本任务新路径，保留前次失败记录。若隔离 Chrome 启动被沙箱拒绝或 SIGABRT，请通过正常工具审批单独申请执行取证脚本的单次授权，说明用途，禁止永久授权或绕过拒绝。必须使用独立临时配置、调试管道、禁用网络、结束关闭浏览器。仅核对报告 %1 的 missing 项，原任务 %2。禁止修改交付文件、覆盖旧证据、安装、联网、提交、发布或代替审核。仅在原有授权范围内对本地入口重新实测，工具受限时如实报告。按下文指定路径新增截图和 JSON。")
+                              .arg(gap["id"].toString(),delivery::receipt(gap)["collect"].toString());
+          } else instructions += delivery::cyclePrompt(root,run,t);
           // 恢复到排队之间可能发生撤权、工作区切换或替换文件，派发前复查。
           if (t.contains("resumeNote")) {
             const auto prior = find(root,"tasks",t["context"].toArray().last().toString());
@@ -950,7 +1084,7 @@ void TeamRuntime::pumpGraphRuns() {
           }
           auto task = taskRecord(
               {{"binding", run["bindings"].toObject()[n["id"].toString()]},
-               {"title", n["name"]},
+               {"title", gap.isEmpty() ? n["name"].toString() : QStringLiteral("同版补证 · ") + n["name"].toString().left(100)},
                {"prompt", instructions},
                {"dependencies", t["context"]},
                {"run", run["id"]},
