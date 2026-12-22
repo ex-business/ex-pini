@@ -1,3 +1,4 @@
+#include "plugins/team_directory/employees/employee_configuration_store.h"
 #include "plugins/team_directory/skills/skill_catalog.h"
 #include "plugins/team_directory/orchestration/delivery/delivery_cycle.h"
 #include "runtime/workflow/engine.h"
@@ -296,6 +297,8 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
           return false;
         }
         QJsonObject routes, snapshots, scoped;
+        QSet<QString> checkedBindings;
+        const EmployeeConfigurationStore employees(rootPath() + "/employee-configurations");
         const auto catalog=skills::load(error);
         if(!error->isEmpty())return false;
         QString team = expectedTeam;
@@ -316,6 +319,7 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
             return false;
           }
           QJsonObject chosen, snapshot;
+          LocalAssignmentContext chosenContext;
           int matches = 0;
           for (const auto &b : root["bindings"].toArray()) {
             const auto binding = b.toObject();
@@ -326,6 +330,7 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
             if (validateBinding(binding, &ctx, &reason) &&
                 ctx.execution.memberId == n["employee"].toString()) {
               chosen = binding;
+              chosenContext = ctx;
               snapshot = freezeExecution(ctx.execution);
               ++matches;
             }
@@ -399,6 +404,19 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
             return false;
           }
           team = scope;
+          // 按任职会话预检一次个人技能，防止到后续节点才发现超限。派发时仍按实际配置重新校验。
+          const auto bindingId = chosen["id"].toString();
+          if (!checkedBindings.contains(bindingId)) {
+            const auto config = employees.read(chosenContext.execution.memberId, error);
+            if (error->isEmpty() && !config["skills"].toArray().isEmpty())
+              employeeConfigurationPrompt(EmployeeConfigurationStore::visible(config, chosenContext.memoryAccess()),
+                                          chosenContext, error);
+            if (!error->isEmpty()) {
+              *error = QStringLiteral("节点“%1”的员工配置预检失败：%2").arg(n["name"].toString(), *error);
+              return false;
+            }
+            checkedBindings.insert(bindingId);
+          }
           // 仅按真实发布版本匹配节点，不让其他模板的同名节点继承配置。
           const auto nodeId=n["id"].toString();
           const auto nodeScope=skills::nodeKey(project+":"+graph["templateId"].toString(),version,nodeId);

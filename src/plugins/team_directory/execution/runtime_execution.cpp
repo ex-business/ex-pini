@@ -24,6 +24,17 @@
 #include <QUuid>
 namespace exagent::teams {
 using namespace runtime_detail;
+// 只对实际派发且直接连接条件分支的员工任务读取结构化回执，普通任务保留完整对话。
+static bool feedsCondition(const QJsonObject &graph, const QString &node) {
+    for (const auto &item : graph["edges"].toArray()) {
+        const auto edge = item.toObject();
+        if (edge["from"] == node)
+            return find(graph, "nodes", edge["to"].toString())["kind"] ==
+                   int(orchestration::GraphNodeKind::Condition);
+    }
+    return false;
+}
+
 bool TeamRuntime::input(const ChatSession &session, int channel, QString &, QString *error, bool &readable) {
     const auto extension = session.history.value("inputExtensions").toMap().value("micro-team").toMap();
     if (extension.isEmpty())
@@ -348,9 +359,10 @@ void TeamRuntime::reconcile() {
         // 只有执行及证据检查成功后才汇总。等待解决的分支仍未完成，不放行依赖。
         const auto graph = task["state"]==4 ? find(m_data,"graphRuns",task["workflow"].toString()) : QJsonObject{};
         const auto node = delivery::dispatchedNode(graph,task);
-        // 复核只认本轮最后一条完整助手回执。进度保留在会话中，不从任意正文截取 JSON。
+        // 条件判定与复核共用真实消息边界。被截断或没有助手消息时禁止从进度、通知中猜测结果。
+        const auto definition = graph["graph"].toObject();
         if (!node.isEmpty() && graph["deliveryPolicy"] == 1 &&
-            (graph.contains("focus") || delivery::cycleCheck(graph["graph"].toObject(), node))) {
+            (graph.contains("focus") || delivery::cycleCheck(definition, node) || feedsCondition(definition, node))) {
             if (report.value("truncated").toInt() || lastAssistantStart < 0)
                 task["result"] = QStringLiteral("交付回执不完整，请核对原会话。");
             else if (lastAssistantStart > 0)

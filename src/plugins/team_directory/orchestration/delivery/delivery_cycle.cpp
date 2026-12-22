@@ -99,6 +99,7 @@ QString cyclePrompt(const QJsonObject &root, const QJsonObject &run,
          QStringLiteral(
              "\n交付复核协议：仅输出单个 JSON 对象，decision 整数 1 "
              "已实际通过、2 有缺陷、3 缺证。"
+             "通过时 checked 非空且 missing 必须为空。缺证时 missing 非空。两处不得重复列出同一项。"
              "技术通过后由下游审批，最终用户签收不是技术缺项，不得提前代签。"
              "缺证时 evidence.reason 整数 1 缺少实测、2 工具环境故障、3 需用户补充业务信息。"
              "若能等待证据文件，在 evidence.watch 给出工作区相对路径 evidence/ 下的具体文件；"
@@ -139,10 +140,16 @@ NextCheck advanceCheck(const QJsonObject &root, const QJsonObject &run,
           return {{}, QStringLiteral("补验遗漏原缺项，未进入审批。")};
     }
   }
-  if (decision == int(VerificationDecision::Passed) &&
-      !report["checked"].toArray().isEmpty() &&
-      report["missing"].toArray().isEmpty() && !version(task).isEmpty())
+  // 通过与缺证互斥。明确指出回执冲突，不能代替验收人更改结论或放行审批。
+  if (decision == int(VerificationDecision::Passed)) {
+    if (version(task).isEmpty())
+      return {{}, orchestration::fileEvidenceIssue};
+    if (!report["missing"].toArray().isEmpty())
+      return {{}, QStringLiteral("验收判定通过但仍有缺项，请核实后提交缺证或补齐证据。")};
+    if (report["checked"].toArray().isEmpty())
+      return {{}, QStringLiteral("验收判定通过却没有已验证项，请提供实际检查依据。")};
     return {next, {}};
+  }
   const bool repair = decision == int(VerificationDecision::Rework);
   // 没有交付基线时，下一轮无法核对版本。保留首次失败证据，避免无效补验消耗额度。
   if (!repair && version(task).isEmpty())
