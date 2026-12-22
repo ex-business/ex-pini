@@ -141,6 +141,7 @@ Pane {
                 WheelHandler {
                     target: null
                     // 只取消待处理定位，滚轮继续交给阅读视口，不拦截原生滚动。
+                    blocking: false
                     onWheel: event => { root.cancelHeadingNavigation(); event.accepted = false }
                 }
                 Layout.fillWidth: true; Layout.fillHeight: true; contentWidth: availableWidth; clip: true

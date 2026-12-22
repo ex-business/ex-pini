@@ -174,7 +174,12 @@ Item {
         Rectangle {Layout.fillWidth:true;implicitHeight:1;color:Design.Theme.border}
         ScrollView {
             id:body;Layout.fillWidth:true;Layout.fillHeight:true;contentWidth:availableWidth;clip:true
-            WheelHandler {target:null;onWheel:event=>{dialog.cancelNavigation();event.accepted=false}}
+            WheelHandler {
+                target: null
+                // 只取消目录定位，让正文视口继续处理同一次滚动。
+                blocking: false
+                onWheel: event => { dialog.cancelNavigation(); event.accepted = false }
+            }
             ColumnLayout {
                 id:documentBody;width:Math.min(body.availableWidth,1156);spacing:12
             Design.InterfaceLabel {
