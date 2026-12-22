@@ -32,7 +32,7 @@ bool TeamRuntime::context(const QString &assignment, const QString &grant, const
     return true;
 }
 
-bool TeamRuntime::validateBinding(const QJsonObject &binding, LocalAssignmentContext *out, QString *error) {
+bool TeamRuntime::validateBinding(const QJsonObject &binding, LocalAssignmentContext *out, QString *error, const QJsonObject &snapshot) {
     if (binding["state"] != 1) {
         *error = QStringLiteral("任职会话绑定尚未完成或已停用。");
         return false;
@@ -43,6 +43,25 @@ bool TeamRuntime::validateBinding(const QJsonObject &binding, LocalAssignmentCon
     if (identityDigest(out->execution) != binding["identityDigest"].toString()) {
         *error = QStringLiteral("任职身份已变化，不能沿用原角色的模型上下文，请创建新专属会话。");
         return false;
+    }
+    // 先实时解析身份、执行授权与工作区。只还原业务配置，凭据、工具权限和授权始终来自当前任职。
+    if (snapshot.contains("batch")) {
+        const auto batch = snapshot.value("batch").toObject();
+        auto &execution = out->execution;
+        if (batch["binding"] != binding["id"] || batch["settings"] != binding["settingsDigest"] ||
+            snapshot["member"] != execution.memberId || snapshot["team"] != execution.teamId ||
+            snapshot["position"] != execution.positionId || snapshot["grade"] != execution.gradeProfileId) {
+            *error = QStringLiteral("批次任职或专属会话绑定已变化，请核对原授权。");
+            return false;
+        }
+        execution.model.adapter = snapshot["adapter"].toString();
+        execution.model.modelId = snapshot["model"].toString();
+        execution.profileRevision = snapshot["revision"].toInt();
+        execution.skills.clear();
+        for (const auto &item : snapshot["skills"].toArray()) {
+            const auto pin = item.toObject();
+            execution.skills.append(SkillReference{pin["id"].toString(),pin["version"].toString(),pin["digest"].toString()});
+        }
     }
     const auto session = binding["session"].toString();
     const auto identity = m_host.chat.agent()->networkSessionIdentity(session);

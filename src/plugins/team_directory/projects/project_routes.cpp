@@ -186,7 +186,7 @@ QString TeamRuntime::shareWorkflow(const QString &project, int number,
     QJsonObject n;
     // 仅复制流程协议的公开字段，防止编辑器扩展字段夹带工作区身份。
     for (const auto &key :
-         {"id", "kind", "name", "x", "y", "limit", "join", "prompt", "purpose"})
+         {"id", "kind", "name", "x", "y", "limit", "join", "prompt", "purpose", "effort"})
       if (original.contains(key))
         n[key] = original[key];
     if (n["kind"] == 1) {

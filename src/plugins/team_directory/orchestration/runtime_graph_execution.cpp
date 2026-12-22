@@ -1,3 +1,4 @@
+#include "plugins/team_directory/orchestration/node_effort.h"
 #include "plugins/team_directory/employees/employee_configuration_store.h"
 #include "plugins/team_directory/skills/skill_catalog.h"
 #include "plugins/team_directory/orchestration/delivery/delivery_cycle.h"
@@ -187,6 +188,17 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
   if (run.contains("focus")) run["goal"] = QStringLiteral("仅补验缺项");
   run.remove("focus");
   run.remove("deliveryVerdict");
+  // 绑定设置摘要只用于内部校验，不能由会话或 CLI 当作授权依据。
+  auto snapshots = run.value("snapshots").toObject();
+  for (auto it = snapshots.begin(); it != snapshots.end(); ++it) {
+    auto snapshot = it.value().toObject();
+    if (!snapshot.contains("batch")) continue;
+    auto batch = snapshot.value("batch").toObject();
+    batch.remove("settings");
+    snapshot["batch"] = batch;
+    it.value() = snapshot;
+  }
+  run["snapshots"] = snapshots;
   auto details = run.toVariantMap();
   details.insert(outcomes.value(id));
   describeWait(details,run,currentTasks,m_pendingToolApprovals);
@@ -370,6 +382,7 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
           return false;
         }
         QJsonObject routes, snapshots, scoped, optional;
+        QHash<QString,QJsonObject> employeeDefaults;
         QJsonObject plans;
         // 项目发布使用不可变版本中的决策，需求模板只读取自身命名空间。
         if (key.isEmpty()) {
@@ -510,7 +523,25 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
             return false;
           }
           if (!check["required"].toArray().isEmpty()) scoped[nodeId]=check["required"];
-          if (!check["optional"].toArray().isEmpty()) optional[nodeId]=check["optional"];
+          // 固定预检实际选中的引用，安装或增配技能不会改变进行中批次。正文派发时仍须核对摘要。
+          if (!check["accepted"].toArray().isEmpty()) optional[nodeId]=check["accepted"];
+          const auto position = find(QJsonObject::fromVariantMap(m_directory.data()),"positions",
+                                     chosenContext.execution.positionId);
+          const int effort = nodeEffort(n,chosenContext.execution,position["name"].toString(),verifier || focused,error);
+          if (!error->isEmpty()) {
+            *error = QStringLiteral("节点“%1”%2").arg(n["name"].toString(),*error);
+            return false;
+          }
+          // 同一员工可承担多个节点，配置在预检期间变化时整批重试，不能混用两个版本。
+          const auto member = snapshot["member"].toString();
+          const QJsonObject defaults{{"execution",snapshot},{"personal",check["personalPins"]},{"binding",chosen["id"]}};
+          if (employeeDefaults.contains(member) && employeeDefaults.value(member) != defaults) {
+            *error = QStringLiteral("员工配置在预检期间发生变化，请重新确认批次。");
+            return false;
+          }
+          employeeDefaults.insert(member,defaults);
+          snapshot["batch"] = QJsonObject{{"binding",chosen["id"]},{"settings",chosen["settingsDigest"]},
+              {"personal",check["personalPins"]},{"effort",effort}};
           routes[n["id"].toString()] = chosen["id"];
           snapshots[n["id"].toString()] = snapshot;
         }
@@ -690,8 +721,8 @@ bool TeamRuntime::reopenDelivery(QJsonObject &root, QJsonObject run, const QStri
       return reject(QStringLiteral("原验收版本不可复用，请核对需求和交付来源。"));
     const auto binding = find(root, "bindings", prior["binding"].toString());
     LocalAssignmentContext ctx;
-    if (!checkVerifier(binding,error) || !validateBinding(binding,&ctx,error)) return false;
-    if (prior["workspace"] != binding["workspace"] || prior["executionSnapshot"] != freezeExecution(ctx.execution))
+    if (!checkVerifier(binding,error) || !validateBinding(binding,&ctx,error,prior["executionSnapshot"].toObject())) return false;
+    if (prior["workspace"] != binding["workspace"] || !matchesExecution(prior["executionSnapshot"].toObject(),ctx.execution))
       return reject(delivery::versionIssue);
     const auto cwd = m_host.chat.agent()->teamSessionSettings(binding["session"].toString()).value("executionCwd").toString();
     const auto files = prior["deliveryFiles"].toObject();
@@ -913,7 +944,7 @@ void TeamRuntime::pumpGraphRuns() {
                {"dependencies", t["context"]},
                {"run", run["id"]},
                {"kind", 1}},
-              root, &error,true);
+              root, &error,true,run["snapshots"].toObject()[n["id"].toString()].toObject());
           // 仅在尚未创建任务时保留就绪令牌。人工恢复后仍走完整绑定、权限与快照校验。
           if (task.isEmpty()) {
             const auto bindingId = run["bindings"].toObject().value(n["id"].toString()).toString();

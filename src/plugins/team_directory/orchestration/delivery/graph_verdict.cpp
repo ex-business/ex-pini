@@ -142,8 +142,8 @@ bool TeamRuntime::checkDeliverySource(const QJsonObject &root, const QJsonObject
     const auto binding = find(root, "bindings", task["binding"].toString());
     LocalAssignmentContext ctx;
     if (binding["workspace"] != workspace || task["workspace"] != workspace ||
-        !validateBinding(binding, &ctx, error) ||
-        task["executionSnapshot"] != freezeExecution(ctx.execution) ||
+        !validateBinding(binding, &ctx, error, task["executionSnapshot"].toObject()) ||
+        !matchesExecution(task["executionSnapshot"].toObject(),ctx.execution) ||
         !context(binding["assignment"].toString(), binding["grant"].toString(), workspace, "artifact.read",
                  &ctx, error)) {
         if (error->isEmpty())

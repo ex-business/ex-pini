@@ -47,7 +47,8 @@ bool Run::retryThreadStart()
     auto id=m_pending.key("thread/start",-1);
     if (id<0) id=m_pending.key("thread/resume",-1);
     if (id<0) return false;
-    if (m_startRetries==1) {
+    // 已冻结的流程节点只允许用原模型重试，不能套用宿主的备用模型。
+    if (m_startRetries==1 && !m_spec.contains("teamEffort")) {
         // 接力由宿主显式配置，限同一账号、同一沙箱。模型和用户输入均不能指定备用路由。
         const auto routes=QJsonDocument::fromJson(qgetenv("PINI_CODEX_START_FALLBACKS")).object();
         const auto original=m_spec["model"].toString();
@@ -269,6 +270,10 @@ void Run::result(const QString &method, const QJsonObject &value)
             if (path.isEmpty() || (path != cwd && !path.startsWith(cwd + '/')))
                 rootsMatch = false;
         }
+        if (m_spec.contains("teamEffort") && value["model"] != m_spec["model"]) {
+            finish(int(State::Failed), QStringLiteral("引擎返回的模型与批次快照不一致，已阻止发送任务。"));
+            return;
+        }
         if (!rootsMatch || m_thread.isEmpty()
             || (method == "thread/resume" && m_thread != m_spec["threadId"].toString())
             || cwd != m_spec["cwd"].toString() || value["approvalPolicy"] != (m_spec["fullAccess"].toBool() ? "never" : "on-request")
@@ -297,8 +302,11 @@ void Run::result(const QString &method, const QJsonObject &value)
             input.append(QJsonObject { { "type", "localImage" }, { "path", image } });
         input.append(QJsonObject { { "type", "text" }, { "text", m_spec["prompt"] } });
         QJsonObject turnOptions{{"threadId", m_thread}, {"input", input}};
-        // 配置会话显式指定中等推理，避免继承个人全局的低强度设置。
-        if (m_spec["configurationEffort"] == "medium")
+        // 在协议边界将批次数值映射到 Codex 强度，普通配置会话仍使用中等推理。
+        const auto effort = m_spec.value("teamEffort").toInt();
+        if (effort >= 1 && effort <= 3 && m_spec["teamMode"] == 1)
+            turnOptions.insert("effort", QStringList{"", "low", "medium", "high"}.at(effort));
+        else if (m_spec["configurationEffort"] == "medium")
             turnOptions.insert("effort", "medium");
         request("turn/start", turnOptions);
     } else if (method == "turn/start") {

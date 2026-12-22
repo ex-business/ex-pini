@@ -117,6 +117,7 @@ Control {
                 const fields = []
                 if (old.name !== n.name) fields.push(old.name+" → "+n.name)
                 if (old.employee !== n.employee) fields.push("负责人变化")
+                if ((old.effort || 0) !== (n.effort || 0)) fields.push("推理强度变化")
                 if (old.prompt !== n.prompt) fields.push("任务说明变化")
                 lines.push("修改  " + n.name + "  ·  " + (fields.join("、") || "节点属性变化"))
             }
@@ -737,6 +738,15 @@ Control {
                             onActivated: i => root.patch({
                                     employee: root.employees[i].id
                                 })
+                        }
+                        Design.DialogSelect {
+                            Layout.fillWidth: true
+                            visible: root.node.kind === 1
+                            enabled: !!root.selected
+                            Accessible.name: "节点推理强度"
+                            model: ["推理强度 · 自动", "推理强度 · 低", "推理强度 · 中", "推理强度 · 高"]
+                            currentIndex: root.node.effort || 0
+                            onActivated: i => root.patch({effort: i})
                         }
                         Label {
                             visible: root.node.kind === 1

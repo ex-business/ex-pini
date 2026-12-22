@@ -42,7 +42,7 @@ bool TeamRuntime::parallelStep(QJsonObject &task, const QVariantMap &settings, b
         LocalAssignmentContext ctx;
         if (!origin.contains("sourceTask") || origin.contains("sourceLock") ||
             !delivery::sameSource(pin,original) || task["workspace"]!=original["workspace"] ||
-            !validateBinding(binding,&ctx,&error) || original["executionSnapshot"]!=freezeExecution(ctx.execution) ||
+            !validateBinding(binding,&ctx,&error, original["executionSnapshot"].toObject()) || !matchesExecution(original["executionSnapshot"].toObject(),ctx.execution) ||
             !context(binding["assignment"].toString(),binding["grant"].toString(),
                      task["workspace"].toString(),"artifact.read",&ctx,&error)) {
             if (error.isEmpty()) error=delivery::versionIssue;

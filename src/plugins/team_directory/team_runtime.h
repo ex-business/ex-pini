@@ -219,11 +219,11 @@ class TeamRuntime final : public QObject {
     void stopCancelledWorkflows();
     QString planningPrompt(const QJsonObject &data, const QString &binding, const QString &goal,
                            const QString &planId, const QString &extra, QJsonArray *allowed, QString *error);
-    QJsonObject taskRecord(const QJsonObject &, const QJsonObject &, QString *error, bool graphNode = false);
+    QJsonObject taskRecord(const QJsonObject &, const QJsonObject &, QString *error, bool graphNode = false, const QJsonObject &snapshot = {});
     QJsonArray planRecords(const QString &goal, const QJsonObject &plan, const QJsonObject &data, QString *error);
     bool context(const QString &assignment, const QString &grant, const QString &workspace,
                  const QString &capability, LocalAssignmentContext *, QString *error);
-    bool validateBinding(const QJsonObject &, LocalAssignmentContext *, QString *error);
+    bool validateBinding(const QJsonObject &, LocalAssignmentContext *, QString *error, const QJsonObject &snapshot = {});
     bool nativeWriteAllowed(const QJsonObject &, QString *error);
     bool commit(const std::function<bool(QJsonObject &, QString *)> &);
     void pump();

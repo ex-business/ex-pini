@@ -49,20 +49,33 @@ bool TeamRuntime::input(const ChatSession &session, int channel, QString &, QStr
         *error = readError;
         return false;
     }
+    QJsonObject snapshot;
+    bool matched = false;
     for (const auto &v:data["tasks"].toArray()) {
         const auto task=v.toObject();
-        if (task["dispatch"] == m_inputs.value(session.id) && task.contains("acceptanceSession") &&
+        if (task["dispatch"] != m_inputs.value(session.id)) continue;
+        if (task["binding"].toVariant() != extension.value("binding")) {
+            *error = QStringLiteral("派发任务与任职绑定不一致。");
+            return false;
+        }
+        matched = true;
+        snapshot = task["executionSnapshot"].toObject();
+        if (task.contains("acceptanceSession") &&
             (task["acceptanceSession"] != session.id || extension.value("acceptance") != task["id"].toVariant())) {
             *error = QStringLiteral("专属会话任职身份不一致。");
             return false;
         }
-        if(task["dispatch"]==m_inputs.value(session.id) && orchestration::workflowControl(data,task["workflow"].toString())==2) {
+        if(orchestration::workflowControl(data,task["workflow"].toString())==2) {
             *error=QStringLiteral("批次已取消，不能开始新的模型输入。");return false;
         }
     }
+    if (!matched) {
+        *error = QStringLiteral("派发记录不存在，不能恢复本轮输入。");
+        return false;
+    }
     const auto binding = find(data, "bindings", extension.value("binding").toString());
     LocalAssignmentContext ctx;
-    if (!validateBinding(binding, &ctx, error)) return false;
+    if (!validateBinding(binding, &ctx, error, snapshot)) return false;
     readable = ctx.readKnowledge;
     return true;
 }
@@ -322,7 +335,7 @@ void TeamRuntime::reconcile() {
             if (report.value("state").toInt() != mesh::Completed) continue;
             LocalAssignmentContext owner;
             QString issue;
-            if (!validateBinding(binding, &owner, &issue) || task["executionSnapshot"] != freezeExecution(owner.execution))
+            if (!validateBinding(binding, &owner, &issue, task["executionSnapshot"].toObject()) || !matchesExecution(task["executionSnapshot"].toObject(),owner.execution))
                 continue;
             // 成功仍须经过原有证据校验和 Git 汇总。已关闭的任务不再占用执行租约。
         }
@@ -363,7 +376,7 @@ void TeamRuntime::reconcile() {
             task["state"] = 3;
             LocalAssignmentContext ctx;
             QString error;
-            if (!validateBinding(binding, &ctx, &error))
+            if (!validateBinding(binding, &ctx, &error, task["executionSnapshot"].toObject()))
                 m_host.chat.agent()->remoteAgentAccess(session, 1, {{"run", run}}, &error);
             if (state != 3)
                 saveTask(task, state);
@@ -380,7 +393,7 @@ void TeamRuntime::reconcile() {
         if (task["state"] == 4 && task.value("evidencePolicy") == 1) {
             LocalAssignmentContext ctx;
             QString issue;
-            if (validateBinding(binding, &ctx, &issue) &&
+            if (validateBinding(binding, &ctx, &issue, task["executionSnapshot"].toObject()) &&
                 context(binding["assignment"].toString(), binding["grant"].toString(),
                         binding["workspace"].toString(), "artifact.read", &ctx, &issue)) {
                 const auto cwd = task.value("parallel").toObject()["path"].toString(
@@ -417,7 +430,7 @@ void TeamRuntime::reconcile() {
             graph["deliveryPolicy"]==1 && !delivery::receipt(task).isEmpty()) {
             LocalAssignmentContext ctx;
             QString issue;
-            if (validateBinding(binding,&ctx,&issue) &&
+            if (validateBinding(binding,&ctx,&issue, task["executionSnapshot"].toObject()) &&
                 context(binding["assignment"].toString(),binding["grant"].toString(),
                         task["workspace"].toString(),"artifact.read",&ctx,&issue))
                 delivery::captureFiles(m_data,task,m_host.chat.agent()->teamSessionSettings(session).value("executionCwd").toString());
@@ -426,7 +439,7 @@ void TeamRuntime::reconcile() {
             (!node.isEmpty() && (graph.contains("focus") || delivery::cycleCheck(graph["graph"].toObject(),node))))) {
             LocalAssignmentContext allowed;
             QString issue;
-            if (validateBinding(binding,&allowed,&issue)) {
+            if (validateBinding(binding,&allowed,&issue, task["executionSnapshot"].toObject())) {
                 if (!parallelStep(task,m_host.chat.agent()->teamSessionSettings(session),true,issue)) continue;
             } else if (issue.isEmpty()) issue = QStringLiteral("工作树汇总授权失效。");
             if (!issue.isEmpty()) {
@@ -490,7 +503,7 @@ void TeamRuntime::pump() {
             LocalAssignmentContext owner;
             EndpointLease lease;
             QString error;
-            if (!validateBinding(binding,&owner,&error) || freezeExecution(owner.execution)!=t["executionSnapshot"] ||
+            if (!validateBinding(binding,&owner,&error, t["executionSnapshot"].toObject()) || !matchesExecution(t["executionSnapshot"].toObject(),owner.execution) ||
                 !m_arbiter.acquire(owner.endpoint,owner.assignment,dispatch,&lease,&error))
                 return;
             m_leases.insert(dispatch,lease);
@@ -538,9 +551,9 @@ void TeamRuntime::pump() {
         const auto binding = find(m_data, "bindings", task["binding"].toString());
         LocalAssignmentContext ctx;
         QString error;
-        if (!validateBinding(binding, &ctx, &error) ||
+        if (!validateBinding(binding, &ctx, &error, task["executionSnapshot"].toObject()) ||
             ctx.execution.profileRevision != task["configurationRevision"].toInt() ||
-            task["executionSnapshot"] != freezeExecution(ctx.execution)) {
+            !matchesExecution(task["executionSnapshot"].toObject(),ctx.execution)) {
             task["state"] = 8;
             task["result"] =
                 error.isEmpty() ? QStringLiteral("配置修订已变化，请创建新任务重新确认。") : error;
@@ -640,7 +653,8 @@ void TeamRuntime::pump() {
         m_leases.insert(lease.dispatchId, lease);
         m_inputs.insert(session, lease.dispatchId);
         const auto run = m_host.chat.agent()->submitTeamDispatch(session, prompt, lease.dispatchId,
-            task.value("parallel").toObject()["path"].toString());
+            task.value("parallel").toObject()["path"].toString(),
+            task.value("executionSnapshot").toObject().value("batch").toObject().value("effort").toInt());
         m_inputs.remove(session);
         task["run"] = run;
         task["state"] = run.isEmpty() ? 5 : 3;

@@ -1,3 +1,4 @@
+#include "plugins/team_directory/orchestration/node_effort.h"
 #include "plugins/team_directory/employees/employee_configuration_store.h"
 #include "plugins/team_directory/orchestration/delivery/delivery_cycle.h"
 #include "plugins/team_directory/projects/project_routes.h"
@@ -131,6 +132,7 @@ QJsonObject TeamRuntime::resolveNodeSkills(const QJsonObject &catalog,
           {"optional", candidates},
           {"accepted", accepted},
           {"personal", personal},
+          {"personalPins", config["skills"]},
           {"characters", size},
           {"warnings", QJsonArray::fromStringList(warnings)}};
 }
@@ -327,13 +329,19 @@ QVariantMap TeamRuntime::workflowSkillReview(const QString &project,
       error = QStringLiteral(
           "当前项目需恰有一个有效任职会话，请核对授权和会话设置。");
     else {
-      const auto prompt =
-          deliveryPrompt(goal, n, !owner.isEmpty(), false,
-                         delivery::cycleCheck(graph, id, !owner.isEmpty()));
+      // 模板预览尚未挂载需求标识，沿用交付预检的验收节点判断。
+      const bool verifier = delivery::cycleCheck(graph, id, !owner.isEmpty());
+      const auto prompt = deliveryPrompt(goal, n, !owner.isEmpty(), false, verifier);
       info = resolveNodeSkills(
           catalog, bindings[member].first(), contexts[member],
           skills::nodeKey(project + ":" + owner, target, id), plan, prompt,
           delivery::reservePrompt(graph, id), &error);
+      const auto &execution = contexts[member].execution;
+      info["model"] = execution.model.modelId;
+      info["adapter"] = execution.model.adapter;
+      info["manual"] = n["effort"].toInt() ? 1 : 0;
+      if (error.isEmpty())
+        info["effort"] = nodeEffort(n, execution, roleOf(directory,n), verifier, &error);
     }
     if (!error.isEmpty())
       errors.append(n["name"].toString() + " · " + error);

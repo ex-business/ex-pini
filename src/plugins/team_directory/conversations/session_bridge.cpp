@@ -168,12 +168,18 @@ void ChatController::setTeamRuntime(QObject *value) {
     emit teamRuntimeChanged();
 }
 QString AgentController::submitTeamDispatch(const QString &session, const QString &text,
-                                            const QString &dispatch, const QString &tree) {
+                                            const QString &dispatch, const QString &tree, int effort) {
     if (QUuid(dispatch).isNull() || m_teamDispatches.contains(session) ||
         !teamDispatchRun(session, dispatch).isEmpty())
         return {};
+    // 推理强度只属于本轮批次，不能写回员工的常驻会话或影响下一项任务。
+    if (effort < 0 || effort > 3 || (effort && botExecutionKind(session) != "codex")) return {};
     m_teamDispatches.insert(session, dispatch);
-    const auto cleanup = qScopeGuard([this, session] { m_teamDispatches.remove(session); });
+    m_teamEfforts.insert(session, effort);
+    const auto cleanup = qScopeGuard([this, session] {
+        m_teamDispatches.remove(session);
+        m_teamEfforts.remove(session);
+    });
     // 仅团队调度的本轮执行使用隔离路径，持久会话仍绑定原项目。
     if (tree.isEmpty()) submitIndependent(session, text);
     else if (!QFileInfo(tree).canonicalFilePath().isEmpty() && QFileInfo(tree).canonicalFilePath()==tree)

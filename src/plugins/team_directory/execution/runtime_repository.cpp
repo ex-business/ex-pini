@@ -117,11 +117,24 @@ bool valid(const QJsonObject &root) {
     QMap<QString, QString> planGoals;
     // 只给确属流程员工节点的任务开放图恢复断点，普通依赖任务可能共享批次号。
     QHash<QString, QString> dispatchedInGraph;
+    QHash<QString, QJsonObject> frozenTasks;
+    QHash<QString, QJsonArray> requiredPins, optionalPins;
     for (const auto &entry : root["graphRuns"].toArray()) {
         const auto graph = entry.toObject();
-        for (const auto &event : graph["history"].toArray())
-            if (event.toObject()["state"] == 1)
-                dispatchedInGraph.insert(event.toObject()["task"].toString(), graph["id"].toString());
+        const auto snapshots = graph["snapshots"].toObject();
+        for (const auto &event : graph["history"].toArray()) {
+            const auto row = event.toObject();
+            if (row["state"] != 1) continue;
+            const auto id = row["task"].toString();
+            dispatchedInGraph.insert(id, graph["id"].toString());
+            const auto snapshot = snapshots[row["node"].toString()].toObject();
+            if (snapshot.contains("batch")) {
+                const auto node = row["node"].toString();
+                frozenTasks.insert(id, snapshot);
+                requiredPins.insert(id,graph["scopeSkills"].toObject()[node].toArray());
+                optionalPins.insert(id,graph["optionalSkills"].toObject()[node].toArray());
+            }
+        }
     }
     QMap<QString, int> workflowKinds;
     for (const auto &v : root["tasks"].toArray()) {
@@ -188,8 +201,26 @@ bool valid(const QJsonObject &root) {
             legacy.remove("plan");
         }
         if(r.contains("purpose")){if(!integer(r["purpose"],int(orchestration::TaskPurpose::Work),int(orchestration::TaskPurpose::Planning)) || (r["purpose"]==int(orchestration::TaskPurpose::Planning) && r["kind"]!=1))return false;legacy.remove("purpose");}
+        // 仅实际派发的流程任务可带冻结配置，拒绝从普通任务伪造或丢弃批次快照。
+        const auto frozen = frozenTasks.value(r["id"].toString());
+        if (!frozen.isEmpty()) {
+            if (r["executionSnapshot"] != frozen) return false;
+            // 派发可因预算跳过可选技能，但不得漏掉必需项或追加批次之外的引用。
+            const auto required = requiredPins.value(r["id"].toString());
+            const auto optional = optionalPins.value(r["id"].toString());
+            const auto actual = r["scopeSkills"].toArray();
+            for (const auto &pin : required) if (!actual.contains(pin)) return false;
+            for (const auto &pin : actual) if (!required.contains(pin) && !optional.contains(pin)) return false;
+        }
         if(r.contains("executionSnapshot")){
-            const auto s=r["executionSnapshot"].toObject();
+            auto s=r["executionSnapshot"].toObject();
+            if (s.contains("batch")) {
+                const auto batch = s.take("batch").toObject();
+                if (frozen.isEmpty() || dispatchedInGraph.value(r["id"].toString()) != r["workflow"] ||
+                    batch["binding"] != r["binding"] ||
+                    batch["personal"].toArray() != r["employeeConfiguration"].toObject()["skills"].toArray())
+                    return false;
+            }
             if(!fields(s,{"member","team","position","grade","adapter","model","revision","skills"})
                 ||!uuid(s["member"])||!uuid(s["team"])||!uuid(s["position"])||!uuid(s["grade"])
                 ||!string(s["adapter"],128)||!string(s["model"],128)||!integer(s["revision"],1,1000000000)

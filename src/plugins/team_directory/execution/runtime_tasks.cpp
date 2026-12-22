@@ -18,7 +18,7 @@
 #include <QUuid>
 namespace exagent::teams {
 using namespace runtime_detail;
-QJsonObject TeamRuntime::taskRecord(const QJsonObject &p, const QJsonObject &data, QString *error, bool graphNode) {
+QJsonObject TeamRuntime::taskRecord(const QJsonObject &p, const QJsonObject &data, QString *error, bool graphNode, const QJsonObject &snapshot) {
     const QSet<QString> fields{"binding", "title", "prompt",         "dependencies",
                                "run",     "kind",  "timeoutSeconds", "purpose"};
     for (auto it = p.begin(); it != p.end(); ++it)
@@ -28,7 +28,7 @@ QJsonObject TeamRuntime::taskRecord(const QJsonObject &p, const QJsonObject &dat
         }
     LocalAssignmentContext ctx;
     const auto binding = find(data, "bindings", p["binding"].toString());
-    if (!text(p["title"], 120) || !text(p["prompt"], 8192) || !validateBinding(binding, &ctx, error)) {
+    if (!text(p["title"], 120) || !text(p["prompt"], 8192) || !validateBinding(binding, &ctx, error, snapshot)) {
         if (error->isEmpty())
             *error = QStringLiteral("请填写任务标题、正文与有效任职绑定。");
         return {};
@@ -135,7 +135,7 @@ QJsonObject TeamRuntime::taskRecord(const QJsonObject &p, const QJsonObject &dat
                      {"startedAt", ""},
                      {"state", 0},
                      {"configurationRevision", ctx.execution.profileRevision},
-                     {"executionSnapshot", freezeExecution(ctx.execution)},
+                     {"executionSnapshot", snapshot.contains("batch") ? snapshot : freezeExecution(ctx.execution)},
                      {"createdAt", now()},
                      {"updatedAt", now()},
                      {"run", ""},
@@ -150,10 +150,12 @@ QJsonObject TeamRuntime::taskRecord(const QJsonObject &p, const QJsonObject &dat
     }
     if (p.contains("purpose"))
         task["purpose"] = p["purpose"];
-    const auto employee=EmployeeConfigurationStore(rootPath()+"/employee-configurations").read(ctx.execution.memberId,error);
+    auto employee=EmployeeConfigurationStore(rootPath()+"/employee-configurations").read(ctx.execution.memberId,error);
     if(employee.isEmpty())return {};
-    // 创建任务时冻结可见配置；后续员工对话修改不会影响已排队或正在运行的任务。
-    if(employee["revision"].toInt()>0)
+    // 空技能列表也必须固定，不能在返工时引入新分配。记忆单独按当前可见范围过滤。
+    if (snapshot.contains("batch"))
+        employee["skills"] = snapshot["batch"].toObject()["personal"];
+    if(employee["revision"].toInt()>0 || !employee["skills"].toArray().isEmpty())
         task["employeeConfiguration"]=EmployeeConfigurationStore::visible(employee,ctx.memoryAccess());
     return task;
 }
@@ -289,7 +291,7 @@ bool TeamRuntime::action(const QString &id, int operation) {
         QString error;
         if (operation == 4) {
             LocalAssignmentContext ctx;
-            if (!validateBinding(binding, &ctx, &m_error)) {
+            if (!validateBinding(binding, &ctx, &m_error, task["executionSnapshot"].toObject())) {
                 emit changed();
                 return false;
             }

@@ -616,8 +616,15 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
         }
     }
     const models::Request request{s->id, run, directory};
-    const auto spec = request.managed(runConfig, selected, m_profiles.home(profile), !configChat.isEmpty(),
+    auto spec = request.managed(runConfig, selected, m_profiles.home(profile), !configChat.isEmpty(),
                                       !m_teamDispatches.value(session).isEmpty(), turn);
+    // 团队显式指定强度时只允许受支持的 Codex 执行器，账号路由不能静默降级。
+    const int effort = m_teamEfforts.value(session);
+    if (effort) {
+        if (spec["account"] != agent::SystemCodex && spec["account"] != agent::DedicatedCodex)
+            return false;
+        spec["teamEffort"] = effort;
+    }
     ChatMessage marker;
     marker.id = run;
     marker.role = MessageRole::Notice;
@@ -626,6 +633,7 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
     marker.activity = { { "serviceId", "codex-agent" }, { "taskState", int(State::Created) }, { "cwd", directory },
         { "account", runConfig.value("account").toInt() }, { "requestedModel", runConfig.value("model").toString() } };
     marker.activity.insert("profileId",profile);
+    if (effort) marker.activity.insert("requestedEffort", effort);
     // 团队派发身份与运行标记同次落盘，崩溃后能按派发 ID 对账而非重放输入。
     if(!m_teamDispatches.value(session).isEmpty())marker.activity.insert("teamDispatch",m_teamDispatches.value(session));
     // 用户输入与派发意图必须一起写入。失败时保留草稿，不能让 worker 收到半次派发。

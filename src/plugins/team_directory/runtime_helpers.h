@@ -21,6 +21,11 @@ inline QJsonObject freezeExecution(const ExecutionSnapshot &s) {
     return {{"member",s.memberId},{"team",s.teamId},{"position",s.positionId},{"grade",s.gradeProfileId},
         {"adapter",s.model.adapter},{"model",s.model.modelId},{"revision",s.profileRevision},{"skills",skills}};
 }
+// 旧任务仍严格比较整个执行快照。新批次额外字段由绑定校验和批次账本分别校验。
+inline bool matchesExecution(QJsonObject snapshot, const ExecutionSnapshot &execution) {
+    snapshot.remove("batch");
+    return snapshot == freezeExecution(execution);
+}
 inline QString rootPath() {
     return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/micro-teams/runtime";
 }

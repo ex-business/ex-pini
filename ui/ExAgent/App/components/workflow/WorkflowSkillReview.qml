@@ -55,7 +55,9 @@ Design.WorkbenchDialog {
         changes = "按派发顺序列出实际注入。证据仅代表任务保存了验收文件或回执，不能证明每项技能都被采用。"
         preview = {version:record.version, nodes:(record.skillRecords || []).map(function(r) {
             const node = record.graph.nodes.find(n => n.id === r.node)
-            return {name:(node?.name || r.node) + "  ·  " + r.task.slice(0,8),
+            const snapshot = record.snapshots?.[r.node]
+            return {model:snapshot?.model, effort:snapshot?.batch?.effort, manual:!!node?.effort,
+                name:(node?.name || r.node) + "  ·  " + r.task.slice(0,8),
                 message:(r.submitted ? "已注入  " + ((r.injectedRefs || []).map(s=>s.id+" · v"+s.version+" · "+s.digest).join("\n") || r.injected.join("、") || "无") : "尚无成功派发记录") +
                   (r.skipped.length ? "\n跳过可选技能  " + r.skipped.join("、") : "") +
                   "\n产出有证据  " + (r.evidence ? "有" : "未记录") }
@@ -101,6 +103,13 @@ Design.WorkbenchDialog {
                         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
                         Note { font.pixelSize: 15; font.weight: Font.DemiBold; color: Design.Theme.text
                             text: section.modelData.name + (section.modelData.role ? "  ·  "+section.modelData.role : "") }
+                        Note {
+                            visible: !!section.modelData.model
+                            text: (section.modelData.model || "") + "  ·  计划推理强度 " +
+                                  (["执行器默认","低","中","高"][section.modelData.effort] || "未记录") +
+                                  (section.modelData.effort ? (section.modelData.manual ? "（节点指定）" : "（自动）") : "") +
+                                  (panel.inspecting ? "  ·  实际强度未确认" : "")
+                        }
                         Note { text: panel.inspecting ? section.modelData.message :
                             "个人 " + (section.modelData.personal || 0) + " / 16000    预计总量 " + (section.modelData.characters || "待核对") + " / 65536" }
                         Repeater {

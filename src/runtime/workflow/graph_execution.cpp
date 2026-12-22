@@ -68,6 +68,8 @@ static QStringList validateGraph(const QJsonObject &graph, bool draft) {
       errors << QStringLiteral("节点标识、名称、类型或循环上限无效。");
     if (n["kind"] == 1 && !(draft && n["employee"] == "") && !uuid(n["employee"]))
       errors << n["name"].toString() + QStringLiteral("：需要配置数字员工。");
+    if (n.contains("effort") && (n["kind"] != 1 || !integer(n["effort"],0,3)))
+      errors << QStringLiteral("推理强度仅限员工节点，取值为自动、低、中或高。");
     if (n.contains("purpose") && (n["kind"] != int(GraphNodeKind::Approval) || !integer(n["purpose"],0,2)))
       errors << QStringLiteral("审批用途无效。");
     if (n.contains("prompt") && !bounded(n["prompt"], 4096, true))
@@ -479,6 +481,7 @@ bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJs
       }
     }
     const auto snapshots = r["snapshots"].toObject();
+    int frozenCount = 0;
     if (snapshots.size() != routes.size())
       return false;
     for (const auto &nv : r["graph"].toObject()["nodes"].toArray()) {
@@ -486,12 +489,33 @@ bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJs
       if (n["kind"] != 1)
         continue;
       const auto s = snapshots[n["id"].toString()].toObject();
+      if (s.contains("batch")) {
+        // 新批次每个员工节点都必须有完整配置。历史批次不补写推测值。
+        ++frozenCount;
+        const auto batch = s["batch"].toObject();
+        const auto personal = batch["personal"].toArray();
+        const bool codex = s["adapter"] == "codex";
+        if (batch.size() != 4 || batch["binding"] != routes[n["id"].toString()] ||
+            batch["settings"].toString().size() != 64 ||
+            !batch["personal"].isArray() || personal.size() > 32 ||
+            !integer(batch["effort"],codex ? 1 : 0,codex ? 3 : 0) ||
+            (n["effort"].toInt() && n["effort"] != batch["effort"])) return false;
+        QSet<QString> seen;
+        static const QRegularExpression hash("^[a-f0-9]{64}$");
+        for (const auto &value : personal) {
+          const auto pin = value.toObject();
+          if (pin.size()!=3 || !bounded(pin["id"],256) || !bounded(pin["version"],256) ||
+              !hash.match(pin["digest"].toString()).hasMatch() || seen.contains(pin["id"].toString())) return false;
+          seen.insert(pin["id"].toString());
+        }
+      }
       if (!routes.contains(n["id"].toString()) ||
           s["member"] != n["employee"] || s["team"] != r["team"] ||
           !integer(s["revision"], 1, 1000000000) ||
           !bounded(s["adapter"], 128) || !bounded(s["model"], 128))
         return false;
     }
+    if (frozenCount && frozenCount != routes.size()) return false;
     for (const auto &event : r["history"].toArray()) {
       const auto e = event.toObject();
       if ((e.contains("target") && !nodes.contains(e["target"].toString())) ||

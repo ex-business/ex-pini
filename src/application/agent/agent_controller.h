@@ -118,7 +118,7 @@ public:
     QVariantMap teamSessionSettings(const QString &session) const;
     bool configureTeamConversation(const QString &session, const QString &adapter, const QString &model,
                                    const QString &profile, bool write, bool tools, QString *error);
-    QString submitTeamDispatch(const QString &session, const QString &text, const QString &dispatch, const QString &tree = {});
+    QString submitTeamDispatch(const QString &session, const QString &text, const QString &dispatch, const QString &tree = {}, int effort = 0);
     QHash<QString, QVariantMap> teamRunMetrics(const QString &session, const QSet<QString> &runs) const;
     QString teamDispatchRun(const QString &session, const QString &dispatch) const;
     QVariantMap networkWorkerDescriptor(const QString &session) const;
@@ -180,6 +180,7 @@ signals:
 
 private:
     QHash<QString,QString> m_teamDispatches;
+    QHash<QString,int> m_teamEfforts;
     bool submitTo(const QString &session, const QString &text, const QString &cwd,
         const QVariantMap &reviewNote, bool worker, const QString &queuedId = {}, InputOrigin origin = InputOrigin::Background);
     QHash<QString, QString> m_editingInstructions;

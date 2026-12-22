@@ -113,8 +113,8 @@ QVariantMap TeamRuntime::recoveryPreview(const QJsonObject &root, const QString 
     if (!origin.value("dispatchedTasks").toStringList().contains(task["id"].toString()) ||
         run["bindings"].toObject()[pending.node] != task["binding"] ||
         run["snapshots"].toObject()[pending.node] != task["executionSnapshot"] ||
-        !validateBinding(binding, &ctx, &issue) ||
-        task["executionSnapshot"] != freezeExecution(ctx.execution))
+        !validateBinding(binding, &ctx, &issue, task["executionSnapshot"].toObject()) ||
+        !matchesExecution(task["executionSnapshot"].toObject(),ctx.execution))
         return blocked(QStringLiteral("任职或工作区授权已变化，请先核对绑定。"));
     if (!writable() || orchestration::workflowControl(root, id) != int(WorkflowControl::Paused))
         return blocked(QStringLiteral("当前批次不可恢复，请核对执行权限。"));

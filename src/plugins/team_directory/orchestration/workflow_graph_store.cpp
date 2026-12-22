@@ -49,6 +49,8 @@ bool validGraph(const QJsonValue &value) {
       if (!n[key].isDouble() || n[key].toDouble() < 0 ||
           n[key].toDouble() > 10000)
         return false;
+    if (n.contains("effort") && (kind != 1 || n["effort"].toInt(-1) < 0 || n["effort"].toInt() > 3))
+      return false;
     const auto limit = n["limit"].toInt();
     if (!n["limit"].isDouble() || n["limit"].toDouble() != limit || limit < 1 ||
         limit > 100)
