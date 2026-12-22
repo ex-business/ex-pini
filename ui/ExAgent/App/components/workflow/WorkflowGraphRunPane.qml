@@ -35,6 +35,7 @@ ColumnLayout {
         runMessages.positionViewAtBeginning()
     }
     property var details: ({})
+    onDetailsChanged: if (section === 4 && !details.reworkFeedback) section = 0
     property string failure: ""
     property int section: 0
     property var record: ({})
@@ -375,13 +376,13 @@ ColumnLayout {
                 Layout.fillWidth: true
                 spacing: 24
                 Repeater {
-                    model: ["文档", "文件", "AI 讨论", "操作记录"]
+                    model: ["文档", "文件", "AI 讨论", "操作记录", "返工反馈"]
                     delegate: Design.WorkbenchTab {
                         required property string modelData
                         required property int index
                         text: Design.UiText.get(modelData)
                         // 会话内仅通过成果阅读器重新核验文件，避免从旧索引直接打开。
-                        visible: !root.fixedRun || index !== 1
+                        visible: index === 4 ? !!root.details.reworkFeedback : (!root.fixedRun || index !== 1)
                         checked: root.section === index
                         onClicked: root.section = index
                     }
@@ -420,8 +421,22 @@ ColumnLayout {
                 // 固定运行视图不能借文件目录扩展可见范围。
                 files: root.fixedRun ? [] : (root.details.files || [])
             }
+            ScrollView {
+                id: feedbackView
+                visible: !!root.selectedTask && root.section === 4
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                contentWidth: availableWidth
+                Design.InterfaceLabel {
+                    width: feedbackView.availableWidth
+                    wrapMode: Text.Wrap
+                    textFormat: Text.PlainText
+                    text: root.details.reworkFeedback || ""
+                }
+            }
             Design.NodeDiscussionPane {
-                visible: !!root.selectedTask && root.section >= 2
+                visible: !!root.selectedTask && (root.section === 2 || root.section === 3)
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 controller: root.controller

@@ -1,3 +1,4 @@
+#include "plugins/team_directory/orchestration/delivery/rework_feedback.h"
 #include "plugins/team_directory/orchestration/node_effort.h"
 #include "plugins/team_directory/employees/employee_configuration_store.h"
 #include "plugins/team_directory/skills/skill_catalog.h"
@@ -117,6 +118,16 @@ QVariantMap TeamRuntime::workflowGraphTaskDetails(const QString &runId,
       task["executionSnapshot"].toObject()["member"].toString(), taskId, {});
   // 仅向有原文权限的调用者返回缺项，补验证据不覆盖原始报告。
   if (!details.value("document").toMap().value("digest").toString().isEmpty()) {
+    // 只在责任任务的已授权详情中展示，同工作区的审核原文仍受实时成果权限控制。
+    const auto binding = find(m_data,"bindings",task["binding"].toString());
+    LocalAssignmentContext reader;
+    QString reason;
+    if (context(binding["assignment"].toString(),binding["grant"].toString(),task["workspace"].toString(),
+                "artifact.read",&reader,&reason) && reader.execution.memberId == task["executionSnapshot"].toObject()["member"].toString() &&
+        reader.projectId == task["project"].toString() && binding["workspace"] == task["workspace"]) {
+      const auto note = delivery::reworkFeedback(m_data,task,binding,delivery::FeedbackUse::Detail,8192);
+      if (!note.isEmpty()) details["reworkFeedback"] = note;
+    }
     const auto report = delivery::receipt(task);
     if (!report.isEmpty() && !delivery::dispatchedNode(run,task).isEmpty()) {
       auto status = delivery::focus(m_data,run,task);

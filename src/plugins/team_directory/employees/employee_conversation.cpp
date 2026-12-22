@@ -1,3 +1,4 @@
+#include "plugins/team_directory/orchestration/delivery/rework_feedback.h"
 #include "agent/context/engine.h"
 #include "plugins/team_directory/conversation/dialogue.h"
 #include "plugins/team_directory/skills/skill_catalog.h"
@@ -208,6 +209,11 @@ bool TeamRuntime::employeeInput(const ChatSession &session, int channel, QString
             QString::fromUtf8(QJsonDocument(skillIds).toJson(QJsonDocument::Compact)));
     // 未授权项目知识时不从持久历史补回已撤权的内容。
     if (ctx.readKnowledge) {
+        // 复验完成后责任员工可在下次沟通中看到结论，读取时重新核对成果授权。
+        QString reason;
+        if (context(binding["assignment"].toString(),binding["grant"].toString(),ctx.workspaceId,
+                    "artifact.read",&allowed,&reason) && allowed.readKnowledge)
+            prompt += delivery::reworkFeedback(m_data,{},binding,delivery::FeedbackUse::History,context::PromptLimit-prompt.size()-128);
         const auto history = dialogue::continuity(session);
         if (prompt.size() + history.size() + 128 <= context::PromptLimit) prompt += history;
     }

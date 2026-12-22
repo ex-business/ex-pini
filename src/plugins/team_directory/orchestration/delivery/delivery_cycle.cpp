@@ -129,7 +129,8 @@ QString cyclePrompt(const QJsonObject &root, const QJsonObject &run,
              "只列实际代码、设计和静态资源，路径从当前执行工作区根目录开始，先核对文件实际存在。不要把工作区本身的名称算进路径。例如在 site 中执行且文件在 site/v2/index.html，填 v2/index.html。"
              "不要列入报告、文档、日志、证据目录或临时文件。含上游 PINI_OUTPUT 去重后最多 %2 个文件，单个不超过 4 MiB，合计不超过 8 MiB。"
              "各证据数组最多 %3 项，每项单行、唯一且不超过 240 字。最后一条回复只写 JSON。"
-             "返工时 evidence.target "
+             "返工时在 summary 说明失败原因，changes 逐项写明责任范围内的修改要求和复验标准。"
+             "复验时在 checked 对照上次要求逐项记录实际验证结果，不沿用旧结论。返工时 evidence.target "
              "必须为以下原任务编号之一：%"
              "1。缺证复验只补验原缺项，逐项保留已验证依据，不修改文件。")
              .arg(targets.join("；"), QString::number(orchestration::graphFileLimit),

@@ -78,6 +78,8 @@ list(APPEND EX_BUILTIN_PLUGIN_SOURCES
 
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/delivery/delivery_cycle.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/delivery/delivery_cycle.h"
+    "${CMAKE_CURRENT_LIST_DIR}/orchestration/delivery/rework_feedback.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/orchestration/delivery/rework_feedback.h"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/delivery/delivery_evidence.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/delivery/delivery_evidence.h"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/delivery/delivery_lineage.h"
