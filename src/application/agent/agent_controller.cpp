@@ -733,7 +733,7 @@ void AgentController::stop()
     }
     // 停止请求已经排队，未处理的授权不能再放行工具。
     it->stopping = true;
-    it->approvals.clear();
+    it->clearApprovals();
     emit changed();
 }
 void AgentController::decide(const QString &token, bool allow)
@@ -746,7 +746,7 @@ void AgentController::decide(const QString &token, bool allow)
         emit failure(QStringLiteral("审批请求未送达。"));
         return;
     }
-    it->approvals.removeFirst();
+    it->removeApproval();
     emit changed();
 }
 void AgentController::end(const QString &session, int state, const QString &detail)
@@ -869,11 +869,13 @@ bool AgentController::consume(const QString &, const QJsonObject &e, QString *er
     if (kind == "approvalClosed") {
         it->approvals.removeIf(
             [&](const QVariant &v) { return v.toMap().value("token").toString() == e["token"].toString(); });
+        it->finishApprovalWait();
         emit changed();
         return true;
     }
     if (kind == "approval") {
         if (it->stopping) return true;
+        if (it->approvals.isEmpty()) it->approvalClock.start();
         it->approvals.append(e.toVariantMap());
         emit approvalArrived(session, it->id, e["token"].toString(), s->title);
         emit changed();

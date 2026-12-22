@@ -243,6 +243,13 @@ ColumnLayout {
                     onClicked: root.fixedRun ? root.participationRequested(root.fixedRun, gate.modelData.id)
                                              : participationDialog.show(root.selectedRun, gate.modelData.id)
                 }
+                // 签收前文件发生变化时，按原批次重新调用独立审核人，保留人工签收。
+                Design.DialogAction {
+                    visible: root.record.deliveryGate === gate.modelData.node && root.record.revisionReviewAvailable === 1
+                    enabled: root.record.state === 1
+                    text: Design.UiText.get("复验新版")
+                    onClicked: root.operate(7, gate.modelData.id)
+                }
                 Design.DialogAction {
                     text: Design.UiText.get("拒绝")
                     enabled: root.record.state === 1

@@ -233,6 +233,30 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
     if (orchestration::needsEvidence(m_data, task))
         prompt += orchestration::evidenceInstructions(m_data, task);
     const auto batch = find(m_data,"graphRuns",task["workflow"].toString());
+    // 取证由已经获准的交付员工完成。独立验证会话始终只读，不借取证授予浏览器权限。
+    const auto nodeId = delivery::dispatchedNode(batch,task);
+    if (batch["deliveryPolicy"] == 1 && !batch.contains("focus") && !nodeId.isEmpty() && !task.contains("parallel")) {
+        const auto graph = batch["graph"].toObject();
+        if (delivery::cycleCheck(graph,nodeId)) {
+            prompt += QStringLiteral("\n若交付清单 evidence.files 或上游 PINI_OUTPUT 含 index.html，独立查看本版页面实拍、交互记录，核对源码及主要资源。"
+                "通过时 evidence.browser 必填，字段 screenshot、record 为 evidence/ 下 PNG、JSON 相对路径，"
+                "imageHash、recordHash 为两文件实际 SHA-256 小写十六进制。核对记录 assets 含入口目录内交付的全部 js、mjs 和 css 的相对路径及摘要。checked 列出对应操作、结果与证据路径。"
+                "旧版或没有实际记录、无法读取原图时返回 decision=3，missing 写明缺项，可用 watch 等待新记录，禁止代填。");
+        } else {
+            for (auto edge : graph["edges"].toArray()) {
+                const auto link = edge.toObject();
+                if (link["from"] != nodeId || !delivery::cycleCheck(graph,link["to"].toString())) continue;
+                prompt += QStringLiteral("\n仅当你负责交付可独立浏览的静态网站且节点允许时，完成开发后、提交回执前主动取证。"
+                    "在已授权本地范围内使用隔离浏览器实测主入口、关键交互、滚动与返回，按需申请审批。"
+                    "保存实际首屏 evidence/%1.png 及 evidence/%1.json，勿覆盖旧记录或提交证据。"
+                    "JSON 包含 entry（工作区相对路径 index.html，可含子目录）、sha256（入口文件摘要）、imageHash（截图摘要）、"
+                    "assets 对象（入口目录及子目录中每个 js、mjs、css 的工作区相对路径映射到文件摘要），steps 数组，每项 action 和 observed 记录具体操作和实际结果。摘要均为小写 SHA-256。"
+                    "如环境受限保留缺项，不得安装工具、扩大权限或模拟成功。回执格式允许时单独一行 PINI_OUTPUT=入口相对路径，列出取证路径。")
+                    .arg(task["id"].toString());
+                break;
+            }
+        }
+    }
     if (batch.contains("focus") && !delivery::dispatchedNode(batch,task).isEmpty()) {
         // 补验范围在实际派发时注入，报告内容作为数据，不把缺项原文写入可列举的任务标题或目标。
         const auto items = batch["focus"].toObject()["missing"].toArray();
@@ -284,11 +308,16 @@ void TeamRuntime::reconcile() {
                 continue;
             // 成功仍须经过原有证据校验和 Git 汇总。已关闭的任务不再占用执行租约。
         }
+        // 失联和执行超时共用执行预算，审批不续期，也不改变停止和权限校验。
+        const auto timedOut = [&] {
+            const auto started = QDateTime::fromString(task["startedAt"].toString(), Qt::ISODateWithMs);
+            const auto waiting = m_host.chat.agent()->approvalWaitMs(session, run);
+            return started.isValid() && started.msecsTo(QDateTime::currentDateTimeUtc()) - waiting >=
+                   qint64(task["timeoutSeconds"].toInt()) * 1000;
+        };
         if (report.isEmpty()) {
             // 找到运行标识却没有回执时，不把失联当作完成，也不无限等待。
-            const auto started=QDateTime::fromString(task["startedAt"].toString(),Qt::ISODateWithMs);
-            if(state!=7 && started.isValid() &&
-               started.secsTo(QDateTime::currentDateTimeUtc())>=task["timeoutSeconds"].toInt()){
+            if (state != 7 && timedOut()) {
                 task["state"]=7;
                 task["result"]=QStringLiteral("运行回执超时，需核对执行会话；未重新派发。");
                 if(!saveTask(task,state))return;
@@ -298,9 +327,7 @@ void TeamRuntime::reconcile() {
         const int result = report.value("state").toInt();
         task["run"] = run;
         if (result == mesh::Working) {
-            const auto started = QDateTime::fromString(task["startedAt"].toString(), Qt::ISODateWithMs);
-            if (started.isValid() &&
-                started.secsTo(QDateTime::currentDateTimeUtc()) >= task["timeoutSeconds"].toInt()) {
+            if (timedOut()) {
                 // 以运行实例的实际停止状态去重。投递失败保留占用并提示人工停止，不误报已送达。
                 const auto metrics=m_host.chat.agent()->teamRunMetrics(session,{run}).value(run);
                 if(state==7 && metrics.value("stopping").toBool())continue;
@@ -428,6 +455,7 @@ void TeamRuntime::pump() {
     pumpReplanning();
     if(!m_error.isEmpty())return;
     WorkspaceOccupancy occupancy;
+    QSet<QString> approvals;
     // 重启后恢复任职和实例容量占用。其他独立实例仍可工作，身份无法确认时保持保守阻断。
     for (const auto &v : m_data["tasks"].toArray()) {
         const auto t = v.toObject();
@@ -436,7 +464,10 @@ void TeamRuntime::pump() {
         if (s != 2 && s != 3 && s != 7) continue;
         const auto binding = find(m_data, "bindings", t["binding"].toString());
         if (t.value("parallel").toObject()["state"]==Conflict) continue;
-        occupancy.reserve(WorkspaceOccupancy::scope(t, m_host.chat.agent()->teamSessionSettings(executionSession(t, binding))));
+        const auto session = executionSession(t,binding);
+        if (s == int(TeamTaskState::Running) && m_host.chat.agent()->awaitingApproval(session,t["run"].toString()))
+            approvals.insert(t["id"].toString());
+        occupancy.reserve(WorkspaceOccupancy::scope(t, m_host.chat.agent()->teamSessionSettings(session)));
         if (!m_leases.contains(dispatch)) {
             LocalAssignmentContext owner;
             EndpointLease lease;
@@ -451,11 +482,13 @@ void TeamRuntime::pump() {
     QSet<QString> planning;
     for(auto f:m_data.value("requirementFlows").toArray())
         planning.insert(f.toObject()["planning"].toArray().last().toString());
+    QHash<QString, QueueReason> reasons;
     const auto tasks = m_data["tasks"].toArray();
     for (const auto &value : tasks) {
         auto task = value.toObject();
         if (task["state"] != 1 || controls.value(task["workflow"].toString()) != 0)
             continue;
+        const auto queue = [&](QueueReason reason) { reasons.insert(task["id"].toString(), reason); };
         bool waiting = false, failed = false;
         for (const auto &dep : task["dependencies"].toArray()) {
             const auto prior = find(m_data, "tasks", dep.toString());
@@ -480,8 +513,10 @@ void TeamRuntime::pump() {
             saveTask(task, 1);
             continue;
         }
-        if (waiting)
+        if (waiting) {
+            queue(QueueReason::Dependency);
             continue;
+        }
         const auto binding = find(m_data, "bindings", task["binding"].toString());
         LocalAssignmentContext ctx;
         QString error;
@@ -504,16 +539,22 @@ void TeamRuntime::pump() {
                 continue;
             }
         }
-        if (m_host.chat.agent()->activeSession(binding["session"].toString()))
+        if (m_host.chat.agent()->activeSession(binding["session"].toString())) {
+            queue(QueueReason::Session);
             continue;
+        }
         // 同一工作区存在写任务时串行化，跨工作树才允许并行修改，避免同名文件竞争。
         // 容量已满或同一任职已有会话时，不重复展开技能、历史成果和长提示词。
         int reserved = 0;
+        bool assigned = false;
         for (const auto &held : std::as_const(m_leases)) {
-            if (held.assignmentId == ctx.assignment.id) { reserved = ctx.endpoint.capacity; break; }
+            if (held.assignmentId == ctx.assignment.id) { assigned = true; break; }
             if (held.instanceId == ctx.endpoint.instanceId) ++reserved;
         }
-        if (reserved >= ctx.endpoint.capacity) continue;
+        if (assigned || reserved >= ctx.endpoint.capacity) {
+            queue(assigned ? QueueReason::Session : QueueReason::Capacity);
+            continue;
+        }
         if (task.value("plan").toObject().value("key") == "acceptance" && orchestration::needsEvidence(m_data, task) &&
             !prepareAcceptanceSession(task, binding, ctx, &error)) {
             task["state"] = int(TeamTaskState::Blocked);
@@ -525,8 +566,14 @@ void TeamRuntime::pump() {
             !saveTask(task, 1)) return;
         const auto session = executionSession(task, binding);
         const auto settings = m_host.chat.agent()->teamSessionSettings(session);
-        if (settings.value("ready").toInt() != 1) continue;
-        if (!parallelStep(task,settings,false,error)) continue;
+        if (settings.value("ready").toInt() != 1) {
+            queue(QueueReason::Settings);
+            continue;
+        }
+        if (!parallelStep(task,settings,false,error)) {
+            queue(QueueReason::Worktree);
+            continue;
+        }
         if (!error.isEmpty()) {
             task["state"]=int(TeamTaskState::Blocked);
             task["result"]=error;
@@ -534,7 +581,10 @@ void TeamRuntime::pump() {
             continue;
         }
         const auto scope = WorkspaceOccupancy::scope(task, settings);
-        if (occupancy.conflicts(scope)) continue;
+        if (occupancy.conflicts(scope)) {
+            queue(QueueReason::Workspace);
+            continue;
+        }
         const auto prompt = preparePrompt(task, ctx, &error);
         if (!error.isEmpty()) {
             task["state"] = 8;
@@ -543,8 +593,10 @@ void TeamRuntime::pump() {
             continue;
         }
         EndpointLease lease;
-        if (!m_arbiter.acquire(ctx.endpoint, ctx.assignment, task["dispatch"].toString(), &lease, &error))
+        if (!m_arbiter.acquire(ctx.endpoint, ctx.assignment, task["dispatch"].toString(), &lease, &error)) {
+            queue(QueueReason::Lease);
             continue;
+        }
         // 在派发之前冻结本次回执要求，重启时按原契约核对，不追溯旧版在途任务。
         if (orchestration::needsEvidence(m_data, task)) task["evidencePolicy"] = 1;
         task["state"] = 2;
@@ -572,6 +624,12 @@ void TeamRuntime::pump() {
             m_arbiter.release(lease, &error);
             m_leases.remove(lease.dispatchId);
         }
+    }
+    // 审批开始或结束不一定改变任务状态，仅在等待集合变化时刷新流程图。
+    if (m_queueReasons != reasons || m_pendingToolApprovals != approvals) {
+        m_pendingToolApprovals.swap(approvals);
+        m_queueReasons.swap(reasons);
+        emit changed();
     }
 }
 } // namespace exagent::teams

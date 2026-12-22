@@ -12,6 +12,7 @@
 #include "plugins/team_directory/orchestration/requirements/project_task.h"
 #include "plugins/team_directory/orchestration/requirements/requirement_flow.h"
 #include "workflow_control.h"
+#include "delivery/delivery_evidence.h"
 #include <QJsonDocument>
 #include <QStandardPaths>
 #include <QFileInfo>
@@ -127,11 +128,34 @@ QVariantMap TeamRuntime::workflowGraphTaskDetails(const QString &runId,
   }
   return details;
 }
+// 流程状态用于暂停和取消，不用它推断是否正消耗模型额度。多分支优先展示须处理的等待。
+static void describeWait(QVariantMap &view, const QJsonObject &run, const QHash<QString, QJsonObject> &tasks,
+                         const QSet<QString> &approvals) {
+  if (run["state"] != int(orchestration::GraphRunState::Running)) return;
+  bool queued = false, executing = false;
+  for (auto v : run["tokens"].toArray()) {
+    const auto t = v.toObject();
+    if (t["state"] == int(orchestration::GraphTokenState::Approval)) {
+      view["approvalPending"] = 1;
+      return;
+    }
+    if (t["state"] != int(orchestration::GraphTokenState::Task)) continue;
+    const auto id = t["task"].toString();
+    if (t.contains("wait")) view["waitReason"] = t["wait"].toInt();
+    if (approvals.contains(id)) view["toolApprovalPending"] = 1;
+    const auto state = tasks.value(id)["state"].toInt();
+    queued |= state == int(TeamTaskState::Queued);
+    executing |= state == int(TeamTaskState::Starting) || state == int(TeamTaskState::Running);
+  }
+  if (queued && !executing) view["queuePending"] = 1;
+}
+
 QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
   auto run = find(m_data, "graphRuns", id);
   if (run.isEmpty() ||
       !m_host.chat.projects()->catalog.find(run["project"].toString()))
     return {{"error", QStringLiteral("流程运行不存在或项目不可用。")}};
+  QHash<QString,QJsonObject> currentTasks;
   auto tokens = run["tokens"].toArray();
   // 运行令牌保留恢复位置；展示读取任务最新状态，取消后不把旧等待令牌误显示成执行中。
   for (qsizetype i = 0; i < tokens.size(); ++i) {
@@ -141,7 +165,17 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
     t.remove("observed");
     if (!t["task"].toString().isEmpty()) {
       const auto task = find(m_data, "tasks", t["task"].toString());
+      currentTasks.insert(t["task"].toString(),task);
       t["taskState"] = task["state"];
+      const auto id = task["id"].toString();
+      if (task["state"] == int(TeamTaskState::Queued) && m_queueReasons.contains(id))
+        t["queueReason"] = int(m_queueReasons.value(id));
+      if (task["state"] == int(TeamTaskState::Running)) {
+        const auto session = executionSession(task, find(m_data, "bindings", task["binding"].toString()));
+        const auto runId = task["run"].toString();
+        t["approvalWaitMs"] = m_host.chat.agent()->approvalWaitMs(session, runId);
+        t["approvalPending"] = m_host.chat.agent()->awaitingApproval(session, runId) ? 1 : 0;
+      }
     }
     tokens[i] = t;
   }
@@ -154,6 +188,11 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
   run.remove("deliveryVerdict");
   auto details = run.toVariantMap();
   details.insert(outcomes.value(id));
+  describeWait(details,run,currentTasks,m_pendingToolApprovals);
+  const auto review = find(m_data,"tasks",details.value("deliveryTask").toString());
+  if (!run.contains("evidenceSource") && review.contains("deliveryFiles") && !review.contains("parallel") &&
+      !run.contains("deliveryVerdict") && details.value("deliveryDecision").toInt() == int(orchestration::VerificationDecision::Passed))
+    details["revisionReviewAvailable"] = 1;
   return details;
 }
 QVariantList TeamRuntime::workflowGraphRuns(const QString &project) const {
@@ -164,6 +203,11 @@ QVariantList TeamRuntime::workflowGraphRuns(const QString &project) const {
     return rows;
   QHash<QString,QVariantMap> outcomes;
   const auto lineage = delivery::origins(m_data,project,&outcomes);
+  QHash<QString,QJsonObject> currentTasks;
+  for (auto v : m_data.value("tasks").toArray()) {
+    const auto task = v.toObject();
+    if (task["project"] == project) currentTasks.insert(task["id"].toString(), task);
+  }
   for (const auto &v : m_data.value("graphRuns").toArray()) {
     const auto r = v.toObject();
     if (r["project"] != project)
@@ -175,6 +219,7 @@ QVariantList TeamRuntime::workflowGraphRuns(const QString &project) const {
     if (r.contains("focus")) summary["goal"] = QStringLiteral("仅补验缺项");
     summary.insert(lineage.value(r["id"].toString()));
     summary.insert(outcomes.value(r["id"].toString()));
+    describeWait(summary,r,currentTasks,m_pendingToolApprovals);
     rows.prepend(summary);
   }
   return rows;
@@ -308,6 +353,19 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
           if (n["kind"] != 1)
             continue;
           const bool verifier = delivery::cycleCheck(graph, n["id"].toString());
+          // 终验与实施不能由同一员工自审。多个只读复验节点可沿用同一审核人。
+          if (verifier) {
+            for (const auto &other : graph["nodes"].toArray()) {
+              const auto producer = other.toObject();
+              if (producer["kind"] == int(orchestration::GraphNodeKind::Employee) &&
+                  producer["employee"] == n["employee"] &&
+                  !delivery::cycleCheck(graph, producer["id"].toString())) {
+                *error = QStringLiteral("节点“%1”与“%2”需分别指定交付员工和独立验收员工。")
+                    .arg(producer["name"].toString(), n["name"].toString());
+                return false;
+              }
+            }
+          }
           const auto prompt = deliveryPrompt(focused ? QStringLiteral("仅补验缺项") : goal, n,
                                              !key.isEmpty() || !source.isEmpty(), focused, verifier);
           // 在首个员工开始前计入返工引用和候选任务编号，避免最后一步才发现提示词超限。
@@ -484,7 +542,7 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
 }
 bool TeamRuntime::workflowGraphAction(const QString &id, int operation,
                                       const QString &approvalToken) {
-  // 操作1暂停、2恢复、3取消、4批准、5拒绝；审批只作用于确切等待节点。
+  // 操作1暂停、2恢复、3取消、4批准、5拒绝、6重试并行任务、7复验新版。
   const bool ok = commit([&](QJsonObject &root, QString *error) {
     return applyWorkflowGraphAction(root,id,operation,approvalToken,error);
   });
@@ -498,6 +556,8 @@ bool TeamRuntime::applyWorkflowGraphAction(QJsonObject &root,const QString &id,i
     const int before = run["state"].toInt();
     if (operation==6)
       return orchestration::retryParallel(root,run,approvalToken,error);
+    if (operation == 7)
+      return reopenDelivery(root, run, approvalToken, error);
     if (run.isEmpty() || operation < 1 || operation > 5 || before == 4 ||
         before == 5 || before == 6) {
       *error = QStringLiteral("图流程不存在、已结束或操作无效。");
@@ -570,6 +630,70 @@ bool TeamRuntime::applyWorkflowGraphAction(QJsonObject &root,const QString &id,i
     run["updatedAt"] = now();
     return replace(root, "graphRuns", run);
 }
+// 终审后的工作区外部修订不属于旧报告的补证。仅按当前人工终审令牌重新派发原只读审核人。
+bool TeamRuntime::reopenDelivery(QJsonObject &root, QJsonObject run, const QString &approval, QString *error) {
+  const auto graph = run["graph"].toObject();
+  auto tokens = run["tokens"].toArray();
+  const auto id = run["id"].toString();
+  const auto reject = [error](const QString &reason) { *error = reason; return false; };
+  if (run["state"] != int(orchestration::GraphRunState::Running) || run.contains("deliveryVerdict") ||
+      run.contains("evidenceSource") || orchestration::workflowControl(root, id) != 0)
+    return reject(QStringLiteral("当前批次不能重新验收。"));
+  for (qsizetype i = 0; i < tokens.size(); ++i) {
+    auto t = tokens[i].toObject();
+    const auto gate = node(graph, t["node"].toString());
+    if (t["id"] != approval || t["state"] != int(orchestration::GraphTokenState::Approval) ||
+        !delivery::finalGate(gate) || gate["purpose"] != int(delivery::ApprovalPurpose::Acceptance))
+      continue;
+    const auto review = delivery::assessment(root, run, t);
+    const auto prior = find(root, "tasks", review["task"].toString());
+    const auto verifier = delivery::dispatchedNode(run, prior);
+    const auto origin = delivery::origins(root, run["project"].toString(), nullptr, run).value(id);
+    if (origin.contains("sourceIssue") || origin.contains("sourceLock") ||
+        !origin.value("dispatchedTasks").toStringList().contains(prior["id"].toString()) ||
+        review["decision"] != int(orchestration::VerificationDecision::Passed) || verifier.isEmpty() ||
+        prior.contains("parallel") || !prior.contains("deliveryFiles"))
+      return reject(QStringLiteral("原验收版本不可复用，请核对需求和交付来源。"));
+    const auto binding = find(root, "bindings", prior["binding"].toString());
+    LocalAssignmentContext ctx;
+    if (!checkVerifier(binding,error) || !validateBinding(binding,&ctx,error)) return false;
+    if (prior["workspace"] != binding["workspace"] || prior["executionSnapshot"] != freezeExecution(ctx.execution))
+      return reject(delivery::versionIssue);
+    const auto cwd = m_host.chat.agent()->teamSessionSettings(binding["session"].toString()).value("executionCwd").toString();
+    const auto files = prior["deliveryFiles"].toObject();
+    const auto current = orchestration::fileManifest(cwd,files.keys());
+    if (current.isEmpty()) return reject(delivery::versionIssue);
+    if (current == files) return reject(QStringLiteral("交付文件没有变化，无需重复复验。"));
+    int count = 0;
+    for (auto v : root["tasks"].toArray()) {
+      const auto task = v.toObject();
+      if (task["workflow"] == id) ++count;
+      if (task["workspace"] == prior["workspace"] && (task["state"] == 1 || task["state"] == 2 ||
+          task["state"] == 3 || task["state"] == 7))
+        return reject(QStringLiteral("工作区仍有未结束的任务，请在交付稳定后复验。"));
+    }
+    if (count >= 64 || run["history"].toArray().size() > 505)
+      return reject(QStringLiteral("本批次记录已达上限，请创建新批次。"));
+    // 旧审批、会话回复和重复点击不能授权新版本。已汇合分叉必须同步保留父令牌引用。
+    history(run,t,int(orchestration::GraphTokenState::Ready),verifier);
+    auto fresh = token(verifier,t["context"].toArray(),t["loops"].toObject(),{});
+    auto forks = run["forks"].toObject();
+    for (const auto &key : forks.keys()) {
+      auto fork = forks[key].toObject();
+      if (fork["parent"] != approval) continue;
+      fork["parent"] = fresh["id"];
+      forks[key] = fork;
+    }
+    tokens[i] = fresh;
+    run["tokens"] = tokens;
+    run["forks"] = forks;
+    run["detail"] = "";
+    run["updatedAt"] = now();
+    return replace(root,"graphRuns",run);
+  }
+  return reject(QStringLiteral("原审批已失效，请刷新批次。"));
+}
+
 bool TeamRuntime::recheckDelivery(const QString &id, const QString &task, const QString &path) {
   if (!writable()) return false;
   return commit([&](QJsonObject &root,QString *error){

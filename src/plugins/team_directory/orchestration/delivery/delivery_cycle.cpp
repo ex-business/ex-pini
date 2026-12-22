@@ -51,12 +51,27 @@ static QMap<QString, QString> owners(const QJsonObject &root,
   return result;
 }
 
+// 只有终审显式退回的首个验证任务可以建立新版基线。普通补证仍须逐项匹配旧版。
+static bool revisionCheck(const QJsonObject &run, const QString &id, const QString &task = {}) {
+  const auto events = run["history"].toArray();
+  auto index = events.size() - 1;
+  if (!task.isEmpty()) {
+    if (index < 0 || events.at(index).toObject()["task"] != task ||
+        events.at(index).toObject()["state"] != int(orchestration::GraphTokenState::Task)) return false;
+    --index;
+  }
+  if (index < 0) return false;
+  const auto marker = events.at(index).toObject();
+  return marker["state"] == int(orchestration::GraphTokenState::Ready) && marker["target"] == id &&
+         finalGate(find(run["graph"].toObject(), "nodes", marker["node"].toString()));
+}
+
 int reservePrompt(const QJsonObject &graph, const QString &id) {
   int reserve = cycleCheck(graph, id) ? 1800 : 0;
   for (auto v : graph["edges"].toArray()) {
     const auto edge = v.toObject();
     if (edge["from"] == id && cycleCheck(graph, edge["to"].toString()))
-      reserve = qMax(160, reserve);
+      reserve = qMax(200, reserve);
     if (edge["to"] == id && cycleCheck(graph, id))
       reserve += find(graph, "nodes", edge["from"].toString())["name"]
                      .toString()
@@ -89,7 +104,9 @@ QString cyclePrompt(const QJsonObject &root, const QJsonObject &run,
     targets << find(graph, "nodes", i.value())["name"].toString() + "=" +
                    i.key();
   QString extra;
-  if (priorNode == id)
+  if (priorNode == id && revisionCheck(run,id))
+    extra = QStringLiteral("\n终审后交付已变更，重新全量独立验收。核对原报告 %1 的全部交付路径及新增文件，不沿用旧结论和旧实拍。").arg(prior["id"].toString());
+  else if (priorNode == id)
     extra = QStringLiteral("\n补验原报告 %1。保持文件列表不变，checked "
                            "中逐字列出已补齐的 missing 项。只读收集缺项证据，环境异常时优先换用已授权的等效工具。")
                 .arg(prior["id"].toString());
@@ -100,6 +117,7 @@ QString cyclePrompt(const QJsonObject &root, const QJsonObject &run,
              "\n交付复核协议：仅输出单个 JSON 对象，decision 整数 1 "
              "已实际通过、2 有缺陷、3 缺证。"
              "通过时 checked 非空且 missing 必须为空。缺证时 missing 非空。两处不得重复列出同一项。"
+             "每项评分须在 checked 标明实际文件或截图、动作和观察结果，写清扣分依据。不能用自评分、计划或未做的访谈替代验证。"
              "技术通过后由下游审批，最终用户签收不是技术缺项，不得提前代签。"
              "缺证时 evidence.reason 整数 1 缺少实测、2 工具环境故障、3 需用户补充业务信息。"
              "若能等待证据文件，在 evidence.watch 给出工作区相对路径 evidence/ 下的具体文件；"
@@ -130,7 +148,19 @@ NextCheck advanceCheck(const QJsonObject &root, const QJsonObject &run,
   const auto deps = task["dependencies"].toArray();
   if (!deps.isEmpty()) {
     const auto prior = find(root, "tasks", deps.last().toString());
-    if (dispatchedNode(run, prior) == id) {
+    if (dispatchedNode(run, prior) == id && revisionCheck(run,id,task["id"].toString())) {
+      // 不允许用缩小文件清单或复用旧版本的方式通过新版验收。明确缺陷仍可定向返工。
+      if (decision != int(VerificationDecision::Rework)) {
+        const auto files = task["deliveryFiles"].toObject();
+        const auto old = prior["deliveryFiles"].toObject();
+        bool changed = false;
+        for (auto it = old.begin(); it != old.end(); ++it) {
+          if (!files.contains(it.key())) return {{},versionIssue};
+          if (files[it.key()] != it.value()) changed = true;
+        }
+        if (!changed) return {{},versionIssue};
+      }
+    } else if (dispatchedNode(run, prior) == id) {
       // 没有原始快照就无法证明本次补验针对相同成果，禁止用新快照覆盖旧缺项。
       if (version(prior).isEmpty() || version(prior) != version(task))
         return {{}, versionIssue};

@@ -117,7 +117,7 @@ bool validEvidence(const QJsonValue &records) {
 }
 namespace {
 // 只读取授权目录中的普通文件。逐段拒绝符号链接，不允许模型指定外部路径或阻塞设备。
-bool matches(const QString &dir, const QString &path, QString &hash, qint64 &remaining, QString *excerpt = nullptr) {
+bool matches(const QString &dir, const QString &path, QString &hash, qint64 &remaining, QString *excerpt = nullptr, QByteArray *bytes = nullptr) {
     QFile file;
 #ifdef Q_OS_UNIX
     int fd = ::open(QFile::encodeName(dir).constData(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
@@ -149,6 +149,7 @@ bool matches(const QString &dir, const QString &path, QString &hash, qint64 &rem
     if (data.size() != size) return false;
     const auto digest = QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
     if (hash == "host") hash = digest;
+    if (bytes) *bytes = data;
     // 并行验收使用独立工作树。附带与摘要同一次读取的有限文本，绝不把二进制当正文。
     if (excerpt && (path.endsWith(".txt") || path.endsWith(".md") || path.endsWith(".json"))) {
         const auto text = QString::fromUtf8(data.left(2048));
@@ -162,6 +163,44 @@ bool validSupplementPath(const QString &path) {
     static const QRegularExpression allowed(QStringLiteral(
         R"(\A(?:[a-zA-Z0-9_-]+/)*evidence/[a-zA-Z0-9_-]+\.(?:txt|md|json|png|jpg|pdf)\z)"));
     return path.size() <= 200 && allowed.match(path).hasMatch();
+}
+// 只读核对授权范围内的本地实拍和操作记录，不执行网页提供的命令或访问外部地址。
+bool browserProofMatches(const QString &directory, const QJsonObject &proof, const QJsonObject &files, const QSet<QString> &entries) {
+    const auto shot = proof["screenshot"].toString();
+    const auto log = proof["record"].toString();
+    if (directory.isEmpty() || !validSupplementPath(shot) || !validSupplementPath(log) ||
+        !shot.endsWith(".png") || !log.endsWith(".json")) return false;
+    auto imageHash = proof["imageHash"].toString();
+    auto logHash = proof["recordHash"].toString();
+    if (imageHash.size() != 64 || logHash.size() != 64) return false;
+    QByteArray image, raw;
+    qint64 limit = 64 * 1024;
+    if (!matches(directory,log,logHash,limit,nullptr,&raw)) return false;
+    limit = 4 * 1024 * 1024;
+    if (!matches(directory,shot,imageHash,limit,nullptr,&image) || image.size() < 45 ||
+        !image.startsWith(QByteArray::fromHex("89504e470d0a1a0a0000000d49484452")) ||
+        !image.endsWith(QByteArray::fromHex("0000000049454e44ae426082"))) return false;
+    const auto record = QJsonDocument::fromJson(raw).object();
+    const auto entry = record["entry"].toString();
+    if (!entries.isEmpty() && !entries.contains(entry)) return false;
+    if (QFileInfo(entry).fileName().toLower() != "index.html" || !files.contains(entry) ||
+        record["sha256"] != files[entry] || record["imageHash"] != imageHash) return false;
+    // 单页应用的入口可能不变，脚本和样式变化同样需要重新取证。
+    const auto assets = record["assets"].toObject();
+    for (auto it = files.begin(); it != files.end(); ++it) {
+        const auto suffix = QFileInfo(it.key()).suffix().toLower();
+        if ((suffix == "js" || suffix == "css" || suffix == "mjs") &&
+            it.key().startsWith(entry.left(entry.lastIndexOf('/') + 1)) && assets[it.key()] != it.value())
+            return false;
+    }
+    const auto steps = record["steps"].toArray();
+    if (steps.isEmpty() || steps.size() > 64) return false;
+    for (const auto &step : steps) {
+        const auto action = step.toObject()["action"].toString().trimmed();
+        const auto observed = step.toObject()["observed"].toString().trimmed();
+        if (action.isEmpty() || observed.isEmpty() || action == observed) return false;
+    }
+    return true;
 }
 QString supplementalDigest(const QString &directory, const QString &path, QString *excerpt) {
     if (directory.isEmpty() || !validSupplementPath(path)) return {};

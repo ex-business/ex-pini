@@ -35,7 +35,7 @@ QJsonObject AgentController::remoteAgentAccess(const QString &session,
       *error = QStringLiteral("远程审批未送达。");
       return {};
     }
-    it->approvals.removeFirst();
+    it->removeApproval();
     emit changed();
     return {{"state", 1}};
   }
@@ -53,7 +53,7 @@ QJsonObject AgentController::remoteAgentAccess(const QString &session,
     return {};
   }
   it->stopping = true;
-  it->approvals.clear();
+  it->clearApprovals();
   emit changed();
   return {{"state", 1}};
 }

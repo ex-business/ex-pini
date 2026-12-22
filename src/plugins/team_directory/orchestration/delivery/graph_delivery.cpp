@@ -108,6 +108,7 @@ void captureFiles(const QJsonObject &root, QJsonObject &task, const QString &cwd
         const auto pos = raw.lastIndexOf("PINI_OUTPUT=");
         return pos < 0 ? QString{} : raw.mid(pos + 12).section('\n', 0, 0).trimmed();
     };
+    QSet<QString> webEntries;
     const auto own = declared(task);
     if (!own.isEmpty())
         paths.append(own);
@@ -116,18 +117,36 @@ void captureFiles(const QJsonObject &root, QJsonObject &task, const QString &cwd
         if (prior["workspace"] != task["workspace"] || prior["workflow"] != task["workflow"])
             return;
         const auto path = declared(prior);
-        if (!path.isEmpty())
+        if (!path.isEmpty()) {
             paths.append(path);
+            if (path.section('/', -1).compare("index.html",Qt::CaseInsensitive) == 0)
+                webEntries.insert(path);
+        }
     }
     paths.removeDuplicates();
+    // JSON 节点可以只申报 files，入口识别不能依赖文本形式的 PINI_OUTPUT。
+    const auto batch = find(root, "graphRuns", task["workflow"].toString());
+    if (verifier(batch["graph"].toObject(), dispatchedNode(batch,task))) {
+        for (const auto &path : paths)
+            if (path.section('/', -1).compare("index.html", Qt::CaseInsensitive) == 0)
+                webEntries.insert(path);
+    }
     const auto files = fileManifest(cwd, paths);
+    // 静态站点明确申报浏览器验收后，通过结论必须与本版入口、实拍和动作日志对应。
+    if (data["decision"] == int(VerificationDecision::Passed) && (!webEntries.isEmpty() || data.contains("browser"))) {
+        const auto proof = data["browser"].toObject();
+        if (!browserProofMatches(cwd,proof,files,webEntries)) return;
+    }
     if (!files.isEmpty())
         task["deliveryFiles"] = files;
 }
 
 bool filesMatch(const QJsonObject &task, const QString &cwd) {
     const auto files = task["deliveryFiles"].toObject();
-    return !files.isEmpty() && fileManifest(cwd, files.keys()) == files;
+    if (files.isEmpty() || fileManifest(cwd, files.keys()) != files) return false;
+    const auto report = receipt(task);
+    return report["decision"] != int(VerificationDecision::Passed) || !report.contains("browser") ||
+           browserProofMatches(cwd,report["browser"].toObject(),files);
 }
 
 bool verifyTree(const QJsonObject &task, const QString &cwd) {

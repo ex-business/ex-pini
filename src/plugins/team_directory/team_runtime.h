@@ -199,6 +199,7 @@ class TeamRuntime final : public QObject {
     QVariantMap participationDetails(const QJsonObject &request);
     bool participationReadable(const QJsonObject &request,QString *error);
     QVariantMap recoveryPreview(const QJsonObject &root, const QString &id, const QString &target);
+    bool reopenDelivery(QJsonObject &root, QJsonObject run, const QString &approval, QString *error);
     bool prepareRecheck(const QJsonObject &root, QJsonObject &run, const QString &task, const QString &path, QString *error);
     bool checkVerifier(const QJsonObject &binding, QString *error);
     bool checkDeliverySource(const QJsonObject &root, const QJsonObject &task, const QString &workspace, QString *error);
@@ -246,6 +247,11 @@ class TeamRuntime final : public QObject {
     QString m_error;
     QTimer m_timer;
     LocalEndpointArbiter m_arbiter;
+    // 排队原因仅反映最近一次调度，不能持久化为任务失败或占用记录。
+    enum class QueueReason : int { Dependency = 1, Session = 2, Capacity = 3, Settings = 4,
+                                   Worktree = 5, Workspace = 6, Lease = 7 };
+    QHash<QString, QueueReason> m_queueReasons;
+    QSet<QString> m_pendingToolApprovals;
     QHash<QString, EndpointLease> m_leases;
     QHash<QString, QString> m_inputs;
     QSet<QString> m_treeJobs;

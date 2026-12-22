@@ -51,7 +51,7 @@ void install_team_directory(control::Host &host) {
             *error = runtime->error().isEmpty() ? QStringLiteral("执行状态已变化，请重新核对。") : runtime->error();
         return QJsonObject{{"ok",error->isEmpty()}};
     });
-    host.add("teams.graph-action", {"id","operation","token"}, [runtime](const QJsonObject &p,QString *error){if(!ipc::integer(p["operation"],1,6)||!runtime->workflowGraphAction(p["id"].toString(),p["operation"].toInt(),p["token"].toString()))*error=runtime->error().isEmpty()?QStringLiteral("图运行操作无效。"):runtime->error();return QJsonObject{{"ok",error->isEmpty()}};});
+    host.add("teams.graph-action", {"id","operation","token"}, [runtime](const QJsonObject &p,QString *error){if(!ipc::integer(p["operation"],1,7)||!runtime->workflowGraphAction(p["id"].toString(),p["operation"].toInt(),p["token"].toString()))*error=runtime->error().isEmpty()?QStringLiteral("图运行操作无效。"):runtime->error();return QJsonObject{{"ok",error->isEmpty()}};});
     host.add("teams.graph-task", {"id","task"}, [runtime](const QJsonObject &p,QString *error){const auto result=runtime->workflowGraphTaskDetails(p["id"].toString(),p["task"].toString());if(result.contains("error"))*error=result.value("error").toString();return QJsonObject::fromVariantMap(result);});
     host.add("teams.graph-participation-contexts", {"id","token"}, [runtime](const QJsonObject &p,QString *){
         runtime->reload();return QJsonObject{{"items",QJsonArray::fromVariantList(runtime->graphParticipationContexts(p["id"].toString(),p["token"].toString()))}};

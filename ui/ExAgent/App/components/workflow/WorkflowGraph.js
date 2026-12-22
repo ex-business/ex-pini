@@ -69,11 +69,20 @@ function headline(goal) {
 
 // 历史裁定仅从宿主读取，运行完成和普通放行均不能替代验收。
 var Accepted = 1, Deferred = 2
+function waitLabel(reason) {
+    return ["等待","等待补证","等待环境恢复","等待补充信息"][reason] || "等待"
+}
 function runLabel(run) {
     if (run.deliveryOutcome === Deferred) return "暂缓交付"
     if (run.state === 1 && run.deliveryGate && !run.deliveryOutcome) {
         return run.deliveryDecision === 1 ? "验证通过 · 待人工验收" :
             run.deliveryDecision === 2 ? "需要返工" : "验证证据不足"
+    }
+    if (run.state === 1) {
+        if (run.approvalPending === 1) return "待审批"
+        if (run.toolApprovalPending === 1) return "等待工具审批"
+        if (run.waitReason) return waitLabel(run.waitReason)
+        if (run.queuePending === 1) return "排队中"
     }
     if (run.state === 4) {
         if (run.deliveryOutcome === Accepted) return "已验收"
@@ -122,9 +131,15 @@ function progressRecords(record, employees, translate) {
             const events = (record.history || []).filter(e => e.node === n.id);
             const waiting = tokens.some(t => t.state === 2), joining = tokens.some(t => t.state === 4);
             const hasTask = state => tokens.some(t => t.state === 1 && t.taskState === state);
-            const executing = hasTask(TaskRunning), starting = hasTask(TaskStarting);
+            // 工具授权等待仍持有工作区，但不计入实际执行时限。
+            const missing = tokens.find(t => t.wait)?.wait;
+            const approval = tokens.some(t => t.approvalPending === 1);
+            const executing = tokens.some(t => t.state === 1 && t.taskState === TaskRunning && t.approvalPending !== 1);
+            const starting = hasTask(TaskStarting);
+            const reason = tokens.find(t => t.taskState === TaskQueued)?.queueReason;
+            const queue = ["排队中","等待前置任务","员工会话占用","实例并发已满","等待会话就绪","准备独立目录","工作区占用","等待执行名额"][reason] || "排队中";
             const running = executing || starting;
-            const activity = executing ? "执行中" : starting ? "启动中" : hasTask(TaskQueued) ? "排队中" : "";
+            const activity = executing ? "执行中" : starting ? "启动中" : approval ? "等待工具审批" : hasTask(TaskQueued) ? queue : "";
             const task = tokens.find(t => !!t.task)?.task || [...events].reverse().find(e => !!e.task)?.task || "";
 
             return {
@@ -134,11 +149,11 @@ function progressRecords(record, employees, translate) {
                 task: task,
                 state: tokens.length ? 1 : events.some(e => e.state === 4) ? 4 : 0,
                 running: running,
-                attention: waiting,
+                attention: waiting || approval || !!missing,
                 failed: record.state === 5 && record.deliveryOutcome !== Deferred && !!tokens.length,
                 status: record.deliveryGate === n.id && record.deliveryOutcome ? runLabel(record) :
                     record.state === 5 && tokens.length ? "失败" : record.state === 7 && tokens.length ? "待核对" : record.state === 6 && tokens.length ? (running ? "正在停止" : "已取消") :
-                    waiting ? "待审批" : activity || (joining ? "等待汇合" : tokens.length ? "等待" :
+                    waiting ? "待审批" : missing ? waitLabel(missing) : activity || (joining ? "等待汇合" : tokens.length ? "等待" :
                     events.length ? "已完成" : record.state === 4 ? "未经过" : "等待")
             };
         });

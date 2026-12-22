@@ -1,5 +1,6 @@
 #pragma once
 #include <QSet>
+#include <QElapsedTimer>
 #include "application/services/local_service_process.h"
 #include "infrastructure/storage/project_repository.h"
 #include "agent/codex/model_catalog.h"
@@ -79,6 +80,15 @@ public:
     bool busy() const;
     bool automationBusy() const;
     QJsonObject automationRunAction(const QString &session,const QString &run,const QString &action,const QString &token,bool allow,QString *error);
+    // 只公开当前运行的等待时长，避免把上一轮审批计入新任务。
+    bool awaitingApproval(const QString &session, const QString &run) const {
+        const auto it = m_active.constFind(session);
+        return it != m_active.cend() && it->id == run && !it->approvals.isEmpty();
+    }
+    qint64 approvalWaitMs(const QString &session, const QString &run) const {
+        const auto it = m_active.constFind(session);
+        return it != m_active.cend() && it->id == run ? it->waitMs() : 0;
+    }
     bool activeSession(const QString &id) const { return m_active.contains(id); }
     QVariantMap executionInfo(const QString &session, const QString &run) const;
     std::function<bool(const ChatSession &)> workspaceAvailable;
@@ -205,6 +215,25 @@ private:
         bool reconciliation = false;
         QJsonObject snapshot;
         QJsonObject usage = {};
+        // 同一轮可能并发请求多次授权，从首个请求计到最后一个关闭，重叠部分只扣一次。
+        QElapsedTimer approvalClock{};
+        qint64 approvedWait = 0;
+        qint64 waitMs() const {
+            return approvedWait + (approvalClock.isValid() ? approvalClock.elapsed() : 0);
+        }
+        void finishApprovalWait() {
+            if (!approvals.isEmpty() || !approvalClock.isValid()) return;
+            approvedWait += approvalClock.elapsed();
+            approvalClock.invalidate();
+        }
+        void removeApproval() {
+            approvals.removeFirst();
+            finishApprovalWait();
+        }
+        void clearApprovals() {
+            approvals.clear();
+            finishApprovalWait();
+        }
     };
     struct Policy { QPointer<QObject> owner; InputPolicy apply; bool global = false; InputMetadata metadata; ScopedPolicy scoped; };
     QHash<QString, Policy> m_inputPolicies;

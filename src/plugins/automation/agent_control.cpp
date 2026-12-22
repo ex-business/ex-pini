@@ -39,7 +39,7 @@ QJsonObject AgentController::automationRunAction(const QString &session,
       return {};
     }
     it->stopping = true;
-    it->approvals.clear();
+    it->clearApprovals();
     emit changed();
     return {{"accepted", 1}};
   }
@@ -56,7 +56,7 @@ QJsonObject AgentController::automationRunAction(const QString &session,
     *error = QStringLiteral("审批请求未送达。");
     return {};
   }
-  it->approvals.removeFirst();
+  it->removeApproval();
   emit changed();
   return {{"accepted", 1}};
 }
