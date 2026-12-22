@@ -48,6 +48,7 @@ void history(QJsonObject &run, const QJsonObject &t, int state, const QString &t
   rows.append(event);
   run["history"] = rows;
 }
+const auto accessPausePrefix = QStringLiteral("专属会话已开启完全访问：");
 void fail(QJsonObject &run, const QString &why, int state = 5) {
   run["state"] = state;
   run["detail"] = why.left(4096);
@@ -616,6 +617,10 @@ bool TeamRuntime::applyWorkflowGraphAction(QJsonObject &root,const QString &id,i
             "只有已暂停流程可以恢复；未知派发必须先在任务中核对。");
         return false;
       }
+      // 只清除本次派发的权限提示，不覆盖其他令牌的缺证原因。
+      if (operation != 1 && before == int(orchestration::GraphRunState::Paused) &&
+          run["detail"].toString().startsWith(accessPausePrefix))
+        run["detail"] = "";
       run["state"] = operation == 1 ? 2 : operation == 2 ? 1 : 6;
       // 核对后终止整批，清除批次和控制记录的待办提示，保留原任务的中断原因与回执。
       if (operation == 3 && before == int(orchestration::GraphRunState::Uncertain))
@@ -880,6 +885,24 @@ void TeamRuntime::pumpGraphRuns() {
                {"run", run["id"]},
                {"kind", 1}},
               root, &error,true);
+          // 仅在尚未创建任务时保留就绪令牌。人工恢复后仍走完整绑定、权限与快照校验。
+          if (task.isEmpty()) {
+            const auto bindingId = run["bindings"].toObject().value(n["id"].toString()).toString();
+            const auto binding = find(root, "bindings", bindingId);
+            const auto session = binding["session"].toString();
+            if (binding["state"] == 1 && !session.isEmpty() &&
+                m_host.chat.agent()->teamSessionSettings(session).value("fullAccess").toInt() == 1) {
+              run["state"] = int(orchestration::GraphRunState::Paused);
+              run["detail"] = accessPausePrefix + n["name"].toString() +
+                  QStringLiteral("。请在会话执行设置中恢复原绑定权限，再恢复流程。");
+              QString reason;
+              if (!setGraphControl(root, run, int(orchestration::WorkflowControl::Paused), &reason))
+                fail(run, reason);
+              else
+                qInfo() << "流程派发因专属会话权限冲突暂停，批次" << run["id"] << "节点" << n["id"];
+              break;
+            }
+          }
           // 老批次或未分配技能时不能隐式创建空字段，否则严格快照校验会拒绝派发。
           const auto pins = run.value("scopeSkills").toObject().value(n["id"].toString()).toArray();
           if(!task.isEmpty()&&!pins.isEmpty())task["scopeSkills"]=pins;
