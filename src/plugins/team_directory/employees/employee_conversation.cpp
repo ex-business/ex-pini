@@ -96,16 +96,13 @@ QVariantList TeamRuntime::conversationContexts(const QString &member, const QStr
         // 权限核验无需展开记忆和技能，沿用上面的完整读取检查。
         if (!onlyBinding.isEmpty()) return {QVariantMap{{"binding", onlyBinding}}};
         const auto *w = m_host.chat.projects()->catalog.workspace(p->id, binding["workspace"].toString());
-        QSet<QString> skillIds;
-        for(const auto &v:skills::applicable(catalog,valid.execution.teamId,valid.projectId,{},&configurationError))
-            skillIds.insert(v.toObject()["id"].toString());
-        for (const auto &skill:valid.execution.skills) skillIds.insert(skill.id);
-        for (const auto &value:employeeConfiguration["skills"].toArray()) skillIds.insert(value.toObject()["id"].toString());
+        const auto resolved = skills::resolve(catalog,valid.execution.teamId,valid.projectId,
+            employeeConfiguration["skills"].toArray(),freezeExecution(valid.execution)["skills"].toArray());
         const auto session = m_host.chat.employeeConversation(binding["id"].toString());
         const auto visibleConfiguration=EmployeeConfigurationStore::visible(employeeConfiguration,valid.memoryAccess(session));
         rows.append(QVariantMap{{"binding", binding["id"].toString()}, {"project", p->id},
             {"label", p->name + QStringLiteral(" / ") + (w ? QFileInfo(w->path).fileName() : binding["workspace"].toString())},
-            {"model", valid.execution.model.modelId}, {"skillCount", skillIds.size()},
+            {"model", valid.execution.model.modelId}, {"skillCount", resolved.ids.size()},
             {"memoryCount",visibleConfiguration["memories"].toArray().size()},
             {"configurationError",configurationError},
             {"session", session}});

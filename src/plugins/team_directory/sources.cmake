@@ -16,6 +16,7 @@ list(APPEND EX_BUILTIN_PLUGIN_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/directory/team_repository.h"
 
     "${CMAKE_CURRENT_LIST_DIR}/skills/skill_catalog.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/skills/workflow_skill_review.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/skills/skill_catalog.h"
     "${CMAKE_CURRENT_LIST_DIR}/skills/skill_center.cpp"
 

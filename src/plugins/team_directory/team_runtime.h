@@ -98,6 +98,7 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE QVariantMap openConfigurationConversation(int kind, const QString &owner, const QString &binding);
     Q_INVOKABLE QVariantMap previewConfigurationProposal(const QString &session, const QString &message);
     Q_INVOKABLE QVariantMap applyConfigurationProposal(const QString &token);
+    Q_INVOKABLE QVariantMap applyReviewedProposal(const QString &token, const QVariantMap &review);
     Q_INVOKABLE QString configurationRequirement(const QString &session) const;
     Q_INVOKABLE QStringList validateWorkflowGraph(const QVariantMap &graph) const;
     Q_INVOKABLE QVariantMap workflowGraphTaskDetails(const QString &run, const QString &task);
@@ -117,6 +118,7 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE bool resolveGraphRecovery(const QString &id, int decision, const QString &stamp, const QString &task = {});
     Q_INVOKABLE bool workflowGraphAction(const QString &run, int operation, const QString &approvalToken = {});
     Q_INVOKABLE QVariantMap workflowGraph(const QString &project) const;
+    Q_INVOKABLE QVariantMap workflowSkillReview(const QString &project, const QVariantMap &request);
     Q_INVOKABLE bool saveWorkflowGraph(const QString &project, const QVariantMap &record, int expectedRevision);
     Q_INVOKABLE QVariantMap projectNodeDetails(const QString &release,const QString &task,const QString &after = {});
     Q_INVOKABLE QVariantMap projectVersionDocument(const QString &release, const QString &task);
@@ -227,7 +229,11 @@ class TeamRuntime final : public QObject {
     void pump();
     void reconcile();
     bool saveTask(QJsonObject, int expectedState);
-    QString preparePrompt(const QJsonObject &, const LocalAssignmentContext &, QString *error);
+    QJsonObject resolveNodeSkills(const QJsonObject &catalog, const QJsonObject &binding,
+        const LocalAssignmentContext &ctx, const QString &key, const QJsonObject &plan,
+        const QString &prompt, int reserve, QString *error);
+    static QString deliveryPrompt(const QString &, const QJsonObject &, bool, bool, bool);
+    QString preparePrompt(const QJsonObject &, const LocalAssignmentContext &, QString *error, const QJsonArray &optional = {}, QJsonArray *accepted = nullptr, QStringList *warnings = nullptr);
     bool input(const ChatSession &, int, QString &, QString *error, bool &readable);
     bool configurationReadContext(const QJsonObject &, LocalAssignmentContext *, QString *);
     bool configurationOwner(int kind, const QString &owner, const LocalAssignmentContext &, QJsonObject *, QString *, bool full = false) const;

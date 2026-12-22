@@ -1,5 +1,6 @@
 #include "plugins/team_directory/conversation/dialogue.h"
 #include "configuration_defaults.h"
+#include "plugins/team_directory/skills/skill_catalog.h"
 #include "configuration_proposal_store.h"
 #include "plugins/team_directory/employees/employee_configuration_store.h"
 #include "runtime/workflow/graph_execution.h"
@@ -449,7 +450,11 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
     }
     plan["name"] = summary["name"];
   } else if (kind == 2) {
-    if (!fields(payload, {"graph"}) || !payload["graph"].isObject() ||
+    const auto suggested = payload.value("skillChoices").toObject();
+    // 本机规划会话仍只能存草稿。员工建议只允许携带候选键和数字选项。
+    if ((!fields(payload, {"graph"}) &&
+         (flowDraft || !fields(payload, {"graph","skillChoices"}) ||
+          !payload.value("skillChoices").isObject())) || !payload["graph"].isObject() ||
         current["revision"].toInt() != revision) {
       *error = QStringLiteral("流程方案格式无效或版本已变化。");
       return {};
@@ -466,8 +471,12 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
       return {};
     }
     QJsonArray nodeContext;
+    QString skillError;
+    const auto center = skills::load(&skillError);
+    const EmployeeConfigurationStore personal(rootPath()+"/employee-configurations");
     const auto directory=QJsonObject::fromVariantMap(m_directory.data());
     const auto oldNodes=current["graph"].toObject();
+    QSet<QString> readableNodes;
     // 员工节点只可引用本项目当前可用任职；发布并不启动执行或扩大任何授权。
     for (const auto &v : graph["nodes"].toArray()) {
       const auto n = v.toObject();
@@ -489,8 +498,11 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
         if(matches>1 || exec.teamId!=ctx.execution.teamId ||
            !context(binding["assignment"].toString(),binding["grant"].toString(),
                     candidate.workspaceId,"conversation.read",&readable,&why))continue;
-        QJsonArray skills;
-        for(const auto &ref:exec.skills)skills.append(QJsonObject{{"id",ref.id},{"version",ref.version}});
+        // 新提案没有已确认的节点继承。仅展示当前默认来源，避免把候选误报为已绑定。
+        QString issue = skillError;
+        const auto config = issue.isEmpty()?personal.read(exec.memberId,&issue):QJsonObject{};
+        const auto defaults = skills::resolve(center,exec.teamId,ctx.projectId,
+            config["skills"].toArray(),freezeExecution(exec)["skills"].toArray());
         QStringList inputs,outputs;
         for(const auto &edge:graph["edges"].toArray()){
           const auto e=edge.toObject();
@@ -499,8 +511,11 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
         }
         summary={{"node",n["name"]},{"member",find(directory,"members",exec.memberId)["name"]},
           {"position",find(directory,"positions",exec.positionId)["name"]},{"model",exec.model.modelId},
-          {"skills",skills},{"inputs",inputs.join(" / ")},{"outputs",outputs.join(" / ")}};
+          {"skills",defaults.references()},{"skillsUnavailable",issue.isEmpty()?0:1},{"inputs",inputs.join(" / ")},{"outputs",outputs.join(" / ")}};
       }
+      if (matches == 1 && !summary.isEmpty() &&
+          find(oldNodes,"nodes",nodeId)["employee"] == n["employee"])
+        readableNodes.insert(nodeId);
       if(matches>1)summary={{"node",n["name"]},{"matches",matches}};
       if(!summary.isEmpty()){
         if(n!=find(oldNodes,"nodes",nodeId))nodeContext.prepend(summary);
@@ -509,6 +524,36 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
       if (!matches) {
         *error =
             QStringLiteral("流程包含未在本项目就绪的员工，请先完成任职绑定。");
+        return {};
+      }
+    }
+    if (!suggested.isEmpty()) {
+      // 由宿主重算候选，拒绝过期、越权及未识别的键。建议只预填，不充当确认回执。
+      const auto preview = workflowSkillReview(ctx.projectId,
+          {{"graph",graph.toVariantMap()},{"sourceVersion",configuration::draftSource(current)},
+           {"choices",suggested.toVariantMap()}});
+      if (preview.contains("error")) {
+        *error = preview.value("error").toString();
+        return {};
+      }
+      const QStringList labels{QString(),QStringLiteral("必需"),QStringLiteral("可选"),QStringLiteral("不继承")};
+      QJsonObject suggestionRows;
+      for (const auto &entry : preview.value("nodes").toList()) {
+        const auto node = QJsonObject::fromVariantMap(entry.toMap());
+        if (!readableNodes.contains(node["id"].toString())) continue;
+        for (const auto &item : node["candidates"].toArray()) {
+          const auto c = item.toObject();
+          const int mode = c["mode"].toInt();
+          if (!mode) continue;
+          suggestionRows[c["key"].toString()] = rows.size();
+          difference(rows,QStringLiteral("Agent 建议 · %1 · %2").arg(
+              node["name"].toString(),c["pin"].toObject()["id"].toString()),
+              QStringLiteral("待确认"),labels.value(mode));
+        }
+      }
+      plan["suggestionRows"] = suggestionRows;
+      if (suggestionRows.size() != suggested.size()) {
+        *error = QStringLiteral("技能建议超出当前会话可读范围，请重新生成方案。");
         return {};
       }
     }
@@ -748,12 +793,23 @@ QVariantMap TeamRuntime::previewConfigurationProposal(const QString &session,
       saved["expires"] = QDateTime::currentSecsSinceEpoch() + 600;
       m_configurationPreviews.insert(token, saved);
     }
+    // 只有本机确认卡片拿到待发布图。CLI 继续只读差异，不授予模型审批能力。
+    if (plan["kind"] == 2 && !plan.value("draftOnly").toBool() && plan.value("reconcile") != 1) {
+      const auto before = plan["before"].toObject();
+      out["skillRequest"] = QVariantMap{{"graph",plan["after"].toObject()["graph"].toObject().toVariantMap()},
+          {"sourceVersion",configuration::draftSource(before)},
+          {"choices",plan["payload"].toObject()["skillChoices"].toObject().toVariantMap()}};
+      out["skillProject"] = plan["project"].toString();
+    }
     out["token"] = token;
     out["reconcile"] = plan["reconcile"].toInt();
   }
   return out;
 }
 QVariantMap TeamRuntime::applyConfigurationProposal(const QString &token) {
+  return applyReviewedProposal(token, {});
+}
+QVariantMap TeamRuntime::applyReviewedProposal(const QString &token, const QVariantMap &review) {
   auto fail = [](const QString &error) {
     // 来源消息被撤回时可能没有底层错误文本，仍必须让确认框明确显示失败。
     return QVariantMap{{"error", error.isEmpty()
@@ -800,6 +856,43 @@ QVariantMap TeamRuntime::applyConfigurationProposal(const QString &token) {
   if (plan["state"] != 1 && plan["reconcile"] != 1) {
     // 预览冻结的 after 含版本时间；不能在确认时重新生成另一份发布快照。
     plan["after"] = saved["after"];
+    // 回执、保存和崩溃对账必须使用同一份最终快照。继承选择只能来自本机确认窗口。
+    if (kind == 2 && !plan.value("draftOnly").toBool()) {
+      auto after = plan["after"].toObject();
+      auto versions = after["versions"].toArray();
+      if (versions.isEmpty() || review.isEmpty())
+        return fail(QStringLiteral("请先核对节点技能并确认发布。"));
+      const auto checked = workflowSkillReview(plan["project"].toString(),
+          {{"graph",after["graph"].toObject().toVariantMap()},
+           {"sourceVersion",configuration::draftSource(plan["before"].toObject())},
+           {"choices",review.value("choices").toMap()}});
+      if (checked.contains("error")) return fail(checked["error"].toString());
+      if (!checked["errors"].toList().isEmpty() || checked["pending"].toInt() ||
+          QJsonObject::fromVariantMap(checked["review"].toMap()) != QJsonObject::fromVariantMap(review))
+        return fail(QStringLiteral("技能或执行范围已变化，请重新核对后发布。"));
+      // 历史回执同时保留原建议和人工最终决定，不能将改选前的建议显示为发布结果。
+      auto rows = plan["rows"].toArray();
+      const auto indexes = plan.value("suggestionRows").toObject();
+      const auto choices = checked["review"].toMap().value("choices").toMap();
+      const QStringList labels{QString(),QStringLiteral("必需"),QStringLiteral("可选"),QStringLiteral("不继承")};
+      for (auto it = indexes.begin(); it != indexes.end(); ++it) {
+        const int index = it.value().toInt();
+        auto row = rows.at(index).toObject();
+        row["field"] = QStringLiteral("最终确认 · ") + row["field"].toString().section(QStringLiteral(" · "),1);
+        row["before"] = QStringLiteral("建议") + row["after"].toString();
+        row["rawbefore"] = row.value("before");
+        row["after"] = labels.value(choices.value(it.key()).toInt());
+        row["rawafter"] = row.value("after");
+        rows[index] = row;
+      }
+      plan["rows"] = rows;
+      auto release = versions.last().toObject();
+      release["skillPlan"] = QJsonObject::fromVariantMap(checked["plan"].toMap());
+      versions[versions.size()-1] = release;
+      after["versions"] = versions;
+      after["draftSource"] = versions.size();
+      plan["after"] = after;
+    }
     receipt = {{"source", key},
                {"state", int(proposal::State::Pending)},
                {"before", digest(plan["before"].toObject())},
@@ -838,11 +931,11 @@ QVariantMap TeamRuntime::applyConfigurationProposal(const QString &token) {
           plan["owner"].toString(),
           plan["payload"].toObject()["operations"].toArray().toVariantList(),
           plan["revision"].toInt(), plan["createTeam"].toBool());
-    else if (kind == 2)
-      ok = saveWorkflowGraph(plan["project"].toString(),
-                             plan["after"].toObject().toVariantMap(),
-                             plan["revision"].toInt());
-    else {
+    else if (kind == 2) {
+      auto record = plan["after"].toObject().toVariantMap();
+      if (!plan.value("draftOnly").toBool()) record["skillReview"] = review;
+      ok = saveWorkflowGraph(plan["project"].toString(),record,plan["revision"].toInt());
+    } else {
       auto record = plan["payload"].toObject();
       record["id"] = target;
       record["project"] = plan["project"];

@@ -413,6 +413,7 @@ pini_components(workflow
     WorkflowDecision.qml
     WorkflowDecisionHistory.qml
     WorkflowDesigner.qml
+    WorkflowSkillReview.qml
     WorkflowGraph.js
     WorkflowGraphRunPane.qml
     WorkflowLibrary.qml

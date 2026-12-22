@@ -132,6 +132,7 @@ bool TeamRuntime::saveWorkflowGraph(const QString &project,
     return false;
   }
   auto out = QJsonObject::fromVariantMap(record);
+  const auto confirmation = out.take("skillReview").toObject();
   // 既有发布版本不可覆盖；每次保存最多追加一个独立快照。
   const auto before = QJsonArray::fromVariantList(
                  previous.value("versions").toList()),
@@ -145,9 +146,39 @@ bool TeamRuntime::saveWorkflowGraph(const QString &project,
     emit changed();
     return false;
   }
+  if (!out.contains("draftSource") && previous.contains("draftSource"))
+    out["draftSource"] = previous.value("draftSource").toInt();
+  if (out.contains("draftSource") && (out["draftSource"].toInt(-1) < 0 ||
+      out["draftSource"].toInt() > after.size())) {
+    m_error = QStringLiteral("草稿来源版本无效。");
+    emit changed();
+    return false;
+  }
   if (after.size() > before.size()) {
     const auto issues = orchestration::validateExecutionGraph(after.last().toObject()["graph"].toObject());
     if (!issues.isEmpty()) { m_error = issues.join('\n'); emit changed(); return false; }
+    // 只接受由当前项目和来源重新解析的引用，不能从调用方直接写入技能正文或伪造快照。
+    auto release = after.last().toObject();
+    QVariantMap request{{"graph",release["graph"].toObject().toVariantMap()},
+                        {"sourceVersion",confirmation.value("sourceVersion").toInt()},
+                        {"choices",confirmation.value("choices").toObject().toVariantMap()}};
+    const auto preview = workflowSkillReview(project, request);
+    const auto errors = preview.value("errors").toStringList();
+    if (preview.contains("error")) m_error = preview.value("error").toString();
+    else if (!errors.isEmpty()) m_error = errors.join('\n');
+    else if (preview.value("pending").toInt() || (!confirmation.isEmpty() &&
+             confirmation != QJsonObject::fromVariantMap(preview.value("review").toMap())))
+      m_error = QStringLiteral("技能差异尚未确认或预览已过期，请重新预览后逐项确认。");
+    else m_error.clear();
+    if (!m_error.isEmpty()) {
+      emit changed();
+      return false;
+    }
+    // 版本和技能选择共用下方同一个 QSaveFile，任一校验或落盘失败都不发布。
+    release["skillPlan"] = QJsonObject::fromVariantMap(preview.value("plan").toMap());
+    auto releases = after;
+    releases[releases.size()-1] = release;
+    out["versions"] = releases;
   }
   const auto nodes = out["graph"].toObject()["nodes"].toArray();
   const auto edges = out["graph"].toObject()["edges"].toArray();
@@ -167,7 +198,7 @@ bool TeamRuntime::saveWorkflowGraph(const QString &project,
   QSaveFile file(path);
   if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() ||
       !file.commit()) {
-    m_error = QStringLiteral("流程保存失败，原草稿保留。");
+    m_error = QStringLiteral("流程及技能绑定未就绪，保存失败，保留原版本和草稿。");
     emit changed();
     return false;
   }

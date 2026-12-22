@@ -368,12 +368,13 @@ bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJs
       if (source.size() != 2 || !uuid(source["run"]) || !uuid(source["task"])) return false;
       fields.insert("evidenceSource");
     }
-    if(r.contains("scopeSkills")){
-      if(!r["scopeSkills"].isObject())return false;
-      const auto scopes=r["scopeSkills"].toObject();
+    for (const auto field : {"scopeSkills", "optionalSkills"}) {
+      if (!r.contains(field)) continue;
+      if(!r[field].isObject())return false;
+      const auto scopes=r[field].toObject();
       for(auto it=scopes.begin();it!=scopes.end();++it)
         if(!r["bindings"].toObject().contains(it.key()) || !it.value().isArray() || !skills::validPins(it.value().toArray()))return false;
-      fields.insert("scopeSkills");
+      fields.insert(field);
     }
     if (!validDelivery(r)) return false;
     for (auto key : {"deliveryPolicy","deliveryVerdict","focus"})

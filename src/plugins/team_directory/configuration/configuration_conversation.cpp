@@ -3,6 +3,7 @@
 #include "plugins/team_directory/skills/skill_catalog.h"
 #include "plugins/team_directory/projects/project_orchestrator.h"
 #include "configuration_defaults.h"
+#include "plugins/team_directory/employees/employee_configuration_store.h"
 #include "plugins/team_directory/runtime_helpers.h"
 #include "plugins/team_directory/team_runtime.h"
 #include "plugins/team_directory/orchestration/triggers/trigger_router.h"
@@ -121,6 +122,7 @@ bool TeamRuntime::configurationOwner(int kind, const QString &owner,
         QJsonObject::fromVariantMap(record.value("graph").toMap());
     *summary = {{"name", graph.value("name").toString(project->name)},
                 {"revision", record.value("revision").toInt()},
+                {"draftSource", configuration::draftSource(QJsonObject::fromVariantMap(record))},
                 {"graph", graph}};
     return true;
   } else if (kind == int(ConfigurationConversationKind::RequirementDraft) &&
@@ -177,10 +179,12 @@ TeamRuntime::configurationConversationContexts(int kind, const QString &owner,
     const auto *w = m_host.chat.projects()->catalog.workspace(ctx.projectId,
                                                               ctx.workspaceId);
     const auto member = find(definitions, "members", ctx.execution.memberId);
-    QSet<QString> skillIds;
-    for(const auto &skill:ctx.execution.skills)skillIds.insert(skill.id);
-    for(const auto &v:skills::applicable(center,ctx.execution.teamId,ctx.projectId,{},&catalogError))
-      skillIds.insert(v.toObject()["id"].toString());
+    // 任职和会话读取校验通过后才读取个人技能，不把私人记忆放进会话列表。
+    QString personalError;
+    const auto personal = EmployeeConfigurationStore(rootPath()+"/employee-configurations")
+                              .read(ctx.execution.memberId,&personalError);
+    const auto resolved = skills::resolve(center,ctx.execution.teamId,ctx.projectId,
+        personal["skills"].toArray(),freezeExecution(ctx.execution)["skills"].toArray());
     const auto session = m_host.chat.configurationConversation(kind, owner, binding["id"].toString());
     const auto &catalog = m_host.chat.projects()->catalog;
     result.append(QVariantMap{
@@ -195,7 +199,8 @@ TeamRuntime::configurationConversationContexts(int kind, const QString &owner,
                       ? (ctx.execution.model.adapter == "codex" ? configuration::model()
                                                                 : ctx.execution.model.modelId)
                       : m_host.chat.agent()->teamSessionSettings(session)["model"].toString()},
-        {"skillCount", skillIds.size()},
+        {"skillCount", resolved.ids.size()},
+        {"configurationError",catalogError.isEmpty()?personalError:catalogError},
         {"ready", bindingReady ? 1 : 0},
         // 仅为已经通过读取授权的同项目、同工作区会话标记恢复偏好，不能由此授予访问权。
         {"workspace", ctx.workspaceId},
@@ -375,7 +380,7 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
   }
   if (kind == int(ConfigurationConversationKind::Workflow)) {
     QJsonArray employees;
-    QSet<QString> seen;
+    QSet<QString> seen, readableMembers;
     const auto definitions = QJsonObject::fromVariantMap(m_directory.data());
     // 仅在实际输入时发布本项目已就绪员工，列表轮询不构造模型上下文。
     for (const auto &v : m_data["bindings"].toArray()) {
@@ -391,11 +396,63 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
         continue;
       const auto member =
           find(definitions, "members", candidate.execution.memberId);
+      if (setup || candidate.execution.teamId == ctx.execution.teamId)
+        readableMembers.insert(candidate.execution.memberId);
       employees.append(QJsonObject{{"id", candidate.execution.memberId},
                                    {"name", member["name"]}});
       seen.insert(candidate.execution.memberId);
     }
     summary["employees"] = employees;
+    // 流程会话单列最新发布版，避免把特定节点的能力误算为员工默认技能。
+    // 只传同一授权范围内的元数据，绝不转发正文、摘要、工作区或会话标识。
+    const auto releases = workflowGraph(ctx.projectId).value("versions").toList();
+    if (!releases.isEmpty() && !readableMembers.isEmpty()) {
+      const auto version = int(releases.size());
+      const auto graph = QJsonObject::fromVariantMap(releases.last().toMap().value("graph").toMap());
+      const auto review = workflowSkillReview(ctx.projectId,{{"version", version}});
+      QJsonArray overview;
+      for (const auto &entry : review.value("nodes").toList()) {
+        const auto node = QJsonObject::fromVariantMap(entry.toMap());
+        const auto id = node["id"].toString();
+        if (!readableMembers.contains(find(graph,"nodes",id)["employee"].toString())) continue;
+        QJsonArray refs, pending;
+        for (const auto &item : node["rows"].toArray()) {
+          const auto row = item.toObject();
+          refs.append(QJsonObject{{"id",row["id"]},{"version",row["version"]},
+              {"scope",row["scope"]},{"mode",row["mode"]},{"selected",row.value("selected").toInt()},
+              {"duplicate",row["duplicate"]},{"issue",row["reason"].toString().isEmpty()?0:1}});
+        }
+        for (const auto &item : node["candidates"].toArray())
+          pending.append(item.toObject()["pin"].toObject()["id"]);
+        overview.append(QJsonObject{{"node",id},{"name",node["name"]},{"skills",refs},
+            {"pending",pending},{"blocked",node["error"].toString().isEmpty()?0:1}});
+      }
+      summary["publishedVersion"] = version;
+      if (!review.contains("error") && QJsonDocument(overview).toJson(QJsonDocument::Compact).size() <= 16000)
+        summary["publishedNodeSkills"] = overview;
+      else summary["nodeSkillsUnavailable"] = 1;
+    }
+    // 只开放当前草稿中本团队可读节点的候选标识，不传技能正文、摘要或审批凭据。
+    if (!setup && !readableMembers.isEmpty()) {
+      const auto graph = summary["graph"].toObject();
+      const auto review = workflowSkillReview(ctx.projectId,
+          {{"graph", graph.toVariantMap()}, {"sourceVersion", summary["draftSource"].toInt()}});
+      QJsonArray options;
+      for (const auto &entry : review.value("nodes").toList()) {
+        const auto node = QJsonObject::fromVariantMap(entry.toMap());
+        const auto id = node["id"].toString();
+        if (!readableMembers.contains(find(graph,"nodes",id)["employee"].toString())) continue;
+        for (const auto &item : node["candidates"].toArray()) {
+          const auto c = item.toObject(), pin = c["pin"].toObject();
+          options.append(QJsonObject{{"key",c["key"]},{"node",id},{"skill",pin["id"]},
+              {"version",pin["version"]},{"priorMode",c["priorMode"]},{"sameRole",c["sameRole"]},
+              {"fromVersion",c["version"]},{"template",c["template"]}});
+        }
+      }
+      if (!review.contains("error") && QJsonDocument(options).toJson(QJsonDocument::Compact).size() <= 16000)
+        summary["skillCandidates"] = options;
+      else summary["skillCandidatesUnavailable"] = 1;
+    }
     QJsonArray triggers;
     // 本机设计会话不继承员工的触发器及授权，只有已绑定任职能修改触发规则。
     if (const auto router = qobject_cast<orchestration::TriggerRouter *>(m_triggers); !setup && router) {
@@ -474,6 +531,16 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
             {"workflow", catalog["workflow"]}, {"catalogUnavailable", true}};
       }
     }
+  }
+  if (summary.contains("publishedNodeSkills") &&
+      QJsonDocument(summary).toJson(QJsonDocument::Compact).size() > 64000) {
+    summary.remove("publishedNodeSkills");
+    summary["nodeSkillsUnavailable"] = 1;
+  }
+  if (summary.contains("skillCandidates") &&
+      QJsonDocument(summary).toJson(QJsonDocument::Compact).size() > 64000) {
+    summary.remove("skillCandidates");
+    summary["skillCandidatesUnavailable"] = 1;
   }
   auto serialized = QJsonDocument(summary).toJson(QJsonDocument::Compact);
   // 团队资料是可选上下文，大团队不能阻断创建需求，也不能截断记录后让模型猜测修改。
@@ -595,6 +662,9 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
         "员工，不生成触发器。");
   // 仅为新建研发交付流程提供默认结构，不覆盖用户选定的流程或已发布版本。
   if (kind == 2) prompt+=QStringLiteral(
+      "\npublishedNodeSkills 仅描述最新发布版本，可能与草稿不同。mode 1必需、2可选，selected=1表示预检选用，"
+      "duplicate=1为重复引用，issue=1为引用异常，pending为待确认候选。不能将预检或候选称为实际注入。"
+      "仅将这些信息用于核对，禁止复制到 graph。未提供节点信息时不得猜测。"
       "\n新建设计与研发交付流程且用户未指定其他结构时，用员工节点分析目标、形成需求与计划，"
       "核对人员、所需权限、工具和环境，再交给 UI 设计。前端与后端从设计成果并行开发，"
       "并行节点的 join 指向只读测试员工，测试完成后连接 kind=5、purpose=1 的用户确认节点，再连接结束。"
@@ -603,6 +673,10 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
       "\n需要配置审批时限时，graph 可携带 approvalTiming 对象，remindSeconds 为60到604800的整数，"
       "escalateSeconds 为120到1209600的整数且大于提醒时间。升级不等于批准；不更改时保留原设置。");
   if (kind == 2 && !setup) prompt+=QStringLiteral(
+      "\n员工流程发布可在完整 payload.graph 同级附加 skillChoices 对象。用户要求继承或发布时，"
+      "按职责解释建议，键逐字使用当前草稿 skillCandidates 的 key，值为数字 1必需、2可选、3不继承。"
+      "仅调整技能时保持 graph 原样。节点改名、换岗、候选缺失或不确定时省略对应键，交用户选择。"
+      "不得提交技能正文、审批信息、来源版本或自行发布。用户核对并确认应用后才生效。\n"
       "消息触发器可额外传 payload.resultOutlet：1仅本地保留结果、2签名来源查询全文、3签名来源查询前280字符。"
       "未明确要求不要扩大查询范围。查询不代表主动投递，禁止指定任意回调地址。"
       "\n配置启动方式、来源或路由时，不生成 pini-config；改为唯一一个 pini-trigger 围栏块。员工委派kind=6的connection必须是已授权的来源任职ID，不凭昵称推断。"

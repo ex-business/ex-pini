@@ -110,6 +110,7 @@ ColumnLayout {
     onVisibleChanged: if (visible)
         refresh()
     onProjectIdChanged: {
+        if (startReview && startReview.visible) startReview.close()
         selectedRun = "";
         selectedTask = "";
         details = ({});
@@ -142,7 +143,8 @@ ColumnLayout {
             text: Design.UiText.get("启动流程")
             primary: true
             enabled: root.versions.length > 0 && goal.text.trim().length > 0 && root.runtime.writable
-            onClicked: startReview.open()
+            onClicked: skillCheck.begin(Design.WorkflowSkillReview.Launch,
+                {version:root.versions[version.currentIndex]?.revision || 0, goal:goal.text}, "")
         }
     }
     Design.InterfaceLabel {
@@ -174,6 +176,11 @@ ColumnLayout {
             font.weight: Font.Medium
             color: Design.Theme.text
             elide: Text.ElideRight
+        }
+        Design.DialogAction {
+            visible: !!root.record.id
+            text: "技能与证据"
+            onClicked: skillCheck.inspect(root.record)
         }
         Design.DialogSelect {
             Layout.fillWidth: true
@@ -441,13 +448,37 @@ ColumnLayout {
         runtime:root.runtime
         onConversationOpened:session=>root.executionRequested(session)
     }
+    Design.WorkflowSkillReview {
+        id: skillCheck
+        runtime: root.runtime
+        projectId: root.projectId
+        onConfirmed: {
+            skillCheck.close()
+            startReview.open()
+        }
+    }
     Design.WorkbenchConfirmDialog {
         id: startReview
         title: Design.UiText.get("启动已发布流程")
         message: Design.UiText.get("将按固定版本派发真实 Agent 任务，可能消耗模型额度；人工审批节点仍需单独批准。")
         primaryText: Design.UiText.get("启动")
         onPrimaryRequested: {
-            const id = root.runtime.startWorkflowGraph(root.projectId, root.versions[version.currentIndex]?.revision || 0, goal.text);
+            // 第二次确认期间可能已切换项目、修改目标或重新绑定员工。旧确认不应用于新输入。
+            if (root.projectId !== skillCheck.project || root.versions[version.currentIndex]?.revision !== skillCheck.input.version ||
+                    goal.text !== skillCheck.input.goal) {
+                startReview.close()
+                root.failure = "项目、版本或运行目标已变化，请重新核对。"
+                return
+            }
+            const stamp = skillCheck.preview.review?.stamp
+            skillCheck.refresh()
+            if (!stamp || stamp !== skillCheck.preview.review?.stamp || skillCheck.problems.length || skillCheck.preview.error) {
+                startReview.close()
+                skillCheck.issue = skillCheck.preview.error || "技能或任职已变化，请核对最新输入。"
+                skillCheck.open()
+                return
+            }
+            const id = root.runtime.startWorkflowGraph(skillCheck.project, skillCheck.input.version, skillCheck.input.goal);
             root.failure = id ? "" : root.runtime.error;
             if (id) {
                 root.inspect(id);

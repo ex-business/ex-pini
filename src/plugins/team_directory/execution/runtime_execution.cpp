@@ -86,7 +86,7 @@ QString TeamRuntime::readSkill(const SkillReference &skill, const LocalAssignmen
 }
 
 QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmentContext &ctx,
-                                   QString *error) {
+                                   QString *error, const QJsonArray &optional, QJsonArray *accepted, QStringList *warnings) {
     const auto *workspace = m_host.chat.projects()->catalog.workspace(ctx.projectId, ctx.workspaceId);
     if (!workspace) {
         *error = QStringLiteral("工作区不存在。");
@@ -266,6 +266,24 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
     if (prompt.size() > 65536) {
         *error = QStringLiteral("任务、技能、消息及依赖结果合计超过64K字符，请缩小任务范围。");
         return {};
+    }
+    // 可选技能最后装配，不能挤掉消息、依赖与验收要求。记录实际采用的完整引用。
+    for (const auto &v : optional) {
+        const auto pin = v.toObject();
+        const auto id = pin["id"].toString();
+        if (unique.value(id) == v) continue;
+        QString reason;
+        const auto body = readSkill({id, pin["version"].toString(), pin["digest"].toString()}, ctx, &reason);
+        const auto part = QStringLiteral("\n\n已授权技能参考 %1\n%2").arg(id, body);
+        if (unique.contains(id)) reason = QStringLiteral("版本冲突");
+        else if (prompt.size() + part.size() > 65536) reason = QStringLiteral("任务容量不足");
+        if (!reason.isEmpty()) {
+            if (warnings) warnings->append(QStringLiteral("可选技能 %1 已跳过，%2").arg(id, reason));
+            continue;
+        }
+        unique[id] = pin;
+        prompt += part;
+        if (accepted) accepted->append(pin);
     }
     return prompt;
 }
@@ -585,7 +603,15 @@ void TeamRuntime::pump() {
             queue(QueueReason::Workspace);
             continue;
         }
-        const auto prompt = preparePrompt(task, ctx, &error);
+        // 按批次冻结的候选引用重新计算，实际任务只记录已装配的技能。
+        const auto batch = find(m_data, "graphRuns", task["workflow"].toString());
+        const auto nodeId = delivery::dispatchedNode(batch, task);
+        const auto optional = batch.value("optionalSkills").toObject().value(nodeId).toArray();
+        QJsonArray accepted;
+        QStringList warnings;
+        const auto prompt = preparePrompt(task, ctx, &error, optional, &accepted, &warnings);
+        if (!error.isEmpty() && !nodeId.isEmpty())
+            error = QStringLiteral("节点“%1”派发预检失败：%2").arg(find(batch["graph"].toObject(), "nodes", nodeId)["name"].toString(), error);
         if (!error.isEmpty()) {
             task["state"] = 8;
             task["result"] = error;
@@ -596,6 +622,12 @@ void TeamRuntime::pump() {
         if (!m_arbiter.acquire(ctx.endpoint, ctx.assignment, task["dispatch"].toString(), &lease, &error)) {
             queue(QueueReason::Lease);
             continue;
+        }
+        if (!warnings.isEmpty()) qWarning() << "流程可选技能未注入，任务" << task["id"] << warnings;
+        if (!accepted.isEmpty()) {
+            auto pins = task["scopeSkills"].toArray();
+            for (const auto &ref : accepted) pins.append(ref);
+            task["scopeSkills"] = pins;
         }
         // 在派发之前冻结本次回执要求，重启时按原契约核对，不追溯旧版在途任务。
         if (orchestration::needsEvidence(m_data, task)) task["evidencePolicy"] = 1;

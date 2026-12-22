@@ -19,7 +19,8 @@ void nodes(QJsonArray &targets, const QString &project, const QString &label,
     const auto id = skills::nodeKey(project + ":" + templateId, revision,
                                     n["id"].toString());
     targets.append(
-        QJsonObject{{"id", id},
+        QJsonObject{{"id", id},{"project",project},{"version",revision},
+                    {"node",n["id"]},{"template",templateId},
                     {"name", label + " · v" + QString::number(revision) +
                                  " · " + n["name"].toString()}});
   }
@@ -145,10 +146,10 @@ QVariantMap TeamRuntime::skillCenter(const QVariantMap &request) {
   QString target = p["target"].toString();
   if (target.isEmpty() && op == Browse && !targets.isEmpty())
     target = targets.first().toObject()["id"].toString();
-  bool found = false;
+  QJsonObject selectedTarget;
   for (const auto &v : targets)
-    if (v.toObject()["id"] == target)
-      found = true;
+    if (v.toObject()["id"] == target) selectedTarget = v.toObject();
+  const bool found = !selectedTarget.isEmpty();
   if (!found && (op != Browse || !target.isEmpty()))
     return failure(QStringLiteral("分配对象已变化，请刷新。"));
   auto bindings = catalog["bindings"].toObject();
@@ -177,6 +178,51 @@ QVariantMap TeamRuntime::skillCenter(const QVariantMap &request) {
     else
       next.append(v);
   }
+  // 节点直接分配可编辑。发布版只读，不能将“移除分配”误用为删除快照。
+  bool inherited = false;
+  QJsonArray sources;
+  QString diagnostic;
+  bool suggested = false;
+  if (found && scope == skills::Node) {
+    const auto project = selectedTarget["project"].toString();
+    const auto version = selectedTarget["version"].toInt();
+    const auto node = selectedTarget["node"].toString();
+    const auto owner = selectedTarget["template"].toString();
+    QJsonObject plan;
+    if (owner.isEmpty()) {
+      const auto saved = workflowGraph(project);
+      const auto releases = QJsonArray::fromVariantList(saved.value("versions").toList());
+      if (saved.contains("error") || version < 1 || version > releases.size())
+        return failure(QStringLiteral("节点来源已变化，请刷新。"));
+      plan = releases.at(version-1).toObject()["skillPlan"].toObject()["nodes"].toObject()[node].toObject();
+    }
+    // 即使任职暂时失效，也要保留直接绑定和发布版引用的可见性。
+    const auto configured = skills::resolve(catalog,{},project,{},{},key,plan);
+    for (const auto &entry : configured.rows) {
+      if (entry.pin["id"] != skill) continue;
+      if (entry.origin == skills::Origin::Published) inherited = true;
+      auto row = entry.pin;
+      row["scope"] = entry.label();
+      row["mode"] = int(entry.mode);
+      if (entry.conflict) row["reason"] = QStringLiteral("引用冲突");
+      sources.append(row);
+    }
+    if (inherited && op == Assign)
+      return failure(QStringLiteral("已由发布版本继承，请在新版本调整，不能重复分配。"));
+    if (op == Browse) {
+      const auto review = workflowSkillReview(project,{{"version",version},{"node",node},{"templateId",owner}});
+      const auto rows = QJsonArray::fromVariantList(review.value("nodes").toList());
+      const auto info = rows.isEmpty()?QJsonObject{}:rows.first().toObject();
+      diagnostic = review.value("error",info["error"].toString()).toString();
+      if (!info["rows"].toArray().isEmpty()) {
+        sources = {};
+        for (const auto &v : info["rows"].toArray())
+          if (v.toObject()["id"] == skill) sources.append(v);
+      }
+      for (const auto &v : info["candidates"].toArray())
+        if (v.toObject()["pin"].toObject()["id"] == skill) suggested = true;
+    }
+  }
   if (op == Browse)
     return {{"items", items.toVariantList()},
             {"skill", skill},
@@ -184,7 +230,9 @@ QVariantMap TeamRuntime::skillCenter(const QVariantMap &request) {
             {"version", pin["version"].toString()},
             {"targets", targets.toVariantList()},
             {"target", target},
-            {"assigned", assigned},
+            {"assigned", assigned || inherited},
+            {"direct",assigned},{"inherited",inherited},{"skillSources",sources.toVariantList()},
+            {"diagnostic",diagnostic},{"suggested",suggested},
             {"revision", catalog["revision"].toInt()},
             {"recordRevision", revision},
             {"digest", pin["digest"].toString()}};

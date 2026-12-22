@@ -14,8 +14,9 @@ Design.WorkbenchDialog {
     modal: true
     focus: true
     anchors.centerIn: Overlay.overlay
-    sizeClass: WorkbenchDialog.Wide
+    sizeClass: Design.WorkbenchDialog.Wide
     readonly property bool narrow: availableWidth < 640
+    readonly property bool inheritedOnly: !!view.inherited && !view.direct
     property bool editing: false
     property var view: ({})
     property string error: ""
@@ -34,12 +35,12 @@ Design.WorkbenchDialog {
     function applyChange() {
         // 只提交当次预览的对象、摘要和修订号，失败后保留输入供用户核对。
         const id = editing ? identifier.text.trim() : view.skill
-        const saved = runtime.skillCenter({operation:editing ? 1 : (view.assigned ? 3 : 2),
+        const saved = runtime.skillCenter({operation:editing ? 1 : (view.direct ? 3 : 2),
             confirm:true,scope:scope,target:view.target || "",skill:id,revision:view.revision,
             recordRevision:view.recordRevision,digest:view.digest || "",
             source:source.currentIndex+3,text:editing ? body.text : ""})
         if (!saved.saved) { error = saved.error || Design.UiText.get("保存失败"); return }
-        const status = editing ? "已安装，请选择分配范围" : (view.assigned ? "已移除分配" : "已分配")
+        const status = editing ? "已安装，请选择分配范围" : (view.direct ? "已移除直接分配" : "已分配")
         const target = view.target
         if (editing) { editing=false; identifier.clear(); body.clear() }
         refresh(id,target)
@@ -62,7 +63,7 @@ Design.WorkbenchDialog {
             Design.DialogAction {text:Design.UiText.get("已安装");quiet:panel.editing;onClicked:panel.editing=false}
             Design.DialogAction {text:Design.UiText.get("导入 / 自定义");quiet:!panel.editing;onClicked:panel.editing=true}
             Item {Layout.fillWidth:true}
-            Design.DialogAction {text:Design.UiText.get("刷新");quiet:true;onClicked:panel.refresh()}
+            Design.DialogAction {text:Design.UiText.get("刷新");quiet:true;onClicked:panel.refresh(panel.view.skill || "", panel.view.target || "")}
         }
         Design.DialogSelect {
             visible:!panel.editing && panel.narrow
@@ -106,6 +107,22 @@ Design.WorkbenchDialog {
                     Layout.fillWidth:true;Layout.fillHeight:true;clip:true
                     TextArea {readOnly:true;selectByMouse:true;wrapMode:TextEdit.Wrap;textFormat:TextEdit.PlainText
                         text:panel.view.text || "";color:Design.Theme.text;background:null;font.pixelSize:13}
+                }
+                Design.InterfaceLabel {
+                    visible: panel.scope === 5
+                    Layout.fillWidth: true
+                    wrapMode: Text.WrapAnywhere
+                    textFormat: Text.PlainText
+                    color: Design.Theme.secondary
+                    text: {
+                        const rows = (panel.view.skillSources || []).map(s =>
+                            [s.scope, "v"+s.version, s.mode === 2 ? "可选" : "必需", s.reason ||
+                                (s.duplicate ? "合并同一引用" : ""), s.digest].filter(Boolean).join(" · "))
+                        if (!rows.length) rows.push(panel.view.suggested ? "候选技能，尚未绑定此版本" : "当前节点未配置此技能")
+                        if (panel.view.inherited) rows.push("继承配置随发布版固定。如需变更，请从此版建立新草稿。")
+                        if (panel.view.diagnostic) rows.push(panel.view.diagnostic)
+                        return rows.join("\n")
+                    }
                 }
                 Design.InterfaceLabel {text:Design.UiText.get("分配范围");color:Design.Theme.secondary}
                 GridLayout {
@@ -153,9 +170,9 @@ Design.WorkbenchDialog {
             Design.DialogAction {text:Design.UiText.get("关闭");quiet:true;onClicked:panel.close()}
             Design.DialogAction {
                 primary:true
-                text:Design.UiText.get(panel.editing ? "确认安装" : (panel.view.assigned ? "移除分配" : "确认分配"))
+                text:Design.UiText.get(panel.editing ? "确认安装" : (panel.inheritedOnly ? "版本已继承" : panel.view.direct ? "移除直接分配" : "确认分配"))
                 enabled:panel.runtime.writable && !!panel.view.skill && (panel.editing ?
-                    !!identifier.text.trim() && !!body.text.trim() : !!panel.view.target)
+                    !!identifier.text.trim() && !!body.text.trim() : !!panel.view.target && !panel.inheritedOnly)
                 onClicked:panel.applyChange()
             }
         }

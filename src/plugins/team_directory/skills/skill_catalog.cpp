@@ -82,32 +82,77 @@ bool save(QJsonObject d, QString *error) {
 QString nodeKey(const QString &project, int version, const QString &id) {
   return "node:" + project + ":" + QString::number(version) + ":" + id;
 }
+QString Binding::label() const {
+  switch (origin) {
+  case Origin::Employee: return QStringLiteral("个人");
+  case Origin::Position: return QStringLiteral("岗位及职级");
+  case Origin::Team: return QStringLiteral("团队");
+  case Origin::Project: return QStringLiteral("项目");
+  case Origin::Direct: return QStringLiteral("节点直接分配");
+  case Origin::Published: return QStringLiteral("版本继承");
+  }
+  return {};
+}
+
+// 各入口共用分层和去重顺序。引用只携带元数据，正文校验仍需使用实际工作区。
+Resolution resolve(const QJsonObject &catalog, const QString &team,
+                   const QString &project, const QJsonArray &employee,
+                   const QJsonArray &position, const QString &node,
+                   const QJsonObject &plan) {
+  const auto refs = catalog["bindings"].toObject();
+  Resolution result;
+  QJsonObject seen;
+  auto add = [&](Origin origin, const QJsonArray &pins,
+                 Requirement mode = Requirement::Required) {
+    for (const auto &v : pins) {
+      const auto pin = v.toObject();
+      const auto id = pin["id"].toString();
+      const bool known = seen.contains(id);
+      result.rows.append(Binding{origin, mode, pin, known && seen.value(id) == v,
+                                 known && seen.value(id) != v});
+      if (!known) {
+        result.ids.append(id);
+        seen[id] = v;
+      }
+    }
+  };
+  add(Origin::Employee, employee);
+  add(Origin::Position, position);
+  if (!team.isEmpty()) add(Origin::Team, refs["team:" + team].toArray());
+  if (!project.isEmpty()) add(Origin::Project, refs["project:" + project].toArray());
+  if (!node.isEmpty()) {
+    add(Origin::Direct, refs[node].toArray());
+    add(Origin::Published, plan["required"].toArray());
+    add(Origin::Published, plan["optional"].toArray(), Requirement::Optional);
+  }
+  return result;
+}
+
+// 会话与项目目录只共享配置引用；不把正文、摘要或私有记忆放进模型输入。
+QJsonArray Resolution::references() const {
+  QJsonArray out;
+  for (const auto &entry : rows) {
+    if (entry.duplicate) continue;
+    out.append(QJsonObject{{"id", entry.pin["id"]}, {"version", entry.pin["version"]},
+                           {"scope",entry.label()}, {"mode",int(entry.mode)},
+                           {"conflict",entry.conflict ? 1 : 0}});
+  }
+  return out;
+}
+
 QJsonArray applicable(const QJsonObject &catalog, const QString &team,
                       const QString &project, const QString &node,
                       QString *error) {
-  // 相同技能只注入一次；不同内容不得静默覆盖。
-  const auto refs = catalog["bindings"].toObject();
-  QJsonObject byId;
+  const auto result = resolve(catalog, team, project, {}, {}, node);
   QJsonArray out;
-  for (const auto &key :
-       QStringList{"team:" + team, "project:" + project, node}) {
-    if (key.isEmpty())
-      continue;
-    for (const auto &v : refs[key].toArray()) {
-      const auto id = v.toObject()["id"].toString();
-      if (byId.contains(id)) {
-        if (byId[id] != v) {
-          *error = QStringLiteral("技能引用冲突：%1").arg(id);
-          return {};
-        }
-        continue;
-      }
-      byId[id] = v;
-      out.append(v);
+  for (const auto &entry : result.rows) {
+    if (entry.conflict) {
+      *error = QStringLiteral("技能引用冲突：%1").arg(entry.pin["id"].toString());
+      return {};
     }
+    if (!entry.duplicate) out.append(entry.pin);
   }
-  if (!validPins(out))
-    *error = QStringLiteral("任务技能引用无效或超过上限。");
+  if (!validPins(out)) *error = QStringLiteral("任务技能引用无效或超过上限。");
   return out;
 }
 } // namespace exagent::teams::skills

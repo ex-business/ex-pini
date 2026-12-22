@@ -19,6 +19,12 @@ void install_team_directory(control::Host &host) {
     // 桌面与 CLI 复用同一图执行接口，禁止另开绕过授权的后台派发路径。
     host.add("teams.graph-status", {}, [runtime](const QJsonObject &,QString *){return QJsonObject{{"error",runtime->error()},{"lastError",runtime->property("graphLastError").toString()},{"writable",runtime->writable()?1:0}};});
     host.add("teams.graph-get", {"project"}, [runtime](const QJsonObject &p,QString *error){const auto result=runtime->workflowGraph(p["project"].toString());if(result.contains("error"))*error=result.value("error").toString();return QJsonObject::fromVariantMap(result);});
+    host.addTyped("teams.graph-skills", "只读技能预检。已发布流程传 version，可选 node、已绑定的 templateId。草稿传 graph、sourceVersion、choices。发布前用空 goal 预览，将 review 放入 record.skillReview。",
+                  {{"project","string"},{"request","object"}}, [runtime](const QJsonObject &p, QString *error){
+        const auto result = runtime->workflowSkillReview(p["project"].toString(), p["request"].toObject().toVariantMap());
+        *error = result.value("error").toString();
+        return QJsonObject::fromVariantMap(result);
+    });
     host.add("teams.graph-save", {"project","record","revision"}, [runtime](const QJsonObject &p,QString *error){if(!ipc::integer(p["revision"],0,999999999)||!p["record"].isObject()||!runtime->saveWorkflowGraph(p["project"].toString(),p["record"].toObject().toVariantMap(),p["revision"].toInt()))*error=runtime->error().isEmpty()?QStringLiteral("图保存参数无效。"):runtime->error();return QJsonObject{{"ok",error->isEmpty()}};});
     host.add("teams.graph-validate", {"graph"}, [runtime](const QJsonObject &p,QString *){return QJsonObject{{"errors",QJsonArray::fromStringList(runtime->validateWorkflowGraph(p["graph"].toObject().toVariantMap()))}};});
     host.add("teams.graph-supplement", {"project","version","goal","run","task","focused"}, [runtime](const QJsonObject &p,QString *error){
@@ -233,6 +239,8 @@ void install_team_directory(control::Host &host) {
     host.add("teams.configuration-proposal-preview", {"session", "message"}, [runtime](const QJsonObject &p, QString *error) {
         auto result=runtime->previewConfigurationProposal(p["session"].toString(),p["message"].toString());
         result.remove("token");
+        result.remove("skillRequest");
+        result.remove("skillProject");
         if(result.contains("error"))*error=result["error"].toString();
         return QJsonObject::fromVariantMap(result);
     });

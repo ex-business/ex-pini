@@ -65,34 +65,21 @@ QJsonObject TeamRuntime::capabilityContext(const QString &project,
       continue;
     auto p = find(d, "positions", m["positionId"].toString()),
          g = find(d, "grades", m["gradeId"].toString());
-    QJsonArray refs;
-    // 上下文只共享技能标识；节点专属技能不泄漏到其他对话。
-    for(const auto &pin:exagent::teams::skills::applicable(center,m["teamId"].toString(),project,{},&error))
-      refs.append(pin.toObject()["id"]);
-    for (auto src : {p, g})
-      for (auto s : src["skills"].toArray()) {
-        auto id = s.toObject()["id"].toString();
-        if (!id.isEmpty() && !refs.contains(id))
-          refs.append(id);
-      }
-    // 只列出员工已配置的技能标识；私有记忆及技能内容绝不写入共享上下文。
-    {
-      QString ignored;
-      auto personal =
-          EmployeeConfigurationStore(rootPath() + "/employee-configurations")
-              .read(m["id"].toString(), &ignored);
-      for (auto v : personal["skills"].toArray()) {
-        auto id = v.toObject()["id"].toString();
-        if (!id.isEmpty() && !refs.contains(id))
-          refs.append(id);
-      }
-    }
+    // 项目目录只给出通用技能标识，节点范围必须另选发布版，不能混入其他任务。
+    QString issue;
+    const auto personal = EmployeeConfigurationStore(rootPath()+"/employee-configurations")
+                              .read(m["id"].toString(), &issue);
+    auto position = p["skills"].toArray();
+    for (const auto &v : g["skills"].toArray()) position.append(v);
+    const auto resolved = exagent::teams::skills::resolve(center,m["teamId"].toString(),
+        project,personal["skills"].toArray(),position);
+    const auto refs = resolved.ids;
     people.append(QJsonObject{{"name", m["name"]},
                               {"team", m["teamId"]},
                               {"role", p["name"]},
                               {"grade", g["name"]},
                               {"model", g["model"]},
-                              {"skills", refs}});
+                              {"skills", refs}, {"skillsPartial",issue.isEmpty()?0:1}});
     if (people.size() >= 64)
       break;
   }

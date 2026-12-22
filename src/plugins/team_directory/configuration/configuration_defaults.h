@@ -2,10 +2,21 @@
 #include "plugins/team_directory/directory/assignment_resolver.h"
 #include "domain/project/project_catalog.h"
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QUuid>
 #include <QVariantMap>
 
 namespace exagent::teams::configuration {
+// 与设计器一致，显式来源优先。旧草稿仅用完全相同的已发布图回溯来源。
+inline int draftSource(const QJsonObject &record) {
+    if (record.contains("draftSource")) return record["draftSource"].toInt();
+    const auto versions = record["versions"].toArray();
+    for (auto i = versions.size(); i > 0; --i) {
+        const auto release = versions.at(i - 1).toObject();
+        if (release["graph"] == record["graph"]) return release["revision"].toInt();
+    }
+    return 0;
+}
 inline QString model() { return QStringLiteral("gpt-6.3-astra"); }
 inline QString setupKey() { return QStringLiteral("local-team-setup"); }
 inline QString projectKey() { return QStringLiteral("local-project-planner"); }

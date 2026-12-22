@@ -104,10 +104,32 @@ Control {
     property int revision: 0
     readonly property int publishedState: 1
     property string savedGraph: ""
+    property int draftSource: 0
+    property int savedSource: 0
+    property var retainedDraft: null
+    function snapshot() { return {graph: Graph.copy(graph), source: draftSource} }
+    function compare(source, target) {
+        const lines = []
+        for (const n of target.nodes) {
+            const old = source.nodes.find(a => a.id === n.id)
+            if (!old) lines.push("新增  " + n.name)
+            else if (JSON.stringify(old) !== JSON.stringify(n)) {
+                const fields = []
+                if (old.name !== n.name) fields.push(old.name+" → "+n.name)
+                if (old.employee !== n.employee) fields.push("负责人变化")
+                if (old.prompt !== n.prompt) fields.push("任务说明变化")
+                lines.push("修改  " + n.name + "  ·  " + (fields.join("、") || "节点属性变化"))
+            }
+        }
+        for (const n of source.nodes)
+            if (!target.nodes.some(a => a.id === n.id)) lines.push("移除  " + n.name)
+        if (JSON.stringify(source.edges) !== JSON.stringify(target.edges)) lines.push("连线或分支条件变化")
+        return lines.join("\n") || "节点及连线一致"
+    }
     property bool loadFailed: false
     property var pendingLeaveAction: null
     property var pendingEdits: []
-    readonly property bool dirty: JSON.stringify(workingGraph()) !== savedGraph
+    readonly property bool dirty: draftSource !== savedSource || JSON.stringify(workingGraph()) !== savedGraph
     // 输入先归属具体节点/连接，未失焦也参与脏状态；发布前统一提交，避免切页丢字。
     function workingGraph() {
         if (!pendingEdits.length)
@@ -147,6 +169,8 @@ Control {
         projectId = project;
         draftProjectLabel = controller.projects.rows.find(p => p.project === project && !p.workspace && !p.session)?.title || project;
         employees = members || [];
+        draftSource = savedSource = 0;
+        retainedDraft = null;
         graph = Graph.initial();
         versions = [];
         revision = 0;
@@ -166,6 +190,8 @@ Control {
         revision = saved.revision || 0;
         graph = saved.graph || Graph.initial();
         versions = saved.versions || [];
+        const origin = versions.slice().reverse().find(v => JSON.stringify(v.graph) === JSON.stringify(graph));
+        draftSource = savedSource = saved.draftSource ?? origin?.revision ?? 0;
         savedGraph = JSON.stringify(graph);
         selected = "";
         connecting = "";
@@ -183,8 +209,10 @@ Control {
     }
     function loadPublished(version) {
         const source = versions.find(v => v.revision === version);
-        if (source)
-            edit(Graph.copy(source.graph));
+        if (!source) return;
+        flushForm();
+        skills.begin(Design.WorkflowSkillReview.LoadDraft, {version:version},
+            compare(graph, source.graph) + (dirty ? "\n当前未保存内容可通过恢复草稿取回。" : ""));
     }
     function requestLeave(action) {
         pendingLeaveAction = action || null;
@@ -204,7 +232,7 @@ Control {
             Qt.callLater(action);
     }
     function edit(next) {
-        undoStack = undoStack.concat([Graph.copy(graph)]).slice(-50);
+        undoStack = undoStack.concat([snapshot()]).slice(-50);
         redoStack = [];
         graph = next;
         errors = [];
@@ -215,7 +243,8 @@ Control {
         const source = backwards ? undoStack : redoStack;
         if (!source.length)
             return;
-        const current = Graph.copy(graph), next = source[source.length - 1];
+        const current = snapshot(), entry = source[source.length - 1], next = entry.graph;
+        draftSource = entry.source;
         if (backwards) {
             undoStack = source.slice(0, -1);
             redoStack = redoStack.concat([current]);
@@ -239,18 +268,25 @@ Control {
         Object.assign(target, values);
         edit(next);
     }
-    function save() {
+    function save(review) {
         flushForm();
         if (loadFailed)
             return false;
         if (!runtime.saveWorkflowGraph(projectId, {
             graph: graph,
-            versions: versions
+            versions: versions,
+            draftSource: review ? versions.length : draftSource,
+            skillReview: review || {}
         }, revision)) {
             errors = [runtime.error];
             return false;
         }
         revision += 1;
+        if (review) {
+            versions = runtime.workflowGraph(projectId).versions;
+            draftSource = versions.length;
+        }
+        savedSource = draftSource;
         savedGraph = JSON.stringify(graph);
         return true;
     }
@@ -333,6 +369,22 @@ Control {
                 onClicked: {
                     root.flushForm();
                     root.viewMode = 1;
+                }
+            }
+            Label {
+                visible: root.viewMode === 0
+                color: Design.Theme.secondary
+                text: "草稿来源 " + (root.draftSource ? "V"+root.draftSource : "未记录") + "    最新发布 " + (root.versions.length ? "V"+root.versions.length : "无")
+            }
+            Design.DialogAction {
+                visible: !!root.retainedDraft && root.viewMode === 0
+                text: "恢复未保存草稿"
+                onClicked: {
+                    root.flushForm()
+                    const previous = root.retainedDraft
+                    root.retainedDraft = root.snapshot()
+                    root.edit(previous.graph)
+                    root.draftSource = previous.source
                 }
             }
             Item {
@@ -819,8 +871,7 @@ Control {
                             onClicked: {
                                 const version = root.versions[releasedVersion.currentIndex];
                                 if (version) {
-                                    root.flushForm();
-                                    root.edit(Graph.copy(version.graph));
+                                    root.loadPublished(version.revision);
                                 }
                             }
                         }
@@ -840,16 +891,10 @@ Control {
                                 root.flushForm();
                                 root.errors = root.runtime.validateWorkflowGraph(root.graph);
                                 if (!root.errors.length) {
-                                    root.versions = root.versions.concat([
-                                        {
-                                            revision: root.versions.length + 1,
-                                            state: root.publishedState,
-                                            graph: Graph.copy(root.graph),
-                                            createdAt: new Date().toISOString()
-                                        }
-                                    ]);
-                                    if (!root.save())
-                                        root.versions = root.versions.slice(0, -1);
+                                    const origin = root.versions.find(v => v.revision === root.draftSource)
+                                    skills.begin(Design.WorkflowSkillReview.Publish,
+                                        {graph:root.graph,sourceVersion:root.draftSource},
+                                        origin ? root.compare(origin.graph,root.graph) : "未记录来源。候选技能需逐项确认。")
                                 }
                             }
                         }
@@ -869,6 +914,29 @@ Control {
                     root.finishLeave();
             }
             onCancelled: root.requestLeave()
+        }
+    }
+    Design.WorkflowSkillReview {
+        id: skills
+        runtime: root.runtime
+        projectId: root.projectId
+        onConfirmed: review => {
+            if (loading) {
+                const version = root.versions.find(v => v.revision === input.version)
+                if (!version) return
+                if (root.dirty && !root.retainedDraft) root.retainedDraft = root.snapshot()
+                root.edit(Graph.copy(version.graph))
+                root.draftSource = version.revision
+            } else {
+                root.versions = root.versions.concat([{revision:root.versions.length+1,
+                    state:root.publishedState,graph:Graph.copy(root.graph),createdAt:new Date().toISOString()}])
+                if (!root.save(review)) {
+                    root.versions = root.versions.slice(0,-1)
+                    issue = root.runtime.error
+                    return
+                }
+            }
+            close()
         }
     }
     Design.WorkbenchConfirmDialog {

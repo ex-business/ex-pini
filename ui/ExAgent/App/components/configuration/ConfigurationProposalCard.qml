@@ -86,6 +86,8 @@ Pane {
     function resetMessage() {
         // 列表复用或切换会话时，旧消息的确认框不能跟到新消息。
         if (pending) confirmation.close()
+        if (reviewLoader.item) reviewLoader.item.close()
+        reviewLoader.active = false
         pending = null
         expanded = false
         showSource = false
@@ -98,7 +100,11 @@ Pane {
                     kind: preview.kind, actionName: preview.name, summary: summary, reconcile: preview.reconcile }
         confirmation.detail = ""
         confirmation.detailIsError = false
-        confirmation.open()
+        if (preview.skillRequest) {
+            reviewLoader.active = true
+            reviewLoader.item.begin(Design.WorkflowSkillReview.Publish, preview.skillRequest,
+                "请核对本次方案的节点技能。下一步仍须确认应用，当前不会发布。")
+        } else confirmation.open()
     }
     function applyPending() {
         // 刷新可能更换令牌或撤销授权。只提交用户看过的快照，写入端还会重新核对版本。
@@ -109,7 +115,8 @@ Pane {
                 preview.kind !== snapshot.kind || preview.reconcile !== snapshot.reconcile ||
                 summary !== snapshot.summary)
             return Design.UiText.get("方案预览已失效，请重新预览后确认。")
-        const result = snapshot.kind === 6 ? runtime.triggers.apply(snapshot.token)
+        const result = snapshot.review ? runtime.applyReviewedProposal(snapshot.token, snapshot.review)
+                                           : snapshot.kind === 6 ? runtime.triggers.apply(snapshot.token)
                                            : runtime.applyConfigurationProposal(snapshot.token)
         return result.error ? Design.UiText.error(result.error) : ""
     }
@@ -245,9 +252,10 @@ Pane {
                 text: {
                     const n=modelData
                     if(n.matches>1)return n.node+" · "+Design.UiText.get("存在多个任职，请先核对执行员工。")
-                    const skills=n.skills.map(s=>s.id+" · "+s.version).join(" / ")
+                    const skills=n.skills.map(s=>[s.scope,s.id,s.version,s.conflict?"版本冲突":""].filter(Boolean).join(" · ")).join(" / ")
                     return [n.node,n.member,n.position,n.model].filter(Boolean).join(" · ")
-                        + "\nSkill · " + (skills || Design.UiText.get("未配置技能"))
+                        + "\n默认技能 · " + (n.skillsUnavailable ? "配置读取不完整，请刷新核对" : skills || "无")
+                        + "\n节点技能需在发布预检中单独确认"
                         + "\n" + Design.UiText.get("输入与产出") + " · " + (n.inputs || Design.UiText.get("流程目标"))
                         + " → " + n.node + " → " + (n.outputs || Design.UiText.get("节点成果"))
                         + "\n" + Design.UiText.get("沿用项目授权与任职能力，确认不会扩大权限。")
@@ -349,6 +357,27 @@ Pane {
                 onClicked: root.showSource = !root.showSource
             }
             Item {Layout.fillWidth:true}
+        }
+    }
+    // 按需创建，避免每条历史消息都构造完整预检窗口。
+    Loader {
+        id: reviewLoader
+        active: false
+        sourceComponent: Component {
+            Design.WorkflowSkillReview {
+                id: check
+                runtime: root.runtime
+                projectId: root.preview.skillProject || ""
+                onConfirmed: review => {
+                    if (!root.pending || root.preview.token !== root.pending.token) {
+                        check.issue = "会话或配置已变化，请关闭后重新核对。"
+                        return
+                    }
+                    root.pending = Object.assign({}, root.pending, {review:review})
+                    check.close()
+                    confirmation.open()
+                }
+            }
         }
     }
     Design.WorkbenchConfirmDialog {

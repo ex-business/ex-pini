@@ -194,6 +194,33 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
   if (!run.contains("evidenceSource") && review.contains("deliveryFiles") && !review.contains("parallel") &&
       !run.contains("deliveryVerdict") && details.value("deliveryDecision").toInt() == int(orchestration::VerificationDecision::Passed))
     details["revisionReviewAvailable"] = 1;
+  // 按真实派发逐轮展示。预检、排队与失败的提交都不算已注入，成果证据只归属任务。
+  QVariantList records;
+  for (const auto &event : run["history"].toArray()) {
+    const auto entry = event.toObject();
+    if (entry["state"] != 1) continue;
+    const auto task = find(m_data, "tasks", entry["task"].toString());
+    if (task.isEmpty() || task["workflow"] != id) continue;
+    const bool submitted = !task["run"].toString().isEmpty();
+    QStringList ids, skipped;
+    QJsonArray injected;
+    if (submitted) {
+      for (const auto &group : {task["employeeConfiguration"].toObject()["skills"].toArray(),
+                                task["executionSnapshot"].toObject()["skills"].toArray(),task["scopeSkills"].toArray()})
+        for (const auto &pin : group) {
+          if (!injected.contains(pin)) injected.append(pin);
+          ids << pin.toObject()["id"].toString();
+        }
+      ids.removeDuplicates();
+      for (const auto &pin : run["optionalSkills"].toObject()[entry["node"].toString()].toArray())
+        if (!task["scopeSkills"].toArray().contains(pin)) skipped << pin.toObject()["id"].toString();
+    }
+    records << QVariantMap{{"node",entry["node"].toString()},{"task",task["id"].toString()},
+                           {"injected",ids},{"injectedRefs",injected.toVariantList()},{"skipped",skipped},{"submitted",submitted?1:0},
+                           {"evidence",task["state"]==4 && (task.contains("receiptDigest") ||
+                              !task["deliveryFiles"].toObject().isEmpty()) ? 1:0}};
+  }
+  details["skillRecords"] = records;
   return details;
 }
 QVariantList TeamRuntime::workflowGraphRuns(const QString &project) const {
@@ -259,7 +286,7 @@ QString TeamRuntime::startEvidenceGraph(const QString &project, int version,
                              {{"run",run},{"task",task}},focused);
 }
 // 需求图与补证图使用相同的可选回执。保留节点自定义格式，严禁根据输出改变审批状态。
-static QString deliveryPrompt(const QString &goal, const QJsonObject &node, bool linked,
+QString TeamRuntime::deliveryPrompt(const QString &goal, const QJsonObject &node, bool linked,
                               bool focused, bool verifier) {
   auto prompt = QStringLiteral("流程目标\n%1\n\n节点任务\n%2\n%3\n\n如后续有条件分支，请在最终 JSON 对象中保留所需判定字段。")
                     .arg(goal.trimmed(), node["name"].toString(), node["prompt"].toString());
@@ -342,9 +369,19 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
               "图运行历史已达64项，请先导出后在资源管理中处理。");
           return false;
         }
-        QJsonObject routes, snapshots, scoped;
-        QSet<QString> checkedBindings;
-        const EmployeeConfigurationStore employees(rootPath() + "/employee-configurations");
+        QJsonObject routes, snapshots, scoped, optional;
+        QJsonObject plans;
+        // 项目发布使用不可变版本中的决策，需求模板只读取自身命名空间。
+        if (key.isEmpty()) {
+          const auto saved = workflowGraph(project);
+          const auto versions = QJsonArray::fromVariantList(saved.value("versions").toList());
+          const auto release = versions.at(version - 1).toObject();
+          if (saved.contains("error") || release["graph"] != graph || graph.contains("templateId")) {
+            *error = QStringLiteral("流程版本或技能来源无效，未启动。");
+            return false;
+          }
+          plans = release["skillPlan"].toObject()["nodes"].toObject();
+        }
         const auto catalog=skills::load(error);
         if(!error->isEmpty())return false;
         QString team = expectedTeam;
@@ -463,26 +500,17 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
             return false;
           }
           team = scope;
-          // 按任职会话预检一次个人技能，防止到后续节点才发现超限。派发时仍按实际配置重新校验。
-          const auto bindingId = chosen["id"].toString();
-          if (!checkedBindings.contains(bindingId)) {
-            const auto config = employees.read(chosenContext.execution.memberId, error);
-            if (error->isEmpty() && !config["skills"].toArray().isEmpty())
-              employeeConfigurationPrompt(EmployeeConfigurationStore::visible(config, chosenContext.memoryAccess()),
-                                          chosenContext, error);
-            if (!error->isEmpty()) {
-              *error = QStringLiteral("节点“%1”的员工配置预检失败：%2").arg(n["name"].toString(), *error);
-              return false;
-            }
-            checkedBindings.insert(bindingId);
+          // 同一员工可能同时承担需求、复审与补验，每个节点都须独立装配。
+          const auto nodeId = n["id"].toString();
+          const auto nodeScope = skills::nodeKey(project+":"+graph["templateId"].toString(),version,nodeId);
+          const auto check = resolveNodeSkills(catalog, chosen, chosenContext, nodeScope,
+              plans[nodeId].toObject(), prompt, delivery::reservePrompt(graph,nodeId), error);
+          if (!error->isEmpty()) {
+            *error = QStringLiteral("节点“%1”技能预检失败：%2").arg(n["name"].toString(), *error);
+            return false;
           }
-          // 仅按真实发布版本匹配节点，不让其他模板的同名节点继承配置。
-          const auto nodeId=n["id"].toString();
-          const auto nodeScope=skills::nodeKey(project+":"+graph["templateId"].toString(),version,nodeId);
-          const auto pins=skills::applicable(catalog,snapshot["team"].toString(),project,
-              nodeScope,error);
-          if(!error->isEmpty())return false;
-          if(!pins.isEmpty())scoped[nodeId]=pins;
+          if (!check["required"].toArray().isEmpty()) scoped[nodeId]=check["required"];
+          if (!check["optional"].toArray().isEmpty()) optional[nodeId]=check["optional"];
           routes[n["id"].toString()] = chosen["id"];
           snapshots[n["id"].toString()] = snapshot;
         }
@@ -512,6 +540,7 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
                         {"history", QJsonArray{}},
                         {"createdAt", now()},
                         {"updatedAt", now()}};
+        if(!optional.isEmpty())run["optionalSkills"]=optional;
         if(!scoped.isEmpty())run["scopeSkills"]=scoped;
         run["deliveryPolicy"]=1;
         if (!pin.isEmpty()) {
