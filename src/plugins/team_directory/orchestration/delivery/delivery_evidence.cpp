@@ -230,7 +230,7 @@ bool browserProofMatches(const QString &directory, const QJsonObject &proof, con
             const auto args = QJsonDocument::fromJson(action.toUtf8()).array();
             if (args.isEmpty()) continue;
             const auto op = args.first().toString();
-            if (op == "click" || op == "drag" || op == "key" || op == "play") interacted = true;
+            if (op == "click" || op == "doubleClick" || op == "holdKey" || op == "drag" || op == "key" || op == "play") interacted = true;
         }
     }
     return !hostRecord || interacted;

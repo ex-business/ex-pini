@@ -74,7 +74,17 @@ function project(delivery, waits, theme, waitLabel, tr) {
         const title = delivery.taskLabel(t)
         const depends = pending.length && t.state === 1 && (!token?.queueReason || token.queueReason === 1)
             ? pending.map(p => delivery.taskLabel(p)).join("、") : ""
-        return {id:t.id, dependencies:t.dependencies, person, title, label, ink, running,
+        // 只允许跳转到本批任务，其他项目的占用仅显示原因。
+        const queued = live && t.state === 1 && !reason
+        const owner = queued && token?.blockedByTask !== t.id ? byId.get(token?.blockedByTask) : null
+        const blocker = owner?.id || ""
+        const hint = approval ? "打开员工会话处理工具审批" :
+            reason === 1 ? "等待同版新证据，不重复派发" :
+            reason === 2 ? "等待环境恢复" : reason === 3 ? "在原询问中补充信息" :
+            queued ? ["", "前置完成后自动继续", "会话空闲后自动继续", "名额释放后自动继续",
+                "核对会话配置", "等待目录准备完成", "目录释放后自动继续", "等待租约释放"][token?.queueReason] : ""
+        const nextStep = [hint ? tr(hint) : "", owner && !depends ? delivery.taskLabel(owner) : ""].filter(Boolean).join(" · ")
+        return {id:t.id, dependencies:t.dependencies, person, title, label, ink, running, blocker, nextStep,
             approval, depends, state:t.state, task:t, caption:[person,title,label,depends].filter(Boolean).join(" · ")}
     })
 }

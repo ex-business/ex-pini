@@ -25,7 +25,7 @@ Pane {
             if (details.id === batch.id && details.project === delivery.projectId && details.state === 1) {
                 const ids = new Set(delivery.rows.map(t => t.id))
                 for (const t of details.tokens || []) {
-                    if (ids.has(t.task)) next.set(t.task, {wait:t.wait, queueReason:t.queueReason, approvalPending:t.approvalPending})
+                    if (ids.has(t.task)) next.set(t.task, {wait:t.wait, queueReason:t.queueReason, blockedByTask:t.blockedByTask, approvalPending:t.approvalPending})
                 }
             }
         }
@@ -43,8 +43,8 @@ Pane {
     readonly property var levels: Progress.layers(items)
     property string chosen: ""
     readonly property var focusEntry: items.find(t => t.id === chosen) ||
-        items.find(t => t.approval) || items.find(t => t.running) ||
-        items.find(t => t.id === batch.waitingTask) || items.find(t => t.id === batch.deliveryTask) ||
+        items.find(t => t.approval) || items.find(t => t.id === batch.waitingTask) || items.find(t => t.running) ||
+        items.find(t => t.blocker) || items.find(t => t.id === batch.deliveryTask) ||
         items[items.length - 1] || null
     readonly property var humanGates: delivery.gates.filter(g => g.purpose !== 2)
     readonly property int approvals: humanGates.length + items.filter(t => t.approval).length
@@ -245,8 +245,21 @@ Pane {
                     HoverHandler { id: captionHover }
                     color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium
                 }
+                Design.InterfaceLabel {
+                    Layout.fillWidth: true
+                    text: pane.focusEntry?.nextStep || ""
+                    visible: !!text
+                    textFormat: Text.PlainText; wrapMode: Text.Wrap
+                    maximumLineCount: 2; elide: Text.ElideRight
+                    color: Design.Theme.secondary; font.pixelSize: 12
+                }
                 Flow {
                     Layout.fillWidth: true; spacing: 4
+                    Design.DialogAction {
+                        visible: !!pane.focusEntry?.blocker
+                        quiet: true; text: Design.UiText.get("定位占用任务")
+                        onClicked: if (pane.focusEntry?.blocker) pane.chosen = pane.focusEntry.blocker
+                    }
                     Design.DialogAction {
                         quiet: true
                         text: Design.UiText.get(pane.focusEntry?.task.hasRun === 1 ? "打开员工会话" : "查看流程")

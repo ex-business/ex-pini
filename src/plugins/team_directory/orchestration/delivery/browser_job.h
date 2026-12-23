@@ -6,7 +6,7 @@
 #include <QTimer>
 
 namespace exagent::teams::delivery::web {
-struct Observation { QJsonObject result; QString error; };
+struct Observation { QJsonObject result; QString error; bool invalidPlan = false; };
 inline QString nodePath() {
   for (auto path:{"/opt/homebrew/bin/node","/usr/local/bin/node","/usr/bin/node"})
     if (QFileInfo(path).isExecutable()) return path;
@@ -39,16 +39,11 @@ inline Observation observe(QObject *owner,const QJsonObject &run,const QJsonObje
   }
   auto body=task==dev ? receipt(dev) : QJsonDocument::fromJson(task["result"].toString().trimmed().toUtf8()).object();
   const auto actions=body["actions"].toArray();
-  bool interactive=false;
-  for (const auto &item:actions) {
-    const auto a=item.toArray();
-    if (a.isEmpty() || a.size()>3 || QJsonDocument(a).toJson(QJsonDocument::Compact).size()>350)
-      return {{},QStringLiteral("浏览器操作格式无效。")};
-    const auto op=a.first().toString();
-    if (op=="click" || op=="key" || op=="drag" || op=="play") interactive=true;
-  }
-  if (!interactive || actions.size()>40 || !files.contains(entry) || nodePath().isEmpty() || chromePath().isEmpty())
-    return {{},QStringLiteral("请检查入口、浏览器环境和操作计划。")};
+  if (!files.contains(entry) || nodePath().isEmpty() || chromePath().isEmpty())
+    return {{},QStringLiteral("请检查入口及浏览器环境。")};
+  // 在启动浏览器之前检查宿主动作契约。只有计划错误可交回验收人，不重试权限、文件或实测失败。
+  const auto error=planError(actions);
+  if (!error.isEmpty()) return {{},error,true};
   const auto prefix=folder(run)+"/evidence/"+id+"-"+uuid().left(8);
   const QJsonObject input{{"root",cwd},{"folder",folder(run)},{"prefix",prefix},{"files",files},
                           {"actions",actions},{"chrome",chromePath()}};

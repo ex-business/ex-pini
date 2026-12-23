@@ -249,7 +249,12 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
         if (!blocker.isEmpty()) {
           const auto owner = find(m_data,"tasks",blocker);
           const auto source = delivery::dispatchedNode(run,owner);
-          if (!source.isEmpty()) t["blockedByNode"] = source;
+          if (!source.isEmpty()) {
+            t["blockedByNode"] = source;
+            // 同一节点可能执行多轮，协作栏只定位本批实际持有资源的任务。
+            if (owner["workflow"]==run["id"] && owner["project"]==run["project"])
+              t["blockedByTask"] = blocker;
+          }
         }
       }
       if (!delivery::collectionSource(m_data,run,t["node"].toString(),task["dependencies"].toArray()).isEmpty())
@@ -1236,6 +1241,16 @@ void TeamRuntime::pumpGraphRuns() {
               if (!observations.contains(taskId)) continue;
               const auto observed=observations.value(taskId);
               if (!observed.error.isEmpty()) {
+                if (plan && observed.invalidPlan && run["history"].toArray().size()<506 &&
+                    delivery::web::rejectedPlan(root,run,t).isEmpty()) {
+                  // 仅纠正尚未执行的计划，保留原依赖和失败事件，不消费新的浏览器补验次数。
+                  history(run,t,5,n["id"].toString());
+                  t["task"]="";
+                  t["state"]=0;
+                  tokens[ti]=t;
+                  run["detail"]=QStringLiteral("浏览器未启动，已退回原验收人修正一次。")+observed.error;
+                  continue;
+                }
                 history(run,t,5);
                 fail(run,observed.error);
                 break;
@@ -1420,6 +1435,10 @@ void TeamRuntime::pumpGraphRuns() {
           if (run.contains("localWeb")) {
             instructions.replace(QStringLiteral("工作区根目录 index.html"),QStringLiteral("本批交付目录 index.html"));
             if (planning) instructions=QStringLiteral("独立验收第一步，依据本轮交付和评审结论制定真实界面操作计划。\n")+run["goal"].toString();
+          }
+          if (planning) {
+            const auto issue=delivery::web::rejectedPlan(root,run,t);
+            if (!issue.isEmpty()) instructions+=QStringLiteral("\n原计划未执行，请重新提交完整计划，仅可修正一次。")+issue;
           }
           if (replanning) {
             instructions=QStringLiteral("只读重规划。基于本轮目标和连续两次返工后的失败记录，归纳根因、修改范围、责任岗位、"

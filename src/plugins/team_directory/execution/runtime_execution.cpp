@@ -17,6 +17,7 @@
 #include "plugins/team_directory/team_runtime.h"
 #include "plugins/team_directory/orchestration/documents/node_document_format.h"
 #include "plugins/team_directory/orchestration/workflow_control.h"
+#include <algorithm>
 #include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
@@ -692,8 +693,55 @@ void TeamRuntime::pump() {
         planning.insert(f.toObject()["planning"].toArray().last().toString());
     QHash<QString, QueueReason> reasons;
     QHash<QString, QString> blockers;
-    const auto tasks = m_data["tasks"].toArray();
-    for (const auto &value : tasks) {
+    // 每轮按在途数量交错各批次，优先释放更多下游任务。同一批次的长等待任务最终按入队时间优先。
+    // 只调整候选顺序，不改账本、依赖或权限；实际派发仍逐项复核实时租约和工作区冲突。
+    struct Candidate {
+        QJsonValue value;
+        QString workflow;
+        qint64 age;
+        int unlocks = 0;
+        int round = 0;
+    };
+    QList<Candidate> candidates;
+    QHash<QString,int> rounds, downstream;
+    QHash<QString,QString> lastStart;
+    QSet<QString> completed;
+    const auto time = QDateTime::currentDateTimeUtc();
+    for (const auto &value : m_data["tasks"].toArray()) {
+        const auto task = value.toObject();
+        const auto workflow = task["workflow"].toString();
+        if (controls.value(workflow) != 0) continue;
+        const int state = task["state"].toInt();
+        if (state == 2 || state == 3) ++rounds[workflow];
+        if (state == 4 && (task["kind"] != 2 || task["reviewDecision"] == 1))
+            completed.insert(task["id"].toString());
+        // 账本时间统一为 UTC ISO 格式。单名额下也优先让最近未获调度的批次获得机会。
+        const auto started = task["startedAt"].toString();
+        if (!workflow.isEmpty() && started > lastStart.value(workflow)) lastStart.insert(workflow,started);
+        if (state != 1) continue;
+        for (const auto &dep : task["dependencies"].toArray()) ++downstream[dep.toString()];
+        const auto queued = QDateTime::fromString(task[task["checkpoints"].toArray().isEmpty() ?
+            "createdAt" : "updatedAt"].toString(), Qt::ISODateWithMs);
+        candidates.append(Candidate{value,workflow,queued.isValid() ? queued.msecsTo(time) : 0});
+    }
+    for (auto &item : candidates) item.unlocks = downstream.value(item.value.toObject()["id"].toString());
+    std::stable_sort(candidates.begin(),candidates.end(),[](const Candidate &a,const Candidate &b) {
+        if (a.age >= 90000 || b.age >= 90000) return a.age > b.age;
+        return a.unlocks != b.unlocks ? a.unlocks > b.unlocks : a.age > b.age;
+    });
+    for (auto &item : candidates) {
+        const auto deps = item.value.toObject()["dependencies"].toArray();
+        // 依赖未完成的任务仍需进入下方等待或失败处理，但不预占本批次轮次。
+        if (std::all_of(deps.cbegin(),deps.cend(),[&](const auto &dep){ return completed.contains(dep.toString()); }))
+            item.round = rounds[item.workflow]++;
+    }
+    std::stable_sort(candidates.begin(),candidates.end(),[&](const Candidate &a,const Candidate &b) {
+        if (a.age >= 90000 || b.age >= 90000) return a.age > b.age;
+        if (a.round != b.round) return a.round < b.round;
+        return lastStart.value(a.workflow) < lastStart.value(b.workflow);
+    });
+    for (const auto &item : candidates) {
+        const auto &value = item.value;
         auto task = value.toObject();
         if (task["state"] != 1 || controls.value(task["workflow"].toString()) != 0)
             continue;

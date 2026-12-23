@@ -41,9 +41,25 @@ Run::Run(QJsonObject spec, QObject *parent)
 }
 bool Run::retryThreadStart()
 {
+    // 冻结团队任务的只读握手卡住时，回收独占连接后从头核对配置与身份。
+    // 与线程恢复共用一次预算，明确拒绝、取消、对账、已发回合和混合请求都不重放。
+    if (!m_done && !m_stopping && !m_dispatched && m_spec["teamMode"]==1 &&
+        m_spec.contains("teamEffort") && !m_spec["reconcile"].toBool() && !m_input &&
+        m_startRetries==0 && m_pending.size()==1 && m_threadOptions.isEmpty()) {
+        const auto phase=m_pending.cbegin().value();
+        if (phase=="initialize" || phase=="config/read" || phase=="account/read") {
+            if (!m_connection.closeBeforeDispatch()) return false;
+            ++m_startRetries;
+            m_pending.clear();
+            qWarning() << "团队派发前握手超时，已关闭旧连接并重新核验" << phase << m_spec["runId"].toString();
+            start();
+            return true;
+        }
+    }
     // 只重试未发送 turn/start 的线程握手。已派发、取消、对账和未知回合一律不重放。
     if (m_done || m_stopping || m_dispatched || m_spec["teamMode"]!=1 ||
         m_spec["reconcile"].toBool() || m_startRetries>=2 || m_threadOptions.isEmpty()) return false;
+    if (m_spec.contains("teamEffort") && m_startRetries>0) return false;
     auto id=m_pending.key("thread/start",-1);
     if (id<0) id=m_pending.key("thread/resume",-1);
     if (id<0) return false;

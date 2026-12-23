@@ -94,14 +94,24 @@ async function read(expression){
 async function observe(){
   return read('JSON.stringify([innerWidth,innerHeight,document.documentElement.scrollWidth,document.documentElement.scrollHeight,document.activeElement?.id,document.body.innerText.slice(0,230),document.querySelector("[data-status]")?.getAttribute("data-status")?.slice(0,130)])');
 }
+// 仅在隔离世界查询目标，选择器按字符串传入；等待失败后停止后续动作，防止误操作。
+async function waitFor(s,ms){
+  if(typeof s!=='string'||!s||s.length>160)throw Error('选择器无效');
+  const deadline=performance.now()+ms;
+  do{
+    if(await read('((e)=>{if(!e||e.matches(":disabled"))return false;const r=e.getBoundingClientRect();const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return r.width>0&&r.height>0&&e.contains(hit)})(document.querySelector('+JSON.stringify(s)+'))'))return;
+    await wait(80);
+  }while(performance.now()<deadline);
+  throw Error('等待目标可操作超时');
+}
 async function point(s){
   if(typeof s!=='string'||!s||s.length>160)throw Error('选择器无效');
   const p=await read('((e)=>{if(!e)return null;const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2,r.width,r.height]})(document.querySelector('+JSON.stringify(s)+'))');
   if(!p||!p[2]||!p[3])throw Error('目标不可见 '+s);
   return p;
 }
-const mouse=(type,[x,y],down=false)=>call('Input.dispatchMouseEvent',{type,x,y,
- button:type==='mouseMoved'&&!down?'none':'left',buttons:down?1:0,clickCount:type==='mouseMoved'?0:1});
+const mouse=(type,[x,y],down=false,count=1)=>call('Input.dispatchMouseEvent',{type,x,y,
+ button:type==='mouseMoved'&&!down?'none':'left',buttons:down?1:0,clickCount:type==='mouseMoved'?0:count});
 async function pointer(op,s,to){
   const p=await point(s);await mouse('mouseMoved',p);
   if(op==='move')return;
@@ -111,8 +121,13 @@ async function pointer(op,s,to){
     await mouse('mouseMoved',[p[0]+(q[0]-p[0])*i/10,p[1]+(q[1]-p[1])*i/10],true);await wait(18);
   }
   await mouse('mouseReleased',q);
+  if(op==='doubleClick'){
+    await wait(55);
+    await mouse('mousePressed',p,true,2);
+    await mouse('mouseReleased',p,false,2);
+  }
 }
-async function key(k){
+async function key(k,hold=0){
   const v={Enter:13,Space:32,Escape:27,ArrowLeft:37,ArrowUp:38,ArrowRight:39,ArrowDown:40,Tab:9,Backspace:8};
   if(typeof k!=='string'||(!Object.hasOwn(v,k)&&!/^[a-zA-Z0-9]$/.test(k)))throw Error('按键不在允许范围内');
   const opts={key:k==='Space'?' ':k,code:Object.hasOwn(v,k)?k:(/\d/.test(k)?'Digit':'Key')+k.toUpperCase(),
@@ -120,11 +135,20 @@ async function key(k){
   // 原生按钮依赖可打印按键的字符信息。保留浏览器默认行为，不补发点击或直接调用页面处理器。
   const text=k==='Enter'?'\r':k==='Space'?' ':k.length===1?k:'';
   await call('Input.dispatchKeyEvent',{type:'keyDown',...opts,text,unmodifiedText:text});
-  await call('Input.dispatchKeyEvent',{type:'keyUp',...opts});
+  try{
+    const until=performance.now()+hold;
+    while(performance.now()<until){
+      await wait(Math.min(80,until-performance.now()));
+      if(performance.now()<until)await call('Input.dispatchKeyEvent',{type:'keyDown',...opts,text,unmodifiedText:text,autoRepeat:true});
+    }
+  }finally{await call('Input.dispatchKeyEvent',{type:'keyUp',...opts})}
 }
 const size=(width,height)=>call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:false});
-async function snap(label){
-  if(shots.length>=22)return;
+// 先为首屏与所有显式截图留足额度，自动探索只用剩余额度。
+let reservedShots=1+actions.filter(a=>a[0]==='snap').length;
+async function snap(label,explicit=false){
+  if(explicit)--reservedShots;
+  if(shots.length>=22-reservedShots)return;
   const data=Buffer.from((await call('Page.captureScreenshot',{format:'png'})).data,'base64');
   const file=prefix+(shots.length?'-'+shots.length:'')+'.png';
   shots.push({file,label,hash:save(file,data)});
@@ -215,23 +239,29 @@ async function main(){
   await call('Network.setBlockedURLs',{urls:['http://*','https://*','ws://*','wss://*','ftp://*']});
   await size(1440,900);await call('Page.navigate',{url});await wait(850);
   if((await read('location.href'))!==url)throw Error('入口未正常打开');
-  await snap('初始界面');
+  await snap('初始界面',true);
   steps.push({action:'离线打开入口',observed:await observe()});
   for(const a of actions){
     const [op,x,y]=a;
     let failure='';
     try{
-      if(op==='click'||op==='move'||op==='drag')await pointer(op,x,op==='drag'?y:null);
+      if(op==='click'||op==='doubleClick'||op==='move'||op==='drag')await pointer(op,x,op==='drag'?y:null);
+      else if(op==='holdKey'&&Number.isInteger(y)&&y>=200&&y<=1500)await key(x,y);
+      else if(op==='waitFor'&&Number.isInteger(y)&&y>=100&&y<=3000)await waitFor(x,y);
       else if(op==='key')await key(x);
       else if(op==='size'&&Number.isInteger(x)&&Number.isInteger(y)&&x>=640&&x<=2048&&y>=480&&y<=1200)await size(x,y);
       else if(op==='reload'){await call('Page.reload');await wait(750)}
       else if(op==='wait'&&Number.isInteger(x)&&x>=0&&x<=2000)await wait(x);
-      else if(op==='snap')await snap(String(x).slice(0,45));
+      else if(op==='snap'){
+        if(shots.length>=22)throw Error('截图额度已用完');
+        await snap(String(x).slice(0,45),true);
+      }
       else if(op==='play'&&Number.isInteger(x)&&x>0&&x<=80&&trace.length+x<=150)await play(x,y);
       else throw Error('未知操作或超出上限');
     }catch(e){failure=e.message.slice(0,120);issue(failure)}
     await wait(165);
     steps.push({action:JSON.stringify(a),observed:(failure?'失败 '+failure+' ':'')+await observe()});
+    if(failure)break;
   }
   checkFiles();
   const raw=JSON.stringify(trace);
