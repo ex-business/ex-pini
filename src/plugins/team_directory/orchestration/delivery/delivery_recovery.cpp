@@ -16,6 +16,28 @@ using namespace runtime_detail;
 using delivery::WaitReason;
 
 namespace {
+// 仅恢复旧引擎误将首次同节点补验当作写任务的等待。已补验、外部取证和人工输入不自动重放。
+bool pendingReadOnlyCheck(const QJsonObject &root,const QJsonObject &run,const QJsonObject &token,
+                          const QJsonObject &task,const QJsonObject &report) {
+    if (!run.contains("localWeb") || token["wait"]!=int(WaitReason::Evidence) ||
+        report["decision"]!=int(orchestration::VerificationDecision::Missing) ||
+        report["reason"]!=int(WaitReason::Evidence) || report.contains("watch") || report.contains("collect") ||
+        task["state"]!=4 || token["task"]!=task["id"] || token["state"]!=1 ||
+        run["localWeb"].toObject()["workspace"]!=task["workspace"]) return false;
+    const auto graph=run["graph"].toObject();
+    const auto node=delivery::dispatchedNode(run,task);
+    const auto events=run["history"].toArray();
+    if (node.isEmpty() || node!=token["node"] || events.isEmpty() || events.last().toObject()["state"]!=1 ||
+        events.last().toObject()["task"]!=task["id"] || !delivery::cycleCheck(graph,node)) return false;
+    for (const auto &v:graph["edges"].toArray()) {
+        const auto edge=v.toObject();
+        if (edge["from"]!=node) continue;
+        const auto route=delivery::advanceCheck(root,run,token,task,edge["to"].toString());
+        return route.next==node && route.wait==WaitReason::None && route.error.isEmpty();
+    }
+    return false;
+}
+
 // 仅探测宿主预设工具能否被找到，禁止执行回执中的任意命令或探测任意路径。
 QString restoredTool(const QJsonObject &report) {
     if (report["reason"] != int(WaitReason::Environment)) return {};
@@ -74,7 +96,13 @@ bool TeamRuntime::prepareRecheck(const QJsonObject &root, QJsonObject &run, cons
     const bool legacy = run["state"] == 5 && control["state"] == 2 && control["detail"] == run["detail"] &&
                         run["detail"] == QStringLiteral("交付复核两次仍未通过，请核对缺陷和证据，未进入审批。") &&
                         event["state"] == 5 && event["task"] == id && !path.isEmpty();
-    if ((!legacy && (run["state"] != 1 || orchestration::workflowControl(root, run["id"].toString()) != 0)) ||
+    // 仅在显式请求时复核旧版“全文不一致”失败。保留原始失败事件，不新增取证次数。
+    const bool retryGapCheck = path.isEmpty() && run["state"] == 5 && control["state"] == 2 &&
+        control["detail"] == run["detail"] && run["detail"] == QStringLiteral("补验遗漏原缺项，未进入审批。") &&
+        event["state"] == 5 && event["task"] == id && event["node"] == node &&
+        run.contains("localWeb") && report["reason"] == int(WaitReason::Evidence) &&
+        !report.contains("watch") && !report.contains("collect");
+    if ((!legacy && !retryGapCheck && (run["state"] != 1 || orchestration::workflowControl(root, run["id"].toString()) != 0)) ||
         task["state"] != 4 || node.isEmpty() || !delivery::cycleCheck(graph, node) ||
         report["decision"] != int(orchestration::VerificationDecision::Missing) ||
         report["missing"].toArray().isEmpty() || run["bindings"].toObject()[node] != task["binding"] ||
@@ -96,10 +124,34 @@ bool TeamRuntime::prepareRecheck(const QJsonObject &root, QJsonObject &run, cons
     auto tokens = run["tokens"].toArray();
     for (qsizetype i = 0; i < tokens.size(); ++i) {
         auto t = tokens[i].toObject();
-        if (t["task"] != id || t["node"] != node || t["state"] != 1 || (!legacy && !t.contains("wait")))
+        if (t["task"] != id || t["node"] != node || t["state"] != 1 || (!legacy && !retryGapCheck && !t.contains("wait")))
             continue;
         if (!checkVerifier(binding, error) || !checkDeliverySource(root, task, task["workspace"].toString(), error))
             return false;
+        if (retryGapCheck) {
+            // 复用正式的版本、来源和缺项检查。只可恢复为等待真实证据，不能派发、放行或代签。
+            const auto route = delivery::advanceCheck(root, run, t, task, {});
+            if (route.wait != WaitReason::Evidence || !route.next.isEmpty() || route.replan) {
+                *error = route.error.isEmpty() ? delivery::versionIssue : route.error;
+                return false;
+            }
+            t["wait"] = int(route.wait);
+            tokens[i] = t;
+            run["tokens"] = tokens;
+            run["state"] = 1;
+            run["detail"] = route.error;
+            run["updatedAt"] = now();
+            return true;
+        }
+        if (path.isEmpty() && pendingReadOnlyCheck(root,run,t,task,report)) {
+            // 仅解除错误等待。仍由调度器处理原回执、计入补验次数并创建全新独立操作计划。
+            t.remove("wait");
+            tokens[i]=t;
+            run["tokens"]=tokens;
+            run["detail"]=QStringLiteral("原版与只读权限已复核，准备独立补验。");
+            run["updatedAt"]=now();
+            return true;
+        }
         // 等待用户判断时不能让文件变化替用户作答，环境和缺证也不能由普通聊天触发。
         const bool input = report["reason"] == int(WaitReason::Input);
         const auto tool = path.isEmpty() && !input ? restoredTool(report) : QString{};
@@ -197,6 +249,11 @@ void TeamRuntime::pollDeliveryWaits() {
                 continue;
             }
             if (m_deliveryRetryAt.value(id) > time) continue;
+            if (pendingReadOnlyCheck(snapshot,run,token,task,report)) {
+                if (recheckDelivery(run["id"].toString(),id,{})) return;
+                m_deliveryRetryAt[id]=time+15000;
+                continue;
+            }
             const auto tool = restoredTool(report);
             if (!tool.isEmpty() && !token["observed"].toArray().contains(toolDigest(tool))) {
                 if (recheckDelivery(run["id"].toString(), id, {})) return;

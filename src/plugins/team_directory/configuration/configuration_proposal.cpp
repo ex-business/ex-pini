@@ -1,3 +1,4 @@
+#include "runtime/workflow/delivery_plan.h"
 #include "plugins/team_directory/conversation/dialogue.h"
 #include "configuration_defaults.h"
 #include "plugins/team_directory/skills/skill_catalog.h"
@@ -172,6 +173,11 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
     return {};
   }
   auto payload = input["payload"].toObject();
+  if (kind==2 && fields(payload,{"deliveryPlan"})) {
+    const auto generated=deliveryPlan::build(payload["deliveryPlan"].toObject(),error);
+    if (generated.isEmpty()) return {};
+    payload=QJsonObject{{"graph",generated}};
+  }
   const auto runIntent = (kind == 3 || kind == 4)
                              ? payload.take("intent")
                              : QJsonValue(QJsonValue::Undefined);
@@ -460,6 +466,12 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
       return {};
     }
     auto graph = payload["graph"].toObject();
+    // 简写生成的方案必须经过标准交付校验，不能因生成器漏字段而降级成普通流程。
+    if (input["payload"].toObject().contains("deliveryPlan") &&
+        (graph["nodes"].toArray().isEmpty() || !graph["nodes"].toArray().first().toObject().contains("deliveryStage"))) {
+      *error=QStringLiteral("标准交付阶段缺失，请重新生成计划。");
+      return {};
+    }
     // 未提及时沿用旧策略；显式修改按秒展示差异，边界统一由流程存储校验。
     const auto timing = current["graph"].toObject().value("approvalTiming");
     if (!graph.contains("approvalTiming") && !timing.isUndefined())
@@ -477,6 +489,7 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
     const auto directory=QJsonObject::fromVariantMap(m_directory.data());
     const auto oldNodes=current["graph"].toObject();
     QSet<QString> readableNodes;
+    QString plannedTeam, plannedWorkspace;
     // 员工节点只可引用本项目当前可用任职；发布并不启动执行或扩大任何授权。
     for (const auto &v : graph["nodes"].toArray()) {
       const auto n = v.toObject();
@@ -494,6 +507,23 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
            candidate.execution.memberId!=n["employee"].toString())continue;
         ++matches;
         const auto &exec=candidate.execution;
+        if (n.contains("deliveryStage")) {
+          const auto settings=m_host.chat.agent()->teamSessionSettings(binding["session"].toString());
+          const bool writes=deliveryPlan::stage(n)==deliveryPlan::Stage::Development;
+          LocalAssignmentContext access;
+          if (matches>1 || (!setup && exec.teamId!=ctx.execution.teamId) ||
+              (!plannedTeam.isEmpty() && (plannedTeam!=exec.teamId || plannedWorkspace!=candidate.workspaceId)) ||
+              settings.value("fullAccess",-1).toInt()!=0 || settings.value("write",-1).toInt()!=int(writes) ||
+              !context(binding["assignment"].toString(),binding["grant"].toString(),candidate.workspaceId,
+                       "conversation.read",&access,&why) ||
+              !context(binding["assignment"].toString(),binding["grant"].toString(),candidate.workspaceId,
+                       writes?"artifact.write":"artifact.read",&access,&why)) {
+            *error=QStringLiteral("节点“%1”需要同团队同工作区的唯一有效任职，开发可写，其他岗位只读。").arg(n["name"].toString());
+            return {};
+          }
+          plannedWorkspace=candidate.workspaceId;
+          plannedTeam=exec.teamId;
+        }
         // 执行授权不能代替会话读取授权。只展示同团队唯一任职，技能摘要不传给界面。
         if(matches>1 || exec.teamId!=ctx.execution.teamId ||
            !context(binding["assignment"].toString(),binding["grant"].toString(),

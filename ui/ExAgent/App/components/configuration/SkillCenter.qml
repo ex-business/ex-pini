@@ -9,7 +9,7 @@ import ExAgent.App as Design
 Design.WorkbenchDialog {
     id: panel
     required property var runtime
-    signal applied()
+    // 复用 Dialog.applied，重复声明会与 Qt 原生信号冲突。
     title: Design.UiText.get("Skill 中心")
     modal: true
     focus: true

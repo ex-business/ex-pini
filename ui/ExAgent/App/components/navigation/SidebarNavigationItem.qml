@@ -8,9 +8,10 @@ import ExAgent.App as Design
 AbstractButton {
     id: root
     property string iconName: ""
+    property bool railStyle: false
     property bool compactCount: false
     property int badgeCount: 0
-    property color badgeColor: Design.Theme.secondary
+    property color badgeColor: railStyle ? Design.Theme.railText : Design.Theme.secondary
     property string shortcutLabel: ""
     property bool outlined: false
     implicitHeight: outlined ? 34 : 36
@@ -24,9 +25,11 @@ AbstractButton {
     // 与行间空隙使用同一系统箭头，连续移动不切换手形。
     background: Rectangle {
         Design.HoverTint on color { id: tint; tracking: root.hovered && root.enabled }
-        radius: root.outlined ? 6 : Design.Theme.controlRadius
-        color: root.checked || root.down ? Design.Theme.selected : tint.highlighted ? Design.Theme.hover : root.outlined ? Qt.tint(Design.Theme.sidebar, Qt.alpha(Design.Theme.secondary, Design.Theme.dark ? 0.12 : 0.065)) : Qt.alpha(Design.Theme.hover, 0)
-        border.color: root.visualFocus ? Design.Theme.accent : "transparent"
+        radius: root.railStyle ? 10 : root.outlined ? 6 : Design.Theme.controlRadius
+        color: root.railStyle
+             ? (root.checked || root.down ? Design.Theme.railSelected : tint.highlighted ? Design.Theme.railHover : "transparent")
+             : root.checked || root.down ? Design.Theme.selected : tint.highlighted ? Design.Theme.hover : root.outlined ? Qt.tint(Design.Theme.sidebar, Qt.alpha(Design.Theme.secondary, Design.Theme.dark ? 0.12 : 0.065)) : Qt.alpha(Design.Theme.hover, 0)
+        border.color: root.visualFocus ? (root.railStyle ? Design.Theme.railFocus : Design.Theme.accent) : "transparent"
     }
     contentItem: RowLayout {
         spacing: root.outlined ? 10 : root.primaryLink ? 9 : 12
@@ -39,7 +42,8 @@ AbstractButton {
                 anchors.fill: parent
                 name: root.iconName
                 navigation: true
-                color: Design.Theme.navigationInk(name, root.checked)
+                color: root.railStyle ? Design.Theme.navigationInk(name, root.checked || root.down)
+                      : root.checked ? Design.Theme.accent : Qt.tint(Design.Theme.secondary, Qt.alpha(Design.Theme.text, 0.24))
             }
         }
         Text {
@@ -50,8 +54,10 @@ AbstractButton {
             text: root.compactCount && root.badgeCount > 0 ? String(root.badgeCount) : root.text
             elide: Text.ElideRight
             font.family: Design.Theme.font
-            font.pixelSize: 13
-            color: root.compactCount && root.badgeCount > 0 ? root.badgeColor : root.checked ? Design.Theme.accent : root.outlined ? Design.Theme.secondary : Design.Theme.text
+            font.pixelSize: root.railStyle ? 14 : 13
+            font.weight: root.railStyle && root.checked ? Font.DemiBold : Font.Normal
+            color: root.railStyle ? (root.checked || root.down ? Design.Theme.railSelectedText : Design.Theme.railText)
+                  : root.compactCount && root.badgeCount > 0 ? root.badgeColor : root.checked ? Design.Theme.accent : root.outlined ? Design.Theme.secondary : Design.Theme.text
         }
         Text {
             visible: !root.compactCount && (!!root.shortcutLabel || root.badgeCount > 0)
@@ -59,7 +65,7 @@ AbstractButton {
             font.family: Design.Theme.font
             font.pixelSize: 12
             // 未读数由入口指定语义色；快捷键提示仍使用次要文字色。
-            color: root.badgeCount > 0 ? root.badgeColor : Design.Theme.secondary
+            color: root.railStyle && (root.checked || root.down) ? Design.Theme.railSelectedText : root.badgeCount > 0 ? root.badgeColor : root.railStyle ? Design.Theme.railSecondary : Design.Theme.secondary
         }
     }
 }

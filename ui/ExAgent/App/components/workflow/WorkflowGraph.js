@@ -97,12 +97,12 @@ function progressColor(step, theme) {
     if (step.failed) return theme.danger
     if (step.attention) return theme.warning
     if (step.running) return theme.accent
-    if (step.state === 4) return theme.dark ? "#65c8aa" : "#12765e"
+    if (step.state === 4) return theme.success
     return theme.secondary
 }
 function outcomeColor(run, theme) {
     if (run.deliveryOutcome === Deferred) return theme.warning
-    if (run.deliveryOutcome === Accepted) return theme.dark ? "#65c8aa" : "#12765e"
+    if (run.deliveryOutcome === Accepted) return theme.success
     return theme.secondary
 }
 function runDetail(run,translate) {
@@ -142,6 +142,7 @@ function progressRecords(record, employees, translate) {
             const live = tokens.find(t => t.taskState === TaskRunning);
             const duration = ms => ms >= 1000 ? " · " + Math.floor(ms/1000) + "秒" : "";
             const queue = ["排队中","等待前置任务","员工会话占用","实例并发已满","等待会话就绪","准备独立目录","工作区占用","等待执行名额"][reason] || "排队中";
+            const nextStep = ["等待调度","前置完成后自动继续","会话空闲后自动继续","名额释放后自动继续","核对会话配置","等待目录准备完成","目录释放后自动继续","等待租约释放"][reason] || "等待调度";
             const running = executing || starting;
             // 审批和实际执行分别计时，排队只展示同一批次内的占用节点。
             const activity = executing ? (live?.collecting === 1 ? "自动补证" : "执行中") + duration(live?.executionMs) :
@@ -155,6 +156,7 @@ function progressRecords(record, employees, translate) {
                 employee: n.kind === 5 ? translate("由你审批") : n.kind === 1 ? employees.find(e => e.id === n.employee)?.name || translate("数字员工") : translate("流程控制"),
                 task: task,
                 state: tokens.length ? 1 : events.some(e => e.state === 4) ? 4 : 0,
+                queueHint: queued && record.state === 1 ? [n.name, queue, blocker?.name, nextStep].filter(Boolean).join(" · ") : "",
                 running: running,
                 attention: waiting || approval || !!missing,
                 failed: record.state === 5 && record.deliveryOutcome !== Deferred && !!tokens.length,
@@ -197,4 +199,18 @@ function overviewRails(edges, byId) {
         }
     }
     return {tracks,margin}
+}
+
+// 并行任务只展示最长单项与批次墙钟时间。外部干预无法从宿主事件完整推断。
+function retrospective(record) {
+    const r = record.retrospective
+    const seconds = ms => ms < 0 ? "未知" : Math.ceil(ms / 1000) + "秒"
+    const name = id => (record.graph.nodes || []).find(n => n.id === id)?.name || "未知节点"
+    const lines = ["批次复盘 · " + seconds(r.elapsedMs) + " · " + r.tasks + " 项任务 · 返工 " + r.reworks +
+        " 次 · 缺证报告 " + r.missingReports + " 份 · 故障 " + r.failures + " 次 · 重试 " + r.retries + " 次"]
+    if (r.longestNode) lines.push("最长任务（含等待） " + name(r.longestNode) + " " + seconds(r.longestMs) +
+        (r.queueNode ? " · 最长末次排队 " + name(r.queueNode) + " " + seconds(r.maxQueueMs) : ""))
+    lines.push("终验通过 " + r.acceptedReviews + " 次 · 人工审批 " + r.humanDecisions + " 次 " + seconds(r.humanWaitMs) +
+        " · 工具审批累计 " + seconds(r.toolWaitMs) + (r.missingTiming ? "（另有 " + r.missingTiming + " 次计时缺失）" : "") + " · 外部接管待核对")
+    return lines.join("\n")
 }

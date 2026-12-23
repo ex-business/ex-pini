@@ -17,16 +17,38 @@ Design.BlockRendererContent {
     readonly property bool outputPage: !shellPanel || (script ? page === 1 : page === 0 && !commandOnly)
     readonly property bool commandPage: shellPanel && !script && (page === 1 || commandOnly)
     HoverHandler { id: panelHover; blocking: false }
-    implicitHeight: code.implicitHeight
+    readonly property bool formatted: !!root.block.formattedMessage && !root.shellPanel
+    implicitHeight: formatted ? message.implicitHeight : code.implicitHeight
+    Loader {
+        id: message
+        width: parent.width
+        active: root.formatted
+        sourceComponent: Design.ProjectTaskResult {
+            controller: root.controller
+            identity: root.messageId + ":" + root.blockIndex
+            source: root.block.text || ""
+            review: root.block.formattedMessage
+            onReadingRequested: opening => {
+                // 切换 JSON 和展开证据均复用聊天的原位阅读逻辑，避免长消息把切换栏顶出视口。
+                const view = root.detached ? null : root.outerWheel?.view
+                if (!view?.holdInstructionHeader || !view.selectionDocument) return
+                const row = view.itemAtIndex(view.selectionDocument.orderOf(root.messageId))
+                if (!row) return
+                view.beginContentDisclosure()
+                view.holdInstructionHeader(root.messageId,row.mapToItem(view,0,0).y,opening)
+            }
+        }
+    }
     Design.CodeBlock {
         id: code
+        visible: !root.formatted
         sourceBlock: root.block; detached: root.detached; initialPage: root.page
         width: parent.width
         shellOutput: root.shellPanel && root.outputPage
         command: root.block.command || ""
         commandStatus: Number(root.block.messageStatus || 0)
         knownLineCount: root.outputPage ? root.block.codeLineCount ?? -1 : -1
-        code: root.outputPage ? root.block.text || "" : root.commandPage ? Shell.readable(root.block.command || "") : root.page === 0 ? root.script : root.block.command
+        code: root.formatted ? "" : root.outputPage ? root.block.text || "" : root.commandPage ? Shell.readable(root.block.command || "") : root.page === 0 ? root.script : root.block.command
         language: root.script ? ["python", "terminal-output", "shell"][root.page]
                               : root.shellPanel ? (root.outputPage ? "terminal-output" : "shell")
                               : root.block.language || (root.block.data || {}).language || (root.block.rendererKind === 7 ? "diff" : "text")

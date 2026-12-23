@@ -58,6 +58,10 @@ ColumnLayout {
     Timer { interval: 2000; repeat: true; running: feed.readable && feed.candidates.length > 0; onTriggered: feed.refresh() }
     // 只取原文中的短段落，省略 Markdown 标题和代码，不能从“完成”推断验证通过。
     function excerpt(source) {
+        // 进度列表只显示可读摘要，完整内容及 JSON 仍从原有授权文档查看。
+        const view = Evidence.presentation(source)
+        if (view) source = view.heading + " · " + (view.summary || view.fields.filter(row => !row.level)
+            .slice(0,3).map(row => row.label).join("、"))
         const lines = source.slice(0,4096).split(/\r?\n/)
         let code = false
         let first = ""
@@ -80,7 +84,7 @@ ColumnLayout {
         id: goal
         visible: !!feed.delivery.goal
         Layout.alignment: Qt.AlignRight
-        Layout.maximumWidth: Math.min(436,feed.width * 0.86)
+        Layout.maximumWidth: Math.min(540,feed.width * 0.86)
         horizontalPadding: 16
         verticalPadding: feed.shortViewport ? 8 : 12
         Accessible.role: Accessible.Button
@@ -89,23 +93,68 @@ ColumnLayout {
             id: original
             text: {
                 // 展示连续的目标摘要，换行和省略由真实可用宽度决定；点击仍读取原文。
-                const goalText = feed.delivery.goal.trim()
+                const originalGoal = feed.delivery.goal.trim()
+                // 一句话交付的后续目录说明仍在需求原文里，气泡只展示本次用户目标。
+                const boundary = "\n本次交付根目录限定为 delivery-" + feed.batch.id + "/，保留所有旧文件。"
+                const goalText = originalGoal.endsWith(boundary) ? originalGoal.slice(0, -boundary.length) : originalGoal
                 return goalText.length > 512 ? goalText.slice(0,512) + "…" : goalText
             }
             maximumLineCount: 3; wrapMode: Text.Wrap; elide: Text.ElideRight
-            textFormat: Text.PlainText; color: Design.Theme.text
-            font.pixelSize: 14; lineHeightMode: Text.FixedHeight; lineHeight: 24
+            textFormat: Text.PlainText; color: Design.Theme.messageInk
+            font.pixelSize: 16; lineHeightMode: Text.FixedHeight; lineHeight: 26
         }
         background: Rectangle {
             radius: Design.Theme.messageRadius
-            color: goal.hovered ? Design.Theme.hover : Design.Theme.sidebar
+            color: goal.hovered ? Design.Theme.hover : Design.Theme.messageSurface
             border.color: goal.visualFocus ? Design.Theme.accent : "transparent"
         }
         onClicked: feed.delivery.goalRequested()
     }
+    // 当前执行来自宿主的实时摘要，不创建员工消息，也不把待核对标记为完成。
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.topMargin: feed.shortViewport ? 4 : 14
+        visible: feed.readable && !feed.delivery.reportCount && !!feed.delivery.focusTask && !feed.compact
+        spacing: 12
+        Design.BrandMark { navigationMark: true; Layout.preferredWidth: 40; Layout.preferredHeight: 40 }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            RowLayout {
+                Design.InterfaceLabel { text: "Pini"; font.pixelSize: 16; font.weight: Font.DemiBold; color: Design.Theme.text }
+                Design.InterfaceLabel { text: Design.UiText.get("项目助手"); font.pixelSize: 13; color: Design.Theme.secondary }
+            }
+            Design.InterfaceLabel {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: {
+                    const d = feed.delivery
+                    const task = d.focusTask
+                    if (!d.unresolved || !task) return d.summary
+                    // 多任务时焦点只代表用户正在查看的条目。待核对的派发仅由宿主决定。
+                    if (d.rows.length !== 1 || task.state !== 7)
+                        return Design.UiText.get("本批次需要核对。请先查看原执行与回执。")
+                    return Design.UiText.format("%1 的「%2」需要核对。请先查看原会话，确认是否已执行。",
+                        [d.name(task) || Design.UiText.get("员工"), d.taskLabel(task)])
+                }
+                color: Design.Theme.text
+                textFormat: Text.PlainText
+                font.pixelSize: 15
+                wrapMode: Text.Wrap
+            }
+        }
+        Design.DialogAction {
+            quiet: true
+            visible: feed.width >= 480 && !!feed.delivery.focusTask?.hasRun &&
+                (!feed.delivery.unresolved || (feed.delivery.rows.length === 1 && feed.delivery.focusTask.state === 7))
+            text: Design.UiText.get("查看会话")
+            palette.windowText: Design.Theme.accent
+            onClicked: if (feed.delivery.focusTask) feed.delivery.inspect(feed.delivery.focusTask.id, false)
+        }
+    }
     RowLayout {
         Layout.fillWidth: true; Layout.minimumWidth: 0
-        visible: feed.readable && feed.delivery.reportCount > 0
+        visible: feed.readable && feed.delivery.reportCount > 0 && !feed.delivery.showingProgress
         Design.DialogAction {
             quiet: true; leftPadding: 0; palette.windowText: Design.Theme.accent
             text: Design.UiText.get(feed.delivery.showingProgress ? "收起进度" : "查看进度")
@@ -154,6 +203,8 @@ ColumnLayout {
             visible: allowed
             ItemDelegate {
                 id: author
+                readonly property bool inlineModel: width >= 440 && !!row.modelData.actualModel &&
+                    !row.modelData.startRetries && (!row.modelData.model || row.modelData.actualModel === row.modelData.model)
                 visible: row.allowed
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
@@ -164,14 +215,13 @@ ColumnLayout {
                 contentItem: RowLayout {
                     spacing: 10
                     Design.ThreadAvatar {
-                        implicitWidth: 24; implicitHeight: 24
+                        implicitWidth: 31; implicitHeight: 31
                         employee: row.employee
                         waiting: row.finalCheck && feed.delivery.gates.length > 0
                         verified: row.modelData.state === 4 && !!row.modelData.treeState
                     }
-                    Design.InterfaceLabel { text: "AI"; font.pixelSize: 12; color: Design.Theme.accent }
                     Design.InterfaceLabel {
-                        text: row.employee; font.pixelSize: 13; font.weight: Font.Medium
+                        text: row.employee; font.pixelSize: 15; font.weight: Font.DemiBold
                         Layout.maximumWidth: Math.max(48,feed.width*0.28)
                         textFormat: Text.PlainText; elide: Text.ElideRight; color: Design.Theme.text
                     }
@@ -181,18 +231,25 @@ ColumnLayout {
                         text: row.role !== row.employee ? row.role : ""; font.pixelSize: 12; color: Design.Theme.secondary
                         textFormat: Text.PlainText; elide: Text.ElideRight
                     }
+                    Design.InterfaceLabel {
+                        visible: author.inlineModel
+                        Layout.maximumWidth: author.width * 0.32
+                        text: row.modelData.actualModel || ""
+                        font.pixelSize: 12; color: Design.Theme.secondary
+                        textFormat: Text.PlainText; elide: Text.ElideRight
+                    }
                 }
                 onClicked: feed.delivery.inspect(row.modelData.id,false)
             }
             Design.InterfaceLabel {
                 Layout.leftMargin: 36; Layout.fillWidth: true; Layout.minimumWidth: 0
                 text: row.quote; visible: !!text; textFormat: Text.PlainText
-                font.pixelSize: 14; lineHeightMode: Text.FixedHeight; lineHeight: 24
-                color: Design.Theme.text; maximumLineCount: 2; elide: Text.ElideRight; wrapMode: Text.Wrap
+                font.pixelSize: 15; lineHeightMode: Text.FixedHeight; lineHeight: 25
+                color: Design.Theme.text; maximumLineCount: 3; elide: Text.ElideRight; wrapMode: Text.Wrap
             }
             Design.InterfaceLabel {
                 Layout.leftMargin: 36; Layout.fillWidth: true
-                visible: !!text; font.pixelSize: 12; color: Design.Theme.secondary
+                visible: !!text && !author.inlineModel; font.pixelSize: 12; color: Design.Theme.secondary
                 textFormat: Text.PlainText; wrapMode: Text.Wrap
                 text: {
                     const t = row.modelData
@@ -251,6 +308,19 @@ ColumnLayout {
                     }
                 }
             }
+            // 附件和正文共用授权文档入口，封面保留文件数。结构化评审仍突出结论和证据。
+            Design.ConversationDocumentCard {
+                id: latestDocument
+                Layout.leftMargin: 40
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                visible: row.allowed && !row.finalCheck && !row.receipt && artifact.card && !feed.compact && feed.width >= 460
+                featured: true
+                text: feed.delivery.taskLabel(row.modelData)
+                subtitle: [row.employee, row.files ? Design.UiText.format("交付文件 %1",[row.files]) : "",
+                           feed.delivery.sourceLabel].filter(Boolean).join("  ·  ")
+                onClicked: feed.delivery.inspect(row.modelData.id, true)
+            }
             ItemDelegate {
                 id: artifact
                 // 普通成果用行内入口，最后一份保留文件卡片。所有入口仍按原任务读取。
@@ -259,7 +329,7 @@ ColumnLayout {
                 Layout.fillWidth: card; Layout.minimumWidth: 0; Layout.leftMargin: 36
                 Layout.maximumWidth: Math.max(0,feed.width - 36)
                 implicitHeight: card ? 60 : 28; horizontalPadding: card ? 12 : 0; verticalPadding: 4
-                visible: row.allowed && !row.finalCheck
+                visible: row.allowed && !row.finalCheck && !latestDocument.visible
                 highlighted: feed.delivery.selectedTask === row.modelData.id
                 Accessible.role: Accessible.Button
                 Accessible.name: Design.UiText.get("查看成果") + " · " + row.modelData.title
@@ -291,7 +361,9 @@ ColumnLayout {
             }
             Design.DeliveryEvidence {
                 Layout.leftMargin: 36; Layout.fillWidth: true; Layout.minimumWidth: 0
-                visible: row.allowed && (artifact.card || row.finalCheck || !!row.receipt)
+                // 文档产出不等于验收。保留终审、历史版本、补验记录和全部结构化回执。
+                visible: row.allowed && (row.finalCheck || !!row.receipt || hasDetails ||
+                    (artifact.card && (feed.terminal || historical || !!feed.batch.deliveryOutcome)))
                 condensed: feed.terminal
                 delivery: feed.delivery
                 task: row.modelData

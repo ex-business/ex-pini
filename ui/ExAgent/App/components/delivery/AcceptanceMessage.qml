@@ -99,6 +99,7 @@ ColumnLayout {
     }
     Design.ConversationDocumentCard {
         Layout.fillWidth: true
+        featured: true
         text: Design.UiText.get("整体验收报告")
         enabled: !!root.request.report
         subtitle: ["v" + root.request.revision, Design.UiText.format("第 %1 轮", [root.request.round]), root.request.state === 4 ? "" : root.status].filter(Boolean).join(" · ")

@@ -29,8 +29,8 @@ Rectangle {
     readonly property bool group: entry.kind === ProjectNavigator.ProjectRow || entry.kind === ProjectNavigator.WorkspaceRow || entry.kind === ProjectNavigator.UnboundRow
     readonly property bool project: entry.kind === ProjectNavigator.ProjectRow
     readonly property bool expandable: group && !entry.taskWorkflow && !entry.conversationLeaf
-    radius: Design.Theme.controlRadius
-    color: label.down || selected ? Design.Theme.selected : tint.highlighted ? Design.Theme.hover : Qt.alpha(Design.Theme.hover, 0)
+    radius: 10
+    color: label.down || selected ? Design.Theme.railSelected : tint.highlighted ? Design.Theme.railHover : Qt.alpha(Design.Theme.railHover, 0)
     // 仅过渡底色，不改变布局和点击区域。
     Design.HoverTint on color { id: tint; tracking: hover.hovered && root.visible }
     HoverHandler { id: hover }
@@ -45,10 +45,10 @@ Rectangle {
             visible: root.expandable
             // 项目文件夹保留开合状态，鼠标经过时仍使用原图标。
             implicitWidth: root.project ? 28 : 32; implicitHeight: 32
-            iconSource: iconName !== "folder" ? "" : root.collapsed ? "../assets/figma/folder.svg" : "../assets/figma/folder-open.svg"
-            iconColor: Design.Theme.navigationInk(iconName, root.selected)
+            // 用主题矢量图形保留开合差异，避免固定蓝色 SVG 覆盖选中态前景。
+            iconColor: Design.Theme.navigationInk(iconName, root.selected || label.down)
             iconSize: root.project ? 20 : 14
-            iconName: root.project ? (root.projectGroup ? "workspace" : "folder") : root.collapsed ? "right" : "down"
+            iconName: root.project ? (root.projectGroup ? "workspace" : root.collapsed ? "folder" : "folderOpen") : root.collapsed ? "right" : "down"
             tooltip: Design.UiText.format(root.collapsed ? "展开 %1" : "收起 %1", [root.entry.title])
             onClicked: root.toggled()
         }
@@ -82,7 +82,7 @@ Rectangle {
                     Design.Icon {
                         anchors.fill: parent
                         navigation: true
-                        color: Design.Theme.navigationInk(name, root.selected)
+                        color: Design.Theme.navigationInk(name, root.selected || label.down)
                         name: root.entry.requirementId ? "file" : root.entry.conversationLeaf ? (root.entry.iconName || "chat") : root.projectGroup ? "workspace" : root.entry.kind === ProjectNavigator.UnboundRow ? "files" : root.project ? "folder" : root.group ? "branch" : "chat"
                     }
                 }
@@ -93,10 +93,10 @@ Rectangle {
                         textFormat: Text.PlainText
                         Layout.fillWidth: true; elide: Text.ElideRight
                         text: root.entry.kind === ProjectNavigator.UnboundRow ? Design.UiText.get(root.entry.title) : (root.entry.compactTitle || root.entry.title)
-                        font.family: Design.Theme.font; font.pixelSize: 13; font.weight: root.project ? Font.Medium : Font.Normal
-                        color: root.selected && !root.project ? Design.Theme.accent : Design.Theme.text
+                        font.family: Design.Theme.font; font.pixelSize: 14; font.weight: root.project ? Font.Medium : Font.Normal
+                        color: root.selected || label.down ? Design.Theme.railSelectedText : Design.Theme.railText
                     }
-                    Text { visible: !!root.entry.context; Layout.fillWidth: true; text: root.entry.context || ""; elide: Text.ElideMiddle; font.pixelSize: 12; color: Design.Theme.secondary }
+                    Text { visible: !!root.entry.context; Layout.fillWidth: true; text: root.entry.context || ""; elide: Text.ElideMiddle; font.pixelSize: 12; color: root.selected || label.down ? Design.Theme.railSelectedText : Design.Theme.railSecondary }
                 }
             }
         }

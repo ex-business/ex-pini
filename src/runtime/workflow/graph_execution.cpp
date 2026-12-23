@@ -1,5 +1,6 @@
 #include "runtime/workflow/skill_reference.h"
 #include "graph_execution.h"
+#include "delivery_plan.h"
 #include <QDateTime>
 #include <QJsonDocument>
 #include <QRegularExpression>
@@ -268,6 +269,8 @@ static QStringList validateGraph(const QJsonObject &graph, bool draft) {
           errors << QStringLiteral(
               "并行分支的每条路径都必须经过指定汇合节点。");
   }
+  const auto issue=deliveryPlan::validate(graph);
+  if (!issue.isEmpty()) errors << issue;
   errors.removeDuplicates();
   return errors;
 }
@@ -377,6 +380,21 @@ bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJs
       for(auto it=scopes.begin();it!=scopes.end();++it)
         if(!r["bindings"].toObject().contains(it.key()) || !it.value().isArray() || !skills::validPins(it.value().toArray()))return false;
       fields.insert(field);
+    }
+    // 独立浏览器授权随批次冻结。拒绝其他入口构造未绑定的本地交付记录。
+    if (r.contains("localWeb")) {
+      const auto web=r["localWeb"].toObject(), graph=r["graph"].toObject();
+      const auto proofs=web["proofs"].toObject();
+      if (web.size()!=4 || !integer(web["handoff"],0,1) || !uuid(web["workspace"]) || !bounded(web["root"],4096) ||
+          !uuid(graph["templateId"]) || !uuid(graph["requirementId"]) || graph["bindingRevision"].toInt()<1 ||
+          !web["proofs"].isObject() || proofs.size()>64 || r.contains("focus") || r.contains("evidenceSource")) return false;
+      for (auto i=proofs.begin(); i!=proofs.end(); ++i) {
+        const auto proof=i.value().toObject(), task=tasks.value(i.key());
+        if (task["workflow"]!=r["id"] || task["workspace"]!=web["workspace"] || task["state"]!=4 ||
+            proof.size()!=4 || !bounded(proof["record"],200) || !bounded(proof["screenshot"],200) ||
+            proof["recordHash"].toString().size()!=64 || proof["imageHash"].toString().size()!=64) return false;
+      }
+      fields.insert("localWeb");
     }
     if (!validDelivery(r)) return false;
     for (auto key : {"deliveryPolicy","deliveryVerdict","focus"})

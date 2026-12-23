@@ -17,7 +17,9 @@ function read(source) {
                 list.some(s => typeof s !== "string" || !s.trim() || s.length > 240 || /[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/.test(s))) return null
         }
         if (data.missing.some(s => data.checked.includes(s))) return null
-        return {tagged:tagged,checked:data.checked, missing:data.missing, changes:data.changes,
+        // 同一 missing 数组也承载返工问题。保留原始数字决定，旧式尾注仍按原证据协议解析。
+        return {tagged:tagged, decision:!tagged && [1,2,3].includes(body.decision) ? body.decision : undefined,
+                checked:data.checked, missing:data.missing, changes:data.changes,
                 summary:tagged ? raw.slice(0,raw.length-line.length) :
                     (typeof body.summary === "string" ? body.summary : "")}
     } catch (_) { return null }
@@ -30,4 +32,157 @@ function focused(version) {
     const edge = graph.edges[0]
     return graph.nodes.some(n => n.kind === 1 && n.id === edge.from) &&
            graph.nodes.some(n => n.kind === 6 && n.id === edge.to)
+}
+
+// 评审只读投影。仅按两侧唯一的显式编号关联，缺编号或重复编号时原样保留各条，不能按数组位置猜测。
+function review(source) {
+    if (!source || source.length > 131072 || !/^\s*(?:\{|```json)/.test(source)) return null
+    const receipt = read(source)
+    // 摘要与扩展证据共用去除围栏后的正文，复制原文仍保留 Markdown。
+    const raw = source.trim().replace(/^```json\r?\n/, "").replace(/\r?\n```$/, "")
+    let body
+    try { body = JSON.parse(raw) }
+    catch (_) { return null }
+    // 兼容早期仅含结论与摘要的回执，展示明示评分，不推断实测或验收通过。
+    if (body?.version === 1 && [1,2].includes(body.decision) &&
+        typeof body.summary === "string" && body.summary.trim() &&
+        Object.keys(body).every(k => ["version","summary","decision","score"].includes(k)) &&
+        (body.score === undefined || Number.isInteger(body.score) && body.score >= 0 && body.score <= 100))
+        return {decision:body.decision,summary:body.summary,score:body.score ?? -1,heading:"评审结果",
+                revision:"",previous:"",closed:[],pending:[],target:"",fields:[],issues:[],counts:[],checked:[]}
+    if (!receipt || receipt.tagged || !receipt.summary.trim()) return null
+    const e = body.evidence
+    if (![1,2,3].includes(body.decision) || (body.version !== undefined && body.version !== 1) ||
+        (body.score !== undefined && (!Number.isInteger(body.score) || body.score<0 || body.score>100)) ||
+        (e.target !== undefined && typeof e.target !== "string") ||
+        Object.keys(body).some(k => !["version","decision","summary","score","evidence"].includes(k)) ||
+        Object.keys(e).some(k => !["target","checked","missing","changes","files","browser","reason","skillChecks","collect","watch"].includes(k))) return null
+    if (body.decision === 1 && (e.missing.length || !e.checked.length)) return null
+    const parse = text => {
+        const match = /^(P[0-2]-\d+)\s*[｜|:：]\s*(.+)$/.exec(text)
+        return match ? {id:match[1], text:match[2]} : {id:"",text}
+    }
+    const missing = e.missing.map(parse), changes = e.changes.map(parse)
+    const issues = [], counts = [0,0,0], used = new Set(), unmatched=[]
+    function add(item, change, onlyChange) {
+        const priority = item.id ? Number(item.id[1]) : -1
+        if (priority >= 0) counts[priority]++
+        const details = []
+        if (change) {
+            // 仅拆分明确的字段，叙述内出现相同词语时保留完整说明。
+            const fields = /^缺陷[：:](.+?)要求[：:](.+?)复验[：:](.+)$/.exec(change)
+            if (fields) {
+                details.push({label:"缺陷",text:fields[1]},{label:"要求",text:fields[2]},{label:"复验",text:fields[3]})
+            } else details.push({label:"整改",text:change})
+        }
+        issues.push({code:item.id,priority,title:item.text,details,onlyChange})
+    }
+    for (const item of missing) {
+        const matches = changes.filter(c => c.id === item.id)
+        const paired = item.id && matches.length === 1 && missing.filter(m => m.id === item.id).length === 1
+        if (paired) {
+            used.add(matches[0])
+            add(item,matches[0].text,false)
+        } else unmatched.push(item.id ? item.id+"｜"+item.text : item.text)
+    }
+    for (const item of changes) if (!used.has(item)) add(item, "", true)
+    const matches = receipt.summary.match(/评分\s*[：:]?\s*(?:100|[1-9]?\d)\s*\/\s*100(?!\d)/g) || []
+    // 新旧分数同时出现时只认明确的当前版本和原评审，不按数字大小猜测。
+    const pair = /([A-Z]\d+(?:\.\d+)*)\s*评分\s*([1-9]?\d|100)\s*\/\s*100[，,]\s*保留\s*([A-Z]\d+(?:\.\d+)*)\s*原评审评分\s*([1-9]?\d|100)\s*\/\s*100(?!\d)/.exec(receipt.summary)
+    const score = body.score !== undefined ? body.score : pair ? Number(pair[2]) :
+                  matches.length === 1 ? Number(matches[0].match(/\d+/)[0]) : -1
+    const heading = /^(?:独立)?(需求复审|设计复审|需求评审|设计评审|技术验收|独立验收)/.exec(receipt.summary)
+    const closed = [], pending = []
+    for (const text of e.checked) {
+        const done = /^(P[012]-\d+)已闭合[。.:：]\s*(.+)$/.exec(text)
+        if (body.decision === 1 && done) closed.push({code:done[1],text:done[2]})
+        if (/^【(?:待验证|合规性待确认|风险|需求待确认)】/.test(text)) pending.push(text)
+    }
+    let extra
+    try { extra=fields(raw,["version","score","decision","summary","evidence.target","evidence.checked","evidence.missing","evidence.changes"]) }
+    catch (_) { return null }
+    return {decision:body.decision,summary:receipt.summary,target:e.target || "",score,closed,pending,
+            revision:pair ? pair[1] : "",previous:pair ? pair[3]+"  "+pair[4]+" / 100" : "",
+            heading:heading ? heading[1] : "评审结果",issues,counts,unmatched,checked:e.checked,
+            fields:extra}
+}
+
+// 通用消息只按字段层次展示。保留数字字面量、原始顺序和重复键，不解释未识别的状态或链接。
+function fields(source, skip) {
+    const tokens = source.match(/"(?:[^"\\]|\\.)*"|[{}\[\]:,]|[^{}\[\]:,\s"]+/g) || []
+    let pos=0, count=0
+    const entries=[]
+    function walk(label, key, level) {
+        const token=tokens[pos++]
+        if (level>24 || ++count>2048) throw Error("内容过长")
+        if (token==="{" || token==="[") {
+            const array=token==="[", end=array ? "]" : "}"
+            const item={label,level,value:"",size:0}
+            const at=entries.length
+            if (level>=0) entries.push(item)
+            while (pos<tokens.length && tokens[pos]!==end) {
+                const name=array ? String(item.size+1) : JSON.parse(tokens[pos++])
+                if (!array) pos++
+                const path=key ? key+"."+name : name
+                const before=entries.length
+                walk(name,path,level+1)
+                if (skip && skip.includes(path)) entries.splice(before)
+                else item.size++
+                if (tokens[pos]===",") pos++
+            }
+            pos++
+            if (!item.size && skip && key==="evidence") entries.splice(at)
+            else if (!item.size) item.value=array ? "[]" : "{}"
+            else item.value=(array ? "共 " : "")+item.size+(array ? " 项" : " 个字段")
+        } else {
+            const value=token.startsWith('"') ? JSON.parse(token) : token
+            entries.push({label,level,value:value || '""',size:0})
+        }
+    }
+    walk("","",-1)
+    return entries
+}
+
+// 只将宿主支持的操作列表翻译为阅读步骤。计划不表示执行成功，未知结构保留通用字段视图。
+function browserPlan(value) {
+    if (!Array.isArray(value?.actions) || Object.keys(value).length !== 1 ||
+        !value.actions.length || value.actions.length > 40) return null
+    const names = {key:"按键",size:"调整视口",click:"点击",move:"移动指针",drag:"拖动",
+                   reload:"刷新页面",wait:"等待",snap:"截图",play:"自动对局"}
+    const rows = []
+    for (const step of value.actions) {
+        if (!Array.isArray(step) || typeof step[0] !== "string" ||
+            !Object.prototype.hasOwnProperty.call(names, step[0]) ||
+            !step.every(x => typeof x === "string" || typeof x === "number")) return null
+        const op = step[0]
+        const args = step.slice(1).join(op === "size" ? " × " : op === "drag" ? " → " : " · ")
+        rows.push({label:"第 " + (rows.length+1) + " 步", level:0, size:0,
+                   value:names[op] + (args ? "　" + args + (op === "wait" ? " ms" : "") : "")})
+    }
+    return {decision:0,heading:"浏览器操作计划",fields:rows,score:-1,closed:[],pending:[],
+            issues:[],counts:[],checked:[],target:"",summary:"共 " + rows.length + " 步",previous:"",revision:""}
+}
+
+// 其余节点文档沿用已有的任务和工作流专用排版。
+function documentView(source) {
+    if (!source || source.length>131072 || !/^\s*(?:\{|```json)/.test(source)) return null
+    const verdict = review(source)
+    if (verdict) return verdict
+    try { return browserPlan(JSON.parse(source.trim().replace(/^```json\r?\n/,"").replace(/\r?\n```$/,""))) }
+    catch (_) { return null }
+}
+
+function presentation(source) {
+    if (!source || source.length>131072 || !/^\s*(?:[\[{]|```json)/.test(source)) return null
+    const raw=source.trim().replace(/^```json\r?\n/,"").replace(/\r?\n```$/,"")
+    try {
+        const value=JSON.parse(raw)
+        if (!value || typeof value!=="object") return null
+        const verdict=browserPlan(value) || review(raw)
+        if (verdict) return verdict
+        const rows=fields(raw)
+        if (!rows.length) rows.push({label:"内容",value:Array.isArray(value) ? "空列表" : "空对象",level:0,size:0})
+        return {decision:0,heading:Array.isArray(value) ? "数据列表" : "消息详情",fields:rows,score:-1,
+                closed:[],pending:[],issues:[],counts:[],checked:[],target:"",summary:"",previous:"",revision:""}
+    } catch (_) { return null }
 }

@@ -18,6 +18,8 @@ Item {
     required property Design.ProsePreparation preparation
     property var suppliedPresentation: null
     property bool fixedViewport: false
+    // 文档阅读器单独调整字号，消息列表仍使用 SelectableText 的原字号。
+    property int proseSize: 13
     readonly property var activePresentation: suppliedPresentation || preparation?.value || ({})
     readonly property bool layoutReady: !!suppliedPresentation || preparation?.state === RichTextPreparation.Ready || preparation?.state === RichTextPreparation.Failed
     signal linkActivated(string link)
@@ -69,6 +71,7 @@ Item {
     }
     Design.SelectableText {
         id: prose
+        font.pixelSize: root.proseSize
         fixedViewport: root.fixedViewport
         visible: root.hasPresentation
         width: parent.width

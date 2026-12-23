@@ -91,7 +91,7 @@ ColumnLayout {
                             id:annotation
                             required property var modelData
                             x:modelData.x*pageImage.width;y:modelData.y*pageImage.height;width:modelData.width*pageImage.width;height:modelData.height*pageImage.height
-                            color:modelData.kind===1?"#44facc15":"#443b82f6";border.color:modelData.kind===1?"#eab308":"#3b82f6";radius:modelData.kind===2?4:0
+                            color:modelData.kind===1?Qt.alpha(Design.Theme.warning, 0.27):Qt.alpha(Design.Theme.accent, 0.27);border.color:modelData.kind===1?Design.Theme.warning:Design.Theme.accent;radius:modelData.kind===2?4:0
                             ToolTip.visible:annotationHover.hovered;ToolTip.text:modelData.text
                             HoverHandler {id:annotationHover;cursorShape:root.annotationMode===0?Qt.PointingHandCursor:Qt.CrossCursor}
                             TapHandler {enabled:root.annotationMode===0;onTapped:root.compose(annotation.modelData.page,annotation.modelData.kind,annotation.modelData.x,annotation.modelData.y,annotation.modelData.width,annotation.modelData.height,annotation.modelData.text,annotation.modelData.id)}
@@ -99,9 +99,9 @@ ColumnLayout {
                     }
                     Repeater {
                         model:root.searchIndex>=0 && search.results[root.searchIndex] && search.results[root.searchIndex].page===root.page?search.results[root.searchIndex].bounds:[]
-                        delegate:Rectangle {required property var modelData;x:modelData.x*pageImage.width;y:modelData.y*pageImage.height;width:Math.max(2,modelData.width*pageImage.width);height:Math.max(2,modelData.height*pageImage.height);color:"#55fb923c";border.color:"#f97316"}
+                        delegate:Rectangle {required property var modelData;x:modelData.x*pageImage.width;y:modelData.y*pageImage.height;width:Math.max(2,modelData.width*pageImage.width);height:Math.max(2,modelData.height*pageImage.height);color:Qt.alpha(Design.Theme.warning, 0.33);border.color:Design.Theme.warning}
                     }
-                    Rectangle {visible:drawing.pressed && root.annotationMode===1;x:Math.min(drawing.startX,drawing.currentX);y:Math.min(drawing.startY,drawing.currentY);width:Math.abs(drawing.currentX-drawing.startX);height:Math.abs(drawing.currentY-drawing.startY);color:"#44facc15";border.color:"#eab308"}
+                    Rectangle {visible:drawing.pressed && root.annotationMode===1;x:Math.min(drawing.startX,drawing.currentX);y:Math.min(drawing.startY,drawing.currentY);width:Math.abs(drawing.currentX-drawing.startX);height:Math.abs(drawing.currentY-drawing.startY);color:Qt.alpha(Design.Theme.warning, 0.27);border.color:Design.Theme.warning}
                     MouseArea {
                         id:drawing;anchors.fill:parent;enabled:root.annotationMode>0 && !!root.notes && root.notes.editable && pageImage.status===Image.Ready;cursorShape:Qt.CrossCursor
                         property real startX:0;property real startY:0;property real currentX:0;property real currentY:0

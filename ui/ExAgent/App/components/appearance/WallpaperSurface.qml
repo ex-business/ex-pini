@@ -8,16 +8,18 @@ import ExAgent.App as Design
 Item {
     id: surface
     property bool chat: false
+    property bool particlesOnly: false
+    property bool drawParticles: true
     property int intensity: options.strength
     property var options: chat ? WallpaperStore.chat : WallpaperStore.home
     readonly property var plugin: AppearanceRegistry.themes.find(t => t.id === AppearanceRegistry.theme)
     readonly property string sourceData: {
-        if (options.mode === 1) return ""
+        if (particlesOnly || options.mode === 1) return ""
         if (options.mode === 3) return options.image || ""
         const value = options.mode === 2 ? "aurora-forest" : plugin?.wallpapers?.[chat ? "chat" : "home"]
         return value === "aurora-forest" ? WallpaperStore.scene() : value || ""
     }
-    readonly property bool particles: options.effect > 0
+    readonly property bool particles: drawParticles && options.effect > 0
     readonly property bool svg: sourceData.startsWith("data:image/svg+xml;base64,")
     readonly property bool shown: visible && width > 0 && height > 0 && (!!sourceData || particles) && intensity > 0
         && !!Window.window && Window.window.visible && Window.window.visibility !== Window.Minimized
@@ -88,7 +90,7 @@ Item {
     }
     Rectangle {
         anchors.fill: parent
-        visible: surface.shown && surface.options.blur > 0
+        visible: !surface.particlesOnly && surface.shown && surface.options.blur > 0
         color: Qt.alpha(Design.Theme.surface, surface.options.blur * .002)
     }
     Component {
@@ -113,7 +115,7 @@ Item {
     // 中间保留稳定的阅读底色，渐变只向左右边缘释放背景。
     Rectangle {
         anchors.fill: parent
-        visible: surface.shown
+        visible: !surface.particlesOnly && surface.shown
         id: shade; readonly property real edge: Math.max(0.14, (width - Design.ChatPreferences.textWidth) / Math.max(width * 2, 1))
         gradient: Gradient {
             orientation: Gradient.Horizontal

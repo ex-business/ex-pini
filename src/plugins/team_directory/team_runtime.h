@@ -103,15 +103,18 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE QStringList validateWorkflowGraph(const QVariantMap &graph) const;
     Q_INVOKABLE QVariantMap workflowGraphTaskDetails(const QString &run, const QString &task);
     Q_INVOKABLE QVariantMap workflowGraphRunDetails(const QString &id) const;
+    bool configureHandoff(const QString &run, const QString &project, const QString &workspace,
+                          bool enabled, QString *error);
     Q_INVOKABLE QVariantList workflowGraphRuns(const QString &project) const;
     QVariantMap previewProjectBinding(const QString &project, int revision, const QJsonObject &config);
     Q_INVOKABLE QVariantMap projectRouting(const QString &project);
     Q_INVOKABLE QString shareWorkflow(const QString &project,int version,const QString &name,int revision,const QVariantMap &roles);
     Q_INVOKABLE QString bindProjectRoutes(const QString &project,int revision,const QVariantMap &config);
     Q_INVOKABLE QVariantMap requirementRoute(const QString &project,const QString &requirement,int intent);
+    QJsonObject startLocalWeb(const QJsonObject &request, QString *error);
     Q_INVOKABLE QString runRequirementRoute(const QString &project,const QString &requirement,int intent,const QString &stamp);
     bool pendingDeliveryInput(const QString &request) const;
-    bool recheckDelivery(const QString &id, const QString &task, const QString &path);
+    bool recheckDelivery(const QString &id, const QString &task, const QString &path, bool reconcileOnly = false);
     Q_INVOKABLE QString startEvidenceGraph(const QString &project, int version, const QString &goal, const QString &run, const QString &task, bool focused = false);
     Q_INVOKABLE QString startWorkflowGraph(const QString &project, int version, const QString &goal);
     Q_INVOKABLE QVariantMap graphRecovery(const QString &id, const QString &task = {});
@@ -165,7 +168,7 @@ class TeamRuntime final : public QObject {
     QVariantList conversationContexts(const QString &member, const QString &project, const QString &onlyBinding);
     QJsonObject capabilityContext(const QString &project,const QString &workspace,const QString &team,bool local);
     QJsonObject resolveRoute(const QString &project,const QJsonObject &config,int intent,QString *error);
-    QString launchResolvedGraph(const QString &project,int version,const QString &goal,const QJsonObject &graph,const QString &team,const QString &key,const QJsonObject &source = {},bool focused = false);
+    QString launchResolvedGraph(const QString &project,int version,const QString &goal,const QJsonObject &graph,const QString &team,const QString &key,const QJsonObject &source = {},bool focused = false,const QString &webWorkspace = {});
     friend class orchestration::TriggerRouter;
     QObject *m_triggers = nullptr;
     QJsonObject configurationProposalPlan(const QString &session, const QString &message, QString *error);
@@ -258,6 +261,8 @@ class TeamRuntime final : public QObject {
                                    Worktree = 5, Workspace = 6, Lease = 7 };
     QHash<QString, QueueReason> m_queueReasons;
     QHash<QString, QString> m_queueBlockers;
+    // 宿主重启不继承交接副本授权。键为批次，值绑定项目、工作区及授权时的实际目录。
+    QHash<QString, QStringList> m_handoffScopes;
     QSet<QString> m_pendingToolApprovals;
     QHash<QString, EndpointLease> m_leases;
     QHash<QString, QString> m_inputs;

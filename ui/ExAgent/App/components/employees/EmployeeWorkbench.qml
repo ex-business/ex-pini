@@ -521,6 +521,7 @@ Control {
                     Design.ContentTransitionLoader {
                         anchors.fill:parent;asynchronous:true;active:(root.visitedMask&1)!==0;visible:root.section===0 && !!root.record.id
                         sourceComponent:Component {Design.NodeDiscussionPane {externalWarning: employeeWarning.visible ? employeeWarning.text : "";controller:root.controller;memberId:root.memberId;taskId:root.taskId;details:root.details;section:2;compact:true
+                            onReloadRequested: { root.readDetails(); reload() }
                             trailingContent: Component {
                                 ColumnLayout {
                                     spacing:8
@@ -559,7 +560,19 @@ Control {
                     }
                     Design.ContentTransitionLoader {
                         anchors.fill:parent;asynchronous:true;active:(root.visitedMask&8)!==0;visible:root.section===3
-                        sourceComponent:Component {Design.NodeDiscussionPane {externalWarning: employeeWarning.visible ? employeeWarning.text : "";controller:root.controller;memberId:root.memberId;taskId:root.taskId;details:root.details;section:1;compact:false;onExecutionRequested:{if(root.details.session){root.openTaskConversation()}}}}
+                        sourceComponent: Component {
+                            Design.NodeDiscussionPane {
+                                externalWarning: employeeWarning.visible ? employeeWarning.text : ""
+                                controller: root.controller
+                                memberId: root.memberId
+                                taskId: root.taskId
+                                details: root.details
+                                section: 1
+                                compact: false
+                                onReloadRequested: { root.readDetails(); reload() }
+                                onExecutionRequested: if (root.details.session) root.openTaskConversation()
+                            }
+                        }
                     }
                     reader: Loader {
                         anchors.fill: parent

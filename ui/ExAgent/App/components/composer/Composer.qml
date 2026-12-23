@@ -149,6 +149,10 @@ ColumnLayout {
         color: Design.Theme.tokens.composer
         border.width: 1
         border.color: editor.activeFocus ? Design.Theme.accent : Design.Theme.tokens.composerBorder
+        Behavior on border.color {
+            enabled: Design.Theme.motionEnabled && Design.InteractionMotion.allowed
+            ColorAnimation { duration: 140; easing.type: Easing.OutCubic }
+        }
         ColumnLayout {
             id: inputColumn
             visible: true
@@ -246,8 +250,8 @@ ColumnLayout {
                     maximumLineCount: 5; elide: Text.ElideRight
                 }
                 RowLayout {
-                    DialogAction { text: "查看审批详情"; onClicked: root.approvalRequested() }
-                    DialogAction { text: "拒绝"; onClicked: root.controller.agent.decide(root.controller.agent.approval.token, false) }
+                    Design.DialogAction { text: "查看审批详情"; onClicked: root.approvalRequested() }
+                    Design.DialogAction { text: "拒绝"; onClicked: root.controller.agent.decide(root.controller.agent.approval.token, false) }
                 }
             }
             Design.ComposerToolbar {

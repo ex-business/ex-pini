@@ -15,6 +15,7 @@ ColumnLayout {
     signal stepRequested(string workflow, string task, bool acceptance)
     spacing: 6
     Design.SidebarNavigationItem {
+        railStyle: true
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         iconName: "folder"
@@ -22,6 +23,7 @@ ColumnLayout {
         onClicked: rail.projectsRequested()
     }
     Design.SidebarNavigationItem {
+        railStyle: true
         Layout.fillWidth: true
         Layout.minimumWidth: 0
         Layout.leftMargin: 20
@@ -39,7 +41,7 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             elide: Text.ElideRight
-            color: Design.Theme.secondary
+            color: Design.Theme.railSecondary
             text: Design.UiText.get("团队成员")
             font.pixelSize: 12
             font.weight: Font.Medium
@@ -57,13 +59,13 @@ ColumnLayout {
                 id: label
                 text: pendingAction.text
                 font.pixelSize: 12
-                color: Design.Theme.warning
+                color: Design.Theme.railWarning
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
             }
             background: Rectangle {
                 radius: Design.Theme.controlRadius
-                color: pendingAction.hovered || pendingAction.visualFocus ? Design.Theme.hover : "transparent"
+                color: pendingAction.hovered || pendingAction.visualFocus ? Design.Theme.railHover : "transparent"
             }
             onClicked: rail.homeRequested(true)
         }
@@ -95,8 +97,8 @@ ColumnLayout {
             ToolTip.text: Accessible.name.replace(/&/g, "&amp;").replace(/</g, "&lt;")
             background: Rectangle {
                 radius: Design.Theme.controlRadius
-                color: person.highlighted ? Design.Theme.selected :
-                    person.hovered || person.visualFocus ? Design.Theme.hover : "transparent"
+                color: person.highlighted ? Design.Theme.railSelected :
+                    person.hovered || person.visualFocus ? Design.Theme.railHover : "transparent"
             }
             contentItem: RowLayout {
                 spacing: 9
@@ -121,7 +123,7 @@ ColumnLayout {
                             textFormat: Text.PlainText
                             font.pixelSize: 13
                             font.weight: Font.Medium
-                            color: Design.Theme.text
+                            color: person.highlighted ? Design.Theme.railSelectedText : Design.Theme.railText
                             elide: Text.ElideRight
                         }
                         Design.InterfaceLabel {
@@ -129,8 +131,8 @@ ColumnLayout {
                             text: person.status
                             font.pixelSize: 12
                             elide: Text.ElideRight
-                            color: person.pending || person.modelData.signal || [5,7,8].includes(person.modelData.state)
-                                ? Design.Theme.warning : [2,3].includes(person.modelData.state) ? Design.Theme.accent : Design.Theme.secondary
+                            color: person.highlighted ? Design.Theme.railSelectedText : person.pending || person.modelData.signal || [5,7,8].includes(person.modelData.state)
+                                ? Design.Theme.railWarning : [2,3].includes(person.modelData.state) ? Design.Theme.railFocus : Design.Theme.railSecondary
                         }
                     }
                     Design.InterfaceLabel {
@@ -140,7 +142,7 @@ ColumnLayout {
                         text: person.job
                         textFormat: Text.PlainText
                         font.pixelSize: 12
-                        color: Design.Theme.secondary
+                        color: person.highlighted ? Design.Theme.railSelectedText : Design.Theme.railSecondary
                         elide: Text.ElideRight
                     }
                 }
@@ -159,7 +161,7 @@ ColumnLayout {
             horizontalAlignment: Text.AlignHCenter
             text: Design.UiText.get("还没有员工加入")
             font.pixelSize: 12
-            color: Design.Theme.secondary
+            color: Design.Theme.railSecondary
         }
     }
 }

@@ -25,7 +25,7 @@ Pane {
     signal referenceRequested(string reference)
     padding: 16
     background: Rectangle {
-        color: Design.Theme.sidebar
+        color: root.deliveryBatch ? Design.Theme.background : Design.Theme.sidebar
         Rectangle { width: 1; height: parent.height; color: Design.Theme.border }
     }
     function accessCurrent() {
@@ -97,6 +97,7 @@ Pane {
             canResize: root.canResize
             expanded: root.expanded
             showExecution: false
+            preferReport: !!root.deliveryBatch
             showFiles: !root.entry.request && !root.listing
             fileTarget: root.preview
             showQuoteAction: !root.deliveryBatch

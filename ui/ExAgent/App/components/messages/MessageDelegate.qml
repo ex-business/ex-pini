@@ -340,11 +340,32 @@ Item {
             Design.MessageAttachments { visible: root.attachments.length > 0; Layout.fillWidth: true; attachments: root.attachments; onImageRequested: (image) => root.imageRequested(image) }
             readonly property alias deliveryItem: deliveryLoader.item
             Deliverable { id: deliveryLoader }
-            Design.MessageActions {
+            RowLayout {
                 visible: root.messageStatus !== 1
-                pooled: root.pooled
-                text: root.delivery.summary && !root.expanded ? root.delivery.summary : root.content
-                onCopyRequested: (text) => root.controller.copyText(text)
+                spacing: 6
+                Design.MessageActions {
+                    pooled: root.pooled
+                    text: root.delivery.summary && !root.expanded ? root.delivery.summary : root.content
+                    onCopyRequested: (text) => root.controller.copyText(text)
+                }
+                Loader {
+                    // 流式阶段不扫描全文。任务成果继续由专属阅读器核验权限和版本。
+                    readonly property string prose: root.messageStatus === 0 && !root.delivery.task &&
+                        !root.delivery.summary && root.content.length > 1600 && root.content.length <= 128 * 1024
+                        ? assistantContent.longProse() : ""
+                    // 沿用 WorkspaceMarkdownModel 的字符上限；超长消息继续使用完整时间线。
+                    active: prose.length > 1600 && prose.length <= 128 * 1024
+                    visible: active
+                    id: longReply
+                    sourceComponent: Design.LongMessageAction {
+                        id: replyReader
+                        controller: root.controller
+                        identity: root.messageId
+                        session: replyReader.controller?.currentSessionId || ""
+                        source: longReply.prose
+                        enabled: !root.pooled
+                    }
+                }
             }
         }
     }

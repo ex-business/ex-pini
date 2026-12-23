@@ -21,12 +21,15 @@ AgentController::teamRunMetrics(const QString &session,
     auto &stats = result[run];
     if (marker) {
       stats["dispatch"] = m.activity.value("teamDispatch");
+      if (m.activity.contains("teamApprovalMs")) stats["approvalMs"]=m.activity.value("teamApprovalMs");
       stats["usage"] = m.activity.value("usage");
       stats["actualModel"] = m.activity.value("model");
       stats["startRetries"] = m.activity.value("startRetries");
     }
     stats["last"] =
         qMax(stats.value("last").toLongLong(), m.createdAt.toMSecsSinceEpoch());
+    // 无标题的工具调用同样意味着该回合可能产生副作用，不能被自动重放。
+    if (m.role == MessageRole::Tool) stats["toolObserved"]=1;
     if (m.role == MessageRole::Tool && !m.title.trimmed().isEmpty()) {
       auto &commands = recent[run];
       commands.append(m.title.simplified());

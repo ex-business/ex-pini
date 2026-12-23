@@ -115,7 +115,7 @@ Control {
             Layout.fillHeight: true
             spacing: 0
             Rectangle {
-                color: Design.Theme.sidebar
+                color: Design.Theme.railBackground
                 Layout.preferredWidth: root.width < 850 ? 176 : 224
                 Layout.fillHeight: true
                 ColumnLayout {
@@ -124,13 +124,29 @@ Control {
                     anchors.rightMargin: 16
                     anchors.topMargin: 24
                     anchors.bottomMargin: 16
-                    spacing: 8
+                    spacing: 6
+                    RowLayout {
+                        visible: root.height >= 610
+                        Layout.fillWidth: true
+                        Layout.bottomMargin: 14
+                        Design.BrandMark {
+                            navigationMark: true
+                            Layout.preferredWidth: 34; Layout.preferredHeight: 34
+                        }
+                        Text {
+                            text: "Pini Agent"; color: Design.Theme.railText
+                            font.family: Design.Theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
+                        }
+                    }
                     Repeater {
                         model: root.categories
                         delegate: Design.SidebarNavigationItem {
                             required property int index
                             required property string modelData
                             Layout.fillWidth: true
+                            railStyle: true
+                            Layout.minimumWidth: 0
+                            iconName: ["sun", "grid", "file", "edit", "terminal", "bot", "plugin"][index]
                             text: Design.UiText.get(modelData)
                             checked: root.category === index
                             onClicked: root.category = index
@@ -141,6 +157,7 @@ Control {
                     }
                     Design.DialogCheckBox {
                         Layout.fillWidth: true
+                        palette.windowText: Design.Theme.railText
                         text: Design.UiText.get("开发者模式")
                         checked: Design.WorkbenchPreferences.developerMode === 1
                         onToggled: Design.WorkbenchPreferences.developerMode = checked ? 1 : 0
@@ -175,14 +192,14 @@ Control {
                     Design.InterfaceLabel {
                         text: Design.UiText.get(root.categories[root.category])
                         color: Design.Theme.text
-                        font.pixelSize: 18
-                        font.weight: Font.Medium
+                        font.pixelSize: 22
+                        font.weight: Font.DemiBold
                     }
                     Design.InterfaceLabel {
                         Layout.fillWidth: true
                         wrapMode: Text.Wrap
                         color: Design.Theme.secondary
-                        visible: root.category !== 0
+                        visible: root.category !== 0 && root.category !== 6
                         text: Design.UiText.get(root.category === 1 ? "显示与布局即时保存；专业配置按各模块的保存、取消和作用范围生效。" : "设置按模块保存与校验；打开配置后可查看作用范围并保存或取消。")
                     }
                     Design.AppearanceSettingsPane {

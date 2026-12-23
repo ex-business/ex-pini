@@ -16,8 +16,9 @@ AbstractButton {
     readonly property string stamp: entry.createdAt ? Qt.formatDateTime(new Date(entry.createdAt), "yyyy-MM-dd hh:mm") : ""
     hoverEnabled: true
     padding: 10
-    // 设计稿的三行文字各占 22px，行间距分别为 2px 和 4px，避免字形回退改变节奏。
-    implicitHeight: 92
+    // 一句话需求常将标题用作首段，避免重复展示相同内容。
+    readonly property bool hasExcerpt: !!summary && summary !== String(entry.name || "").trim()
+    implicitHeight: hasExcerpt ? 92 : 68
     component ActivityText: Text {
         font.family: Design.Theme.font
         font.pixelSize: 12
@@ -75,6 +76,7 @@ AbstractButton {
             }
             ActivityText {
                 Layout.fillWidth: true; Layout.topMargin: 2
+                visible: root.hasExcerpt
                 text: root.summary; font.pixelSize: 13
             }
         }

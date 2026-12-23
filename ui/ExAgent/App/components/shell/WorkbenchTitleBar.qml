@@ -31,8 +31,22 @@ Rectangle {
     signal openWorkspaceRequested()
     property bool canOpenWorkspace: true
     signal menuRequested()
-    implicitHeight: 36
-    color: Design.Theme.sidebar
+    implicitHeight: root.windowHandle.height >= 720 ? 52 : 40
+    color: Design.Theme.surface
+    // 只延伸停靠在左侧的导航底色，紧凑栏、设置和面板重排仍保留原生拖动区。
+    property bool railAtLeft: false
+    readonly property bool extendRail: railAtLeft && !settingsOpen && !arranging && navigationWidth > 0
+    Rectangle {
+        visible: root.extendRail
+        width: root.navigationWidth; height: parent.height
+        color: Design.Theme.railTop
+    }
+    Rectangle {
+        anchors.bottom: parent.bottom; anchors.right: parent.right
+        width: Math.max(0, parent.width - (root.extendRail ? root.navigationWidth : 0))
+        height: 1
+        color: Design.Theme.divider
+    }
     Design.TitleBarDragArea {
         anchors.fill: parent
         windowHandle: root.windowHandle
@@ -47,7 +61,7 @@ Rectangle {
             Layout.fillWidth: false
             spacing: 5
             Item { Layout.preferredWidth: Qt.platform.os === "osx" ? 82 : 8 }
-            Design.IconButton { iconName: "sidebar"; tooltip: Design.UiText.get("显示或收起导航"); onClicked: root.sidebarRequested(); implicitWidth: 26 }
+            Design.IconButton { navigationButton: root.extendRail && root.navigationWidth >= (Qt.platform.os === "osx" ? 122 : 48); iconName: "sidebar"; tooltip: Design.UiText.get("显示或收起导航"); onClicked: root.sidebarRequested(); implicitWidth: 26 }
             Item { Layout.fillWidth: true }
         }
         RowLayout {

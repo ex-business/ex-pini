@@ -9,6 +9,15 @@ ColumnLayout {
     required property var delivery
     required property var evidence
     required property var verification
+    // 评审的第三种决定是澄清，只有交付验收的第三种决定才表示缺证。
+    readonly property bool finalReport: !!batch.deliveryTask && batch.deliveryTask === task.id
+    readonly property bool rework: evidence?.decision === 2
+    // 进入最终签收前还没有 deliveryTask，按冻结交付版本和等待任务识别缺证。
+    readonly property bool waitingHere: batch.waitingReason === 1 && batch.waitingTask === task.id
+    readonly property bool missingEvidence: evidence?.decision === 3 && (finalReport || waitingHere || !!verification.version)
+    readonly property bool clarify: !missingEvidence && evidence?.decision === 3
+    readonly property bool otherReport: !!batch.waitingTask && batch.waitingReason === 1 && !waitingHere
+    readonly property string issueTitle: rework ? "返工问题" : clarify ? "待澄清" : otherReport ? "原报告缺项" : "待补验"
     readonly property var remaining: verification.missing || evidence?.missing || []
     readonly property var resolved: verification.resolved || []
     required property var task
@@ -36,7 +45,10 @@ ColumnLayout {
         visible: root.showSummary || (root.task.id === root.batch.deliveryTask && !root.delivery.gates.length)
         text: Design.UiText.format("需求 v%1 · 任务已完成",[root.delivery.revision]) + " · " +
             Design.UiText.get(root.historical ? "历史版本" :
-                root.batch.deliveryTask === root.task.id ? Graph.runLabel(root.batch) :
+                root.finalReport ? Graph.runLabel(root.batch) :
+                root.rework ? "评审退回" : root.clarify ? "待澄清" :
+                root.missingEvidence ? (root.waitingHere ? "等待新证据" : "原报告缺证") :
+                root.evidence?.decision === 1 ? "评审通过" :
                 root.batch.deliveryOutcome === Graph.Accepted ? "已验收" :
                 root.batch.deliveryOutcome === Graph.Deferred ? "暂缓交付" : "未确认验收")
     }
@@ -62,7 +74,7 @@ ColumnLayout {
                 Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 14
                 Design.InterfaceLabel {
                     visible: root.remaining.length > 0
-                    text: Design.UiText.get("待补验") + "  " + root.remaining.length
+                    text: Design.UiText.get(root.issueTitle) + "  " + root.remaining.length
                     color: Design.Theme.warning; font.pixelSize: 13; font.weight: Font.Medium
                 }
                 Design.InterfaceLabel {
@@ -100,7 +112,7 @@ ColumnLayout {
             onClicked: root.expanded = !root.expanded
         }
         Design.DialogAction {
-            visible: !!root.evidence && !!root.remaining.length && !root.historical && !root.batch.sourceLock &&
+            visible: !!root.evidence && !root.rework && !root.clarify && !root.otherReport && !!root.verification.version && !!root.remaining.length && !root.historical && !root.batch.sourceLock &&
                 root.batch.latestRevision === root.delivery.revision
             enabled: !root.pending && root.delivery.runtime.writable
             quiet: true; palette.windowText: Design.Theme.accent; leftPadding: 0
@@ -136,10 +148,10 @@ ColumnLayout {
                 text: Design.UiText.get("原交付") + "  " + (root.verification.version || "").slice(0,8)
                 textFormat: Text.PlainText; font.pixelSize: 12; color: Design.Theme.secondary
             }
-            EvidenceGroup { title: Design.UiText.get("待补验"); entries: root.remaining }
+            EvidenceGroup { title: Design.UiText.get(root.issueTitle); entries: root.remaining }
             EvidenceGroup { title: Design.UiText.format("已补验 %1 项",[root.resolved.length]); entries: root.resolved }
             EvidenceGroup { title: Design.UiText.get("原报告已验"); entries: root.checked }
-            EvidenceGroup { title: Design.UiText.get("变更说明"); entries: root.changes }
+            EvidenceGroup { title: Design.UiText.get(root.rework ? "整改要求" : "变更说明"); entries: root.changes }
         }
     }
 }

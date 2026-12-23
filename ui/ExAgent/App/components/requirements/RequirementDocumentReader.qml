@@ -88,19 +88,19 @@ Pane {
             stop(); root.pendingHeading = null
         }
     }
-    padding: 16
-    background: Rectangle { color: Design.Theme.sidebar; Rectangle { width: 1; height: parent.height; color: Design.Theme.border } }
-    contentItem: Design.FileBrowser {
-        title: Design.UiText.get("需求文档")
-        hasDirectory: false
-        onCloseRequested: root.closeRequested()
-        preview: ColumnLayout {
+    // 需求没有目录树。用同一行承载文档标题和操作，正文保留完整原文与版本。
+    padding: width < 590 ? 14 : 24
+    topPadding: 14
+    bottomPadding: 14
+    background: Rectangle { color: Design.Theme.background }
+    contentItem: Item {
+        ColumnLayout {
             anchors.fill: parent
-            spacing: 16
+            spacing: 12
             Design.DocumentReaderToolbar {
                 Layout.fillWidth: true
-                title: ""
-                closable: false
+                title: Design.UiText.get("需求文档")
+                closable: true
                 versions: root.versions
                 versionLabel: Design.UiText.get("需求版本")
                 versionIndex: root.versions.findIndex(v => v.revision === root.shown.revision)
@@ -128,11 +128,23 @@ Pane {
             }
             Design.InterfaceLabel { visible: root.historical; Layout.fillWidth: true; text: Design.UiText.get("历史版本只读，返回最新版后新建任务。"); wrapMode: Text.Wrap; color: Design.Theme.secondary; font.pixelSize: 12 }
             Design.RequirementDocumentContents {
+                id: contents
                 visible: root.contentsOpen; Layout.fillWidth: true
                 entries: [{section: 0, name: null, title: Design.UiText.get("需求说明"), level: 0}]
                     .concat(descriptionText.headings.map(h => ({section: 0, name: h.name, title: h.title, level: h.level})))
                     .concat([{section: 1, name: null, title: Design.UiText.get("验收标准"), level: 0}])
                     .concat(acceptanceText.headings.map(h => ({section: 1, name: h.name, title: h.title, level: h.level})))
+                onHeadingRequested: entry => root.openHeading(entry)
+            }
+            Design.DocumentReadingStrip {
+                id: reading
+                visible: !!root.shown.revision
+                viewport: root.viewport
+                identity: root.recordId && root.shown.revision ? "requirement:" + root.documentKey : ""
+                results: [descriptionText, acceptanceText]
+                sectionStarts: [descriptionHeading, acceptanceHeading]
+                entries: contents.entries
+                navigating: !!root.pendingHeading
                 onHeadingRequested: entry => root.openHeading(entry)
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
@@ -147,18 +159,30 @@ Pane {
                 Layout.fillWidth: true; Layout.fillHeight: true; contentWidth: availableWidth; clip: true
                 ColumnLayout {
                     id: documentBody
-                    width: Math.min(body.availableWidth, 1156); spacing: 16
-                    Design.InterfaceLabel { Layout.fillWidth: true; text: root.shown.name || ""; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: Design.Theme.text; font.pixelSize: 18; font.weight: Font.Medium }
-                    Design.InterfaceLabel { id: descriptionHeading; text: Design.UiText.get("需求说明"); color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium; activeFocusOnTab: true }
+                    width: Math.min(body.availableWidth, 752); x: (body.availableWidth-width)/2; spacing: 18
+                    Design.InterfaceLabel {
+                        Layout.fillWidth: true
+                        // 一句话交付以需求原句作标题。正文已有完整原句时无需在上方再排印一次。
+                        text: root.shown.name || ""
+                        visible: !!text && !(root.shown.description || "").trim().startsWith(text.trim())
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: Design.Theme.text
+                        font.pixelSize: 22
+                        font.weight: Font.DemiBold
+                    }
+                    Design.InterfaceLabel { id: descriptionHeading; text: Design.UiText.get("需求说明"); color: Design.Theme.text; font.pixelSize: reading.proseSize + 2; font.weight: Font.DemiBold; activeFocusOnTab: true }
                     Design.ProjectTaskResult {
                         id: descriptionText
+                        proseSize: reading.proseSize
                         Layout.fillWidth: true; controller: root.controller; identity: "requirement:" + root.recordId + ":" + root.shown.revision; source: root.shown.description || ""
                         onTextSelected: text => acceptanceText.clearSelection()
                         onHeadingRequested: name => root.followHeading(0, name)
                     }
-                    Design.InterfaceLabel { id: acceptanceHeading; text: Design.UiText.get("验收标准"); color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium; activeFocusOnTab: true }
+                    Design.InterfaceLabel { id: acceptanceHeading; text: Design.UiText.get("验收标准"); color: Design.Theme.text; font.pixelSize: reading.proseSize + 2; font.weight: Font.DemiBold; activeFocusOnTab: true }
                     Design.ProjectTaskResult {
                         id: acceptanceText
+                        proseSize: reading.proseSize
                         Layout.fillWidth: true; controller: root.controller; identity: "acceptance:" + root.recordId + ":" + root.shown.revision; source: root.shown.acceptance || ""
                         onTextSelected: text => descriptionText.clearSelection()
                         onHeadingRequested: name => root.followHeading(1, name)

@@ -10,6 +10,13 @@ ColumnLayout {
     required property var controller
     property var target: null
     property bool hasReport: false
+    property bool preferReport: false
+    // 只在首次进入该报告时临时收起目录。不写入公共布局偏好，之后尊重手动展开和定位文件。
+    function openReport() {
+        if (preferReport && hasReport && !target && shell.width > 0 && shell.width < 980)
+            shell.expanded = false
+    }
+    Component.onCompleted: Qt.callLater(openReport)
     property bool closable: false
     signal closeRequested()
     property string title: Design.UiText.format("文件目录 · %1", [files.length])
@@ -19,7 +26,7 @@ ColumnLayout {
     readonly property var filter: shell.filter
     property var collapsed: ({})
     signal requested(var item)
-    onScopeChanged: { collapsed = ({}); if (filter) filter.clear(); if (shell) shell.showContent() }
+    onScopeChanged: { collapsed = ({}); if (filter) filter.clear(); if (shell) shell.showContent(); Qt.callLater(openReport) }
     function select(item) {
         requested(item)
         if (target || !item) shell.showContent()
@@ -70,6 +77,13 @@ ColumnLayout {
         Layout.minimumWidth: 0; Layout.minimumHeight: 0
         title: browser.target?.selectedPath || browser.target?.file || browser.title
         hasDirectory: browser.files.length > 0
+        heading: Design.DialogAction {
+            visible: browser.preferReport && shell.hasDirectory && !shell.showTree && shell.width >= 440
+            text: Design.UiText.format("文件 · %1", [browser.files.length])
+            palette.windowText: Design.Theme.accent
+            quiet: true
+            onClicked: shell.showDirectory()
+        }
         viewing: browser.hasReport || !!browser.target
         closable: browser.closable
         canLocate: !!browser.target

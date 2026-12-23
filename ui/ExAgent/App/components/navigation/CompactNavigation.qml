@@ -14,9 +14,10 @@ Rectangle {
     signal expandRequested()
     signal searchRequested()
     signal inboxRequested()
+    signal pluginsRequested()
     signal settingsRequested()
     implicitWidth: 64
-    color: Design.Theme.sidebar
+    color: Design.Theme.railBackground
     Rectangle { anchors.right: parent.right; height: parent.height; width: 1; color: Design.Theme.border }
     ColumnLayout {
         anchors.horizontalCenter: parent.horizontalCenter
@@ -61,8 +62,13 @@ Rectangle {
                 anchors.left: parent.horizontalCenter; anchors.leftMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 text: rail.unread > 99 ? "99+" : rail.unread
-                color: Design.Theme.accent; font.pixelSize: 11; font.weight: Font.Medium
+                color: Design.Theme.railFocus; font.pixelSize: 11; font.weight: Font.Medium
             }
+        }
+        Design.IconButton {
+            visible: rail.height >= 408
+            navigationButton: true; iconName: "plugin"; tooltip: Design.UiText.get("插件")
+            onClicked: rail.pluginsRequested()
         }
         Design.IconButton { navigationButton: true; iconName: "settings"; tooltip: Design.UiText.get("设置"); onClicked: rail.settingsRequested() }
     }

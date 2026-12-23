@@ -4,6 +4,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.App as Design
 import "NodeDocumentPresentation.js" as Presentation
+import "EvidenceReceipt.js" as Evidence
 // 每次只阅读一份执行成果；原文保持可查，批注固定到任务和内容摘要。
 Item {
     id: dialog
@@ -14,6 +15,7 @@ Item {
     property string failure: ""
     property bool inlineHeader: false
     property bool showFiles:true
+    property bool preferReport: false
     property var fileHandler: null
     property bool showExecution: true
     property string memberId: ""
@@ -112,7 +114,7 @@ Item {
                       threadArtifact:taskId, threadSession:threadSession }
     }
     property bool notesExpanded: false
-    readonly property string displaySource: raw ? (document.source || "") : Presentation.format(document.source || "", text => Design.UiText.get(text))
+    readonly property string displaySource: raw || Evidence.documentView(document.source || "") ? (document.source || "") : Presentation.format(document.source || "", text => Design.UiText.get(text))
     signal executionRequested(string task)
     signal refreshRequested()
     onTaskIdChanged: {raw=false;notesExpanded=false;failure=""}
@@ -126,6 +128,7 @@ Item {
             target: dialog.fileHandler ? dialog.fileTarget : dialog.localFile
             scope: dialog.documentKey
             hasReport: true
+            preferReport: dialog.preferReport
             title: dialog.readerTitle
             closable: dialog.closable
             onCloseRequested: dialog.closeRequested()
@@ -135,7 +138,7 @@ Item {
         Design.DocumentReaderToolbar {
             Layout.fillWidth: true
             inlineHeader: dialog.inlineHeader
-            title: ""
+            title: dialog.document.title || dialog.readerTitle
             versions: dialog.versions
             versionLabel: Design.UiText.get("执行轮次")
             versionIndex: dialog.versionIndex
@@ -171,6 +174,17 @@ Item {
         Design.InterfaceLabel {visible:!!dialog.failure && !dialog.notesExpanded;Layout.fillWidth:true;text:Design.UiText.error(dialog.failure);color:Design.Theme.warning;wrapMode:Text.Wrap}
         Design.RequirementDocumentContents {visible:dialog.contentsOpen && !dialog.raw;Layout.fillWidth:true;entries: prose.headings.length ? prose.headings : [{title: dialog.document.title || dialog.readerTitle, level: 0, name: null}]
             onHeadingRequested: entry => { if (entry.name === null) dialog.locate(prose); else dialog.openHeading(entry.name) }}
+        Design.DocumentReadingStrip {
+            id: reading
+            visible: !dialog.raw && !!dialog.document.digest && !!dialog.displaySource
+            viewport: dialog.viewport
+            identity: dialog.document.digest && dialog.taskId && dialog.document.id === dialog.taskId
+                      ? JSON.stringify(["task", dialog.threadSession, dialog.memberId, dialog.releaseId, dialog.documentKey]) : ""
+            results: [prose]
+            entries: prose.headings
+            navigating: !!dialog.pendingHeading
+            onHeadingRequested: entry => dialog.openHeading(entry.name)
+        }
         Rectangle {Layout.fillWidth:true;implicitHeight:1;color:Design.Theme.border}
         ScrollView {
             id:body;Layout.fillWidth:true;Layout.fillHeight:true;contentWidth:availableWidth;clip:true
@@ -181,10 +195,10 @@ Item {
                 onWheel: event => { dialog.cancelNavigation(); event.accepted = false }
             }
             ColumnLayout {
-                id:documentBody;width:Math.min(body.availableWidth,1156);spacing:12
+                id:documentBody;width:Math.min(body.availableWidth, dialog.preferReport ? 752 : 840);x:(body.availableWidth-width)/2;spacing:16
             Design.InterfaceLabel {
                 Layout.fillWidth: true
-                visible: !dialog.inlineHeader && !!dialog.document.title && !!dialog.document.digest
+                visible: !dialog.inlineHeader && !prose.review && !!dialog.document.title && !!dialog.document.digest
                 text: dialog.document.title || ""; textFormat: Text.PlainText
                 font.pixelSize: 18; font.weight: Font.Medium; wrapMode: Text.Wrap
                 color: Design.Theme.text
@@ -197,6 +211,7 @@ Item {
             }
             Design.ProjectTaskResult {
                 id: prose
+                proseSize: reading.proseSize
                 threadArtifact: dialog.memberId ? dialog.taskId : ""
                 threadSession: dialog.threadSession
                 onHeadingRequested: name => dialog.openHeading(name)
@@ -262,7 +277,10 @@ Item {
     }
     Design.ContextMenu {
         id:documentMenu
-        Design.ContextMenuItem {text:Design.UiText.get(dialog.raw?"排版阅读":"查看原文");onTriggered:dialog.raw=!dialog.raw}
+        Design.ContextMenuItem {text:Design.UiText.get(dialog.raw?"排版阅读":"查看原文");onTriggered: {
+            if (!dialog.raw) reading.remember()
+            dialog.raw = !dialog.raw
+        }}
         Design.ContextMenuItem {visible: dialog.showExecution; enabled: dialog.showExecution; text:Design.UiText.get("查看执行");onTriggered:{dialog.executionRequested(dialog.taskId)}}
     }
 }

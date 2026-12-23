@@ -54,14 +54,25 @@ ColumnLayout {
     }
     spacing: 16
     Item { visible: !!root.title; Layout.fillHeight: true; Layout.preferredHeight: 80 }
-    Design.InterfaceLabel {
+    RowLayout {
         Layout.fillWidth: true
         visible: !!root.title
-        text: root.title
-        font.pixelSize: 18
-        font.weight: Font.Medium
-        color: Design.Theme.text
-        wrapMode: Text.Wrap
+        spacing: 12
+        Design.BrandMark {
+            visible: !root.compactEditor && root.width >= 420
+            navigationMark: true
+            Layout.preferredWidth: 42
+            Layout.preferredHeight: 42
+        }
+        Design.InterfaceLabel {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            text: root.title
+            font.pixelSize: root.compactEditor ? 18 : 24
+            font.weight: Font.DemiBold
+            color: Design.Theme.text
+            wrapMode: Text.Wrap
+        }
     }
     Loader {
         Layout.fillWidth: true
@@ -83,6 +94,10 @@ ColumnLayout {
         radius: Design.Theme.composerRadius
         color: Design.Theme.surface
         border.color: editor.activeFocus ? Design.Theme.accent : Design.Theme.border
+        Behavior on border.color {
+            enabled: Design.Theme.motionEnabled && Design.InteractionMotion.allowed
+            ColorAnimation { duration: 140; easing.type: Easing.OutCubic }
+        }
         ColumnLayout {
             anchors.fill: parent
             anchors.margins: 12

@@ -11,7 +11,7 @@ AbstractButton {
     property url iconSource: ""
     property string iconName: "plus"
     property string tooltip: ""
-    property color iconColor: Design.Theme.secondary
+    property color iconColor: navigationButton ? Design.Theme.railText : Design.Theme.secondary
     property real iconSize: 16
     implicitWidth: Design.Theme.metrics.iconButtonSize
     implicitHeight: Design.Theme.metrics.iconButtonSize
@@ -24,10 +24,11 @@ AbstractButton {
     ToolTip.delay: 500
     background: Rectangle {
         radius: Design.Theme.controlRadius
-        border.color: root.visualFocus ? Design.Theme.secondary : "transparent"
+        border.color: root.visualFocus ? (root.navigationButton ? Design.Theme.railFocus : Design.Theme.secondary) : "transparent"
         Design.HoverTint on color { id: tint; tracking: root.navigationButton && !root.rowHighlight && root.hovered }
-        color: root.down ? Design.Theme.selected
-             : (root.navigationButton ? tint.highlighted : root.hovered) ? Design.Theme.hover : Qt.alpha(Design.Theme.hover, 0)
+        color: root.navigationButton
+             ? (root.down ? Design.Theme.railSelected : tint.highlighted ? Design.Theme.railHover : "transparent")
+             : root.down ? Design.Theme.selected : root.hovered ? Design.Theme.hover : Qt.alpha(Design.Theme.hover, 0)
     }
     contentItem: Item {
         Image {
@@ -40,6 +41,6 @@ AbstractButton {
             visible: status === Image.Ready
             id: artwork
         }
-        Design.Icon { visible: !artwork.visible; anchors.centerIn: parent; name: root.iconName; color: root.enabled ? root.iconColor : Design.Theme.muted; opacity: root.enabled ? 1 : 0.45; width: root.iconSize; height: root.iconSize }
+        Design.Icon { navigation: root.navigationButton; visible: !artwork.visible; anchors.centerIn: parent; name: root.iconName; color: root.enabled ? (root.navigationButton && root.down ? Design.Theme.railSelectedText : root.iconColor) : Design.Theme.muted; opacity: root.enabled ? 1 : 0.45; width: root.iconSize; height: root.iconSize }
     }
 }

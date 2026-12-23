@@ -8,7 +8,7 @@ Item {
     property string name: "plus"
     property color color: Design.Theme.secondary
     property bool navigation: false
-    readonly property real wash: !navigation ? 0 : glyphName === "folder" ? 0.24
+    readonly property real wash: !navigation ? 0 : (glyphName === "folder" || glyphName === "folderOpen") ? 0.24
         : ["workflow", "chat", "review", "testing", "acceptance", "bell"].includes(glyphName) ? 0.08 : 0
     implicitWidth: 16
     implicitHeight: 16
@@ -25,6 +25,7 @@ Item {
         "search": "M17.5 10.5a7.25 7.25 0 1 1-14.5 0a7.25 7.25 0 1 1 14.5 0ZM15.6 15.6 21 21",
         "bell": "M5.5 10a6.5 6.5 0 1 1 13 0c0 5 2 5.2 2 7q0 1-1.5 1H5q-1.5 0-1.5-1c0-1.8 2-2 2-7ZM10 21q2 1.5 4 0",
         "settings": "M3 7h3m5 0h10M3 17h10m5 0h3M11 7a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0ZM18 17a2.5 2.5 0 1 1-5 0a2.5 2.5 0 1 1 5 0Z",
+        "folderOpen": "M2.5 18V6a2 2 0 0 1 2-2H9l3 3h6a2 2 0 0 1 2 2v1M2.5 18l3-7a1.5 1.5 0 0 1 1.4-1H21a1.5 1.5 0 0 1 1.4 2l-2.5 6.5a2 2 0 0 1-2 1.5H4a1.5 1.5 0 0 1-1.5-2Z",
         "folder": "M2.5 7q0-2.5 2.5-2.5h4l2.5 2.75H19q2.5 0 2.5 2.5V17q0 2.5-2.5 2.5H5q-2.5 0-2.5-2.5Z",
         "workspace": "M5.5 6.5h13q3 0 3 3v8q0 3-3 3h-13q-3 0-3-3v-8q0-3 3-3ZM8 6.5V5q0-2 2-2h4q2 0 2 2v1.5M3 12q9 3 18 0M12 12v3",
         "files": "M8 4h10q2 0 2 2v10q0 2-2 2H9q-2 0-2-2V6q0-2 2-2ZM3.5 8v10q0 3.5 3.5 3.5h8M11 9h5m-5 4h3",

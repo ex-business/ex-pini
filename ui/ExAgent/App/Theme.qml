@@ -4,11 +4,28 @@ import ExAgent.Chat
 
 QtObject {
     readonly property bool dark: AppearanceRegistry.dark
-    // 仅项目目录保留低饱和蓝色，当前会话沿用主题强调色。
+    // 展开、收起、设置及会话导航共用主题侧栏色。自定义主题按实际底色核对文字对比度。
+    readonly property color railTop: sidebar
+    readonly property color railBackground: sidebar
+    readonly property color railText: readableForeground(sidebar, text, background)
+    readonly property color railSecondary: readableForeground(sidebar, secondary, background)
+    readonly property color railHover: Qt.tint(hover, Qt.alpha(accent, 0.075))
+    readonly property color railSelected: accent
+    readonly property color railSelectedText: readableForeground(railSelected, accentForeground, sidebar)
+    readonly property color railFocus: readableForeground(sidebar, accent, background)
+    readonly property color railWarning: readableForeground(sidebar, warning, background)
+    // 主题包缺少成功色时保留可读的强调色。封面和粒子均由当前主题派生。
+    readonly property color successInk: tokens.diffAdded || accent
+    readonly property color success: readableForeground(background, successInk, surface)
+    readonly property color coverBase: Qt.darker(accent, dark ? 2.1 : 1.6)
+    readonly property color coverEdge: Qt.darker(accent, dark ? 1.45 : 1.04)
+    readonly property color coverInk: readableForeground(coverBase, accentForeground, background)
+    readonly property color particle: Qt.tint(accent, Qt.alpha(text, dark ? 0.26 : 0.08))
+    readonly property color messageSurface: Qt.tint(surface, Qt.alpha(accent, dark ? 0.18 : 0.085))
+    readonly property color messageInk: readableForeground(messageSurface, text, surface)
     function navigationInk(key, selected) {
-        if (selected) return accent
-        if (key === "folder") return dark ? "#93ADD6" : "#5F7EB5"
-        return Qt.tint(secondary, Qt.alpha(text, 0.24))
+        if (selected) return railSelectedText
+        return key === "folder" || key === "folderOpen" ? railFocus : railSecondary
     }
     readonly property var metrics: AppearanceRegistry.metrics
     readonly property var typography: AppearanceRegistry.typography
@@ -59,8 +76,8 @@ QtObject {
     readonly property int pressDuration: motionEnabled ? metrics.pressDuration : 0
     readonly property int disclosureDuration: motionEnabled ? metrics.disclosureDuration : 0
     // 会话内容与交互控件分层，保留主题包对控件圆角的定制。
-    readonly property int messageRadius: Math.min(8,controlRadius + 2)
-    readonly property int composerRadius: Math.min(10,controlRadius + 4)
+    readonly property int messageRadius: Math.min(16, controlRadius + 9)
+    readonly property int composerRadius: Math.min(18, controlRadius + 11)
     readonly property int controlRadius: metrics.controlRadius
     readonly property int controlHeight: metrics.controlHeight
     readonly property int bodySize: metrics.bodySize

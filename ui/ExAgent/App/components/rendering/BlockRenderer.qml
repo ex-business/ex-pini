@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "FlowFormats.js" as Formats
+import "EvidenceReceipt.js" as Evidence
 import "BlockGeometry.js" as Geometry
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -29,7 +30,10 @@ Item {
         : originalKind === 2 ? Formats.formatOf("", block.language || block.data?.language || "") : ""
     readonly property int rendererKind: (originalKind === 5 || originalKind === 6) && Design.BlockRendererRegistry.messageKind("Image") !== 5
         ? 0 : format ? Design.BlockRendererRegistry.messageKind(format) : originalKind
-    readonly property var displayBlock: Formats.displayBlock(block, format)
+    // 流式片段、终端命令和不支持的插件仍走原路径。只对完整 JSON 使用只读消息视图。
+    readonly property var formattedMessage: rendererKind === 2 && format === "JSON" && !suppressed ?
+        Evidence.presentation(block.text || "") : null
+    readonly property var displayBlock: formattedMessage ? Object.assign({},block,{formattedMessage}) : Formats.displayBlock(block, format)
     readonly property bool supported: rendererKind >= 1 && rendererKind <= 7 && renderer.status !== Loader.Error
     readonly property bool formatHeader: format === "Markdown" || format === "JSON"
     readonly property string blockId: block.blockId || ""
@@ -70,7 +74,7 @@ Item {
     implicitHeight: suppressed?0:contentLayout.implicitHeight
     clip: true
     Design.DisclosureHeight on implicitHeight { id: blockDisclosure; allowed: root.disclosureActive && !(root.outerWheel && root.outerWheel.animating) }
-    readonly property bool staticCode: rendererKind === 2 && Number(block.contentMode) !== 2 && showContent && !detached
+    readonly property bool staticCode: !formattedMessage && rendererKind === 2 && Number(block.contentMode) !== 2 && showContent && !detached
     // 在异步渲染器开始实例化前启动静态正文排版，动态块和收起的块不占用排版任务。
     Loader {
         id: proseJob
@@ -90,7 +94,7 @@ Item {
         width: parent.width
         z: 4
         visible: root.supported && root.blockId.length > 0 && (root.formatHeader || root.detached || root.rendererKind !== 1 && !root.mediaContent || !root.showContent)
-        format: root.formatHeader ? root.format : ""
+        format: root.formattedMessage ? root.formattedMessage.heading : root.formatHeader ? root.format : ""
         compact: root.staticCode && !root.formatHeader
         hovered: blockHover.hovered
         outerWheel: root.outerWheel

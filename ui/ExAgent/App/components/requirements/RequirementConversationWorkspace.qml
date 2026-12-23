@@ -31,6 +31,15 @@ Control {
     readonly property string threadScope: delivery.batch.id || (classicThreads.length ? delivery.identity : "")
     readonly property string projectTitle: controller.projects.rows.find(r =>
         r.kind === ProjectNavigator.ProjectRow && r.project === projectId)?.title || ""
+    // 仅首次进入可停靠的批次显示协作栏。主动收起后，轮询、通知和缩放均不应抢回面板。
+    property string seenBatch: ""
+    function offerCooperation() {
+        if (!pageActive || !visible || !showRelated || conversationLayout.compact ||
+            !delivery.batch.id || seenBatch === delivery.batch.id) return
+        seenBatch = delivery.batch.id
+        if (!conversationLayout.contextVisible) showThreadHome(true)
+    }
+    onShowRelatedChanged: if (showRelated) Qt.callLater(offerCooperation)
     property bool progressMode: false
     readonly property bool progressOpen: progressMode && conversationLayout.contextVisible
     function hideProgress() {
@@ -38,13 +47,25 @@ Control {
         progressMode = false
     }
     function showThreadHome(progress) {
-        employeeDocument = null
+        // 左侧待处理、顶栏和进度条共用同一入口，查看协作时不能卸载文档或清空批注。
+        if (!progress) {
+            employeeDocument = null
+            delivery.expanded = false
+            readingDocument = false
+            hideProgress()
+            return
+        }
+        if (!delivery.batch.id) { hideProgress(); return }
         delivery.expanded = false
-        readingDocument = false
-        if (!progress || !delivery.batch.id) { hideProgress(); return }
+        readingArea.expanded = false
         assignmentsVisible = false
+        seenBatch = delivery.batch.id
         progressMode = true
         if (!conversationLayout.contextVisible) conversationLayout.toggle()
+    }
+    function toggleProgress() {
+        if (progressOpen) hideProgress()
+        else showThreadHome(true)
     }
     required property var openParticipation
     required property QtObject controller
@@ -62,6 +83,19 @@ Control {
     property string projectId:""
     property bool readingDocument: false
     property var employeeDocument: null
+    // 只在阅读期间对比同一批次可见任务的快照，不读取消息正文，也不改通知的已读状态。
+    readonly property string readingScope: pageActive && delivery?.batch.id &&
+        (readingDocument || employeeDocument?.task) ? JSON.stringify([delivery.identity, delivery.batch.id,
+            readingDocument ? requirementId : employeeDocument.task, employeeDocument?.digest || ""]) : ""
+    property var initialProgress: new Map()
+    function taskProgress(task) {
+        return JSON.stringify([task.state, task.signal, task.report, task.treeState, task.hasRun])
+    }
+    onReadingScopeChanged: {
+        initialProgress = readingScope ? new Map((delivery.batch.tasks || []).map(t => [t.id, taskProgress(t)])) : new Map()
+    }
+    readonly property var changedTasks: readingScope
+        ? new Set(delivery.rows.filter(t => taskProgress(t) !== initialProgress.get(t.id)).map(t => t.id)) : new Set()
     signal decisionOpened(string session, string project, string requirement, bool browsing)
     function clearDelivery() {
         hideProgress()
@@ -72,7 +106,7 @@ Control {
     }
     // 全屏通知只暂时遮住阅读区。真正离开需求（包括从通知跳走）才释放交付内容。
     required property bool pageActive
-    onPageActiveChanged: if (!pageActive) clearDelivery()
+    onPageActiveChanged: if (!pageActive) clearDelivery(); else Qt.callLater(offerCooperation)
     onVisibleChanged: if (visible && delivery && (delivery.expanded || employeeDocument)) delivery.refresh()
     Design.ConversationFlowView {
         id: flowView
@@ -161,9 +195,25 @@ Control {
                 : root.version.name ? Design.UiText.get("需求与计划") : ""
             id: heading
             deliveryEnabled: !!delivery.batch.id
-            onResultsRequested: root.resultsRequested()
+            projectLabel: deliveryEnabled ? root.projectTitle : ""
+            boardOpen: delivery.expanded
+            indexOpen: !!root.employeeDocument?.index
+            // 终审期间仅开放已有的文件入口，签收后才可打开整批报告索引。
+            indexReady: delivery.batch.state === 4 || (!!delivery.batch.deliveryTask &&
+                        (!!delivery.gates.length || !!delivery.batch.deliveryOutcome))
+            onIndexRequested: {
+                if (delivery.batch.state !== 4) delivery.filesRequested()
+                else {
+                    delivery.expanded = false
+                    root.readingDocument = false
+                    root.employeeDocument = {index:true, files:false, batch:delivery.batch.id}
+                }
+            }
+            readingOpen: readingArea.reading
+            onBoardRequested: delivery.expanded = true
             progressOpen: root.progressOpen
-            onProgressRequested: root.showThreadHome(!root.progressOpen)
+            progressChanges: root.changedTasks.size
+            onProgressRequested: root.toggleProgress()
             workspaceEnabled: root.hasConversation
             contextEnabled: root.showRelated
             contextVisible: conversationLayout.contextVisible && !root.assignmentsVisible
@@ -172,7 +222,11 @@ Control {
             onProjectIndexRequested: root.backRequested()
             backLabel: readingArea.reading || root.fromActivity ? Design.UiText.get("返回会话") : root.browsing && !deliveryEnabled ? "" : Design.UiText.get("返回项目工作台")
             onBackRequested: {
-                if (readingArea.reading) { root.clearDelivery(); root.readingDocument = false }
+                if (readingArea.reading) {
+                    root.employeeDocument = null
+                    delivery.expanded = false
+                    root.readingDocument = false
+                }
                 else if (root.fromActivity) root.projectHomeRequested()
                 else root.backRequested()
             }
@@ -180,200 +234,302 @@ Control {
             onContextRequested: root.toggleRelated(false)
             onActionsRequested: anchor => requirementMenu.popup(anchor, 0, anchor.height)
         }
-        Design.ConversationReadingArea {
-            id: readingArea
-            readerWidth: 464
-            reading: root.readingDocument || !!root.employeeDocument || delivery.expanded
-            Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumWidth: 0
         // 阅读面板与会话各保留一个实例；展开和缩窄只调整可见区域，避免销毁草稿及批注。
         Design.ConversationSplitView {
             id:conversationLayout
             onContextClosed: if (compact && !narrowOpen && root.progressMode) root.progressMode = false
-            contextWidth: root.progressMode ? 340 : root.assignmentsVisible ? 464 : 264
+            onCompactChanged: if (!compact) Qt.callLater(root.offerCooperation)
+            contextWidth: root.progressMode ? 368 : root.assignmentsVisible ? 464 : 264
             expanded: false
-            contextEnabled: root.showRelated
-            anchors.fill: parent
-            ColumnLayout {
+            // 协作区位于阅读区外层，读文档时保持进度；分工详情、全屏阅读仍独占视口。
+            contextEnabled: root.showRelated || (root.progressMode && !root.notificationsOpen &&
+                !delivery.expanded && !readingArea.expanded && !!delivery.batch.id)
+            Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumWidth: 0
+            Design.ConversationReadingArea {
+                id: readingArea
+                readerWidth: 464
+                reading: root.readingDocument || !!root.employeeDocument || delivery.expanded
                 anchors.fill: parent
-                anchors.margins: parent.width < 560 ? 12 : 20
-                anchors.topMargin: heading.projectHome ? 24 : anchors.margins
-                spacing: 8
-                Design.ConversationProgress {
-                    id: demandProgress
-                    Layout.fillWidth: true
-                    Layout.maximumWidth: Design.ChatPreferences.textWidth
-                    Layout.alignment: Qt.AlignHCenter
-                    // 关联栏收起时仍展示本修订进度。切换项目或撤销需求后立即清空。
-                    readonly property var details: root.visible ? root.classicFlow : ({})
-                    readonly property var current: {
-                        if (!details.id) return {}
-                        const names = new Map()
-                        // 复用会话已核准的绑定，失去读取权限后立即移除姓名。
-                        for (const e of conversation.contexts)
-                            if (e.project === root.projectId && e.setup !== 1) names.set(e.binding, e.employeeName)
-                        return Presentation.progress(root.runtime.data, root.projectId, details, names, k => Design.UiText.get(k))
+                ColumnLayout {
+                    anchors.fill: parent
+                    anchors.margins: parent.width < 560 ? 12 : 20
+                    anchors.topMargin: heading.projectHome ? 24 : anchors.margins
+                    spacing: 8
+                    Design.ConversationProgress {
+                        id: demandProgress
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: Design.ChatPreferences.textWidth
+                        Layout.alignment: Qt.AlignHCenter
+                        // 关联栏收起时仍展示本修订进度。切换项目或撤销需求后立即清空。
+                        readonly property var details: root.visible ? root.classicFlow : ({})
+                        readonly property var current: {
+                            if (!details.id) return {}
+                            const names = new Map()
+                            // 复用会话已核准的绑定，失去读取权限后立即移除姓名。
+                            for (const e of conversation.contexts)
+                                if (e.project === root.projectId && e.setup !== 1) names.set(e.binding, e.employeeName)
+                            return Presentation.progress(root.runtime.data, root.projectId, details, names, k => Design.UiText.get(k))
+                        }
+                        visible: !!details.id && root.showRelated
+                        summary: current.text || ""
+                        attention: !!current.attention
+                        action: current.decisionNeeded ? Design.UiText.get("查看详情") : ""
+                        onActionRequested: root.detailsRequested(root.projectId, root.requirementId)
+                        count: details.jobs?.length ? Design.UiText.get("已完成") + " " + details.complete + "/" + details.jobs.length : ""
+                        expanded: conversationLayout.contextVisible && root.assignmentsVisible
+                        onToggleRequested: root.toggleRelated(true)
                     }
-                    visible: !!details.id && root.showRelated
-                    summary: current.text || ""
-                    attention: !!current.attention
-                    action: current.decisionNeeded ? Design.UiText.get("查看详情") : ""
-                    onActionRequested: root.detailsRequested(root.projectId, root.requirementId)
-                    count: details.jobs?.length ? Design.UiText.get("已完成") + " " + details.complete + "/" + details.jobs.length : ""
-                    expanded: conversationLayout.contextVisible && root.assignmentsVisible
-                    onToggleRequested: root.toggleRelated(true)
-                }
-                Design.ConversationDelivery {
-                    id: delivery
-                    visible: !!batch.id
-                    Layout.fillWidth: true
-                    Layout.maximumWidth: Design.ChatPreferences.textWidth
-                    Layout.alignment: Qt.AlignHCenter
-                    controller: root.controller
-                    projectId: root.projectId
-                    requirementId: root.requirementId
-                    revision: root.version.revision || 0
-                    observing: root.visible && !root.controller.previewMode
-                    followThread: root.followThread && !root.controller.previewMode
-                    showingProgress: root.progressOpen
-                    onProgressRequested: root.showThreadHome(!root.progressOpen)
-                    onFilesRequested: {
-                        root.hideProgress()
-                        root.readingDocument = false
-                        root.deliverySummary.expanded = false
-                        readingArea.expanded = false
-                        root.employeeDocument = {index:true,files:true,batch:batch.id}
-                    }
-                    onBatchChanged: if (!batch.id) root.hideProgress()
-                    onExpandedChanged: if (expanded) {
-                        root.hideProgress()
-                        root.employeeDocument = null
-                        root.readingDocument = false
-                        readingArea.expanded = false
-                    }
-                    selectedTask: root.employeeDocument?.task || ""
-                    // 没有历史对话时展示目标摘录，不生成假消息，也不重复已显示的对话。
-                    goal: !root.hasConversation || root.controller.messages.totalCount === 0
-                          ? root.version.description || "" : ""
-                    onGoalRequested: { delivery.expanded = false; root.employeeDocument = null; root.readingDocument = true }
-                    onIdentityChanged: root.clearDelivery()
-                    onConversationRequested: (session,task,anchor) => root.conversationRequested(session,task,anchor)
-                    onDocumentRequested: (member,task,digest) => {
-                        root.hideProgress()
-                        root.readingDocument = false
-                        delivery.expanded = false
-                        root.employeeDocument = {member,task,digest,batch:delivery.batch.id,sourceLabel:delivery.sourceLabel}
-                    }
-                    onFlowRequested: run => {
-                        if (conversationLayout.compact) root.hideProgress()
-                        flowView.show(run)
-                    }
-                    onFeedbackRequested: binding => {
-                        // 原需求输入框保留草稿，意见只是消息，绝不代替明确放行。
-                        root.hideProgress()
-                        if (conversation.sessionId) conversation.focusDraft(conversation.sessionId)
-                        else conversation.prepareFeedback(binding)
-                    }
-                    onParticipationRequested: (run,token) => {
-                        if (conversationLayout.compact) root.hideProgress()
-                        decision.show(run,token)
-                    }
-                }
-                Design.FinalDeliveryMessage {
-                    // 已有原报告时由对应的员工消息提供双入口，避免重复占据会话顶部。
-                    visible: !!source.id && !(graph && source.task && root.deliverySummary.reportCount > 0)
-                    Layout.fillWidth: true
-                    Layout.maximumWidth: Design.ChatPreferences.textWidth
-                    Layout.alignment: Qt.AlignHCenter
-                    delivery: root.deliverySummary
-                    flow: demandProgress.details
-                    openParticipation: root.openParticipation
-                    onIndexRequested: files => {
-                        root.deliverySummary.expanded = false
-                        root.readingDocument = false
-                        root.employeeDocument = {index:true,files,batch:root.deliverySummary.batch.id}
-                    }
-                }
-            Design.ConfigurationConversationPane {
-                id:conversation
-                Layout.maximumWidth: !sessionId && compactStart && showChoices ? Design.ChatPreferences.textWidth : Infinity
-                Layout.alignment: Qt.AlignHCenter
-                teamSetupAvailable: true
-                foldRecipients: showActivity || delivery.reportCount > 0
-                startHistory: showActivity ? activity : delivery.reportCount > 0 ? reportIntroduction : null
-                compactStart: !!delivery.batch.id
-                // 仅在无消息的项目会话展示需求版本，回复后由原消息流接替。
-                readonly property bool showActivity: root.browsing && !root.requirementId && root.projectRequirements.length > 0 && !delivery.batch.id
-                Binding {
-                    target: conversation
-                    property: "emptyConversationTitle"
-                    when: conversation.showActivity
-                    value: ""
-                }
-                Binding {
-                    target: conversation
-                    property: "introduction"
-                    when: conversation.showActivity || !!conversation.reportFeed
-                    value: conversation.reportFeed ? reportIntroduction : activity
-                }
-                Component {
-                    id: activity
-                    Item {
-                        ListView {
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            width: Math.min(parent.width, Design.ChatPreferences.textWidth)
-                            height: parent.height
-                            clip: true
-                            spacing: 6
-                            model: conversation.showActivity ? Tasks.requirements(root.runtime.data, root.projectId)
-                                .sort((a,b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)) : []
-                            delegate: Design.RequirementActivityMessage {
-                                required property var modelData
-                                width: ListView.view.width
-                                entry: modelData
-                                onClicked: root.activityRequested(modelData.id)
+                    Design.ConversationDelivery {
+                        id: delivery
+                        visible: !!batch.id
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: Design.ChatPreferences.textWidth
+                        Layout.alignment: Qt.AlignHCenter
+                        controller: root.controller
+                        projectId: root.projectId
+                        requirementId: root.requirementId
+                        revision: root.version.revision || 0
+                        observing: root.visible && !root.controller.previewMode
+                        followThread: root.followThread && !root.controller.previewMode
+                        showingProgress: root.progressOpen
+                        onProgressRequested: root.toggleProgress()
+                        onFilesRequested: {
+                            root.hideProgress()
+                            root.readingDocument = false
+                            root.deliverySummary.expanded = false
+                            readingArea.expanded = false
+                            root.employeeDocument = {index:true,files:true,batch:batch.id}
+                        }
+                        onBatchChanged: if (!batch.id) root.hideProgress(); else Qt.callLater(root.offerCooperation)
+                        // 看板暂时独占正文区。只在同一批次原本展开过协作栏时恢复，不改变窄窗抽屉偏好。
+                        property string restoreProgressFor: ""
+                        onExpandedChanged: {
+                            if (expanded) {
+                                restoreProgressFor = root.progressOpen && !conversationLayout.compact ? batch.id : ""
+                                root.hideProgress()
+                                root.employeeDocument = null
+                                root.readingDocument = false
+                                readingArea.expanded = false
+                            } else if (restoreProgressFor) {
+                                const previous = restoreProgressFor
+                                restoreProgressFor = ""
+                                Qt.callLater(() => {
+                                    if (root.visible && root.pageActive && root.showRelated && !conversationLayout.compact &&
+                                        batch.id === previous && !conversationLayout.contextVisible) root.showThreadHome(true)
+                                })
                             }
-                            ScrollBar.vertical: ScrollBar {}
+                        }
+                        selectedTask: root.employeeDocument?.task || ""
+                        // 没有历史对话时展示目标摘录，不生成假消息，也不重复已显示的对话。
+                        goal: !root.hasConversation || root.controller.messages.totalCount === 0
+                              ? root.version.description || "" : ""
+                        onGoalRequested: { delivery.expanded = false; root.employeeDocument = null; root.readingDocument = true }
+                        onIdentityChanged: root.clearDelivery()
+                        onConversationRequested: (session,task,anchor) => root.conversationRequested(session,task,anchor)
+                        onDocumentRequested: (member,task,digest) => {
+                            if (conversationLayout.compact) root.hideProgress()
+                            root.readingDocument = false
+                            delivery.expanded = false
+                            root.employeeDocument = {member,task,digest,batch:delivery.batch.id,sourceLabel:delivery.sourceLabel}
+                        }
+                        onFlowRequested: run => {
+                            if (conversationLayout.compact) root.hideProgress()
+                            flowView.show(run)
+                        }
+                        onFeedbackRequested: binding => {
+                            // 原需求输入框保留草稿，意见只是消息，绝不代替明确放行。
+                            root.hideProgress()
+                            if (conversation.sessionId) conversation.focusDraft(conversation.sessionId)
+                            else conversation.prepareFeedback(binding)
+                        }
+                        onParticipationRequested: (run,token) => {
+                            if (conversationLayout.compact) root.hideProgress()
+                            decision.show(run,token)
                         }
                     }
-                }
-                reportFeed: root.hasConversation && !!delivery.batch.id ? employeeReports : null
-                Component {
-                    id: employeeReports
-                    Design.DeliveryReportFeed { delivery: root.deliverySummary }
-                }
-                // 只有团队交付而没有聊天消息时，独立阅读视口从目标开始，避免列表自动贴尾。
-                Component {
-                    id: reportIntroduction
-                    ScrollView {
-                        id: view
-                        clip: true
-                        contentWidth: availableWidth
-                        contentHeight: reports.implicitHeight + 20
-                        Design.DeliveryReportFeed {
-                            id: reports
-                            shortViewport: view.availableHeight < 560
-                            y: shortViewport ? 4 : 12
-                            x: (view.availableWidth - width) / 2
-                            width: Math.max(0,Math.min(view.availableWidth - 12, Design.ChatPreferences.textWidth))
-                            delivery: root.deliverySummary
+                    Design.FinalDeliveryMessage {
+                        // 已有原报告时由对应的员工消息提供双入口，避免重复占据会话顶部。
+                        visible: !!source.id && !(graph && source.task && root.deliverySummary.reportCount > 0)
+                        Layout.fillWidth: true
+                        Layout.maximumWidth: Design.ChatPreferences.textWidth
+                        Layout.alignment: Qt.AlignHCenter
+                        delivery: root.deliverySummary
+                        flow: demandProgress.details
+                        openParticipation: root.openParticipation
+                        onIndexRequested: files => {
+                            root.deliverySummary.expanded = false
+                            root.readingDocument = false
+                            root.employeeDocument = {index:true,files,batch:root.deliverySummary.batch.id}
                         }
                     }
+                Design.ConfigurationConversationPane {
+                    id:conversation
+                    Layout.maximumWidth: !sessionId && compactStart && showChoices ? Design.ChatPreferences.textWidth : Infinity
+                    Layout.alignment: Qt.AlignHCenter
+                    teamSetupAvailable: true
+                    // 从首个派发开始显示本批目标和实时阶段，选人只在用户明确需要补充消息时展开。
+                    foldRecipients: showActivity || !!delivery.batch.id
+                    startHistory: showActivity ? activity : delivery.batch.id ? reportIntroduction : null
+                    compactStart: !!delivery.batch.id
+                    // 仅在无消息的项目会话展示需求版本，回复后由原消息流接替。
+                    readonly property bool showActivity: root.browsing && !root.requirementId && root.projectRequirements.length > 0 && !delivery.batch.id
+                    Binding {
+                        target: conversation
+                        property: "emptyConversationTitle"
+                        when: conversation.showActivity
+                        value: ""
+                    }
+                    Binding {
+                        target: conversation
+                        property: "introduction"
+                        when: conversation.showActivity || !!conversation.reportFeed
+                        value: conversation.reportFeed ? reportIntroduction : activity
+                    }
+                    Component {
+                        id: activity
+                        Item {
+                            ListView {
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: Math.min(parent.width, Design.ChatPreferences.textWidth)
+                                height: parent.height
+                                clip: true
+                                spacing: 6
+                                model: conversation.showActivity ? Tasks.requirements(root.runtime.data, root.projectId)
+                                    .sort((a,b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)) : []
+                                delegate: Design.RequirementActivityMessage {
+                                    required property var modelData
+                                    width: ListView.view.width
+                                    entry: modelData
+                                    onClicked: root.activityRequested(modelData.id)
+                                }
+                                ScrollBar.vertical: ScrollBar {}
+                            }
+                        }
+                    }
+                    reportFeed: root.hasConversation && !!delivery.batch.id ? employeeReports : null
+                    Component {
+                        id: employeeReports
+                        Design.DeliveryReportFeed { delivery: root.deliverySummary }
+                    }
+                    // 只有团队交付而没有聊天消息时，独立阅读视口从目标开始，避免列表自动贴尾。
+                    Component {
+                        id: reportIntroduction
+                        ScrollView {
+                            id: view
+                            clip: true
+                            contentWidth: availableWidth
+                            contentHeight: reports.implicitHeight + 20
+                            // 保留从目标读起的初始位置。用户主动跳转后仅在末尾跟随，展开依据不抢滚动。
+                            readonly property Flickable area: contentItem as Flickable
+                            function jumpToLatest() {
+                                if (reports.offset !== 0 || !visible || !area) return
+                                area.cancelFlick()
+                                area.contentY = area.originY + Math.max(0, contentHeight - availableHeight)
+                            }
+                            Connections {
+                                target: reports
+                                function onReportsChanged() {
+                                    if (jump.active && reports.offset === 0 && view.area?.atYEnd &&
+                                        Design.ChatPreferences.followMode === 1)
+                                        Qt.callLater(view.jumpToLatest)
+                                }
+                            }
+                            Design.DialogAction {
+                                id: jump
+                                property bool active: false
+                                parent: view
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                anchors.bottom: parent.bottom
+                                anchors.bottomMargin: 10
+                                z: 3
+                                visible: !!view.area && reports.readable && (reports.offset > 0 ||
+                                    view.contentHeight - view.availableHeight - (view.area.contentY - view.area.originY) > 52)
+                                text: Design.UiText.get("最新成果") + "  ↓"
+                                onClicked: {
+                                    active = true
+                                    reports.offset = 0
+                                    Qt.callLater(view.jumpToLatest)
+                                }
+                            }
+                            Design.DeliveryReportFeed {
+                                id: reports
+                                shortViewport: view.availableHeight < 560
+                                y: shortViewport ? 4 : 12
+                                x: (view.availableWidth - width) / 2
+                                width: Math.max(0,Math.min(view.availableWidth - 12, Design.ChatPreferences.textWidth))
+                                delivery: root.deliverySummary
+                            }
+                        }
+                    }
+                    Binding {
+                        target: conversation
+                        property: "composerHint"
+                        when: !!delivery.batch.id
+                        value: Design.UiText.get(delivery.batch.state === 4 ? "接下来，想让团队调整什么？" : "给团队补充要求…")
+                    }
+                    requireExplicitStart: root.browsing
+                    restoreWorkspace: root.restoreWorkspace
+                    onTeamRequested: root.teamRequested()
+                    Layout.fillWidth:true; Layout.fillHeight:true; Layout.minimumHeight:0; Layout.minimumWidth:0
+                    controller:root.controller;kind:root.requirementId?3:4;ownerId:root.requirementId || root.projectId;projectId:root.projectId
+                    onFileRequested:path=>root.fileRequested(path)
+                    onImageRequested:image=>root.imageRequested(image)
+                    onApprovalRequested:root.approvalRequested()
                 }
-                Binding {
-                    target: conversation
-                    property: "composerHint"
-                    when: !!delivery.batch.id
-                    value: Design.UiText.get(delivery.batch.state === 4 ? "接下来，想让团队调整什么？" : "给团队补充要求…")
                 }
-                requireExplicitStart: root.browsing
-                restoreWorkspace: root.restoreWorkspace
-                onTeamRequested: root.teamRequested()
-                Layout.fillWidth:true; Layout.fillHeight:true; Layout.minimumHeight:0; Layout.minimumWidth:0
-                controller:root.controller;kind:root.requirementId?3:4;ownerId:root.requirementId || root.projectId;projectId:root.projectId
-                onFileRequested:path=>root.fileRequested(path)
-                onImageRequested:image=>root.imageRequested(image)
-                onApprovalRequested:root.approvalRequested()
-            }
+            reader: [
+            Loader {
+                anchors.fill: parent
+                active: delivery.expanded
+                sourceComponent: delivery.assignments
+            },
+            Loader {
+                anchors.fill: parent
+                active: !!root.employeeDocument?.index
+                sourceComponent: Design.GraphDeliveryFiles {
+                    filesOnly: !!root.employeeDocument?.files
+                    delivery: root.deliverySummary
+                    onCloseRequested: root.employeeDocument = null
+                }
+            },
+            Loader {
+                anchors.fill: parent
+                active: !!root.employeeDocument && !root.employeeDocument.index
+                sourceComponent: Design.TaskDeliverableReader {
+                    id: employeeReader
+                    // 覆盖期间轮询暂停，返回时先重新核实当前任务的读取权限。
+                    onVisibleChanged: if (visible && root.employeeDocument && !root.employeeDocument.index && !accessCurrent())
+                        root.employeeDocument = null
+                    controller: root.controller
+                    entry: root.employeeDocument || ({})
+                    deliveryBatch: entry.batch || ""
+                    // 只显示当前绑定批次的真实完成态，不能把员工提交报告当作流程通过。
+                    flowComplete: !!deliveryBatch && deliveryBatch === delivery.batch.id && delivery.batch.state === 4
+                    inputReady: false
+                    canResize: readingArea.canResize
+                    expanded: readingArea.expanded
+                    onCloseRequested: root.employeeDocument = null
+                    onResizeRequested: readingArea.expanded = !readingArea.expanded
+                    Timer {
+                        interval: 2000; repeat: true; running: employeeReader.visible
+                        onTriggered: if (!employeeReader.accessCurrent()) root.employeeDocument = null
+                    }
+                }
+            },
+            Design.RequirementDocumentReader {
+                visible: root.readingDocument
+                anchors.fill: parent
+                expanded: readingArea.expanded
+                canResize: readingArea.canResize
+                onResizeRequested: readingArea.expanded = !readingArea.expanded
+                controller: root.controller; record: root.record
+                canQuote: !!conversation.sessionId && root.controller.currentSessionId === conversation.sessionId
+                          && conversation.inputReady && root.controller.projects.writable
+                onQuoteRequested: reference => {
+                    if (conversation.appendDraftReference(reference)) root.readingDocument = false
+                }
+                onCloseRequested: root.readingDocument = false
+            }]
             }
             contextContent: [
             Loader {
@@ -382,6 +538,7 @@ Control {
                 sourceComponent: Design.ThreadProgressPane {
                     delivery: root.deliverySummary
                     projectTitle: root.projectTitle
+                    changedTasks: root.changedTasks
                     onCloseRequested: root.hideProgress()
                 }
             },
@@ -476,67 +633,19 @@ Control {
                 }
             }]
         }
-        reader: [
-        Loader {
-            anchors.fill: parent
-            active: delivery.expanded
-            sourceComponent: delivery.assignments
-        },
-        Loader {
-            anchors.fill: parent
-            active: !!root.employeeDocument?.index
-            sourceComponent: Design.GraphDeliveryFiles {
-                filesOnly: !!root.employeeDocument?.files
-                delivery: root.deliverySummary
-                onCloseRequested: root.employeeDocument = null
-            }
-        },
-        Loader {
-            anchors.fill: parent
-            active: !!root.employeeDocument && !root.employeeDocument.index
-            sourceComponent: Design.TaskDeliverableReader {
-                id: employeeReader
-                // 覆盖期间轮询暂停，返回时先重新核实当前任务的读取权限。
-                onVisibleChanged: if (visible && root.employeeDocument && !root.employeeDocument.index && !accessCurrent())
-                    root.employeeDocument = null
-                controller: root.controller
-                entry: root.employeeDocument || ({})
-                deliveryBatch: entry.batch || ""
-                // 只显示当前绑定批次的真实完成态，不能把员工提交报告当作流程通过。
-                flowComplete: !!deliveryBatch && deliveryBatch === delivery.batch.id && delivery.batch.state === 4
-                inputReady: false
-                canResize: readingArea.canResize
-                expanded: readingArea.expanded
-                onCloseRequested: root.employeeDocument = null
-                onResizeRequested: readingArea.expanded = !readingArea.expanded
-                Timer {
-                    interval: 2000; repeat: true; running: employeeReader.visible
-                    onTriggered: if (!employeeReader.accessCurrent()) root.employeeDocument = null
-                }
-            }
-        },
-        Design.RequirementDocumentReader {
-            visible: root.readingDocument
-            anchors.fill: parent
-            expanded: readingArea.expanded
-            canResize: readingArea.canResize
-            onResizeRequested: readingArea.expanded = !readingArea.expanded
-            controller: root.controller; record: root.record
-            canQuote: !!conversation.sessionId && root.controller.currentSessionId === conversation.sessionId
-                      && conversation.inputReady && root.controller.projects.writable
-            onQuoteRequested: reference => {
-                if (conversation.appendDraftReference(reference)) root.readingDocument = false
-            }
-            onCloseRequested: root.readingDocument = false
-        }]
-        }
     }
     Design.ContextMenu {
         id:requirementMenu
         Design.ContextMenuItem { visible: heading.projectIndexEnabled && heading.lineWidth < 760; text: Design.UiText.get("项目需求"); onTriggered: root.backRequested() }
-        Design.ContextMenuItem { visible: heading.deliveryEnabled && heading.lineWidth < 600; text: Design.UiText.get("全部成果"); onTriggered: root.resultsRequested() }
+        // 窗口收窄后“成果”仍指本批。只有明确选择全部项目成果才离开会话。
         Design.ContextMenuItem {
-            visible: heading.deliveryEnabled && (delivery.batch.state === 4 || !!delivery.batch.deliveryTask)
+            visible: heading.deliveryEnabled && heading.lineWidth < 600 && heading.indexReady
+            text: Design.UiText.get("交付成果")
+            onTriggered: heading.indexRequested()
+        }
+        Design.ContextMenuItem { visible: heading.deliveryEnabled; text: Design.UiText.get("全部项目成果"); onTriggered: root.resultsRequested() }
+        Design.ContextMenuItem {
+            visible: heading.deliveryEnabled && heading.indexReady
             text: Design.UiText.get("交付文件索引")
             onTriggered: delivery.filesRequested()
         }
@@ -551,7 +660,7 @@ Control {
         }
         Design.ContextMenuItem {text:Design.UiText.get("新建需求"); enabled:root.controller.projects.writable; onTriggered:root.requirementRequested("")}
         // 文档管理只保留在菜单中，阅读仍由消息内的成果入口承接。
-        Design.ContextMenuItem {text:Design.UiText.get("需求文档");visible:!!root.record.id;enabled:!!root.record.id;onTriggered:{root.hideProgress();delivery.expanded=false;root.employeeDocument=null;root.readingDocument=true}}
+        Design.ContextMenuItem {text:Design.UiText.get("需求文档");visible:!!root.record.id;enabled:!!root.record.id;onTriggered:{if (conversationLayout.compact) root.hideProgress();delivery.expanded=false;root.employeeDocument=null;root.readingDocument=true}}
         Design.ContextMenuItem {text:Design.UiText.get("需求文档与任务");visible:!!root.record.id;enabled:!!root.record.id;onTriggered:root.detailsRequested(root.projectId,root.requirementId)}
     }
 

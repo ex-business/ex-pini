@@ -165,7 +165,7 @@ bool validSupplementPath(const QString &path) {
     return path.size() <= 200 && allowed.match(path).hasMatch();
 }
 // 只读核对授权范围内的本地实拍和操作记录，不执行网页提供的命令或访问外部地址。
-bool browserProofMatches(const QString &directory, const QJsonObject &proof, const QJsonObject &files, const QSet<QString> &entries) {
+bool browserProofMatches(const QString &directory, const QJsonObject &proof, const QJsonObject &files, const QSet<QString> &entries, ProofUse use) {
     const auto shot = proof["screenshot"].toString();
     const auto log = proof["record"].toString();
     if (directory.isEmpty() || !validSupplementPath(shot) || !validSupplementPath(log) ||
@@ -193,14 +193,47 @@ bool browserProofMatches(const QString &directory, const QJsonObject &proof, con
             it.key().startsWith(entry.left(entry.lastIndexOf('/') + 1)) && assets[it.key()] != it.value())
             return false;
     }
+    // 旧版通用记录不要求宿主轨迹；自有记录在终验和签收复核时都须与首次取证完全一致。
+    const bool hostRecord = use == ProofUse::HostAcceptance ||
+        (use == ProofUse::General && record.contains("traceFile") && record.contains("shots") &&
+         log.startsWith("delivery-"));
+    if (hostRecord) {
+        const auto shots = record["shots"].toArray();
+        const auto prefix = log.chopped(5);
+        if (record["offline"] != true || !record["issues"].isArray() ||
+            !record["issues"].toArray().isEmpty() || assets != files || shots.isEmpty() ||
+            shots.size() > 22 || shot != prefix + ".png" || shots.first().toObject()["file"] != shot ||
+            shots.first().toObject()["hash"] != imageHash) return false;
+        // 从已核对的主记录派生文件名，不接受记录提供的任意路径或 host 占位摘要。
+        qint64 remaining = 22LL * 4 * 1024 * 1024;
+        for (qsizetype i = 1; i < shots.size(); ++i) {
+            const auto row = shots.at(i).toObject();
+            const auto path = prefix + "-" + QString::number(i) + ".png";
+            auto digest = row["hash"].toString();
+            if (row["file"] != path || digest.size() != 64 ||
+                !matches(directory, path, digest, remaining)) return false;
+        }
+        const auto trace = prefix + "-trace.json";
+        auto digest = record["traceHash"].toString();
+        if (record["traceFile"] != trace || digest.size() != 64 ||
+            !matches(directory, trace, digest, remaining)) return false;
+    }
     const auto steps = record["steps"].toArray();
     if (steps.isEmpty() || steps.size() > browserRecordSteps) return false;
+    bool interacted = false;
     for (const auto &step : steps) {
         const auto action = step.toObject()["action"].toString().trimmed();
         const auto observed = step.toObject()["observed"].toString().trimmed();
         if (action.isEmpty() || observed.isEmpty() || action == observed) return false;
+        if (hostRecord) {
+            if (observed.startsWith(QStringLiteral("失败 "))) return false;
+            const auto args = QJsonDocument::fromJson(action.toUtf8()).array();
+            if (args.isEmpty()) continue;
+            const auto op = args.first().toString();
+            if (op == "click" || op == "drag" || op == "key" || op == "play") interacted = true;
+        }
     }
-    return true;
+    return !hostRecord || interacted;
 }
 QString supplementalDigest(const QString &directory, const QString &path, QString *excerpt) {
     if (directory.isEmpty() || !validSupplementPath(path)) return {};

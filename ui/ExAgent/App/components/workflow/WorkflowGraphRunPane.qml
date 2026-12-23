@@ -40,6 +40,8 @@ ColumnLayout {
     property int section: 0
     property var record: ({})
     property var employees: []
+    readonly property var progressRows: Graph.progressRecords(root.record,root.employees,s => Design.UiText.get(s))
+    readonly property var queueHints: progressRows.filter(row => !!row.queueHint).map(row => row.queueHint)
     readonly property var approvals: (record.tokens || []).filter(t => t.state === 2)
     spacing: 16
     readonly property var nodeTasks: {
@@ -221,6 +223,19 @@ ColumnLayout {
             root.record.detail || "")
         color: root.failure || root.record.state === 5 ? Design.Theme.danger : Design.Theme.secondary
     }
+    Design.InterfaceLabel {
+        Layout.fillWidth: true
+        visible: !!root.record.retrospective || root.queueHints.length > 0
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        maximumLineCount: 4
+        elide: Text.ElideRight
+        color: Design.Theme.secondary
+        text: root.record.retrospective ? Graph.retrospective(root.record) : root.queueHints.join("\n")
+        ToolTip.visible: reportHover.hovered
+        ToolTip.text: text
+        HoverHandler { id: reportHover }
+    }
     Repeater {
         model: root.approvals
         delegate: Rectangle {
@@ -320,7 +335,7 @@ ColumnLayout {
             Layout.minimumWidth: 180
             Layout.fillHeight: true
             approvalHint: Design.UiText.get("等待审批时，不依赖该审批的分支可继续执行。")
-            records: Graph.progressRecords(root.record,root.employees,s => Design.UiText.get(s))
+            records: root.progressRows
             selectedId: root.selectedNode
             onRecordRequested: record => {
                 root.selectionPinned = true;
@@ -409,6 +424,9 @@ ColumnLayout {
                 Design.ProjectTaskResult {
                     width: documentView.availableWidth
                     controller: root.controller
+                    // 成果独立窗口复用原任务的读取复核，不能拿当前会话替代交付来源。
+                    threadArtifact: root.selectedTask
+                    codeWindowAllowed: !!root.selectedTask && !!root.details.document?.digest
                     source: root.details.document?.source || ""
                     identity: root.selectedRun + ":" + root.selectedTask + ":" + (root.details.document?.digest || "")
                 }
@@ -443,7 +461,9 @@ ColumnLayout {
                 memberId: root.details.task?.memberId || ""
                 taskId: root.selectedTask
                 details: root.details
-                section: root.section === 2 ? 2 : 1
+                // 讨论只显示会话双方的消息，操作记录保留完整工具调用上下文。
+                section: root.section === 3 ? 1 : 0
+                onReloadRequested: { root.refresh(); reload() }
                 onExecutionRequested: if (root.details.session)
                     root.executionRequested(root.details.session)
             }

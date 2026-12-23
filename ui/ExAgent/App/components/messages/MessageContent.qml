@@ -24,6 +24,20 @@ ColumnLayout {
         }
         return slots.count === root.blocks.length
     }
+    // 专注阅读仅复用当前展开的普通正文，折叠、插件、代码和权限指令不能经此入口还原。
+    function longProse() {
+        const revision = slotRevision
+        // 改宽会触发异步排版，正文及权限未变时不能销毁已打开的阅读窗口。
+        if (pooled || !slots.count || slots.count !== blocks.length || suppressedLanguages.length) return ""
+        const paragraphs = []
+        for (let i = 0; i < slots.count; ++i) {
+            const slot = slots.itemAt(i) as Design.BlockRenderer
+            if (!slot || !slot.showContent || !slot.supported || slot.rendererKind !== 1 ||
+                (slot.format && slot.format !== "Markdown") || Number(slot.block.contentMode) === 2) return ""
+            paragraphs.push(slot.block.text || "")
+        }
+        return paragraphs.join("\n\n")
+    }
     // 只在排版即将发布时查找当前消息的可见块；使用槽位，异步正文尚未创建也能定位。
     function readingBlock(view: Item): Item {
         for (let index = 0; index < slots.count; ++index) {

@@ -19,6 +19,6 @@ Behavior {
         else dwell.stop()
     }
     enabled: Design.Theme.motionEnabled && Design.InteractionMotion.allowed
-             && targetValue !== undefined && Qt.colorEqual(targetValue, Design.Theme.hover)
+             && targetValue !== undefined && (Qt.colorEqual(targetValue, Design.Theme.hover) || Qt.colorEqual(targetValue, Design.Theme.railHover))
     ColorAnimation { duration: 80; easing.type: Easing.OutQuad }
 }

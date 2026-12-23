@@ -43,13 +43,19 @@ ColumnLayout {
         paged = false
         failure = reason || ""
     }
-    function reload(){
-        if (releaseId && (details.task?.id !== taskId || !details.session || details.conversationError)) {
-            clearConversation(details.conversationError)
-            return
+    // 员工详情即使读取失败仍可能带有 session。原会话换绑或失去读取权时，
+    // 已加载的分页和阅读器必须一起退出，不能从当前前台会话补全权限。
+    function acceptsPage(page) {
+        if (page.error || page.conversationError || !page.session || page.task?.id !== taskId ||
+            page.session !== details.session) {
+            clearConversation(page.error || page.conversationError)
+            return false
         }
-        if(details.task?.id!==taskId)return
-        const key=taskId+":"+(details.conversation?.run || ""),fresh=details.conversation?.items || []
+        return true
+    }
+    function reload(){
+        if (!acceptsPage(details)) return
+        const key=JSON.stringify([taskId, details.session, details.conversation?.run]),fresh=details.conversation?.items || []
         if(key!==loadedRun){loadedRun=key;rows=fresh;cursor=details.conversation?.next || "";paged=false;tailAfter=""}
         else {
             // 流式更新只替换已知消息，不丢弃用户已加载的后续页。
@@ -63,10 +69,20 @@ ColumnLayout {
     }
     onDetailsChanged:reload()
     onTaskIdChanged: {clearConversation(""); Qt.callLater(reload)}
-    function more(){const after=cursor;const result=readPage(cursor);if(result.error || result.conversationError){if (releaseId) clearConversation(result.error || result.conversationError); else failure=result.error || result.conversationError;return}const merged=new Map(rows.map(row=>[row.id,row]));for(const row of result.conversation?.items || [])merged.set(row.id,row);rows=Array.from(merged.values()).sort((a,b)=>a.position-b.position);cursor=result.conversation?.next || "";paged=true;tailAfter=after}
+    function more() {
+        const after = cursor
+        const result = readPage(after)
+        if (!acceptsPage(result)) return
+        const merged = new Map(rows.map(row => [row.id, row]))
+        for (const row of result.conversation?.items || []) merged.set(row.id, row)
+        rows = Array.from(merged.values()).sort((a,b) => a.position - b.position)
+        cursor = result.conversation?.next || ""
+        paged = true
+        tailAfter = after
+    }
     function refreshTail(){
         const result=readPage(tailAfter)
-        if(result.error || result.conversationError){if (releaseId) clearConversation(result.error || result.conversationError); else failure=result.error || result.conversationError;return}
+        if (!acceptsPage(result)) return
         const merged=new Map(rows.map(row=>[row.id,row]));for(const row of result.conversation?.items || [])merged.set(row.id,row)
         const next=Array.from(merged.values()).sort((a,b)=>a.position-b.position)
         if(JSON.stringify(rows)!==JSON.stringify(next))rows=next
@@ -86,6 +102,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     controller: root.controller
                     identity: root.taskId + ":" + modelData
+                    threadSession: root.details.session || ""
                     employee: root.details.task?.member || root.details.task?.role || ""
                     expanded: !!root.opened[modelData]
                     onToggleRequested: root.toggle(modelData)
@@ -104,7 +121,7 @@ ColumnLayout {
             Design.DialogAction {visible:!!root.cursor;text:Design.UiText.get("加载更多记录");onClicked:root.more()}
             Loader { Layout.fillWidth:true; active:root.trailingContent!==null; sourceComponent:root.trailingContent }
             Design.DialogAction {
-                visible: !!root.releaseId && !!root.failure
+                visible: !!root.taskId && !!root.failure
                 text: Design.UiText.get("重新加载")
                 onClicked: root.reloadRequested()
             }

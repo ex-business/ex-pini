@@ -138,7 +138,15 @@ Design.WorkbenchWindow {
     property bool teamMode: false
     // 窄屏共享临时图标栏，不把收起状态写入项目布局。
     property bool navigationExpanded: false
-    readonly property bool compactWindow: width < 1132 && !dock.arranging && !dock.customized
+    // 预览临时借用会话右侧空间，不修改用户保存的停靠树或导航宽度。
+    property bool previewDockOpen: false
+    readonly property bool previewDockAllowed: width >= 1132 && !dock.arranging && !dock.customized
+    onPreviewDockAllowedChanged: if (!previewDockAllowed) previewDockOpen = false
+    function togglePluginLibrary() {
+        if (previewDockAllowed) previewDockOpen = !previewDockOpen
+        else showSettings(6)
+    }
+    readonly property bool compactWindow: (width < 1132 || previewDockOpen) && !dock.arranging && !dock.customized
     readonly property bool compactRail: compactWindow && !navigationExpanded
     onCompactWindowChanged: navigationExpanded = false
     function toggleNavigation() {
@@ -277,6 +285,7 @@ Design.WorkbenchWindow {
     }
     function showSettings(category) {
         if (!projectWorkbench.canNavigate(function(){ window.showSettings(category); })) return;
+        window.previewDockOpen = false
         settingsPage.begin(category);
     }
     Connections {
@@ -510,6 +519,7 @@ Design.WorkbenchWindow {
             else if (window.controller.projects.writable) projectWorkbench.addWorkspace()
         }
         navigationWidth: window.compactRail ? 64 : navSlot.visible ? navSlot.width : 0
+        railAtLeft: window.compactRail || (navSlot.visible && navSlot.x < 2 && navSlot.y < 2)
         filesWidth: !dock.customized && fileSlot.visible ? fileSlot.width + dock.splitGap : 0
         // 切页时后台会话可能仍有 ID，只有当前页面所属的会话才显示操作菜单。
         conversationVisible: window.scopedConversation ? window.canShowConversationFiles
@@ -640,6 +650,14 @@ Design.WorkbenchWindow {
         sequence: "Ctrl+K"
         onActivated: { if (window.compactWindow) window.navigationExpanded = true; dock.showPanel("navigation"); sidebar.showSearch() }
     }
+    // 主窗口只保留一个粒子场，跨导航、内容和设置连续运动。壁纸图片仍限原页面。
+    Design.WallpaperSurface {
+        anchors.fill: parent
+        z: 60
+        particlesOnly: true
+        chat: !settingsPage.visible && (window.requirementMode || !!window.controller.currentSessionId)
+        opacity: 0.36
+    }
     RowLayout {
         visible: !settingsPage.visible
         anchors.fill: parent
@@ -657,6 +675,7 @@ Design.WorkbenchWindow {
             onExpandRequested: window.toggleNavigation()
             onSearchRequested: navigation.begin(false)
             onInboxRequested: navigation.showInbox()
+            onPluginsRequested: window.togglePluginLibrary()
             onSettingsRequested: window.showSettings(0)
         }
         Design.DockSurface {
@@ -718,6 +737,8 @@ Design.WorkbenchWindow {
                     onTemplatesRequested: window.showWorkflowLibrary()
                     onConnectionsRequested: anchor => connectionsMenu.popup(anchor, anchor.width + 6, 0)
                     onWorkspaceRequested: anchor => workspaceMenu.popup(anchor, anchor.width + 6, 0)
+                    onPluginsRequested: window.togglePluginLibrary()
+                    onOverviewRequested: window.showProject(window.controller.currentProjectId, window.controller.currentWorkspaceId)
                     onSettingsRequested: anchor => window.showSettings(0)
                     onInboxRequested: navigation.showInbox()
                     workflowSelection: projectWorkbench.selectedWorkflow
@@ -984,6 +1005,7 @@ Design.WorkbenchWindow {
                                 Layout.fillWidth: true
                                 Layout.fillHeight: true
                                 Design.WallpaperSurface {
+                                    drawParticles: false
                                     anchors.fill: parent
                                     chat: true
                                     visible: !settingsPage.visible && transcript.visible
@@ -1158,6 +1180,18 @@ Design.WorkbenchWindow {
                         workspace: workspaceController; controller: window.controller
                     }
                 }
+            }
+        }
+        Loader {
+            active: window.previewDockOpen
+            visible: active
+            Layout.fillHeight: true
+            Layout.preferredWidth: Math.min(528, Math.max(410, window.width - 830))
+            Layout.minimumWidth: 400
+            sourceComponent: Design.PluginPreviewDock {
+                service: window.controller.plugins
+                onDismissed: window.previewDockOpen = false
+                onManageRequested: window.showSettings(6)
             }
         }
     }

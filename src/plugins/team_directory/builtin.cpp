@@ -33,9 +33,34 @@ void install_team_directory(control::Host &host) {
         if(id.isEmpty())*error=runtime->error();
         return QJsonObject{{"id",id}};
     });
-    host.add("teams.graph-start", {"project","version","goal"}, [runtime](const QJsonObject &p,QString *error){QString id;if(ipc::integer(p["version"],1,30))id=runtime->startWorkflowGraph(p["project"].toString(),p["version"].toInt(),p["goal"].toString());if(id.isEmpty())*error=runtime->error().isEmpty()?QStringLiteral("运行参数无效。"):runtime->error();return QJsonObject{{"id",id}};});
+    host.add("teams.graph-start", {"project","version","goal"}, [runtime](const QJsonObject &p,QString *error){
+        const auto project=p["project"].toString();
+        const auto version=p["version"].toInt();
+        QString id;
+        if (ipc::integer(p["version"],1,30)) {
+            id=runtime->startWorkflowGraph(project,version,p["goal"].toString());
+        }
+        if (id.isEmpty()) *error=runtime->error().isEmpty()?QStringLiteral("运行参数无效。"):runtime->error();
+        return QJsonObject{{"id",id}};
+    });
     host.add("teams.graph-run", {"id"}, [runtime](const QJsonObject &p,QString *error){runtime->reload();const auto result=runtime->workflowGraphRunDetails(p["id"].toString());if(result.contains("error"))*error=result.value("error").toString();return QJsonObject::fromVariantMap(result);});
     host.add("teams.graph-runs", {"project"}, [runtime](const QJsonObject &p,QString *error){runtime->reload();if(!runtime->error().isEmpty())*error=runtime->error();return QJsonObject{{"items",QJsonArray::fromVariantList(runtime->workflowGraphRuns(p["project"].toString()))}};});
+    host.addTyped("teams.graph-handoff", "仅当前宿主与指定暂停批次，确认允许或停止在指定工作区保存超长交接副本，其他可读会话也能看到副本。1 开启，0 停止，保留既有文件。",
+                  {{"id","string"},{"project","string"},{"workspace","string"},{"mode","integer"},{"confirm","boolean"}},
+                  [runtime](const QJsonObject &p, QString *error) {
+        if (p["confirm"] != true || !ipc::integer(p["mode"],0,1))
+            *error = QStringLiteral("需明确确认工作区交接副本范围。");
+        else
+            runtime->configureHandoff(p["id"].toString(), p["project"].toString(),
+                                      p["workspace"].toString(), p["mode"] == 1, error);
+        return QJsonObject{{"ok",error->isEmpty()}};
+    });
+    host.addTyped("teams.graph-reconcile", "按原批次和任务重新核对旧版误报遗漏的补验回执，仅可转为等待新增证据。",
+                  {{"id","string"},{"task","string"}}, [runtime](const QJsonObject &p, QString *error) {
+        if (!runtime->recheckDelivery(p["id"].toString(),p["task"].toString(),{},true))
+            *error = runtime->error().isEmpty() ? QStringLiteral("无法补验当前交付。") : runtime->error();
+        return QJsonObject{{"ok",error->isEmpty()}};
+    });
     host.addTyped("teams.graph-recheck", "为原批次提交新增验证证据，仅重验当前报告，不批准交付。",
                   {{"id","string"},{"task","string"},{"path","string"}}, [runtime](const QJsonObject &p, QString *error) {
         if (!runtime->recheckDelivery(p["id"].toString(),p["task"].toString(),p["path"].toString()))

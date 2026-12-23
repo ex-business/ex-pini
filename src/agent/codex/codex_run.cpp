@@ -47,6 +47,16 @@ bool Run::retryThreadStart()
     auto id=m_pending.key("thread/start",-1);
     if (id<0) id=m_pending.key("thread/resume",-1);
     if (id<0) return false;
+    // 冻结节点恢复同一线程时，卡住的服务会把重复请求排在原请求之后。
+    // 保留首次请求 60 秒，再用独占新连接复核账号和配置，始终持有原线程输入锁。
+    if (m_spec.contains("teamEffort") && m_pending.value(id) == "thread/resume") {
+        if (m_startRetries != 0 || !m_input || !m_connection.closeBeforeDispatch()) return false;
+        ++m_startRetries;
+        m_pending.clear();
+        qWarning() << "团队线程恢复超时，已关闭旧连接，重新握手，尚未派发任务" << m_spec["runId"].toString();
+        start();
+        return true;
+    }
     // 已冻结的流程节点只允许用原模型重试，不能套用宿主的备用模型。
     if (m_startRetries==1 && !m_spec.contains("teamEffort")) {
         // 接力由宿主显式配置，限同一账号、同一沙箱。模型和用户输入均不能指定备用路由。
@@ -72,7 +82,7 @@ void Run::report(int status)
 }
 void Run::start()
 {
-    m_deadline.start();
+    m_deadline.start(30000);
     report(activity::Working);
     m_connection.start(Account(m_spec["account"].toInt()), m_spec["cwd"].toString(),m_spec["accountHome"].toString(),m_spec["teamMode"]==1);
 }
@@ -86,7 +96,12 @@ void Run::request(const QString &method, const QJsonObject &params)
 {
     const int id = ++m_id;
     m_pending.insert(id, method);
-    if(method!="account/rateLimits/read")m_deadline.start();
+    if (method != "account/rateLimits/read") {
+        // 两次恢复共用原有的 90 秒握手预算，普通请求仍使用 30 秒。
+        const bool firstResume = method == "thread/resume" && m_spec["teamMode"] == 1
+            && m_spec.contains("teamEffort") && m_startRetries == 0;
+        m_deadline.start(firstResume ? 60000 : 30000);
+    }
     if (!m_connection.send({ { "id", id }, { "method", method }, { "params", params } }))
         finish(int(State::Interrupted), QStringLiteral("无法向 Codex 写入请求。"));
 }
@@ -201,7 +216,7 @@ void Run::result(const QString &method, const QJsonObject &value)
         const auto owner = identity(Account(m_spec["account"].toInt()), account);
         const auto previous = m_spec["identity"].toString();
         if (!m_spec["threadId"].toString().isEmpty() && (owner.isEmpty() || owner != previous)) {
-            if (m_spec["reconcile"].toBool() && !previous.isEmpty()) {
+            if ((m_input && m_startRetries > 0) || (m_spec["reconcile"].toBool() && !previous.isEmpty())) {
                 finish(int(State::Interrupted), QStringLiteral("原回合的账号已变化，无法核对。"));
                 return;
             }
@@ -235,7 +250,10 @@ void Run::result(const QString &method, const QJsonObject &value)
         const auto bound = m_spec["threadId"].toString();
         if (!bound.isEmpty())
             options.insert("threadId", bound);
-        if (!bound.isEmpty() && !(m_input = claimThread(bound))) {
+        // 派发只消费线程元数据，不回传整段历史。对账仍单独读取全部回合。
+        if (!bound.isEmpty() && m_spec["teamMode"] == 1 && m_spec.contains("teamEffort"))
+            options.insert("excludeTurns", true);
+        if (!bound.isEmpty() && !m_input && !(m_input = claimThread(bound))) {
             finish(int(State::Failed), QStringLiteral("线程输入已被占用，请先退出交互终端。"));
             return;
         }

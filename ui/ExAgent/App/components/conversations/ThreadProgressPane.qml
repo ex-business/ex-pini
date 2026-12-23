@@ -10,32 +10,67 @@ Pane {
     id: pane
     required property var delivery
     required property string projectTitle
+    property var changedTasks: new Set()
     signal closeRequested()
     readonly property var batch: delivery.batch
-    readonly property var levels: Progress.layers(delivery.rows)
+    // 只有存在排队或外部等待时才读取流程令牌，保留当前项目、本次派发对应的数字状态。
+    property var waits: new Map()
+    readonly property bool observing: visible && delivery.observing && delivery.controller.currentProjectId === delivery.projectId
+    readonly property bool needsTokens: observing && batch.state === 1 &&
+        (!!batch.waitingReason || delivery.rows.some(t => t.state === 1))
+    function updateTokens() {
+        const next = new Map()
+        if (needsTokens) {
+            const details = delivery.runtime.workflowGraphRunDetails(batch.id)
+            if (details.id === batch.id && details.project === delivery.projectId && details.state === 1) {
+                const ids = new Set(delivery.rows.map(t => t.id))
+                for (const t of details.tokens || []) {
+                    if (ids.has(t.task)) next.set(t.task, {wait:t.wait, queueReason:t.queueReason, approvalPending:t.approvalPending})
+                }
+            }
+        }
+        if (JSON.stringify([...next]) !== JSON.stringify([...waits])) waits = next
+    }
+    onNeedsTokensChanged: Qt.callLater(updateTokens)
+    onBatchChanged: Qt.callLater(updateTokens)
+    Connections {
+        target: pane.delivery.runtime
+        function onChanged() { if (pane.needsTokens && !refresh.running) refresh.start() }
+    }
+    Timer { id: refresh; interval: 480; onTriggered: pane.updateTokens() }
+    readonly property var items: observing ? Progress.project(delivery, waits, Design.Theme,
+        reason => Graph.waitLabel(reason), text => Design.UiText.get(text)) : []
+    readonly property var levels: Progress.layers(items)
+    property string chosen: ""
+    readonly property var focusEntry: items.find(t => t.id === chosen) ||
+        items.find(t => t.approval) || items.find(t => t.running) ||
+        items.find(t => t.id === batch.waitingTask) || items.find(t => t.id === batch.deliveryTask) ||
+        items[items.length - 1] || null
+    readonly property var humanGates: delivery.gates.filter(g => g.purpose !== 2)
+    readonly property int approvals: humanGates.length + items.filter(t => t.approval).length
+    readonly property int running: items.filter(t => t.running).length
+    readonly property int finished: items.filter(t => t.state === 4).length
     readonly property bool settled: !!batch.deliveryOutcome
-    readonly property int completed: delivery.rows.filter(t => t.state === 4).length +
-        (batch.deliveryOutcome === Graph.Accepted ? 1 : 0)
-    readonly property int total: delivery.rows.length + delivery.gates.length + (settled ? 1 : 0)
     readonly property bool shortPane: height < 720
-    padding: width >= 320 && !shortPane ? 24 : 16
-    background: Rectangle { color: Design.Theme.sidebar }
+    padding: width >= 320 && !shortPane ? 20 : 13
+    background: Rectangle { color: Design.Theme.background }
     contentItem: ColumnLayout {
+        id: frameHost
         spacing: 8
         RowLayout {
             Layout.fillWidth: true
             Design.InterfaceLabel {
                 Layout.fillWidth: true; Layout.minimumWidth: 0
-                text: Design.UiText.get("交付进度")
+                text: Design.UiText.get("团队协作")
                 font.pixelSize: 16; font.weight: Font.Medium
                 color: Design.Theme.text; elide: Text.ElideRight
             }
             Design.InterfaceLabel {
-                visible: pane.total > 0
-                text: pane.completed + " / " + pane.total
+                visible: pane.items.length > 0
+                text: Design.UiText.format("已完成 %1 项", [pane.finished])
                 font.pixelSize: 13; color: Design.Theme.secondary
             }
-            Design.IconButton { iconName: "close"; tooltip: Design.UiText.get("收起进度"); onClicked: pane.closeRequested() }
+            Design.IconButton { iconName: "close"; tooltip: Design.UiText.get("收起协作栏"); onClicked: pane.closeRequested() }
         }
         Design.InterfaceLabel {
             Layout.fillWidth: true; Layout.minimumWidth: 0
@@ -50,21 +85,29 @@ Pane {
             contentWidth: availableWidth
             clip: true
             ColumnLayout {
+                id: scrollContent
                 width: scroller.availableWidth
                 spacing: 0
-                Repeater {
-                    model: pane.levels
-                    delegate: Design.ThreadStage {
-                        required property var modelData
-                        Layout.fillWidth: true; Layout.minimumWidth: 0
-                        shortPane: pane.shortPane
-                        level: modelData
-                        delivery: pane.delivery
-                    }
+                Design.CooperationMap {
+                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                    visible: pane.items.length > 1
+                    levels: pane.levels
+                    currentTask: pane.focusEntry?.id || ""
+                    onPicked: task => pane.chosen = task
+                }
+                Design.InterfaceLabel {
+                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                    Layout.topMargin: 8; Layout.bottomMargin: 14
+                    horizontalAlignment: Text.AlignHCenter
+                    text: [pane.delivery.unresolved ? Design.UiText.get("待核对") :
+                        pane.running ? Design.UiText.format("%1 项执行中",[pane.running]) : pane.delivery.phase,
+                        pane.approvals ? Design.UiText.format("%1 项待审批",[pane.approvals]) : "",
+                        Design.UiText.format("共 %1 项任务",[pane.items.length])].filter(Boolean).join("  ·  ")
+                    wrapMode: Text.Wrap; color: Design.Theme.secondary; font.pixelSize: 13
                 }
                 // 普通审批、终审和历史结论分开显示。只有真实等待中的令牌能进入处理会话。
                 Repeater {
-                    model: pane.settled ? [{name: Design.UiText.get("整体验收")}] : pane.delivery.gates
+                    model: pane.settled ? [{name: Design.UiText.get("整体验收")}] : pane.humanGates
                     delegate: ColumnLayout {
                         id: gate
                         required property var modelData
@@ -82,7 +125,7 @@ Pane {
                             Layout.fillWidth: true; Layout.minimumWidth: 0
                             padding: pane.shortPane ? 10 : 14
                             enabled: !!gate.modelData.id && !pane.settled
-                            readonly property string title: pane.batch.deliveryGate ? Design.UiText.get("整体验收") : gate.modelData.name
+                            readonly property string title: gate.modelData.purpose === 1 ? Design.UiText.get("整体验收") : gate.modelData.name
                             readonly property string label: pane.settled ? pane.delivery.phase : Design.UiText.get("需要你确认")
                             readonly property color ink: pane.batch.deliveryOutcome === Graph.Accepted ?
                                 Graph.outcomeColor(pane.batch, Design.Theme) : Design.Theme.warning
@@ -112,28 +155,50 @@ Pane {
                 Design.InterfaceLabel {
                     Layout.fillWidth: true
                     Layout.topMargin: 16
-                    visible: !pane.total || pane.delivery.unresolved || !!pane.delivery.failure || !!pane.delivery.attention
+                    visible: !!pane.delivery.failure || (!pane.delivery.unresolved && ((!pane.items.length && !pane.delivery.gates.length) || !!pane.delivery.attention))
                     text: pane.delivery.failure ? Design.UiText.error(pane.delivery.failure) : pane.delivery.summary
                     textFormat: Text.PlainText; color: Design.Theme.warning; wrapMode: Text.Wrap
                 }
                 Design.DialogAction {
                     visible: pane.delivery.unresolved
+                    Layout.bottomMargin: 10
+                    Layout.alignment: Qt.AlignHCenter
+                    primary: true
                     text: Design.UiText.get("核对执行")
                     onClicked: pane.delivery.handleAttention()
                 }
-                Design.ThreadEvidence {
+                Repeater {
+                    model: pane.items
+                    delegate: Design.ThreadStage {
+                        required property var modelData
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                        Layout.topMargin: 4
+                        entry: modelData
+                        current: pane.focusEntry?.id === entry.id
+                        updated: pane.changedTasks.has(entry.id)
+                        onClicked: pane.chosen = entry.id
+                    }
+                }
+                Design.DialogAction {
+                    id: reveal
+                    visible: !!pane.batch.deliveryTask
+                    Layout.topMargin: 12
+                    quiet: true; checkable: true
+                    text: Design.UiText.get(checked ? "收起验收依据" : "查看验收依据")
+                }
+                Loader {
                     id: evidence
                     Layout.fillWidth: true; Layout.minimumWidth: 0
-                    Layout.topMargin: 30
-                    visible: !!pane.batch.deliveryTask
-                    delivery: pane.delivery
+                    active: reveal.visible && reveal.checked && pane.observing
+                    visible: active
+                    sourceComponent: Design.ThreadEvidence { delivery: pane.delivery }
                 }
                 Rectangle { Layout.topMargin: pane.shortPane ? 14 : 22; Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.divider }
                 Flow {
                     Layout.fillWidth: true; Layout.topMargin: 8
                     spacing: 4
                     Design.DialogAction {
-                        visible: !!evidence.digest
+                        visible: !!(evidence.item as Design.ThreadEvidence)?.digest
                         quiet: true; leftPadding: 0
                         text: Design.UiText.get("查看原报告")
                         palette.windowText: Design.Theme.accent
@@ -149,6 +214,48 @@ Pane {
                         quiet: true; leftPadding: 0
                         text: Design.UiText.get("分工与用量")
                         onClicked: pane.delivery.expanded = true
+                    }
+                }
+            }
+        }
+        // 长流程的当前任务操作固定在视口内。极矮的停靠窗则随列表滚动，避免挤掉任务。
+        Frame {
+            id: actions
+            transform: Design.EntranceMotion {
+                id: taskMotion; targetItem: actions; stationary: true
+                contentKey: pane.focusEntry?.id || ""
+            }
+            opacity: taskMotion.contentOpacity
+            parent: pane.height >= 400 ? frameHost : scrollContent
+            visible: !!pane.focusEntry
+            Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.topMargin: 4
+            padding: pane.shortPane ? 8 : 14
+            background: Rectangle {
+                radius: 12; color: Design.Theme.background; border.color: Design.Theme.border
+            }
+            contentItem: ColumnLayout {
+                spacing: 9
+                Design.InterfaceLabel {
+                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                    text: pane.focusEntry?.caption || ""
+                    textFormat: Text.PlainText; wrapMode: Text.Wrap
+                    maximumLineCount: pane.shortPane ? 2 : 3; elide: Text.ElideRight
+                    ToolTip.visible: captionHover.hovered && truncated
+                    ToolTip.text: text.replace(/&/g,"&amp;").replace(/</g,"&lt;")
+                    HoverHandler { id: captionHover }
+                    color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium
+                }
+                Flow {
+                    Layout.fillWidth: true; spacing: 4
+                    Design.DialogAction {
+                        quiet: true
+                        text: Design.UiText.get(pane.focusEntry?.task.hasRun === 1 ? "打开员工会话" : "查看流程")
+                        onClicked: if (pane.focusEntry) pane.delivery.inspect(pane.focusEntry.id,false)
+                    }
+                    Design.DialogAction {
+                        visible: pane.focusEntry?.task.report === 1 && pane.focusEntry?.task.hasRun === 1
+                        quiet: true; text: Design.UiText.get("查看成果")
+                        onClicked: if (pane.focusEntry) pane.delivery.inspect(pane.focusEntry.id,true)
                     }
                 }
             }

@@ -33,6 +33,9 @@ Item {
         },
         Item {
             id: dock
+            // 只在进入阅读时过渡，不移动滚动层，文档重排与更新不会重播。
+            transform: Design.EntranceMotion { id: readingMotion; targetItem: dock; stationary: true }
+            opacity: readingMotion.contentOpacity
             visible: area.reading
             x: area.documentOnly ? 0 : area.width - width
             width: area.documentOnly ? area.width : area.dockWidth

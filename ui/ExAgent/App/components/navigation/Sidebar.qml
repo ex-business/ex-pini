@@ -59,6 +59,8 @@ Rectangle {
     signal connectionsRequested(var anchor)
     signal workspaceRequested(var anchor)
     signal settingsRequested(var anchor)
+    signal overviewRequested
+    signal pluginsRequested
     signal inboxRequested
     property var beforeNavigate: null
     function navigate(action) {
@@ -239,7 +241,26 @@ Rectangle {
         searchInput.visible = true;
         searchInput.forceActiveFocus();
     }
-    color: Design.Theme.sidebar
+    // 高度不足时把管理入口收回同一菜单，保留项目树与协作列表的滚动空间。
+    readonly property bool fullNavigation: height >= (Design.WorkbenchPreferences.developerMode === 1 ? 700 : 610)
+    gradient: Gradient {
+        GradientStop { position: 0; color: Design.Theme.railTop }
+        GradientStop { position: 0.68; color: Design.Theme.railBackground }
+        GradientStop { position: 1; color: Design.Theme.railTop }
+    }
+    component RailLink: Design.SidebarNavigationItem {
+        railStyle: true
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        implicitHeight: 38
+    }
+    Design.BrandRibbon {
+        // 装饰仅占项目树下方的空白，不参与滚动、焦点和事件分发。
+        visible: tree.visible && tree.height - tree.contentHeight > height + 18
+        width: root.width
+        height: Math.min(146, width * 0.62)
+        y: navigationColumn.y + tree.y + tree.height - height
+    }
     Design.ProjectGroupDialog {
         id: importGroup
         chat: root.controller
@@ -337,48 +358,107 @@ Rectangle {
         }
     }
     ColumnLayout {
+        id: navigationColumn
         anchors.fill: parent
-        anchors.margins: 16
-        spacing: 8
+        anchors.margins: 14
+        spacing: 5
         RowLayout {
             Layout.fillWidth: true
-            Layout.preferredHeight: 36
-            spacing: 8
+            Layout.preferredHeight: 42
+            Layout.bottomMargin: root.fullNavigation ? 12 : 3
+            spacing: 7
             Design.BrandMark {
                 navigationMark: true
                 mascot: root.mascot
-                Layout.preferredWidth: 28
-                Layout.preferredHeight: 28
+                Layout.preferredWidth: 36
+                Layout.preferredHeight: 36
             }
-            Design.SidebarNavigationItem {
+            Text {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                text: Design.UiText.get("搜索")
+                text: "Pini Agent"
+                color: Design.Theme.railText
+                font.family: Design.Theme.font
+                font.pixelSize: 20
+                font.letterSpacing: -0.6
+                font.weight: Font.DemiBold
+                minimumPixelSize: 14
+                fontSizeMode: Text.HorizontalFit
+                elide: Text.ElideRight
+            }
+            Design.IconButton {
+                navigationButton: true
                 iconName: "search"
-                outlined: true
-                // 侧栏收窄时优先保留搜索名称，实际快捷键不受影响。
-                shortcutLabel: width < 130 ? "" : Qt.platform.os === "osx" ? "⌘ K" : "Ctrl K"
+                tooltip: Design.UiText.get("搜索") + (Qt.platform.os === "osx" ? "  ⌘K" : "  Ctrl+K")
                 onClicked: root.jumpRequested()
             }
         }
+        ColumnLayout {
+            visible: root.fullNavigation
+            Layout.fillWidth: true
+            Layout.bottomMargin: 10
+            spacing: 4
+            RailLink {
+                iconName: "home"
+                text: Design.UiText.get("项目工作台")
+                enabled: !!root.treeProject
+                onClicked: root.overviewRequested()
+            }
+            RailLink {
+                iconName: "bell"
+                text: Design.UiText.get("通知")
+                checked: root.activeSection === 4
+                badgeCount: root.unread
+                onClicked: root.inboxRequested()
+            }
+            RailLink {
+                id: teamsLink
+                text: Design.UiText.get("团队")
+                iconName: "team"
+                checked: root.activeSection === 1
+                badgeCount: root.pendingCount
+                onClicked: root.teamRequested(teamsLink)
+            }
+            RailLink {
+                text: Design.UiText.get("流程")
+                iconName: "workflow"
+                checked: root.activeSection === 2
+                onClicked: root.templatesRequested()
+            }
+            RailLink {
+                text: Design.UiText.get("Skill 中心")
+                iconName: "grid"
+                onClicked: skillCenter.open()
+            }
+            RailLink {
+                id: linksLink
+                text: Design.UiText.get("连接")
+                iconName: "link"
+                checked: root.activeSection === 3
+                onClicked: root.connectionsRequested(linksLink)
+            }
+        }
+        Rectangle { visible: root.fullNavigation; Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
         RowLayout {
             Layout.fillWidth: true
             spacing: 4
             Layout.preferredHeight: 40
             Design.SidebarModeButton {
+                railStyle: true
                 Layout.minimumWidth: 0
                 Layout.fillWidth: true
                 Layout.preferredWidth: 74
-                captionSize: 12
+                captionSize: 13
                 text: Design.UiText.get("项目")
                 checked: !root.threads
                 onClicked: root.browsingProjects = true
             }
             Design.SidebarModeButton {
+                railStyle: true
                 Layout.minimumWidth: 0
                 Layout.fillWidth: true
                 Layout.preferredWidth: 74
-                captionSize: 12
+                captionSize: 13
                 text: Design.UiText.get("正在协作")
                 checked: root.threads
                 enabled: root.canBrowseThreads
@@ -413,7 +493,7 @@ Rectangle {
                     Design.ContextMenuItem {
                         iconName: "workspace"
                         text: "工作区工具"
-                        onTriggered: root.workspaceRequested(management)
+                        onTriggered: root.workspaceRequested(root.fullNavigation ? linksLink : management)
                     }
                 }
             }
@@ -433,11 +513,13 @@ Rectangle {
             Layout.fillWidth: true
             spacing: 4
             Design.SidebarModeButton {
+                railStyle: true
                 text: Design.UiText.get("项目层级")
                 checked: root.navigationMode === 0
                 onClicked: root.navigationMode = 0
             }
             Design.SidebarModeButton {
+                railStyle: true
                 visible: Design.WorkbenchPreferences.developerMode === 1
                 text: Design.UiText.get("展示资源")
                 checked: root.resourceMode
@@ -449,7 +531,7 @@ Rectangle {
             visible: !!root.navigationError
             text: Design.UiText.error(root.navigationError)
             wrapMode: Text.Wrap
-            color: Design.Theme.warning
+            color: Design.Theme.railWarning
         }
         Loader {
             Layout.fillWidth: true; Layout.fillHeight: true
@@ -478,6 +560,7 @@ Rectangle {
             spacing: 2
             model: visible ? root.collaborationEntries : []
             delegate: Design.SidebarNavigationItem {
+                railStyle: true
                 required property var modelData
                 width: ListView.view.width
                 text: modelData.searchTitle || modelData.title
@@ -515,7 +598,7 @@ Rectangle {
                 required property var modelData
                 entry: modelData
                 width: tree.width
-                height: entry.conversationLeaf || entry.requirementId ? 34 : 40
+                height: entry.conversationLeaf || entry.requirementId ? 36 : 42
                 readonly property string key: entry.navigationKey || entry.workspace || entry.project
                 readonly property bool library: entry.project === "@resources"
                 writable: !entry.historySection && !entry.conversationLeaf && !library && !entry.taskWorkflow && !entry.requirementId && root.controller.projects.writable
@@ -644,8 +727,9 @@ Rectangle {
             }
         }
         // 管理菜单固定在底部，展开时不挤动项目和当前会话。
-        Design.SidebarNavigationItem {
+        RailLink {
             id: management
+            visible: !root.fullNavigation
             Layout.fillWidth: true
             text: Design.UiText.get("管理")
             iconName: "team"
@@ -675,17 +759,21 @@ Rectangle {
                 }
             }
         }
-        Design.SidebarNavigationItem {
-            Layout.fillWidth: true
+        RailLink {
+            visible: !root.fullNavigation
             text: Design.UiText.get("通知")
             iconName: "bell"
             checked: root.activeSection === 4
-            compactCount: true
             badgeCount: root.unread
-            badgeColor: Design.Theme.accent
             onClicked: root.inboxRequested()
         }
-        Design.SidebarNavigationItem {
+        RailLink {
+            visible: root.height >= 406
+            text: Design.UiText.get("插件")
+            iconName: "plugin"
+            onClicked: root.pluginsRequested()
+        }
+        RailLink {
             id: settings
             Layout.fillWidth: true
             text: Design.UiText.get("设置")

@@ -1,4 +1,5 @@
 #include "graph_delivery.h"
+#include "evidence_items.h"
 #include <QDateTime>
 #include "delivery_evidence.h"
 #include "runtime/workflow/graph_execution.h"
@@ -40,22 +41,6 @@ QString dispatchedNode(const QJsonObject &run, const QJsonObject &task) {
     return {};
 }
 
-static bool validItems(const QJsonValue &value) {
-    static const QRegularExpression controls(
-        QStringLiteral("[\\x00-\\x1f\\x{202a}-\\x{202e}\\x{2066}-\\x{2069}]"));
-    if (!value.isArray() || value.toArray().size() > graphItemLimit)
-        return false;
-    QSet<QString> seen;
-    for (const auto &entry : value.toArray()) {
-        const auto item = entry.toString();
-        if (item.trimmed().isEmpty() || item.size() > 240 || controls.match(item).hasMatch() ||
-            seen.contains(item))
-            return false;
-        seen.insert(item);
-    }
-    return true;
-}
-
 // 与消息卡共用末行标记或结构化回执协议，口头“通过”不能覆盖缺失的检查项。
 QJsonObject receipt(const QJsonObject &task) {
     auto raw = task["result"].toString().trimmed();
@@ -69,7 +54,7 @@ QJsonObject receipt(const QJsonObject &task) {
     const auto body = QJsonDocument::fromJson(raw.toUtf8()).object();
     auto evidence = tagged ? body : body["evidence"].toObject();
     for (auto key : {"missing", "checked", "changes"})
-        if (!validItems(evidence[key]))
+        if (!itemIssue(evidence[key], key).isEmpty())
             return {};
     for (const auto &m : evidence["missing"].toArray())
         if (evidence["checked"].toArray().contains(m))
@@ -200,10 +185,8 @@ QJsonObject focus(const QJsonObject &root, const QJsonObject &run, const QJsonOb
             const auto evidence=receipt(follow);
             if (evidence["decision"]!=int(VerificationDecision::Missing) &&
                 evidence["decision"]!=int(VerificationDecision::Passed)) break;
-            QJsonArray left;
-            for (auto item : outstanding)
-                if (!evidence["checked"].toArray().contains(item)) left.append(item);
-            outstanding=left;
+            // 同版多次补验按上一次的未解决描述继续追踪，不能跨过遗漏或有歧义的报告。
+            if (!reconcileGaps(outstanding, evidence, &outstanding)) break;
             if (evidence["decision"]==int(VerificationDecision::Passed) && evidence["missing"].toArray().isEmpty()) {
                 missing=outstanding;
                 break;
@@ -259,7 +242,7 @@ bool validRecords(const QJsonObject &run) {
     if (run.contains("focus")) {
         const auto pin = run["focus"].toObject();
         if (run["deliveryPolicy"] != 1 || pin.size() != 3 || !run.contains("evidenceSource") ||
-            !validItems(pin["missing"]) || pin["missing"].toArray().isEmpty() ||
+            !itemIssue(pin["missing"], "missing").isEmpty() || pin["missing"].toArray().isEmpty() ||
             !hash.match(pin["version"].toString()).hasMatch() ||
             !hash.match(pin["report"].toString()).hasMatch())
             return false;

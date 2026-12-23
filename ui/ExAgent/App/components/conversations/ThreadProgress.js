@@ -35,3 +35,46 @@ function layers(tasks) {
     // 历史数据依赖异常时只列任务，不推断连接。
     return seen === tasks.length ? levels : [{tasks, upstream:0}]
 }
+
+// 同一员工可参与多轮，按任务逐项展示。待审批和等待外部条件的节点不能计为正在执行。
+function project(delivery, waits, theme, waitLabel, tr) {
+    const batch = delivery.batch
+    const rows = delivery.rows
+    const byId = new Map(rows.map(t => [t.id, t]))
+    const live = batch.state === 1
+    const queue = ["排队中", "等待前置任务", "员工会话占用", "实例并发已满", "等待会话就绪", "准备独立目录", "工作区占用", "等待执行名额"]
+    const good = theme.success
+    return rows.map(t => {
+        const token = waits.get(t.id)
+        const reason = live ? token?.wait || (batch.waitingTask === t.id ? batch.waitingReason : 0) : 0
+        const approval = live && t.state === 3 && (t.signal === 1 || token?.approvalPending === 1)
+        const parents = (t.dependencies || []).map(id => byId.get(id)).filter(Boolean)
+        const pending = parents.filter(p => p.state !== 4)
+        const inflight = t.state === 2 || t.state === 3
+        // 遥测中的重复、循环和长时间无响应只是预警，审批及等待才暂停执行计数。
+        const running = live && t.state === 3 && t.hasRun === 1 && !reason && !approval && t.treeState !== 3
+        let label = delivery.status(t)
+        const failed = t.state === 5 || t.treeState === 3
+        let ink = failed ? theme.danger : t.signal || t.state === 7 || t.state === 8 ? theme.warning :
+            running ? theme.accent : t.state === 4 ? good : theme.secondary
+        if (!live && (inflight || t.state === 1)) {
+            label = tr(batch.state === 6 ? "正在停止" : batch.state === 2 ? "已暂停" : "待核对")
+        } else if (approval || reason) {
+            label = tr(approval ? "等待工具审批" : waitLabel(reason))
+            ink = theme.warning
+        } else if (t.state === 1) {
+            label = tr(queue[token?.queueReason || (pending.length ? 1 : 0)] || queue[0])
+        } else if (t.state === 3 && t.hasRun !== 1 && !t.signal) {
+            label = tr("待核对")
+        } else if (t.state === 4 && t.treeState !== 3 && batch.deliveryTask === t.id) {
+            label = tr(({1:"验收通过", 2:"需要返工", 3:"验证证据不足"})[batch.deliveryDecision] || "已完成")
+            if (batch.deliveryDecision === 2 || batch.deliveryDecision === 3) ink = theme.warning
+        }
+        const person = delivery.name(t)
+        const title = delivery.taskLabel(t)
+        const depends = pending.length && t.state === 1 && (!token?.queueReason || token.queueReason === 1)
+            ? pending.map(p => delivery.taskLabel(p)).join("、") : ""
+        return {id:t.id, dependencies:t.dependencies, person, title, label, ink, running,
+            approval, depends, state:t.state, task:t, caption:[person,title,label,depends].filter(Boolean).join(" · ")}
+    })
+}

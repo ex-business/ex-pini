@@ -30,8 +30,10 @@ ColumnLayout {
             // checked 只表示执行过。返工或缺证时不得把已检查项渲染为通过。
             const label = batch.deliveryDecision === 1 ? "原报告通过" : "原报告已验"
             for (const title of receipt.checked) result.push({title, label})
+            // 返工需要责任节点修改，不能误导用户发起同版补验。
+            const unresolved = batch.deliveryDecision === 2 ? "返工问题" : "待补验"
             for (const title of receipt.missing)
-                result.push({title, label:proof.resolved?.includes(title) ? "补验通过" : "待补验"})
+                result.push({title, label:proof.resolved?.includes(title) ? "补验通过" : unresolved})
         }
         if (JSON.stringify(checks) !== JSON.stringify(result)) checks = result
     }
@@ -79,8 +81,8 @@ ColumnLayout {
             Design.InterfaceLabel {
                 Layout.maximumWidth: Math.max(76, evidence.width * 0.4)
                 text: Design.UiText.get(checkRow.modelData.label)
-                color: checkRow.modelData.label === "待补验" ? Design.Theme.warning :
-                    checkRow.modelData.label === "原报告已验" ? Design.Theme.secondary : (Design.Theme.dark ? "#65c8aa" : "#12765e")
+                color: ["待补验","返工问题"].includes(checkRow.modelData.label) ? Design.Theme.warning :
+                    checkRow.modelData.label === "原报告已验" ? Design.Theme.secondary : (Design.Theme.success)
                 font.pixelSize: 12; wrapMode: Text.Wrap
             }
         }

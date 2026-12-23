@@ -51,7 +51,7 @@ Item {
             width: Math.max(3,scene.diameter * .85)
             height: width
             radius: width / 2
-            color: scene.snow && Design.Theme.dark ? "#eef7ff" : Design.Theme.accent
+            color: scene.snow ? Design.Theme.particle : Design.Theme.accent
             opacity: 1 - scene.spread * scene.spread
             x: scene.origin.x + Math.cos(angle) * distance - radius
             y: scene.origin.y + Math.sin(angle) * distance - radius + (scene.snow ? 25 : -14) * scene.spread
@@ -88,7 +88,7 @@ Item {
             property real offsetY: dy * proximity * (.45 + seed * .42)
             x: baseX + offsetX
             y: baseY + offsetY
-            color: scene.snow ? (Design.Theme.dark ? "#eef7ff" : "#6994c9") : Design.Theme.accent
+            color: scene.snow ? Design.Theme.particle : Design.Theme.accent
             opacity: Math.min(1, t * 12, (1 - t) * 12) * (scene.snow ? .42 + seed * .54 : .55 + .4 * Math.sin(angle))
             Rectangle {
                 visible: !scene.snow

@@ -14,6 +14,7 @@ Rectangle {
     property Component headerContent: null
     property var sourceBlock: null
     property bool detached: false
+    property bool windowAllowed: true
     property string filePath: ""
     property var fileWorkspace: null
     readonly property var fileSource: fileWorkspace && "threadSource" in fileWorkspace ? fileWorkspace.threadSource : null
@@ -23,11 +24,11 @@ Rectangle {
     function openInWindow() {
         // 历史消息和文件预览可能没有块 ID；按会话、消息或文件位置生成稳定标识，重复打开唤回原窗口。
         // 同名文件可分别由多个任务交付，不共用窗口或借用当前会话。
-        if (fileSource && !threadArtifact) return
+        if (!windowAllowed || (fileSource && !threadArtifact)) return
         const identity = threadArtifact
             ? JSON.stringify([threadArtifact, threadSession, fileSource?.directory, fileSource?.file,
                               filePath || messageId, blockIndex, Qt.md5(code)])
-            : JSON.stringify([controller.currentWorkspaceId, filePath ? "" : controller.currentSessionId,
+            : JSON.stringify([controller.currentWorkspaceId, filePath ? "" : (threadSession || controller.currentSessionId),
                               filePath || messageId, blockIndex])
         const block = Object.assign({ rendererKind: 2, text: code, language: language, shell: shell, command: command }, sourceBlock || {})
         block.blockId = block.blockId || ("code-" + Qt.md5(identity))
@@ -242,7 +243,7 @@ Rectangle {
             anchors.top: parent.top; anchors.right: parent.right
             anchors.topMargin: 2; anchors.rightMargin: 6
             focusPolicy: Qt.StrongFocus
-            visible: !root.detached
+            visible: !root.detached && root.windowAllowed
             implicitWidth: 32; implicitHeight: 32
             iconName: "expand"; tooltip: "在独立窗口打开"
             onClicked: root.openInWindow()

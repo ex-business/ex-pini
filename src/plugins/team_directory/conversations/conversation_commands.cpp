@@ -165,6 +165,14 @@ void registerConversationCommands(control::Host &host, teams::TeamRuntime *r) {
                 });
   route["stamp"] = "string";
   route["confirm"] = "boolean";
+  host.addTyped("flows.deliver", "从一句需求按项目已绑定的默认网页流程启动。须确认本批交接副本及宿主离线浏览器操作，保留人工签收。request 为唯一 UUID，禁止自动重放。",
+                {{"project","string"},{"workspace","string"},{"request","string"},{"goal","string"},
+                 {"template","string"},{"version","integer"},{"revision","integer"},{"confirm","boolean"}},
+                [r](const Object &p, QString *e) {
+                  if (p["confirm"] != true || NavigationGuard().blocked())
+                    return done("请先确认本批交接与浏览器范围并检查工作区。",e);
+                  return r->startLocalWeb(p,e);
+                });
   host.addTyped("flows.run",
                 "使用 flows.preview 的相同参数和 stamp，用户授权执行后传 "
                 "confirm=true。可能产生模型费用，超时查询 "

@@ -1,6 +1,7 @@
 #include "plugins/team_directory/orchestration/delivery/delivery_cycle.h"
 #include "plugins/team_directory/skills/skill_catalog.h"
 #include "project_orchestrator.h"
+#include "runtime/workflow/delivery_plan.h"
 #include "plugins/team_directory/configuration/configuration_defaults.h"
 #include "domain/project/project_catalog.h"
 #include "plugins/team_directory/employees/employee_configuration_store.h"
@@ -342,6 +343,63 @@ QVariantMap TeamRuntime::requirementRoute(const QString &project,
                               .toHex());
   return plan.toVariantMap();
 }
+// 一句话交付只认项目的默认路由。模板、修订、工作区任一不符都不能转为直接运行草稿。
+QJsonObject TeamRuntime::startLocalWeb(const QJsonObject &request, QString *error) {
+  const auto project = request["project"].toString(), workspace = request["workspace"].toString();
+  const auto goal = request["goal"].toString().trimmed(), id = request["request"].toString();
+  const auto key = routes::runKey(project,id,1);
+  const auto binding = QJsonObject::fromVariantMap(projectRouting(project).value("binding").toMap());
+  const auto preview = resolveRoute(project,binding,routes::Default,error);
+  const auto graph = preview["graph"].toObject();
+  if (!error->isEmpty()) return {};
+  if (goal.isEmpty() || goal.size()>1200 || QUuid(id).isNull() || QUuid(id).toString(QUuid::WithoutBraces)!=id ||
+      workspace.isEmpty() || request["revision"]!=graph["bindingRevision"] ||
+      request["template"]!=graph["templateId"] || request["version"]!=preview["version"] ||
+      graph["nodes"].toArray().isEmpty() || !deliveryPlan::validate(graph).isEmpty()) {
+    *error=QStringLiteral("请核对需求、项目默认流程和当前绑定修订。");
+    return {};
+  }
+  for (const auto &v : graph["nodes"].toArray()) {
+    const auto node = v.toObject();
+    if (node["deliveryMode"]!=int(deliveryPlan::Mode::Browser) ||
+        (node["kind"]==5 && node["purpose"]!=1) ||
+        (node["kind"]==1 && graph["routeBindings"].toObject()[node["id"].toString()].toObject()["workspace"]!=workspace)) {
+      *error=QStringLiteral("本地网页交付要求同一授权工作区、标准八阶段和人工签收。");
+      return {};
+    }
+  }
+  const auto description=QStringLiteral("本次交付根目录限定为 delivery-%1/，保留所有旧文件。").arg(key);
+  const auto criteria=QStringLiteral("按项目绑定流程逐项独立评审、隔离浏览器真实操作、复验本批成果，最终由用户签收。禁止故障模拟、员工取证脚本、单元测试、提交和发布。");
+  reload();
+  const auto prior=find(m_data,"requirements",id);
+  if (prior.isEmpty()) {
+    if (saveRequirement({{"id",id},{"project",project},{"revision",0},{"name",goal.left(120)},
+          {"description",goal+"\n"+description},{"acceptance",criteria},
+          {"state",int(orchestration::RequirementState::Confirmed)}}).isEmpty()) {
+      *error=m_error;
+      return {};
+    }
+  }
+  // 同一请求重试仅允许原始输入，保存需求后再次核对可用任职，避免部分写入触发重复批次。
+  auto plan=QJsonObject::fromVariantMap(requirementRoute(project,id,routes::Default));
+  auto resolved=plan["graph"].toObject(), expected=graph;
+  expected["requirementId"]=id;
+  expected["requirementVersion"]=1;
+  if (resolved!=expected || plan["team"]!=preview["team"] || plan["version"]!=preview["version"] ||
+      plan["goal"]!=goal.left(120)+"\n"+goal+"\n"+description+"\n验收标准："+criteria ||
+      plan["stamp"].toString().isEmpty()) {
+    *error=QStringLiteral("需求或默认流程已变化，未启动。")+plan["error"].toString();
+    return {};
+  }
+  if (launchResolvedGraph(project,plan["version"].toInt(),plan["goal"].toString(),resolved,
+                          plan["team"].toString(),key,{},false,workspace).isEmpty()) {
+    *error=m_error;
+    return {};
+  }
+  return {{"id",key},{"requirement",id},{"bindingRevision",graph["bindingRevision"]},
+          {"template",graph["templateId"]},{"version",plan["version"]},{"directory","delivery-"+key}};
+}
+
 QString TeamRuntime::runRequirementRoute(const QString &project,
                                          const QString &requirement, int intent,
                                          const QString &stamp) {

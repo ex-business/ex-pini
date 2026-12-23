@@ -381,6 +381,9 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
   if (kind == int(ConfigurationConversationKind::Workflow)) {
     QJsonArray employees;
     QSet<QString> seen, readableMembers;
+    QString catalogIssue;
+    const auto skillCatalog=skills::load(&catalogIssue);
+    QHash<QString,int> groups;
     const auto definitions = QJsonObject::fromVariantMap(m_directory.data());
     // 仅在实际输入时发布本项目已就绪员工，列表轮询不构造模型上下文。
     for (const auto &v : m_data["bindings"].toArray()) {
@@ -398,8 +401,21 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
           find(definitions, "members", candidate.execution.memberId);
       if (setup || candidate.execution.teamId == ctx.execution.teamId)
         readableMembers.insert(candidate.execution.memberId);
-      employees.append(QJsonObject{{"id", candidate.execution.memberId},
-                                   {"name", member["name"]}});
+      if (!readableMembers.contains(candidate.execution.memberId)) continue;
+      // 只传同组序号及技能标识，不传工作区路径、会话、技能正文和记忆。
+      const auto group=candidate.execution.teamId+"/"+candidate.workspaceId;
+      if (!groups.contains(group)) groups.insert(group,int(groups.size())+1);
+      const auto settings=m_host.chat.agent()->teamSessionSettings(b["session"].toString());
+      QString personalIssue;
+      const auto personal=EmployeeConfigurationStore(rootPath()+"/employee-configurations")
+          .read(candidate.execution.memberId,&personalIssue);
+      const auto resolved=skills::resolve(skillCatalog,candidate.execution.teamId,ctx.projectId,
+          personal["skills"].toArray(),freezeExecution(candidate.execution)["skills"].toArray());
+      QJsonObject profile{{"id",candidate.execution.memberId},{"name",member["name"]},
+          {"position",find(definitions,"positions",candidate.execution.positionId)["name"]},
+          {"group",groups.value(group)},{"write",settings.value("write",-1).toInt()}};
+      if (catalogIssue.isEmpty() && personalIssue.isEmpty()) profile["skillIds"]=resolved.ids;
+      employees.append(profile);
       seen.insert(candidate.execution.memberId);
     }
     summary["employees"] = employees;
@@ -542,6 +558,17 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
     summary.remove("skillCandidates");
     summary["skillCandidatesUnavailable"] = 1;
   }
+  // 大团队先收起可选技能目录，保留完整任职列表，避免因模型上下文变大而丢失候选。
+  if (kind==2 && QJsonDocument(summary).toJson(QJsonDocument::Compact).size()>64000) {
+    auto employees=summary.value("employees").toArray();
+    for (qsizetype i=0;i<employees.size();++i) {
+      auto row=employees[i].toObject();
+      row.remove("skillIds");
+      employees[i]=row;
+    }
+    summary["employees"]=employees;
+    summary["skillIdsUnavailable"]=1;
+  }
   auto serialized = QJsonDocument(summary).toJson(QJsonDocument::Compact);
   // 团队资料是可选上下文，大团队不能阻断创建需求，也不能截断记录后让模型猜测修改。
   if (kind == 4 && serialized.size() > 64000 && summary.contains("team")) {
@@ -668,11 +695,14 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
       "员工节点可设置数字 effort，0自动、1低、2中、3高。仅 Codex 支持指定强度。Astra 自动档按节点职责分级，审核和验收高，设计及需求分析中，开发和修复低。"
       "新建 Astra 流程时按职责显式设置档位，同一人可承担不同档位。已有节点未要求修改时保留原设置。"
       "模型和技能在批次启动时固定，授权在执行时复核。"
-      "\n新建设计与研发交付流程且用户未指定其他结构时，用员工节点分析目标、形成需求与计划，"
-      "核对人员、所需权限、工具和环境，再交给 UI 设计。前端与后端从设计成果并行开发，"
-      "并行节点的 join 指向只读测试员工，测试完成后连接 kind=5、purpose=1 的用户确认节点，再连接结束。"
-      "验收节点按宿主交付复核协议区分缺陷、缺证、环境和用户问题，不自行添加无条件重试环。"
-      "通过后在主会话提交交付物与验证依据，用户可以提出意见，只有明确确认后完成。"
+      "\n新建标准交付流程且用户未指定其他结构时，依据一句目标主动拆解范围和验收标准，优先用下述简写替代完整 graph。"
+      "唯一 pini-config 的 payload 为 {\"deliveryPlan\":{\"name\":\"项目名\",\"scope\":\"范围、排除项、规则\","
+      "\"criteria\":\"可验证标准、证据要求\",\"mode\":1,\"planner\":\"员工ID\",\"reviewer\":\"员工ID\","
+      "\"designer\":\"员工ID\",\"developer\":\"员工ID\",\"tester\":\"员工ID\"}}。"
+      "mode 数字1界面项目，2无界面项目须省略 designer 并解释原因，3已获准本地浏览器取证的静态官网或网页游戏，缺证时追加一次同版取证。"
+      "按 employees 的 position、skillIds 选择同 group 的员工，开发 write=1，其他 write=0。审核员承担需求和设计两次评审，与开发者、产出者、终验人分离。连续两轮整改未通过时，需求负责人只读提出新方案，等待确认。"
+      "说明选择、权限和技能缺口，缺人时不猜 ID。宿主生成需求、独立评审、适用设计与复审、开发、独立验收、用户签收图，仍需用户预览确认。"
+      "编辑已有流程保留 deliveryStage 和节点标识，用户指定自定义图时仍用完整 graph。"
       "\n需要配置审批时限时，graph 可携带 approvalTiming 对象，remindSeconds 为60到604800的整数，"
       "escalateSeconds 为120到1209600的整数且大于提醒时间。升级不等于批准；不更改时保留原设置。");
   if (kind == 2 && !setup) prompt+=QStringLiteral(

@@ -11,14 +11,14 @@ Rectangle {
     implicitHeight: 26
     radius: width / 2
     readonly property color ink: waiting ? Design.Theme.warning : verified
-        ? (Design.Theme.dark ? "#65c8aa" : "#12765e") : Design.Theme.accent
+        ? (Design.Theme.success) : Design.Theme.accent
     color: Qt.tint(Design.Theme.sidebar, Qt.alpha(ink, Design.Theme.dark ? 0.22 : 0.12))
-    Design.InterfaceLabel {
-        anchors.centerIn: parent
-        text: Array.from(avatar.employee.trim())[0] || "·"
-        textFormat: Text.PlainText
-        color: avatar.ink
-        font.pixelSize: 12
-        font.weight: Font.Medium
+    // 消息、侧栏和依赖图共享同一头像。状态由独立描边呈现，不改变人员身份。
+    border.width: waiting || verified ? 1 : 0
+    border.color: ink
+    Design.DefaultAvatar {
+        anchors.fill: parent
+        anchors.margins: avatar.border.width > 0 ? 2 : 0
+        identity: avatar.employee
     }
 }

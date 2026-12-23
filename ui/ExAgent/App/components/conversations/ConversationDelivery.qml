@@ -132,11 +132,13 @@ ColumnLayout {
     }
     Design.ConversationProgress {
         // 正常交付由消息承载。仅在没有回报或异常中断时保留独立处置入口。
-        visible: !root.reportCount || root.unresolved || !!root.attention || root.batch.state === 5
+        visible: root.unresolved ? !root.showingProgress :
+            (!root.reportCount && !root.showingProgress) || !!root.attention || root.batch.state === 5 ||
+            (!root.reportCount && root.gates.length > 0)
         Layout.fillWidth: true
         expanded: root.expanded
         attention: root.unresolved || root.gates.length > 0 || !!root.attention || root.batch.deliveryOutcome === Graph.Deferred
-        summary: [root.phase, root.batch.deliveryVersion ? Graph.runDetail(root.batch,Design.UiText.get) :
+        summary: [root.focusTask && root.phase === root.status(root.focusTask) && !root.batch.waitingReason && !root.batch.deliveryVersion ? "" : root.phase, root.batch.deliveryVersion ? Graph.runDetail(root.batch,Design.UiText.get) :
             root.gates.length || root.focusTask || root.batch.state !== 4 ? root.summary : ""].filter(Boolean).join(" · ")
         // 图中只统计实际派发，未走到的分支不能算作未完成任务。
         count: root.rows.length ? Design.UiText.format("已完成 %1 项",[root.rows.filter(t => t.state === 4).length]) : ""

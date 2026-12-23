@@ -774,6 +774,9 @@ void AgentController::end(const QString &session, int state, const QString &deta
         if (m.id == a.id) {
             if(!a.usage.isEmpty())m.activity.insert("usage",a.usage.toVariantMap());
             m.content = detail;
+            // 团队批次结束后仍需区分工具审批等待和执行耗时，不保存审批内容。
+            if (!m.activity.value("teamDispatch").toString().isEmpty())
+                m.activity.insert("teamApprovalMs",a.waitMs());
             m.activity.insert("finishedAt", QDateTime::currentDateTimeUtc());
         }
         updates.append(m);

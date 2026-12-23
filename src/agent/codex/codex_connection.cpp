@@ -62,6 +62,19 @@ void Connection::start(Account account, const QString &cwd, const QString &home,
     if(!home.isEmpty())m_process.setArguments(QStringList{"-c",R"(cli_auth_credentials_store="file")"}+m_process.arguments());
     m_process.start();
 }
+bool Connection::closeBeforeDispatch()
+{
+    // 仅回收尚未发送任务的独占握手进程。必须确认退出并清空旧管道才能重连。
+    const QSignalBlocker blocker(m_process);
+    m_process.closeWriteChannel();
+    if (m_process.state() != QProcess::NotRunning && !m_process.waitForFinished(300)) {
+        m_process.kill();
+        if (!m_process.waitForFinished(1000)) return false;
+    }
+    m_process.readAllStandardOutput();
+    m_buffer.clear();
+    return m_process.state() == QProcess::NotRunning;
+}
 bool Connection::send(const QJsonObject &frame)
 {
     const auto data = QJsonDocument(frame).toJson(QJsonDocument::Compact) + '\n';

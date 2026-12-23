@@ -96,6 +96,7 @@ pini_components(conversations
     ConversationContextHeading.qml
     ConversationDelivery.qml
     ConversationDocumentCard.qml
+    CooperationMap.qml
     ConversationEntryList.qml
     ConversationFlowView.qml
     ConversationHeaderTitle.qml
@@ -199,6 +200,7 @@ pini_components(messages
     ConversationAction.qml
     OperationPreview.qml
     MessageDelegate.qml
+    LongMessageAction.qml
     MessageFlowBody.qml
     MessageFlowEntry.qml
     MessageFlowPresentation.js
@@ -223,6 +225,7 @@ pini_components(motion
 
 pini_components(navigation
     BrandMark.qml
+    BrandRibbon.qml
     CompactNavigation.qml
     GlobalNavigation.qml
     NavigationRail.qml
@@ -242,6 +245,8 @@ pini_components(nodes
     DocumentReaderToolbar.qml
     NodeDiscussionPane.qml
     NodeDocumentPresentation.js
+    DocumentReadingMemory.js
+    DocumentReadingStrip.qml
     NodeDocumentReader.qml
     NodeFilesPane.qml
     NodeNetworkDialog.qml
@@ -268,6 +273,10 @@ pini_components(participation
 
 pini_components(plugins
     BuiltinPluginsPane.qml
+    BuiltinPluginPreview.qml
+    PluginPreviewDock.qml
+    DiffReviewSample.qml
+    PluginPreviewGuide.qml
     PluginEntryModel.qml
     PluginManagerDialog.qml
     PluginManagerPane.qml

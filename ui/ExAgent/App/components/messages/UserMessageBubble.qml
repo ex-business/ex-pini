@@ -54,7 +54,7 @@ Item {
         readonly property real reservedHeight: Number(preparation.layoutHint.height || Math.max(20, Math.min(480, estimatedLines * 20)))
         height: (root.hasPresentation ? messageText.implicitHeight : reservedHeight) + (root.flat ? 0 : 24)
         radius: Design.Theme.messageRadius
-        color: root.flat ? "transparent" : Design.Theme.accent
+        color: root.flat ? "transparent" : Design.Theme.messageSurface
         Text {
             anchors.centerIn: parent
             visible: preparation.state === RichTextPreparation.Failed
@@ -74,7 +74,7 @@ Item {
             text: root.presentation.html || ""
             textFormat: TextEdit.RichText
             wrapMode: TextEdit.Wrap
-            color: root.flat ? Design.Theme.text : Design.Theme.accentForeground
+            color: root.flat ? Design.Theme.text : Design.Theme.messageInk
             selectedTextColor: Design.Theme.tokens.panelHighlightedText
             font.family: Design.Theme.font
             font.pixelSize: root.flat ? 13 : 14

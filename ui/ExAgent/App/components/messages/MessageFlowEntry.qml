@@ -9,6 +9,7 @@ ColumnLayout {
     id: root
     required property var controller
     required property var record
+    required property string threadSession
     property string identity: ""
     property string employee: ""
     property bool expanded: false
@@ -17,7 +18,7 @@ ColumnLayout {
     readonly property bool reply: record.role === 2
     readonly property bool operation: record.role === 3 || record.role === 4
     readonly property string summary: operation
-        ? (record.title || (content.supported ? record.text : "") || Design.UiText.get("执行记录")).replace(/\s+/g, " ").trim()
+        ? (record.title || (content.sections[0]?.format === "JSON" ? Design.UiText.get("执行记录") : content.supported ? record.text : "") || Design.UiText.get("执行记录")).replace(/\s+/g, " ").trim()
         : reply ? (employee || Design.UiText.get("AI 回复")) : Design.UiText.get("任务指令")
     signal toggleRequested()
     signal executionRequested()
@@ -111,6 +112,7 @@ ColumnLayout {
                 id: content
                 width: output.availableWidth
                 controller: root.controller; source: root.record.text || ""; identity: root.identity
+                threadSession: root.threadSession
                 externalRaw: true
                 raw: root.raw
                 showActions: false
