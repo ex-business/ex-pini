@@ -29,6 +29,8 @@ Rectangle {
     readonly property bool group: entry.kind === ProjectNavigator.ProjectRow || entry.kind === ProjectNavigator.WorkspaceRow || entry.kind === ProjectNavigator.UnboundRow
     readonly property bool project: entry.kind === ProjectNavigator.ProjectRow
     readonly property bool expandable: group && !entry.taskWorkflow && !entry.conversationLeaf
+    // 保持操作入口位置不动。窄栏的长项目名最多排两行，其余内容可通过悬停查看。
+    readonly property real projectHeight: Math.max(42, titleLabel.implicitHeight + 8)
     radius: 10
     color: label.down || selected ? Design.Theme.railSelected : tint.highlighted ? Design.Theme.railHover : Qt.alpha(Design.Theme.railHover, 0)
     // 仅过渡底色，不改变布局和点击区域。
@@ -36,25 +38,26 @@ Rectangle {
     HoverHandler { id: hover }
     RowLayout {
         anchors.fill: parent
-        anchors.leftMargin: root.project ? 4 + (root.entry.depth || 0) * 14 : root.entry.depth !== undefined ? 2 + root.entry.depth * 14 : root.project ? 2 : root.entry.workspace ? 17 : 10
-        anchors.rightMargin: 4
-        spacing: root.project ? 8 : 1
+        anchors.leftMargin: root.project ? 2 + (root.entry.depth || 0) * 14 :
+            root.entry.depth !== undefined ? 2 + root.entry.depth * 14 : root.entry.workspace ? 17 : 10
+        anchors.rightMargin: root.project ? 0 : 4
+        spacing: root.project ? 2 : 1
         Design.IconButton {
             navigationButton: true
             rowHighlight: true
             visible: root.expandable
             // 项目文件夹保留开合状态，鼠标经过时仍使用原图标。
-            implicitWidth: root.project ? 28 : 32; implicitHeight: 32
+            implicitWidth: root.project ? 24 : 32; implicitHeight: 32
             // 用主题矢量图形保留开合差异，避免固定蓝色 SVG 覆盖选中态前景。
             iconColor: Design.Theme.navigationInk(iconName, root.selected || label.down)
-            iconSize: root.project ? 20 : 14
+            iconSize: root.project ? 18 : 14
             iconName: root.project ? (root.projectGroup ? "workspace" : root.collapsed ? "folder" : "folderOpen") : root.collapsed ? "right" : "down"
             tooltip: Design.UiText.format(root.collapsed ? "展开 %1" : "收起 %1", [root.entry.title])
             onClicked: root.toggled()
         }
         AbstractButton {
             id: label
-            Layout.fillWidth: true; Layout.fillHeight: true
+            Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.fillHeight: true
             ToolTip.visible: hovered && !!hint
             ToolTip.delay: 500
             ToolTip.text: hint ? "<span>" + hint + "</span>" : ""
@@ -87,11 +90,18 @@ Rectangle {
                     }
                 }
                 ColumnLayout {
-                    Layout.fillWidth: true; spacing: 2
+                    Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 2
                     Text {
                         id: titleLabel
                         textFormat: Text.PlainText
-                        Layout.fillWidth: true; elide: Text.ElideRight
+                        Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight
+                        maximumLineCount: root.project && !root.entry.context ? 2 : 1
+                        wrapMode: maximumLineCount === 2 ? Text.Wrap : Text.NoWrap
+                        // 只差一两个字就能排满时，给末行留出约三个汉字，避免项目名末字悬空。
+                        FontMetrics { id: metrics; font: titleLabel.font }
+                        readonly property real overflow: maximumLineCount === 2 ? metrics.advanceWidth(text) - width : 0
+                        rightPadding: overflow > 0 && width > 6 * font.pixelSize ?
+                            Math.max(0, 3 * font.pixelSize - overflow) : 0
                         text: root.entry.kind === ProjectNavigator.UnboundRow ? Design.UiText.get(root.entry.title) : (root.entry.compactTitle || root.entry.title)
                         font.family: Design.Theme.font; font.pixelSize: 14; font.weight: root.project ? Font.Medium : Font.Normal
                         color: root.selected || label.down ? Design.Theme.railSelectedText : Design.Theme.railText
@@ -106,7 +116,7 @@ Rectangle {
             id: actions
             visible: root.group && root.writable && root.entry.kind !== ProjectNavigator.UnboundRow
             // 给操作按钮保留固定位置，避免文件名在悬停时重新截断。
-            Layout.preferredWidth: 32
+            Layout.preferredWidth: root.project ? 24 : 32
             // 整行停留后淡入；直接指向操作槽、键盘聚焦时立即显示，避免点击透明按钮。
             readonly property bool direct: actions.hovered || actions.activeFocus || !!menuInstance?.visible
             opacity: direct || tint.highlighted ? 1 : 0

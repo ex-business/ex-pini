@@ -14,8 +14,9 @@ ColumnLayout {
     property bool shortViewport: false
     property Flickable selectionView: null
     property int openReports: 0
-    // 姓名、摘录和附件共用同一文本起点，窄侧栏交还头像占用的空间。
-    readonly property int gutter: width < 440 ? 0 : 40
+    // 署名、摘要和附件以头像右侧为同一基线，极窄视口改用整行阅读。
+    readonly property int avatarSize: shortViewport || width < 440 ? 26 : 32
+    readonly property int gutter: width < 320 ? 0 : avatarSize + 10
     spacing: shortViewport ? 10 : compact ? 14 : 20
     property bool compact: false
     readonly property var batch: delivery.batch
@@ -212,6 +213,7 @@ ColumnLayout {
             onQuoteChanged: expandedQuote = false
             // 宽栏把复制入口收在署名行，短消息不再为单个操作留出一整行。
             readonly property bool showCopyBelow: width < 520
+            readonly property bool inlineArtifact: allowed && !finalCheck && !artifact.card
             property int files: 0
             property bool allowed: false
             spacing: feed.shortViewport ? 4 : 7
@@ -253,14 +255,14 @@ ColumnLayout {
                 visible: row.allowed
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                implicitHeight: feed.shortViewport ? 24 : 30; padding: 0
+                implicitHeight: feed.avatarSize; padding: 0
                 Accessible.role: Accessible.Button
                 Accessible.name: [Design.UiText.get("打开员工会话"), row.employee, row.modelData.title].join(" · ")
                 background: Rectangle { radius: Design.Theme.controlRadius; color: author.hovered || author.visualFocus ? Design.Theme.hover : "transparent" }
                 contentItem: RowLayout {
                     spacing: 10
                     Design.ThreadAvatar {
-                        implicitWidth: 30; implicitHeight: 30
+                        implicitWidth: feed.avatarSize; implicitHeight: feed.avatarSize
                         employee: row.employee
                         waiting: row.finalCheck && feed.delivery.gates.length > 0
                         verified: row.modelData.state === 4 && !!row.modelData.treeState
@@ -303,11 +305,35 @@ ColumnLayout {
                 fixedViewport: true
                 selectionView: feed.selectionView
             }
-            RowLayout {
-                Layout.fillWidth: true
+            // 普通成果和摘要操作同行，窄栏自动换行。卡片和终审入口仍按原规则显示。
+            Flow {
+                id: actions
+                Layout.fillWidth: true; Layout.minimumWidth: 0
                 Layout.leftMargin: feed.gutter
-                visible: row.quote.length > 108 || (row.showCopyBelow && !!row.quote)
+                spacing: 8
+                visible: row.inlineArtifact || row.quote.length > 108 || (row.showCopyBelow && !!row.quote)
+                ItemDelegate {
+                    id: openArtifact
+                    visible: row.inlineArtifact
+                    horizontalPadding: 0; verticalPadding: 4
+                    implicitHeight: Design.Theme.dialogButtonHeight
+                    width: Math.min(implicitWidth, actions.width)
+                    // 标题来自任务原文，按纯文本显示，保留 & 等字符。
+                    contentItem: Design.InterfaceLabel {
+                        text: feed.delivery.taskLabel(row.modelData)
+                        textFormat: Text.PlainText; elide: Text.ElideRight
+                        font.pixelSize: 13; color: Design.Theme.accent
+                    }
+                    background: Rectangle {
+                        radius: Design.Theme.controlRadius
+                        color: openArtifact.hovered ? Design.Theme.hover : "transparent"
+                        border.color: openArtifact.visualFocus ? Design.Theme.accent : "transparent"
+                    }
+                    Accessible.name: Design.UiText.get("查看成果") + " · " + row.modelData.title
+                    onClicked: feed.delivery.inspect(row.modelData.id,true)
+                }
                 Design.DialogAction {
+                    id: expand
                     visible: row.quote.length > 108
                     quiet: true; leftPadding: 0
                     palette.windowText: Design.Theme.accent
@@ -317,8 +343,13 @@ ColumnLayout {
                         else if (row.confirmQuote()) row.expandedQuote = true
                     }
                 }
-                Item { Layout.fillWidth: true }
-                CopyExcerpt { reportRow: row; visible: row.showCopyBelow }
+                CopyExcerpt {
+                    id: copyBelow
+                    visible: row.showCopyBelow && !!row.quote
+                    reportRow: row
+                    leftPadding: 0
+                    implicitHeight: Design.Theme.dialogButtonHeight
+                }
             }
             Design.InterfaceLabel {
                 Layout.leftMargin: feed.gutter; Layout.fillWidth: true
@@ -399,31 +430,31 @@ ColumnLayout {
                 // 普通成果用行内入口，最后一份保留文件卡片。所有入口仍按原任务读取。
                 readonly property bool card: feed.delivery.selectedTask === row.modelData.id ||
                     (!feed.terminal && (feed.compact || row.modelData.id === feed.reports[feed.reports.length-1]?.id))
-                Layout.fillWidth: card; Layout.minimumWidth: 0; Layout.leftMargin: feed.gutter
+                Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.leftMargin: feed.gutter
                 Layout.maximumWidth: Math.max(0,feed.width - feed.gutter)
-                implicitHeight: card ? 60 : 28; horizontalPadding: card ? 12 : 0; verticalPadding: 4
-                visible: row.allowed && !row.finalCheck && !latestDocument.visible
+                implicitHeight: 60; horizontalPadding: 12; verticalPadding: 4
+                visible: row.allowed && !row.finalCheck && card && !latestDocument.visible
                 highlighted: feed.delivery.selectedTask === row.modelData.id
                 Accessible.role: Accessible.Button
                 Accessible.name: Design.UiText.get("查看成果") + " · " + row.modelData.title
                 contentItem: RowLayout {
                     spacing: 10
-                    Design.Icon { visible: artifact.card; name: "file"; color: artifact.highlighted ? Design.Theme.accent : Design.Theme.secondary }
+                    Design.Icon { name: "file"; color: artifact.highlighted ? Design.Theme.accent : Design.Theme.secondary }
                     Design.InterfaceLabel {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
                         text: feed.delivery.taskLabel(row.modelData)
                         textFormat: Text.PlainText; elide: Text.ElideRight
-                        font.pixelSize: 13; color: artifact.card ? Design.Theme.text : Design.Theme.accent
+                        font.pixelSize: 13; color: Design.Theme.text
                     }
                     Design.InterfaceLabel {
                         text: Design.UiText.format("交付文件 %1",[row.files])
-                        visible: artifact.card && row.files > 0 && artifact.width > 300
+                        visible: row.files > 0 && artifact.width > 300
                         font.pixelSize: 12; color: Design.Theme.secondary
                     }
-                    Design.Icon { name: "right"; color: artifact.card ? Design.Theme.secondary : Design.Theme.accent }
+                    Design.Icon { name: "right"; color: Design.Theme.secondary }
                 }
                 background: Rectangle {
-                    radius: Design.Theme.messageRadius; border.color: artifact.highlighted || artifact.visualFocus ? Design.Theme.accent : artifact.card ? Design.Theme.border : "transparent"
+                    radius: Design.Theme.messageRadius; border.color: artifact.highlighted || artifact.visualFocus ? Design.Theme.accent : Design.Theme.border
                     color: artifact.highlighted ? Design.Theme.selected : artifact.hovered ? Design.Theme.hover : Design.Theme.background
                 }
                 onClicked: feed.delivery.inspect(row.modelData.id,true)

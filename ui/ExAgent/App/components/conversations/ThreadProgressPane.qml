@@ -51,6 +51,10 @@ Pane {
     readonly property int running: items.filter(t => t.running).length
     readonly property int finished: items.filter(t => t.state === 4).length
     readonly property bool settled: !!batch.deliveryOutcome
+    // 只收起已签收批次的重复提示，存在确认、异常或未完任务时仍显示完整状态。
+    readonly property bool accepted: batch.state === 4 && batch.deliveryOutcome === Graph.Accepted &&
+        !delivery.gates.length && !batch.waitingReason && !delivery.attention && !delivery.failure &&
+        finished > 0 && finished === items.length
     readonly property bool shortPane: height < 720
     padding: width >= 320 && !shortPane ? 20 : 13
     background: Rectangle { color: Design.Theme.background }
@@ -88,9 +92,25 @@ Pane {
                 id: scrollContent
                 width: scroller.availableWidth
                 spacing: 0
+                RowLayout {
+                    visible: pane.accepted
+                    Layout.fillWidth: true; Layout.bottomMargin: 6
+                    Design.InterfaceLabel {
+                        Layout.fillWidth: true
+                        text: pane.delivery.phase
+                        color: Design.Theme.success; font.pixelSize: 13; font.weight: Font.Medium
+                    }
+                    Design.DialogAction {
+                        id: graphToggle
+                        visible: pane.items.length > 1
+                        quiet: true; checkable: true
+                        palette.windowText: Design.Theme.accent
+                        text: Design.UiText.get(checked ? "收起依赖图" : "查看依赖图")
+                    }
+                }
                 Design.CooperationMap {
                     Layout.fillWidth: true; Layout.minimumWidth: 0
-                    visible: pane.items.length > 1
+                    visible: pane.items.length > 1 && (!pane.accepted || graphToggle.checked)
                     levels: pane.levels
                     currentTask: pane.focusEntry?.id || ""
                     onPicked: task => pane.chosen = task
@@ -99,6 +119,7 @@ Pane {
                     Layout.fillWidth: true; Layout.minimumWidth: 0
                     Layout.topMargin: 8; Layout.bottomMargin: 14
                     horizontalAlignment: Text.AlignHCenter
+                    visible: !pane.accepted
                     text: [pane.delivery.unresolved ? Design.UiText.get("待核对") :
                         pane.running ? Design.UiText.format("%1 项执行中",[pane.running]) : pane.delivery.phase,
                         pane.approvals ? Design.UiText.format("%1 项待审批",[pane.approvals]) : "",
@@ -107,7 +128,7 @@ Pane {
                 }
                 // 普通审批、终审和历史结论分开显示。只有真实等待中的令牌能进入处理会话。
                 Repeater {
-                    model: pane.settled ? [{name: Design.UiText.get("整体验收")}] : pane.humanGates
+                    model: pane.accepted ? [] : pane.settled ? [{name: Design.UiText.get("整体验收")}] : pane.humanGates
                     delegate: ColumnLayout {
                         id: gate
                         required property var modelData
@@ -171,8 +192,10 @@ Pane {
                     model: pane.items
                     delegate: Design.ThreadStage {
                         required property var modelData
+                        required property int index
                         Layout.fillWidth: true; Layout.minimumWidth: 0
-                        Layout.topMargin: 4
+                        Layout.topMargin: pane.accepted ? 2 : 4
+                        sequence: pane.accepted ? index + 1 : 0
                         entry: modelData
                         current: pane.focusEntry?.id === entry.id
                         updated: pane.changedTasks.has(entry.id)

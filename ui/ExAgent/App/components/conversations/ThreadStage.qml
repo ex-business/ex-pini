@@ -10,9 +10,13 @@ ItemDelegate {
     required property var entry
     required property bool current
     property bool updated: false
-    padding: 12
-    Accessible.name: entry.caption + (updated ? " · " + Design.UiText.get("有更新") : "")
-    ToolTip.visible: hovered && (title.truncated || status.truncated || nameLabel.truncated)
+    // 序号表示本批列表顺序，用来区分同名任务。特殊状态与更新提示保留完整的两行布局。
+    property int sequence: 0
+    readonly property bool compact: sequence > 0 && !updated && width >= 240 &&
+        entry.state === 4 && entry.label === Design.UiText.get("已完成")
+    padding: compact ? 8 : 12
+    Accessible.name: (compact ? sequence + " · " : "") + entry.caption + (updated ? " · " + Design.UiText.get("有更新") : "")
+    ToolTip.visible: hovered && (compact || title.truncated || status.truncated || nameLabel.truncated)
     ToolTip.text: entry.caption.replace(/&/g,"&amp;").replace(/</g,"&lt;")
     background: Rectangle {
         radius: 12
@@ -27,12 +31,36 @@ ItemDelegate {
     }
     contentItem: RowLayout {
         spacing: 10
+        Design.InterfaceLabel {
+            visible: tile.compact
+            text: String(tile.sequence).padStart(2,"0")
+            font.pixelSize: 12; color: Design.Theme.secondary
+        }
+        Design.InterfaceLabel {
+            visible: tile.compact
+            Layout.fillWidth: true; Layout.minimumWidth: 0
+            text: tile.entry.title; textFormat: Text.PlainText; color: Design.Theme.text
+            font.pixelSize: 14; elide: Text.ElideRight
+        }
         Design.DefaultAvatar {
-            Layout.preferredWidth: 31; Layout.preferredHeight: 31
-            Layout.alignment: Qt.AlignTop
+            Layout.preferredWidth: tile.compact ? 24 : 31
+            Layout.preferredHeight: Layout.preferredWidth
+            Layout.alignment: tile.compact ? Qt.AlignVCenter : Qt.AlignTop
             identity: tile.entry.person || tile.entry.id
         }
+        Design.InterfaceLabel {
+            visible: tile.compact
+            Layout.preferredWidth: 52
+            text: tile.entry.person || Design.UiText.get("员工任务")
+            textFormat: Text.PlainText; color: Design.Theme.secondary
+            font.pixelSize: 13; elide: Text.ElideRight
+        }
+        Design.Icon {
+            visible: tile.compact
+            name: "right"; color: Design.Theme.secondary
+        }
         ColumnLayout {
+            visible: !tile.compact
             Layout.fillWidth: true; Layout.minimumWidth: 0
             spacing: 5
             RowLayout {

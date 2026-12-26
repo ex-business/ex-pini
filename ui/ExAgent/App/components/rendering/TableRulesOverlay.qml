@@ -14,13 +14,24 @@ Repeater {
             return
         }
         const positions = []
+        surface.ensureTextLayout()
         const length = surface.length
         for (const rule of rules) {
-            if (rule.end < 0 || rule.next < rule.end || rule.next > length) continue
-            const end = surface.positionToRectangle(rule.end)
-            const next = rule.next === rule.end ? end : surface.positionToRectangle(rule.next)
-            if (end.height > 0 && next.height > 0)
-                positions.push(Math.max(end.y + end.height + 3, (end.y + end.height + next.y) / 2))
+            // 下一行首格的顶边由整行高度决定，不能与上一行最右侧的短文本取中点。
+            if (rule.next !== undefined) {
+                if (rule.next < 0 || rule.next > length) continue
+                const next = surface.positionToRectangle(rule.next)
+                if (next.height > 0) positions.push(Math.round(next.y - rule.padding))
+                continue
+            }
+            let bottom = 0
+            for (const end of rule.ends || []) {
+                if (end < 0 || end > length) { bottom = 0; break }
+                const rect = surface.positionToRectangle(end)
+                if (rect.height <= 0) { bottom = 0; break }
+                bottom = Math.max(bottom, rect.y + rect.height)
+            }
+            if (bottom > 0) positions.push(Math.round(bottom + rule.padding))
         }
         model = positions
     }
@@ -31,6 +42,8 @@ Repeater {
     property Connections layoutSignals: Connections {
         target: overlay.surface
         function onWidthChanged() { overlay.schedule() }
+        function onFontChanged() { overlay.schedule() }
+        function onTextChanged() { overlay.schedule() }
         function onImplicitHeightChanged() { overlay.schedule() }
         function onLengthChanged() { overlay.schedule() }
         function onVisibleChanged() { overlay.schedule() }

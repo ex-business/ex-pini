@@ -417,51 +417,54 @@ Control {
                     // 只有团队交付而没有聊天消息时，独立阅读视口从目标开始，避免列表自动贴尾。
                     Component {
                         id: reportIntroduction
-                        ScrollView {
-                            id: view
-                            clip: true
-                            contentWidth: availableWidth
-                            contentHeight: reports.implicitHeight + 20
-                            // 保留从目标读起的初始位置。用户主动跳转后仅在末尾跟随，展开依据不抢滚动。
-                            readonly property Flickable area: contentItem as Flickable
-                            function jumpToLatest() {
-                                if (reports.offset !== 0 || !visible || !area) return
-                                area.cancelFlick()
-                                area.contentY = area.originY + Math.max(0, contentHeight - availableHeight)
-                            }
-                            Connections {
-                                target: reports
-                                function onReportsChanged() {
-                                    if (jump.active && reports.offset === 0 && view.area?.atYEnd &&
-                                        Design.ChatPreferences.followMode === 1)
-                                        Qt.callLater(view.jumpToLatest)
+                        Item {
+                            id: reader
+                            // 跳转操作独占底栏。显隐和跳转都按完整视口计算，避免按钮反过来改变判断条件。
+                            ScrollView {
+                                id: view
+                                anchors.fill: parent
+                                anchors.bottomMargin: jump.visible ? jump.height + 4 : 0
+                                clip: true
+                                contentWidth: availableWidth
+                                contentHeight: reports.implicitHeight + 20
+                                // 保留从目标读起的初始位置。用户主动跳转后仅在末尾跟随，展开依据不抢滚动。
+                                readonly property Flickable area: contentItem as Flickable
+                                function jumpToLatest() {
+                                    if (reports.offset !== 0 || !visible || !area) return
+                                    area.cancelFlick()
+                                    area.contentY = area.originY + Math.max(0, contentHeight - reader.height)
+                                }
+                                Connections {
+                                    target: reports
+                                    function onReportsChanged() {
+                                        if (jump.active && reports.offset === 0 && view.area?.atYEnd &&
+                                            Design.ChatPreferences.followMode === 1)
+                                            Qt.callLater(view.jumpToLatest)
+                                    }
+                                }
+                                Design.DeliveryReportFeed {
+                                    id: reports
+                                    selectionView: view.area
+                                    shortViewport: reader.height < 560
+                                    y: shortViewport ? 4 : 12
+                                    x: (view.availableWidth - width) / 2
+                                    width: Math.max(0,Math.min(view.availableWidth - 12, Design.ChatPreferences.textWidth))
+                                    delivery: root.deliverySummary
                                 }
                             }
                             Design.DialogAction {
                                 id: jump
                                 property bool active: false
-                                parent: view
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.bottom: parent.bottom
-                                anchors.bottomMargin: 10
-                                z: 3
                                 visible: !!view.area && reports.readable && reports.openReports === 0 && (reports.offset > 0 ||
-                                    view.contentHeight - view.availableHeight - (view.area.contentY - view.area.originY) > 52)
+                                    view.contentHeight - reader.height - (view.area.contentY - view.area.originY) > 52)
                                 text: Design.UiText.get("最新成果") + "  ↓"
                                 onClicked: {
                                     active = true
                                     reports.offset = 0
                                     Qt.callLater(view.jumpToLatest)
                                 }
-                            }
-                            Design.DeliveryReportFeed {
-                                id: reports
-                                selectionView: view.area
-                                shortViewport: view.availableHeight < 560
-                                y: shortViewport ? 4 : 12
-                                x: (view.availableWidth - width) / 2
-                                width: Math.max(0,Math.min(view.availableWidth - 12, Design.ChatPreferences.textWidth))
-                                delivery: root.deliverySummary
                             }
                         }
                     }

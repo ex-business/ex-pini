@@ -571,6 +571,8 @@ Rectangle {
         }
         ListView {
             id: tree
+            Layout.leftMargin: -8
+            Layout.rightMargin: -8
             visible: !root.threads
             spacing: 2
             Layout.fillWidth: true
@@ -598,7 +600,7 @@ Rectangle {
                 required property var modelData
                 entry: modelData
                 width: tree.width
-                height: entry.conversationLeaf || entry.requirementId ? 36 : 42
+                height: entry.conversationLeaf || entry.requirementId ? 36 : project ? projectHeight : 42
                 readonly property string key: entry.navigationKey || entry.workspace || entry.project
                 readonly property bool library: entry.project === "@resources"
                 writable: !entry.historySection && !entry.conversationLeaf && !library && !entry.taskWorkflow && !entry.requirementId && root.controller.projects.writable

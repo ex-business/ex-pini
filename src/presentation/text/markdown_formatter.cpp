@@ -88,19 +88,16 @@ QVariantMap proseHtml(const QString &text, bool dark, int linePercent = 150, boo
         cursor.setPosition(span.start + span.length, QTextCursor::KeepAnchor);
         cursor.setCharFormat(span.format);
     }
-    QVariantList rules;
+    constexpr int cellPadding = 8;
+    bool hasTables = false;
     const auto styleTables = [&](auto &&self, QTextFrame *frame) -> void {
         for (auto *child : frame->childFrames()) {
             if (auto *table = qobject_cast<QTextTable *>(child)) {
+                hasTables = true;
                 auto format = table->format();
-                format.setBorder(0); format.setCellSpacing(0); format.setCellPadding(8);
+                format.setBorder(0); format.setCellSpacing(0); format.setCellPadding(cellPadding);
                 format.setWidth(QTextLength(QTextLength::PercentageLength, 100));
                 table->setFormat(format);
-                for (int row = 0; row < table->rows(); ++row) {
-                    const int end = table->cellAt(row, table->columns() - 1).lastCursorPosition().position();
-                    const int next = row + 1 < table->rows() ? table->cellAt(row + 1, 0).firstCursorPosition().position() : table->lastCursorPosition().position() + 1;
-                    rules.append(QVariantMap{{"end", end}, {"next", next}});
-                }
                 for (int row = 0; row < table->rows(); ++row) for (int column = 0; column < table->columns(); ++column) {
                     auto cell = table->cellAt(row, column);
                     auto cellFormat = cell.format().toTableCellFormat();
@@ -125,20 +122,27 @@ QVariantMap proseHtml(const QString &text, bool dark, int linePercent = 150, boo
                                     : QString::number(spacing) + "%";
     html.replace(QRegularExpression("(<(?:p|li)[^>]*style=\")"), QStringLiteral("\\1line-height:%1; ").arg(lineHeight));
     // HTML 重载可能调整表格前后的段落位置；装饰线必须按实际展示文档重新取坐标。
-    if (!rules.isEmpty()) {
+    QVariantList rules;
+    if (hasTables) {
         QTextDocument rendered;
         rendered.setHtml(html);
-        rules.clear();
         const auto collect = [&](auto &&self, QTextFrame *frame) -> void {
-        for (auto *child : frame->childFrames()) {
-            if (auto *table = qobject_cast<QTextTable *>(child)) for (int row = 0; row < table->rows(); ++row) {
-                const int end = table->cellAt(row, table->columns() - 1).lastCursorPosition().position();
-                const int next = row + 1 < table->rows() ? table->cellAt(row + 1, 0).firstCursorPosition().position() : end;
-                rules.append(QVariantMap{{"end", end}, {"next", next}});
+            for (auto *child : frame->childFrames()) {
+                if (auto *table = qobject_cast<QTextTable *>(child); table && table->rows() && table->columns()) {
+                    // 换行最深的列随视口变化。中间行直接取下一行起点，每行只需一次坐标查询。
+                    for (int row = 1; row < table->rows(); ++row) {
+                        const auto top = table->cellAt(row, 0).firstCursorPosition().position();
+                        rules.append(QVariantMap{{"next", top}, {"padding", cellPadding}});
+                    }
+                    // 末行没有下一行可定位，显示层在当前宽度下取各列内容底部的最大值。
+                    QVariantList ends;
+                    for (int col = 0; col < table->columns(); ++col)
+                        ends.append(table->cellAt(table->rows() - 1, col).lastCursorPosition().position());
+                    rules.append(QVariantMap{{"ends", ends}, {"padding", cellPadding}});
+                }
+                self(self, child);
             }
-            self(self, child);
-        }
-    };
+        };
         collect(collect, rendered.rootFrame());
     }
     return {{"html", html}, {"tableRules", rules}};
