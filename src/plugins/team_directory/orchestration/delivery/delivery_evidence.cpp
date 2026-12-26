@@ -5,6 +5,7 @@
 #include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
+#include <QtEndian>
 #include <QRegularExpression>
 #ifdef Q_OS_UNIX
 #include <fcntl.h>
@@ -164,6 +165,102 @@ bool validSupplementPath(const QString &path) {
         R"(\A(?:[a-zA-Z0-9_-]+/)*evidence/[a-zA-Z0-9_-]+\.(?:txt|md|json|png|jpg|pdf)\z)"));
     return path.size() <= 200 && allowed.match(path).hasMatch();
 }
+// 仅投影取证时已落账的步骤，不改变验收判定。组号、步号从 1 开始，双零只列定位信息。
+QVariantMap planImages(const QString &directory, const QJsonObject &proof, const QJsonObject &plan,
+                       const QJsonObject &developer, int group, int step) {
+    const auto id = plan["id"].toString();
+    const auto folder = QStringLiteral("delivery-") + plan["workflow"].toString();
+    const auto entry = folder + "/index.html";
+    const auto assets = developer["deliveryFiles"].toObject();
+    const auto path = proof["record"].toString();
+    const bool grouped = path.endsWith("-index.json");
+    const auto base = path.chopped(grouped ? 11 : 5);
+    const bool listing = group == 0 && step == 0;
+    if (!assets.contains(entry) || !validSupplementPath(path) || !path.endsWith(".json") ||
+        !base.startsWith(folder + "/evidence/" + id + "-") ||
+        (!listing && (group < 1 || group > 6 || step < 1 || step > 40))) return {};
+
+    // 摘要必须来自宿主索引，不接受自动采集时的 host 占位符或其他目录。
+    const auto readRecord = [&](const QJsonObject &ref, const QString &file) {
+        QByteArray bytes;
+        auto hash = ref["recordHash"].toString();
+        qint64 limit = browserRecordBytes;
+        if (hash.size() != 64 || ref["record"] != file || !validSupplementPath(file) ||
+            !matches(directory, file, hash, limit, nullptr, &bytes)) return QJsonObject{};
+        return QJsonDocument::fromJson(bytes).object();
+    };
+    const auto source = QJsonDocument::fromJson(plan["result"].toString().toUtf8()).object();
+    const auto scenes = grouped ? source["groups"].toArray() : QJsonArray{source};
+    if (scenes.isEmpty() || scenes.size() > 6) return {};
+    QJsonArray rows;
+    if (grouped) {
+        const auto index = readRecord(proof, path);
+        rows = index["groups"].toArray();
+        if (index["format"] != 2 || index["task"] != id || index["base"] != base ||
+            index["developer"] != developer["id"] || index["entry"] != entry ||
+            index["assets"] != assets || rows.size() != scenes.size()) return {};
+    }
+    QVariantMap links;
+    for (int n = 0; n < scenes.size(); ++n) {
+        if (!listing && n + 1 != group) continue;
+        const auto scene = scenes[n].toObject();
+        const auto actions = scene["actions"].toArray();
+        const auto row = rows.at(n).toObject();
+        if (actions.isEmpty() || actions.size() > 40 || (grouped &&
+            (row["codes"] != scene["codes"] || row["expected"] != scene["expected"] ||
+             row["actions"] != actions))) continue;
+        const auto prefix = grouped ? base + "-" + QString::number(n + 1) : base;
+        const auto record = readRecord(grouped ? row["proof"].toObject() : proof, prefix + ".json");
+        const auto steps = record["steps"].toArray(), shots = record["shots"].toArray();
+        if (record["entry"] != entry || record["assets"] != assets || record["offline"] != true ||
+            steps.size() != actions.size() + 1 || shots.size() < 2 || shots.size() > 22) continue;
+
+        // 首张是初始画面。自动对局还可能额外抓图，无法逐一吻合时不按标题或相邻序号猜图。
+        QMap<int, int> positions;
+        bool exact = true;
+        for (int i = 0; i < actions.size(); ++i) {
+            const auto actual = steps.at(i + 1).toObject()["action"].toString();
+            const auto action = actions.at(i).toArray();
+            if (action.isEmpty() || QJsonDocument::fromJson(actual.toUtf8()).array() != action) {
+                exact = false;
+                break;
+            }
+            if (action.first() != "snap") continue;
+            const int ordinal = positions.size() + 1;
+            const auto shot = shots.at(ordinal).toObject();
+            if (shot["label"] != action.at(1).toString().left(45) ||
+                shot["file"] != prefix + "-" + QString::number(ordinal) + ".png" ||
+                shot["hash"].toString().size() != 64) {
+                exact = false;
+                break;
+            }
+            positions.insert(i + 1, ordinal);
+        }
+        if (!exact || positions.size() + 1 != shots.size()) continue;
+        if (listing) {
+            for (auto i = positions.cbegin(); i != positions.cend(); ++i)
+                links.insert(QString::number(n + 1) + "/" + QString::number(i.key()), i.value());
+            continue;
+        }
+        if (!positions.contains(step)) return {};
+        const auto shot = shots.at(positions.value(step)).toObject();
+        const auto file = shot["file"].toString();
+        auto hash = shot["hash"].toString();
+        qint64 limit = 4 * 1024 * 1024;
+        QByteArray bytes;
+        // 只返回本次核对过的字节，避免 UI 再按路径打开已被替换的文件。
+        if (!validSupplementPath(file) || !matches(directory, file, hash, limit, nullptr, &bytes) ||
+            bytes.size() < 45 || !bytes.startsWith(QByteArray::fromHex("89504e470d0a1a0a0000000d49484452")) ||
+            !bytes.endsWith(QByteArray::fromHex("0000000049454e44ae426082"))) return {};
+        const auto width = qFromBigEndian<quint32>(bytes.constData() + 16);
+        const auto height = qFromBigEndian<quint32>(bytes.constData() + 20);
+        if (!width || !height || width > 4096 || height > 4096) return {};
+        return {{"url", QStringLiteral("data:image/png;base64,") + QString::fromLatin1(bytes.toBase64())},
+                {"width", width}, {"height", height}};
+    }
+    return links;
+}
+
 // 只读核对授权范围内的本地实拍和操作记录，不执行网页提供的命令或访问外部地址。
 bool browserProofMatches(const QString &directory, const QJsonObject &proof, const QJsonObject &files, const QSet<QString> &entries, ProofUse use, QString *failure) {
     // 旧证明仍按原范围核对。新索引只能引用同一交付的原始记录及至多一轮同版前置证明。

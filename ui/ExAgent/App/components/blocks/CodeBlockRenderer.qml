@@ -26,6 +26,7 @@ Design.BlockRendererContent {
         sourceComponent: Design.ProjectTaskResult {
             controller: root.controller
             identity: root.messageId + ":" + root.blockIndex
+            evidenceMessage: root.messageId
             source: root.block.text || ""
             review: root.block.formattedMessage
             onReadingRequested: opening => {

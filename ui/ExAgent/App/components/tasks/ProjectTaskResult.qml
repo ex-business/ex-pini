@@ -16,8 +16,12 @@ ColumnLayout {
     property var review: Evidence.documentView(source)
     property bool inlineControls: true
     property bool jsonMode: false
-    onJsonModeChanged: clearSelection()
+    property bool originalJson: false
+    onJsonModeChanged: { originalJson = false; clearSelection() }
     property string threadArtifact: ""
+    property string evidenceTask: threadArtifact
+    property string evidenceMessage: ""
+    property var evidenceAllowed: null
     property string threadSession: ""
     property bool codeWindowAllowed: true
     property int proseSize: 13
@@ -170,15 +174,50 @@ ColumnLayout {
             }
         }
         Item { Layout.fillWidth: true }
+        JsonSwitch { visible: result.jsonMode && result.width >= 320 }
         Action { text: "复制原文"; onClicked: result.controller.copyText(result.source) }
     }
-    Loader {
+    component JsonSwitch: Action {
+        text: result.originalJson ? "缩进显示" : "原始格式"
+        onClicked: {
+            result.readingRequested(result.originalJson)
+            result.clearSelection()
+            result.originalJson = !result.originalJson
+        }
+    }
+    RowLayout {
         Layout.fillWidth: true
+        visible: (!result.inlineControls || result.width < 320) && !!result.review && result.jsonMode
+        Item { Layout.fillWidth: true }
+        JsonSwitch {}
+    }
+    Loader {
+        Layout.fillWidth: true; Layout.minimumWidth: 0
         active: !!result.review && result.jsonMode
         visible: active
-        sourceComponent: Paragraph {
-            text: result.source; font.family: result.reviewTheme.monoFont
-            font.pixelSize: Math.max(12, result.proseSize - 1)
+        sourceComponent: Rectangle {
+            id: json
+            readonly property int size: Math.max(13, result.proseSize - 1)
+            readonly property var formatted: Presentation.jsonPreview(result.source, size, result.reviewTheme)
+            readonly property bool styled: !result.originalJson && !!formatted?.rich
+            radius: 10; color: result.reviewTheme.sidebar
+            implicitHeight: (styled ? styledJson.implicitHeight : plainJson.implicitHeight) + 24
+            // 原文用固定纯文本控件，切换过程中也不让外部内容进入富文本解释器。
+            Paragraph {
+                id: styledJson
+                visible: json.styled
+                x: 14; y: 12; width: Math.max(0, parent.width - 28)
+                textFormat: TextEdit.RichText
+                text: json.styled ? json.formatted.text : ""
+                font.family: result.reviewTheme.monoFont; font.pixelSize: json.size
+            }
+            Paragraph {
+                id: plainJson
+                visible: !json.styled
+                x: 14; y: 12; width: Math.max(0, parent.width - 28)
+                text: json.styled ? "" : result.originalJson || !json.formatted ? result.source : json.formatted.text
+                font.family: result.reviewTheme.monoFont; font.pixelSize: json.size
+            }
         }
     }
     Loader {
@@ -240,6 +279,276 @@ ColumnLayout {
             radius: 6; color: action.hovered || action.activeFocus ? result.reviewTheme.hover : "transparent"
         }
     }
+    // 每组步骤在同一个只读文本中，支持连续拖选。只有本地生成的排版标签可以进入富文本。
+    component BrowserPlan: ColumnLayout {
+        id: planView
+        required property var plan
+        property bool shotsOnly: false
+        property bool locators: false
+        spacing: 10
+        function beginChange(opening) {
+            result.readingRequested(opening)
+            result.clearSelection()
+        }
+        function safeText(value) {
+            return String(value).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+                .replace(/\r?\n/g,"<br>")
+        }
+        // 只在有可信任务或消息归属的阅读器中索引图片，模型正文不能提供预览路径。
+        readonly property var runtime: result.controller?.teamRuntime || null
+        property var images: ({})
+        function request(group, step) {
+            if (!visible || !runtime || (!result.evidenceTask && !result.evidenceMessage) ||
+                (result.evidenceAllowed && !result.evidenceAllowed())) return {}
+            return runtime.browserPlanImages(result.evidenceTask, result.evidenceMessage, result.source, group, step)
+        }
+        function refreshImages() {
+            if (!visible || !plan || !plan.shots) return
+            images = request(0, 0)
+        }
+        function resetImages() {
+            images = ({})
+            if (preview) preview.close()
+            if (visible) Qt.callLater(refreshImages)
+        }
+        Component.onCompleted: Qt.callLater(refreshImages)
+        onVisibleChanged: resetImages()
+        Connections {
+            target: result
+            function onIdentityChanged() { planView.resetImages() }
+            function onEvidenceTaskChanged() { planView.resetImages() }
+            function onEvidenceMessageChanged() { planView.resetImages() }
+        }
+        // 控制器的 NOTIFY 共用 workspaceChanged 和 sessionChanged，以实际标识变化为准。
+        readonly property string owner: JSON.stringify([result.controller?.currentProjectId,
+            result.controller?.currentSessionId, result.controller?.previewMode])
+        onOwnerChanged: resetImages()
+        onRuntimeChanged: resetImages()
+        Connections {
+            target: planView.runtime
+            function onChanged() {
+                if (preview.visible) Qt.callLater(planView.verifyOpenImage)
+                // 只为尚在等取证的已打开节点补取索引，不轮询每条消息的会话索引。
+                if (planView.visible && result.evidenceTask && !Object.keys(planView.images).length && !refresh.running)
+                    refresh.start()
+            }
+        }
+        Timer { id: refresh; interval: 1500; onTriggered: planView.refreshImages() }
+        // 其他任务更新不应打断阅读。只为当前打开的一张图持续复核其授权和绑定。
+        function verifyOpenImage() {
+            if (!preview.visible || !preview.photo.url) return
+            if (!request(0,0)[preview.stepKey]) {
+                preview.close()
+                images = ({})
+            }
+        }
+        Timer {
+            interval: 2000; repeat: true; running: preview.visible && !!preview.photo.url
+            onTriggered: planView.verifyOpenImage()
+        }
+        function openImage(group, step) {
+            if (!images[group + "/" + step]) return
+            const photo = request(group,step)
+            preview.caption = "第 " + group + " 组   /   第 " + step + " 步     " +
+                plan.groups[group - 1].steps[step - 1].raw
+            preview.stepKey = group + "/" + step
+            preview.original = false
+            preview.photo = photo
+            preview.open()
+            if (!photo.url) refreshImages()
+        }
+        Popup {
+            id: preview
+            parent: Overlay.overlay
+            anchors.centerIn: parent
+            width: Math.min(1320, (parent?.width || 1000) - 48)
+            height: Math.min(900, (parent?.height || 700) - 48)
+            padding: 14; modal: true; focus: true
+            property var photo: ({})
+            property string caption
+            property string stepKey
+            property bool original: false
+            onClosed: { photo = ({}); caption = "" }
+            background: Rectangle { color: result.reviewTheme.background; radius: 12 }
+            contentItem: ColumnLayout {
+                spacing: 12
+                RowLayout {
+                    Layout.fillWidth: true
+                    Caption {
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                        text: preview.caption; elide: Text.ElideRight
+                        font.pixelSize: 14; font.weight: Font.Medium; color: result.reviewTheme.text
+                    }
+                    Caption {
+                        visible: !!preview.photo.url && preview.width >= 540
+                        text: visible ? preview.photo.width + " × " + preview.photo.height : ""
+                    }
+                    Action {
+                        visible: !!preview.photo.url
+                        text: preview.original ? "适应窗口" : "原始尺寸"
+                        onClicked: preview.original = !preview.original
+                    }
+                    Design.IconButton { iconName: "close"; tooltip: "关闭预览"; onClicked: preview.close() }
+                }
+                Flickable {
+                    id: canvas
+                    Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 0
+                    clip: true; boundsBehavior: Flickable.StopAtBounds
+                    contentWidth: Math.max(width, picture.width)
+                    contentHeight: Math.max(height, picture.height)
+                    Image {
+                        id: picture
+                        anchors.centerIn: parent
+                        width: preview.original ? implicitWidth : canvas.width
+                        height: preview.original ? implicitHeight : canvas.height
+                        fillMode: Image.PreserveAspectFit
+                        cache: false
+                        source: preview.visible ? preview.photo.url || "" : ""
+                    }
+                    Caption {
+                        visible: !preview.photo.url || picture.status === Image.Error
+                        anchors.centerIn: parent
+                        text: "实拍已变化或不可读取，请重新打开报告。"
+                    }
+                    ScrollBar.horizontal: ScrollBar {}
+                    ScrollBar.vertical: ScrollBar {}
+                }
+            }
+        }
+        function lines(steps, available, group) {
+            const size = result.proseSize
+            const tight = available < size * 22
+            const indent = tight ? 3 * size : 8 * size
+            const ink = result.reviewTheme
+            // 依据原始索引编号，筛选截图点或切换定位信息不改变步骤身份。
+            return steps.map(step => {
+                const shot = step.op === "snap"
+                const emphasis = shot || step.op === "size"
+                const number = String(step.number).padStart(2,"0")
+                const gap = tight ? "　" : "　　"
+                const linked = shot && !!planView.images[group + "/" + step.number]
+                const color = linked ? ink.accent : shot ? ink.secondary : emphasis ? ink.text : ink.secondary
+                const label = shot ? (linked ? "查看实拍" : "计划截图") : step.action
+                const action = label + "　".repeat(tight ? 1 : 5 - label.length)
+                const detail = planView.locators ? step.raw : step.title
+                const content = '<span style="color:' + color + ';font-weight:' + (emphasis ? 600 : 400) + '">' +
+                    action + '</span><span style="color:' + ink.text + '">' + planView.safeText(detail) + '</span>'
+                return '<p style="white-space:pre-wrap;margin:0 0 9px ' + indent + 'px;text-indent:-' + indent +
+                    'px;line-height:' + Math.round(size * 1.62) + 'px">' +
+                    '<span style="color:' + ink.secondary + ';font-size:12px">' + number + gap + '</span>' +
+                    (linked ? '<a style="text-decoration:none" href="shot-' + step.number + '">' + content + '</a>' : content) + '</p>'
+            }).join("")
+        }
+        onPlanChanged: { shotsOnly = false; locators = false; resetImages() }
+        Flow {
+            Layout.fillWidth: true; Layout.minimumWidth: 0
+            spacing: 6
+            Caption {
+                height: 30; verticalAlignment: Text.AlignVCenter
+                text: (planView.plan.grouped ? planView.plan.groups.length + " 组   ·   " : "") +
+                    planView.plan.total + " 步   ·   " + planView.plan.shots + " 个截图点"
+            }
+            Action {
+                visible: planView.plan.shots > 0
+                text: planView.shotsOnly ? "全部步骤" : "只看截图点"
+                onClicked: {
+                    planView.beginChange(planView.shotsOnly)
+                    planView.shotsOnly = !planView.shotsOnly
+                }
+            }
+            Action {
+                visible: !planView.shotsOnly
+                text: planView.locators ? "简洁显示" : "显示定位信息"
+                onClicked: {
+                    planView.beginChange(!planView.locators)
+                    planView.locators = !planView.locators
+                }
+            }
+        }
+        Repeater {
+            model: planView.plan.groups
+            delegate: ColumnLayout {
+                id: scene
+                required property int index
+                required property var modelData
+                property bool showSteps: index === 0
+                property bool showShots: true
+                readonly property bool expanded: planView.shotsOnly ? showShots : showSteps
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                spacing: 10
+                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: result.reviewTheme.divider }
+                AbstractButton {
+                    id: heading
+                    visible: planView.plan.grouped
+                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                    hoverEnabled: true
+                    verticalPadding: 4; horizontalPadding: 2
+                    Accessible.name: "第 " + (scene.index + 1) + " 组 " + scene.modelData.codes +
+                        (scene.expanded ? " 收起步骤" : " 展开步骤")
+                    contentItem: RowLayout {
+                        spacing: 10
+                        Design.Icon {
+                            name: scene.expanded ? "down" : "right"
+                            color: result.reviewTheme.secondary
+                            implicitHeight: 14; implicitWidth: 14
+                        }
+                        Caption {
+                            text: "第 " + (scene.index + 1) + " 组"
+                            font.pixelSize: result.proseSize + 1; font.weight: Font.DemiBold
+                            color: result.reviewTheme.text
+                        }
+                        Caption {
+                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                            text: scene.modelData.codes; wrapMode: Text.Wrap
+                            color: result.reviewTheme.accent
+                        }
+                        Caption {
+                            visible: heading.width >= 300
+                            text: scene.modelData.steps.length + " 步  ·  " + scene.modelData.shots + " 个截图点"
+                        }
+                    }
+                    background: Rectangle {
+                        radius: 6; color: heading.hovered || heading.visualFocus ? result.reviewTheme.hover : "transparent"
+                    }
+                    onClicked: {
+                        planView.beginChange(!scene.expanded)
+                        if (planView.shotsOnly) scene.showShots = !scene.showShots
+                        else scene.showSteps = !scene.showSteps
+                    }
+                }
+                Rectangle {
+                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                    visible: !!scene.modelData.expected && scene.expanded
+                    implicitHeight: expected.implicitHeight + 20
+                    color: result.reviewTheme.sidebar; radius: 8
+                    Paragraph {
+                        id: expected
+                        x: 12; y: 10; width: Math.max(0,parent.width - 24)
+                        textFormat: TextEdit.RichText
+                        text: '<p style="white-space:pre-wrap;margin:0;line-height:' + Math.round(result.proseSize * 1.65) +
+                            'px"><b>预期结果　</b>' + planView.safeText(scene.modelData.expected) + '</p>'
+                    }
+                }
+                Paragraph {
+                    id: stepText
+                    visible: scene.expanded
+                    Layout.leftMargin: 4
+                    textFormat: TextEdit.RichText
+                    text: !visible ? "" : planView.shotsOnly && !scene.modelData.shots ? "本组未安排截图" :
+                        planView.lines(planView.shotsOnly ? scene.modelData.steps.filter(s => s.op === "snap") :
+                                      scene.modelData.steps, scene.width, scene.index + 1)
+                    onLinkActivated: link => {
+                        const match = /^shot-([0-9]+)$/.exec(link)
+                        if (match) planView.openImage(scene.index + 1, Number(match[1]))
+                    }
+                    HoverHandler {
+                        enabled: !!stepText.hoveredLink
+                        cursorShape: Qt.PointingHandCursor
+                    }
+                }
+            }
+        }
+    }
     component ReviewPanel: ColumnLayout {
         id: panel
         required property var report
@@ -295,7 +604,7 @@ ColumnLayout {
             Caption { text: "本轮  " + panel.report.revision; color: panel.theme.accent; font.weight: Font.Medium }
         }
         Paragraph {
-            visible: !!panel.report.summary
+            visible: !!panel.report.summary && !panel.report.plan
             textFormat: TextEdit.RichText
             // 摘要在阅读状态下使用正文行距。原始 JSON 和复制入口仍保留原文。
             text: '<p style="margin:0;line-height:' + Math.round(result.proseSize * 1.8) + 'px">' + String(panel.report.summary || "")
@@ -333,7 +642,13 @@ ColumnLayout {
                 }
             }
         }
-        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: panel.theme.divider }
+        Loader {
+            Layout.fillWidth: true; Layout.minimumWidth: 0
+            active: !!panel.report.plan
+            visible: active
+            sourceComponent: BrowserPlan { plan: panel.report.plan }
+        }
+        Rectangle { visible: !panel.report.plan; Layout.fillWidth: true; implicitHeight: 1; color: panel.theme.divider }
         RowLayout {
             Layout.fillWidth: true
             visible: panel.report.issues.length > 0
@@ -444,28 +759,51 @@ ColumnLayout {
             text: panel.showFields ? "收起证据详情" : "查看证据详情"
             onClicked: {result.readingRequested(!panel.showFields); panel.clearSelection(); panel.showFields = !panel.showFields}
         }
-        Repeater {
-            model: panel.report.decision && !panel.showFields ? [] : (panel.report.fields || []).slice(0,panel.rowLimit)
-            delegate: ColumnLayout {
-                id: field
-                required property var modelData
-                Layout.fillWidth: true
-                Layout.leftMargin: Math.min(modelData.level,5)*12
-                spacing: 4
-                Caption {
-                    Layout.fillWidth: true
-                    text: field.modelData.label
-                    wrapMode: Text.Wrap
-                    color: field.modelData.size ? panel.theme.accent : panel.theme.secondary
-                    font.weight: Font.Medium
+        // 消息、节点和评审附加信息共享键值排版。大对象按原顺序增量展开，避免创建无界委托。
+        ColumnLayout {
+            id: fields
+            visible: !!panel.report.fields?.length && (!panel.report.decision || panel.showFields)
+            Layout.fillWidth: true; Layout.minimumWidth: 0
+            spacing: 8
+            Repeater {
+                model: fields.visible ? panel.report.fields.slice(0,panel.rowLimit) : []
+                delegate: GridLayout {
+                    id: field
+                    required property var modelData
+                    required property int index
+                    readonly property bool group: modelData.size > 0
+                    readonly property bool numbered: !!modelData.ordinal
+                    readonly property real keyWidth: numbered ? 30 : Math.min(148, Math.floor(fields.width * 0.30))
+                    readonly property bool stacked: !numbered && (fields.width < 340 ||
+                        key.implicitWidth > keyWidth || (!group && (modelData.value.length > 100 || modelData.value.includes("\n"))))
+                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                    Layout.leftMargin: Math.min(modelData.level,5) * (fields.width < 400 ? 8 : 14)
+                    Layout.topMargin: group && index ? 8 : 0
+                    columns: stacked ? 1 : 2
+                    columnSpacing: 10; rowSpacing: 4
+                    Paragraph {
+                        id: key
+                        Layout.alignment: Qt.AlignTop
+                        Layout.fillWidth: field.stacked
+                        Layout.preferredWidth: field.stacked ? -1 : field.keyWidth
+                        Layout.maximumWidth: field.stacked ? Infinity : field.keyWidth
+                        text: field.numbered ? String(field.modelData.ordinal).padStart(2,"0") : field.modelData.label
+                        font.pixelSize: field.group ? result.proseSize : Math.max(12, result.proseSize - 1)
+                        font.weight: field.group ? Font.DemiBold : Font.Medium
+                        color: field.group ? panel.theme.text : panel.theme.secondary
+                    }
+                    Paragraph {
+                        text: field.modelData.value
+                        font.pixelSize: field.group ? 12 : result.proseSize
+                        color: field.group ? panel.theme.secondary : panel.theme.text
+                    }
                 }
-                Paragraph { text: field.modelData.value }
             }
-        }
-        Action {
-            visible: (!panel.report.decision || panel.showFields) && (panel.report.fields || []).length > panel.rowLimit
-            text: "显示更多字段"
-            onClicked: {result.readingRequested(true); panel.rowLimit+=24}
+            Action {
+                visible: (panel.report.fields || []).length > panel.rowLimit
+                text: "显示更多字段  ·  余 " + Math.max(0,(panel.report.fields || []).length - panel.rowLimit) + " 项"
+                onClicked: { result.readingRequested(true); panel.rowLimit += 24 }
+            }
         }
         Caption {
             visible: !!panel.report.target

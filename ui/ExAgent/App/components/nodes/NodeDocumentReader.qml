@@ -213,6 +213,8 @@ Item {
                 id: prose
                 proseSize: reading.proseSize
                 threadArtifact: dialog.memberId ? dialog.taskId : ""
+                evidenceTask: dialog.taskId
+                evidenceAllowed: () => dialog.permitted()
                 threadSession: dialog.threadSession
                 onHeadingRequested: name => dialog.openHeading(name)
                 visible: !dialog.raw

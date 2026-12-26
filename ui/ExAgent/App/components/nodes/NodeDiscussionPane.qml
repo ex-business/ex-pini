@@ -102,6 +102,8 @@ ColumnLayout {
                     Layout.fillWidth: true
                     controller: root.controller
                     identity: root.taskId + ":" + modelData
+                    // 讨论项的界面键是组合值，不能当成会话消息 ID 查找实拍。
+                    evidenceTask: root.taskId
                     threadSession: root.details.session || ""
                     employee: root.details.task?.member || root.details.task?.role || ""
                     expanded: !!root.opened[modelData]

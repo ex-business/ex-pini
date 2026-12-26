@@ -13,6 +13,7 @@ ColumnLayout {
     required property var controller
     property string source: ""
     required property string threadSession
+    property string evidenceTask: ""
     property string identity: ""
     property bool raw: false
     property bool showActions: true
@@ -81,6 +82,7 @@ ColumnLayout {
                     controller: root.controller
                     identity: root.identity + ":section:" + part.index
                     session: root.threadSession
+                    evidenceTask: root.evidenceTask
                     source: longSection.prose
                 }
             }
@@ -115,6 +117,7 @@ ColumnLayout {
                         review: part.review
                         source: part.review ? part.sectionData.body : Presentation.readable(part.sectionData.body)
                         identity: root.identity + ":section:" + part.index
+                        evidenceTask: root.evidenceTask
                     }
                 }
             }

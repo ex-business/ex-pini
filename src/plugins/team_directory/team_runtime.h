@@ -102,6 +102,9 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE QString configurationRequirement(const QString &session) const;
     Q_INVOKABLE QStringList validateWorkflowGraph(const QVariantMap &graph) const;
     Q_INVOKABLE QVariantMap workflowGraphTaskDetails(const QString &run, const QString &task);
+    // 只读查看当前项目的宿主实拍，不接受文件名或外部 URL。
+    Q_INVOKABLE QVariantMap browserPlanImages(const QString &task, const QString &message,
+                                              const QString &source, int group, int step);
     QJsonObject experienceCommand(const QJsonObject &request, QString *error);
     Q_INVOKABLE QVariantMap workflowGraphRunDetails(const QString &id) const;
     bool configureHandoff(const QString &run, const QString &project, const QString &workspace,

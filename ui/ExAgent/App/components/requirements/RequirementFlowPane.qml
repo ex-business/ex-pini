@@ -118,7 +118,7 @@ ColumnLayout {
             request: participation; actionable: true
             onParticipateRequested: { const result=pane.runtime.openHumanParticipation(pane.stage.id); pane.failure=result.error || "" }
         }
-        Design.ProjectTaskResult { Layout.fillWidth: true; controller: pane.controller; identity: pane.stage.id || ""; source: pane.stage.result || "" }
+        Design.ProjectTaskResult { Layout.fillWidth: true; controller: pane.controller; identity: pane.stage.id || ""; evidenceTask: pane.stage.id || ""; source: pane.stage.result || "" }
         Design.DialogAction {
             visible: !!pane.stage.id; quiet: true; text: Design.UiText.get("查看阶段执行")
             onClicked: executionDetails.show(pane.stage.workflow, pane.stage.id)

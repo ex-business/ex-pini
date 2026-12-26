@@ -169,6 +169,47 @@ QVariantMap TeamRuntime::workflowGraphTaskTarget(const QString &runId,
   return projectEmployeeTask(task["executionSnapshot"].toObject()["member"].toString(),
                              taskId, {}, true);
 }
+QVariantMap TeamRuntime::browserPlanImages(const QString &taskId, const QString &message,
+                                          const QString &source, int group, int step) {
+  // 消息仅接受当前会话已绑定的任务，文档使用宿主选中的版本。正文不能指定任务或文件。
+  if (m_host.chat.previewMode() || source.isEmpty() || source.size() > 131072 ||
+      (taskId.isEmpty() == message.isEmpty())) return {};
+  const auto id = message.isEmpty() ? taskId : taskMessageIndex().value(message).toMap().value("task").toString();
+  if (id.isEmpty()) return {};
+  const auto task = find(m_data, "tasks", id);
+  const auto run = find(m_data, "graphRuns", task["workflow"].toString());
+  const auto web = run["localWeb"].toObject();
+  const auto workspace = web["workspace"].toString();
+  const auto directory = web["root"].toString();
+  const auto proof = delivery::web::proof(run, id);
+  if (proof.isEmpty() || workspace.isEmpty() || directory.isEmpty() ||
+      task["title"] != delivery::web::planTitle || task["result"].toString().trimmed() != source.trimmed() ||
+      run["project"] != m_host.chat.currentProjectId() || delivery::dispatchedNode(run,task).isEmpty()) return {};
+  const auto *current = m_host.chat.projects()->catalog.workspace(m_host.chat.currentProjectId(), workspace);
+  if (!current || QFileInfo(current->path).canonicalFilePath() != directory) return {};
+  const auto dev = delivery::web::source(m_data, run, task["dependencies"].toArray());
+  // 计划作者和原开发都必须仍有同工作区成果读取权。历史图片按原取证时的冻结清单核对。
+  const auto readable = [&](const QJsonObject &row) {
+    const auto binding = find(m_data, "bindings", row["binding"].toString());
+    const auto snapshot = row["executionSnapshot"].toObject();
+    LocalAssignmentContext ctx;
+    QString reason;
+    if (row.isEmpty() || row["state"] != int(TeamTaskState::Complete) || row.contains("parallel") ||
+        row["project"] != run["project"] || row["workflow"] != run["id"] || row["workspace"] != workspace ||
+        binding["state"] != 1 || binding["project"] != run["project"] || binding["workspace"] != workspace ||
+        !context(binding["assignment"].toString(),binding["grant"].toString(),workspace,"artifact.read",&ctx,&reason) ||
+        ctx.projectId != run["project"].toString() || ctx.workspaceId != workspace ||
+        identityDigest(ctx.execution) != binding["identityDigest"].toString() ||
+        ctx.execution.memberId != snapshot["member"].toString() || ctx.execution.teamId != snapshot["team"].toString() ||
+        ctx.execution.positionId != snapshot["position"].toString() || ctx.execution.gradeProfileId != snapshot["grade"].toString() ||
+        (snapshot.contains("batch") && snapshot["batch"].toObject()["binding"] != binding["id"])) return false;
+    const auto settings = m_host.chat.agent()->teamSessionSettings(binding["session"].toString());
+    return QFileInfo(settings.value("executionCwd").toString()).canonicalFilePath() == directory;
+  };
+  if (!readable(task) || !readable(dev)) return {};
+  return orchestration::planImages(directory,proof,task,dev,group,step);
+}
+
 QVariantMap TeamRuntime::workflowGraphTaskDetails(const QString &runId,
                                                   const QString &taskId) {
   const auto run = find(m_data, "graphRuns", runId),

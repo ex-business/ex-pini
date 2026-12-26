@@ -2,8 +2,8 @@
 .import "EvidenceReceipt.js" as Receipt
 .import "VerdictPresentation.js" as Verdict
 // 未知 JSON 只调整字符串外的空白，不把数值转换为 JS Number，保留大整数及指数原文。
-function literalJson(source) {
-    if(source.length>65536)return source;
+function literalJson(source, limit = 65536) {
+    if(source.length>limit)return source;
     let quoted=false,escaped=false,depth=0,output=[],size=0,previous="";
     function add(text){output.push(text);size+=text.length;}
     for(let i=0;i<source.length;i++){
@@ -21,6 +21,33 @@ function literalJson(source) {
     }
     return output.join("");
 }
+// JSON 页只给键名和独立字面量着色。先转义所有来源文字，不将字段值解释为 HTML 或链接。
+function jsonPreview(source, size, theme) {
+    const raw = source.trim().replace(/^\x60{3}json\r?\n/,"").replace(/\r?\n\x60{3}$/,"")
+    if (!raw || raw.length > 131072) return null
+    try { JSON.parse(raw) } catch (_) { return null }
+    const formatted = literalJson(raw, 131072)
+    const lines = formatted.split("\n")
+    // 防止超长数组生成过多富文本段落。保留纯文本缩进和原文入口。
+    if (lines.length > 2048 || formatted.length > 196608)
+        return {rich:false, text:formatted}
+    const height = Math.round(size * 1.75)
+    const paint = (s, color) => '<span style="color:' + color + '">' + s + '</span>'
+    const text = lines.map(line => {
+        const safe = line.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+        const parts = /^( *)(?:("(?:[^"\\]|\\.)*"): )?(.*)$/.exec(safe)
+        if (!parts) return '<p style="white-space:pre-wrap">' + safe + '</p>'
+        const key = parts[2] ? paint(parts[2],theme.accent) + ": " : ""
+        const value = /^(?:true|false|null|-?[0-9][0-9eE.+-]*),?$/.test(parts[3]) ?
+            paint(parts[3],theme.success) : parts[3]
+        const indent = Math.round(Math.min(parts[1].length + 2, 10) * size * 0.6)
+        const bottom = !key && parts[3].startsWith('"') ? 6 : 0
+        return '<p style="white-space:pre-wrap;margin:0 0 ' + bottom + 'px ' + indent + 'px;text-indent:-' +
+            indent + 'px;line-height:' + height + 'px">' + parts[1] + key + value + '</p>'
+    }).join("")
+    return {rich:true,text}
+}
+
 // 已知成果按协议排版；未知 JSON 仅美化展示，复制和执行判定仍使用原始 source。
 function format(source, tr) {
     // 仅对明确标记的末行排版。字段按字面值显示，不能把自报内容变成可点击链接。

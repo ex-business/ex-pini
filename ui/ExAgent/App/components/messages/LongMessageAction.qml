@@ -9,6 +9,7 @@ Design.DialogAction {
     id: readerAction
     required property var controller
     required property string source
+    property string evidenceTask: ""
     required property string identity
     required property string session
     readonly property string key: identity ? JSON.stringify(["message", session, identity, source.length]) : ""
@@ -62,6 +63,8 @@ Design.DialogAction {
                         x: (body.availableWidth - width) / 2
                         controller: readerAction.controller
                         identity: readerAction.identity
+                        evidenceTask: readerAction.evidenceTask
+                        evidenceMessage: readerAction.evidenceTask ? "" : readerAction.identity
                         threadSession: readerAction.session
                         codeWindowAllowed: !!readerAction.session && !readerAction.controller.previewMode
                         source: readerAction.source

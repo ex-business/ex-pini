@@ -10,6 +10,7 @@ ColumnLayout {
     required property var controller
     required property var record
     required property string threadSession
+    property string evidenceTask: ""
     property string identity: ""
     property string employee: ""
     property bool expanded: false
@@ -115,6 +116,7 @@ ColumnLayout {
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             ScrollBar.vertical.policy: root.operation ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
             Design.MessageFlowBody {
+                evidenceTask: root.reply ? root.evidenceTask : ""
                 id: content
                 width: output.availableWidth
                 controller: root.controller; source: root.record.text || ""; identity: root.identity

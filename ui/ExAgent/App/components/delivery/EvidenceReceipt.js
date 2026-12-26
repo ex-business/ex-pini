@@ -127,7 +127,11 @@ function fields(source, skip) {
                 const before=entries.length
                 walk(name,path,level+1)
                 if (skip && skip.includes(path)) entries.splice(before)
-                else item.size++
+                else {
+                    // 只有真实数组才按序号排版，数字对象键仍作为原字段名显示。
+                    if (array && entries[before]) entries[before].ordinal = item.size + 1
+                    item.size++
+                }
                 if (tokens[pos]===",") pos++
             }
             pos++
@@ -148,55 +152,84 @@ function browserPlan(value) {
     if (!Array.isArray(value?.groups)) return actionPlan(value)
     // 分组取证用计划口径呈现预期，不把预期当成通过记录。未知字段仍保留原通用视图。
     if (Object.keys(value).length !== 1 || !value.groups.length || value.groups.length > 6) return null
-    const rows = []
-    let steps = 0
-    for (let i=0; i<value.groups.length; ++i) {
-        const group = value.groups[i]
+    const groups = []
+    for (const group of value.groups) {
         if (!Array.isArray(group?.codes) || !group.codes.length ||
             !group.codes.every(code => typeof code === "string" && code.trim()) ||
             typeof group.expected !== "string" || !group.expected.trim() || group.expected.length > 300 ||
             Object.keys(group).length !== 3) return null
-        const plan = actionPlan({actions:group.actions})
-        if (!plan) return null
-        const label = "第 " + (i+1) + " 组"
-        rows.push({label:label, level:0, size:0, value:group.codes.join("、") + " · 预期 " + group.expected})
-        steps += plan.fields.length
-        for (const row of plan.fields) rows.push({label:row.label,level:1,size:0,value:row.value})
+        const scene = actionGroup(group.actions)
+        if (!scene) return null
+        scene.codes = group.codes.join("、")
+        scene.expected = group.expected
+        groups.push(scene)
     }
-    return {decision:0,heading:"浏览器操作计划",fields:rows,score:-1,closed:[],pending:[],
-            issues:[],counts:[],checked:[],target:"",previous:"",revision:"",
-            summary:"计划分 " + value.groups.length + " 组，共 " + steps + " 步。首组预期 " + value.groups[0].expected}
+    return planView(groups, true)
 }
 
 function actionPlan(value) {
-    if (!Array.isArray(value?.actions) || Object.keys(value).length !== 1 ||
-        !value.actions.length || value.actions.length > 40) return null
-    const names = {key:"按键",size:"调整视口",click:"点击",move:"移动指针",drag:"拖动",
-                   reload:"刷新页面",wait:"等待",snap:"截图",play:"自动对局"}
-    const rows = []
-    for (const step of value.actions) {
+    if (!Array.isArray(value?.actions) || Object.keys(value).length !== 1) return null
+    const scene = actionGroup(value.actions)
+    return scene ? planView([scene], false) : null
+}
+
+function planView(groups, grouped) {
+    const total = groups.reduce((n, g) => n + g.steps.length, 0)
+    const shots = groups.reduce((n, g) => n + g.shots, 0)
+    // 摘录仍保留首组预期。阅读面板按组展示一次，截图点仅表示计划中的 snap 指令。
+    return {decision:0,heading:"浏览器操作计划",fields:[],score:-1,closed:[],pending:[],
+            issues:[],counts:[],checked:[],target:"",previous:"",revision:"",
+            plan:{groups,total,shots,grouped},
+            summary:grouped ? "计划分 " + groups.length + " 组，共 " + total + " 步。首组预期 " + groups[0].expected :
+                             "共 " + total + " 步"}
+}
+
+// 只精简可明确识别的单一定位器。保留原值及未知表达式，不根据按钮名称推断操作结果。
+function selectorTitle(raw) {
+    const match = /^\[data-([a-z0-9-]+)=(["'])([^"'\[\]]+)\2\]$/.exec(raw)
+    if (!match) return raw
+    const keys = {"map-node":"地图节点", "demand-id":"需求", "warehouse-id":"仓库",
+                  "vehicle-id":"车辆", "action":"操作", "tab":"标签页", "robot":"机器人",
+                  "order":"订单", "shift":"班次", "index":"索引"}
+    return Object.prototype.hasOwnProperty.call(keys, match[1]) ? keys[match[1]] + "  " + match[3] : raw
+}
+
+function actionGroup(actions) {
+    if (!Array.isArray(actions) || !actions.length || actions.length > 40) return null
+    const names = {key:"按键",holdKey:"长按",size:"调整视口",click:"点击",doubleClick:"双击",move:"移动指针",
+                   drag:"拖动",reload:"刷新页面",wait:"等待",waitFor:"等待元素",snap:"截图",play:"自动对局"}
+    const steps = []
+    let shots = 0
+    for (const step of actions) {
         if (!Array.isArray(step) || typeof step[0] !== "string" ||
             !Object.prototype.hasOwnProperty.call(names, step[0]) ||
             !step.every(x => typeof x === "string" || typeof x === "number")) return null
-        const op = step[0]
-        const args = step.slice(1).join(op === "size" ? " × " : op === "drag" ? " → " : " · ")
-        rows.push({label:"第 " + (rows.length+1) + " 步", level:0, size:0,
-                   value:names[op] + (args ? "　" + args + (op === "wait" ? " ms" : "") : "")})
+        const [op, x, y] = step
+        // 只判断能否无损展示参数，计划是否可执行由宿主按本批权限和预算判断。
+        const args = step.length - 1
+        const pair = ["drag","size","waitFor","holdKey"].includes(op)
+        if (op === "play" ? args !== 1 && args !== 2 : args !== (op === "reload" ? 0 : pair ? 2 : 1)) return null
+        const locator = ["click","doubleClick","move","drag","waitFor"].includes(op)
+        if (args && (["size","play","wait"].includes(op) ? !Number.isSafeInteger(x) :
+                    typeof x !== "string" || !x.trim())) return null
+        if (args === 2 && (["drag","play"].includes(op) ? typeof y !== "string" || !y.trim() :
+                           !Number.isSafeInteger(y))) return null
+        const join = op === "size" ? " × " : op === "drag" ? " → " : " · "
+        const unit = ["wait","holdKey","waitFor"].includes(op) ? " ms" : ""
+        const raw = step.slice(1).join(join) + unit
+        const title = locator ? selectorTitle(x) + (args === 2 ? join + (op === "drag" ? selectorTitle(y) : y) : "") + unit : raw
+        steps.push({number:steps.length + 1, op, action:names[op], raw, title})
+        if (op === "snap") ++shots
     }
-    return {decision:0,heading:"浏览器操作计划",fields:rows,score:-1,closed:[],pending:[],
-            issues:[],counts:[],checked:[],target:"",summary:"共 " + rows.length + " 步",previous:"",revision:""}
+    return {steps,shots,codes:"",expected:""}
 }
 
 // 其余节点文档沿用已有的任务和工作流专用排版。
 function documentView(source) {
-    if (!source || source.length>131072 || !/^\s*(?:\{|```json)/.test(source)) return null
-    const verdict = review(source)
-    if (verdict) return verdict
-    try { return browserPlan(JSON.parse(source.trim().replace(/^```json\r?\n/,"").replace(/\r?\n```$/,""))) }
-    catch (_) { return null }
+    return presentation(source, true)
 }
 
-function presentation(source) {
+function presentation(source, documentMode) {
     if (!source || source.length>131072 || !/^\s*(?:[\[{]|```json)/.test(source)) return null
     const raw=source.trim().replace(/^```json\r?\n/,"").replace(/\r?\n```$/,"")
     try {
@@ -204,6 +237,8 @@ function presentation(source) {
         if (!value || typeof value!=="object") return null
         const verdict=browserPlan(value) || review(raw)
         if (verdict) return verdict
+        // 节点中的拆分方案和旧式评审由原专用阅读器解释，其他对象和列表与消息流共用字段排版。
+        if (documentMode && value.version === 1 && ("tasks" in value || "decision" in value)) return null
         const rows=fields(raw)
         if (!rows.length) rows.push({label:"内容",value:Array.isArray(value) ? "空列表" : "空对象",level:0,size:0})
         return {decision:0,heading:Array.isArray(value) ? "数据列表" : "消息详情",fields:rows,score:-1,

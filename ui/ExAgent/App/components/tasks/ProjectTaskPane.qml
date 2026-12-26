@@ -117,7 +117,7 @@ ColumnLayout {
         }
         Design.InterfaceLabel { visible: pane.blockingError; Layout.fillWidth: true; text: Design.UiText.get("当前阶段执行异常，请查看错误记录。"); wrapMode: Text.Wrap; color: Design.Theme.warning }
         Design.InterfaceLabel { visible: !!pane.step.id; Layout.fillWidth: true; textFormat: Text.PlainText; text: [pane.step.role, pane.step.model].filter(Boolean).join(" · "); color: Design.Theme.secondary; elide: Text.ElideRight }
-        Design.ProjectTaskResult { Layout.fillWidth: true; controller: pane.controller; identity: pane.step.id || ""; source: pane.step.result || "" }
+        Design.ProjectTaskResult { Layout.fillWidth: true; controller: pane.controller; identity: pane.step.id || ""; evidenceTask: pane.step.id || ""; source: pane.step.result || "" }
         Design.DialogAction { visible: !!pane.step.session; quiet: true; text: Design.UiText.get("查看角色会话"); Layout.alignment: Qt.AlignRight; onClicked: pane.controller.selectSession(pane.step.session) }
     }
     Design.ContextMenu {
