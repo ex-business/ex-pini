@@ -14,7 +14,9 @@ ColumnLayout {
     property bool shortViewport: false
     property Flickable selectionView: null
     property int openReports: 0
-    spacing: shortViewport ? 10 : compact ? 16 : 20
+    // 姓名、摘录和附件共用同一文本起点，窄侧栏交还头像占用的空间。
+    readonly property int gutter: width < 440 ? 0 : 40
+    spacing: shortViewport ? 10 : compact ? 14 : 20
     property bool compact: false
     readonly property var batch: delivery.batch
     readonly property bool terminal: !!batch.deliveryTask
@@ -86,7 +88,8 @@ ColumnLayout {
                      .replace(/\*\*([^*]+)\*\*/g,"$1").replace(/\x60([^\x60]+)\x60/g,"$1")
         // 摘要里缩短内部标识，完整编号仍可从原报告读取。
         first = first.replace(/\b([a-f0-9]{8})-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\b/gi, "#$1")
-        return first.length > 108 ? first.slice(0,108) + "…" : first
+        // 消息流只保留有界摘要。长文全文和原始 JSON 继续走原任务的授权阅读入口。
+        return first.length > 480 ? first.slice(0,480) + "…" : first
     }
 
     ItemDelegate {
@@ -110,7 +113,7 @@ ColumnLayout {
             }
             maximumLineCount: 3; wrapMode: Text.Wrap; elide: Text.ElideRight
             textFormat: Text.PlainText; color: Design.Theme.messageInk
-            font.pixelSize: 16; lineHeightMode: Text.FixedHeight; lineHeight: 26
+            font.pixelSize: 15; lineHeightMode: Text.FixedHeight; lineHeight: 26
         }
         background: Rectangle {
             radius: Design.Theme.messageRadius
@@ -130,7 +133,7 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 4
             RowLayout {
-                Design.InterfaceLabel { text: "Pini"; font.pixelSize: 16; font.weight: Font.DemiBold; color: Design.Theme.text }
+                Design.InterfaceLabel { text: "Pini"; font.pixelSize: 15; font.weight: Font.DemiBold; color: Design.Theme.text }
                 Design.InterfaceLabel { text: Design.UiText.get("项目助手"); font.pixelSize: 13; color: Design.Theme.secondary }
             }
             Design.InterfaceLabel {
@@ -175,6 +178,18 @@ ColumnLayout {
             color: Design.Theme.secondary; font.pixelSize: 12; elide: Text.ElideRight
         }
     }
+    component CopyExcerpt: Design.DialogAction {
+        required property var reportRow
+        quiet: true; implicitHeight: 26
+        text: summaryCopied.running ? "已复制" : "复制摘要"
+        palette.windowText: Design.Theme.secondary
+        onClicked: {
+            if (!reportRow.confirmQuote()) return
+            feed.delivery.controller.copyText(reportRow.quote)
+            summaryCopied.restart()
+        }
+        Timer { id: summaryCopied; interval: 1400 }
+    }
     readonly property var displayed: !readable ? [] : compact ? reports.slice(reportIndex, reportIndex+1) : reports
     Repeater {
         model: feed.displayed
@@ -191,9 +206,15 @@ ColumnLayout {
             readonly property string followups: JSON.stringify(feed.delivery.batch.supplements || [])
             onFollowupsChanged: Qt.callLater(reload)
             property string quote: ""
+            property string quoteDigest: ""
+            property bool expandedQuote: false
+            readonly property string shownQuote: expandedQuote || quote.length <= 108 ? quote : quote.slice(0,108) + "…"
+            onQuoteChanged: expandedQuote = false
+            // 宽栏把复制入口收在署名行，短消息不再为单个操作留出一整行。
+            readonly property bool showCopyBelow: width < 520
             property int files: 0
             property bool allowed: false
-            spacing: feed.shortViewport ? 5 : 8
+            spacing: feed.shortViewport ? 4 : 7
             Layout.fillWidth: true
             // 只保存授权后的短摘录；切离项目或撤权时不得保留上一位员工的正文。
             function reload() {
@@ -202,14 +223,29 @@ ColumnLayout {
                 const doc = source?.document
                 allowed = !!doc?.digest && doc.id === modelData.id &&
                     source.task?.memberId === modelData.member && source.task?.project === d.projectId
+                quoteDigest = allowed ? doc.digest : ""
                 receipt = allowed ? Evidence.read(doc.source) : null
                 verification = allowed ? (source.verification || {}) : ({})
                 quote = allowed ? feed.excerpt(receipt ? receipt.summary : (doc.source || "")) : ""
                 files = allowed ? (doc.outputs?.items?.length || 0) : 0
             }
+            // 展开和复制都可能读到折叠区以外的文字，先核对当前权限与原文版本。
+            function confirmQuote() {
+                const before = quote
+                const digest = quoteDigest
+                reload()
+                return feed.readable && allowed && !!quote && quote === before && digest === quoteDigest
+            }
             Component.onCompleted: reload()
             // 文档失效时隐藏该条汇报，不泄露员工及文档内容。
             visible: allowed
+            Rectangle {
+                visible: row.index > 0 && !feed.shortViewport
+                Layout.fillWidth: true
+                Layout.bottomMargin: 6
+                implicitHeight: 1
+                color: Design.Theme.divider
+            }
             ItemDelegate {
                 id: author
                 readonly property bool inlineModel: width >= 440 && !!row.modelData.actualModel &&
@@ -224,20 +260,20 @@ ColumnLayout {
                 contentItem: RowLayout {
                     spacing: 10
                     Design.ThreadAvatar {
-                        implicitWidth: 31; implicitHeight: 31
+                        implicitWidth: 30; implicitHeight: 30
                         employee: row.employee
                         waiting: row.finalCheck && feed.delivery.gates.length > 0
                         verified: row.modelData.state === 4 && !!row.modelData.treeState
                     }
                     Design.InterfaceLabel {
-                        text: row.employee; font.pixelSize: 15; font.weight: Font.DemiBold
+                        text: row.employee; font.pixelSize: 15; font.weight: Font.Bold
                         Layout.maximumWidth: Math.max(48,feed.width*0.28)
                         textFormat: Text.PlainText; elide: Text.ElideRight; color: Design.Theme.text
                     }
                     Design.InterfaceLabel {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
-                        Layout.leftMargin: 10
-                        text: row.role !== row.employee ? row.role : ""; font.pixelSize: 12; color: Design.Theme.secondary
+                        Layout.leftMargin: 2
+                        text: row.role !== row.employee ? row.role : ""; font.pixelSize: 13; color: Design.Theme.secondary
                         textFormat: Text.PlainText; elide: Text.ElideRight
                     }
                     Design.InterfaceLabel {
@@ -247,18 +283,45 @@ ColumnLayout {
                         font.pixelSize: 12; color: Design.Theme.secondary
                         textFormat: Text.PlainText; elide: Text.ElideRight
                     }
+                    Design.InterfaceLabel {
+                        // updatedAt 是报告记录的更新时间，不能展示为模型开始时间。
+                        visible: author.width >= 350 && Number.isFinite(Date.parse(row.modelData.updatedAt || ""))
+                        text: visible ? Qt.formatDateTime(new Date(row.modelData.updatedAt), "MM-dd hh:mm") : ""
+                        font.pixelSize: 12; color: Design.Theme.secondary
+                    }
+                    CopyExcerpt { reportRow: row; visible: !row.showCopyBelow && !!row.quote }
                 }
                 onClicked: feed.delivery.inspect(row.modelData.id,false)
             }
             Design.SelectableText {
-                Layout.leftMargin: 36; Layout.fillWidth: true; Layout.minimumWidth: 0
-                text: row.quote; visible: !!text; textFormat: TextEdit.PlainText
+                Layout.leftMargin: feed.gutter; Layout.fillWidth: true; Layout.minimumWidth: 0
+                // 摘录来自员工正文，仅使用本地排版标记，正文不解释为 HTML。
+                visible: !!row.quote
+                textFormat: TextEdit.RichText
+                text: '<p style="margin:0;line-height:27px">' + row.shownQuote.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;") + '</p>'
                 font.pixelSize: 15; color: Design.Theme.text
                 fixedViewport: true
                 selectionView: feed.selectionView
             }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: feed.gutter
+                visible: row.quote.length > 108 || (row.showCopyBelow && !!row.quote)
+                Design.DialogAction {
+                    visible: row.quote.length > 108
+                    quiet: true; leftPadding: 0
+                    palette.windowText: Design.Theme.accent
+                    text: row.expandedQuote ? "收起摘要" : "展开摘要"
+                    onClicked: {
+                        if (row.expandedQuote) row.expandedQuote = false
+                        else if (row.confirmQuote()) row.expandedQuote = true
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                CopyExcerpt { reportRow: row; visible: row.showCopyBelow }
+            }
             Design.InterfaceLabel {
-                Layout.leftMargin: 36; Layout.fillWidth: true
+                Layout.leftMargin: feed.gutter; Layout.fillWidth: true
                 visible: !!text && !author.inlineModel; font.pixelSize: 12; color: Design.Theme.secondary
                 textFormat: Text.PlainText; wrapMode: Text.Wrap
                 text: {
@@ -271,7 +334,7 @@ ColumnLayout {
             }
             // 组合报告和文件只定位这一轮授权成果。审批仍须在原参与会话里明确确认。
             Rectangle {
-                Layout.leftMargin: 36; Layout.minimumWidth: 0; Layout.fillWidth: true
+                Layout.leftMargin: feed.gutter; Layout.minimumWidth: 0; Layout.fillWidth: true
                 visible: row.allowed && row.finalCheck
                 radius: Design.Theme.messageRadius
                 color: Design.Theme.background
@@ -321,7 +384,7 @@ ColumnLayout {
             // 附件和正文共用授权文档入口，封面保留文件数。结构化评审仍突出结论和证据。
             Design.ConversationDocumentCard {
                 id: latestDocument
-                Layout.leftMargin: 40
+                Layout.leftMargin: feed.gutter
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 visible: row.allowed && !row.finalCheck && !row.receipt && artifact.card && !feed.compact && feed.width >= 460
@@ -336,8 +399,8 @@ ColumnLayout {
                 // 普通成果用行内入口，最后一份保留文件卡片。所有入口仍按原任务读取。
                 readonly property bool card: feed.delivery.selectedTask === row.modelData.id ||
                     (!feed.terminal && (feed.compact || row.modelData.id === feed.reports[feed.reports.length-1]?.id))
-                Layout.fillWidth: card; Layout.minimumWidth: 0; Layout.leftMargin: 36
-                Layout.maximumWidth: Math.max(0,feed.width - 36)
+                Layout.fillWidth: card; Layout.minimumWidth: 0; Layout.leftMargin: feed.gutter
+                Layout.maximumWidth: Math.max(0,feed.width - feed.gutter)
                 implicitHeight: card ? 60 : 28; horizontalPadding: card ? 12 : 0; verticalPadding: 4
                 visible: row.allowed && !row.finalCheck && !latestDocument.visible
                 highlighted: feed.delivery.selectedTask === row.modelData.id
@@ -370,7 +433,7 @@ ColumnLayout {
                 attachedToReport: row.finalCheck
             }
             Design.DeliveryEvidence {
-                Layout.leftMargin: 36; Layout.fillWidth: true; Layout.minimumWidth: 0
+                Layout.leftMargin: feed.gutter; Layout.fillWidth: true; Layout.minimumWidth: 0
                 // 文档产出不等于验收。保留终审、历史版本、补验记录和全部结构化回执。
                 visible: row.allowed && (row.finalCheck || !!row.receipt || hasDetails ||
                     (artifact.card && (feed.terminal || historical || !!feed.batch.deliveryOutcome)))
@@ -413,7 +476,7 @@ ColumnLayout {
         property string failure: ""
         onIdentityChanged: { confirming = ""; failure = "" }
         onVisibleChanged: if (!visible) confirming = ""
-        Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.leftMargin: 36
+        Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.leftMargin: feed.gutter
         visible: attachedToReport && feed.readable && feed.offset === 0 && feed.delivery.gates.length > 0 &&
             !feed.delivery.attention && !feed.delivery.unresolved
         function decide() {
@@ -460,7 +523,7 @@ ColumnLayout {
         }
     }
     Design.InterfaceLabel {
-        Layout.fillWidth: true; Layout.leftMargin: 36
+        Layout.fillWidth: true; Layout.leftMargin: feed.gutter
         visible: feed.readable && !!feed.batch.autoDecision && !feed.offset
         textFormat: Text.PlainText; wrapMode: Text.Wrap; font.pixelSize: 13
         color: feed.batch.autoDecision === 4 ? Design.Theme.secondary : Design.Theme.warning
@@ -472,7 +535,7 @@ ColumnLayout {
         id: confirmations
         visible: feed.readable && feed.delivery.batch.approvedCount > 0 && feed.offset === 0
             && (!feed.compact || feed.reportIndex === 0)
-        Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.leftMargin: 36
+        Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.leftMargin: feed.gutter
         property bool opened: false
         readonly property string runId: feed.delivery.batch.id || ""
         onRunIdChanged: opened = false

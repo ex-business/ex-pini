@@ -276,7 +276,8 @@ ListView {
     displayMarginBeginning: immediateMargin
     displayMarginEnd: immediateMargin
     // 锚点未落定时避免异步创建旧位置的行。落定后恢复完整缓存。
-    cacheBuffer: jumpMessageId && !alignmentPass ? 0 : renderPolicy.preloadPixels - immediateMargin
+    // 输入框出现图片时视口会重排，预载距离和布局边距可能在不同帧更新。
+    cacheBuffer: jumpMessageId && !alignmentPass ? 0 : Math.max(0, renderPolicy.preloadPixels - immediateMargin)
     // ListView 对零高度项仍会累加间隔。只给实际可见行留白，收起长组不留空洞。
     spacing: 0
     topMargin: 24

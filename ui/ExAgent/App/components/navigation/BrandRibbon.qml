@@ -6,13 +6,16 @@ import ExAgent.App as Design
 Canvas {
     id: ribbon
     property bool onCover: false
+    // 浅色签收摘要使用主题色纸面，审批封面和导航保留原有明暗关系。
+    property bool subtle: false
+    onSubtleChanged: requestPaint()
     readonly property color ribbonInk: Design.Theme.accent
     readonly property color ribbonBase: Design.Theme.railBackground
     onRibbonInkChanged: requestPaint()
     onRibbonBaseChanged: requestPaint()
     readonly property color paper: Design.Theme.coverInk
     onPaperChanged: requestPaint()
-    function fold(amount) { return Qt.tint(ribbonInk, Qt.alpha(paper, amount)) }
+    function fold(amount) { return Qt.tint(ribbonInk, Qt.alpha(paper, subtle ? amount * 0.52 : amount)) }
     onOnCoverChanged: requestPaint()
     // 按 07 封面原稿绘制折纸和光带，窗口宽度变化时不拉伸折纸。
     function drawCover(p) {
@@ -25,10 +28,10 @@ Canvas {
         wave.addColorStop(0.55, fold(0.88))
         wave.addColorStop(1, fold(0.38))
         p.strokeStyle = wave
-        p.lineWidth = 5.96
+        p.lineWidth = subtle ? 1.35 : 5.96
         for (let i = 0; i < 11; ++i) {
             const offset = 5.82 * i
-            p.globalAlpha = 0.26 + i * 0.066
+            p.globalAlpha = subtle ? 0.32 : 0.26 + i * 0.066
             p.beginPath()
             p.moveTo(-40, 201 + offset)
             p.bezierCurveTo(137, 209 - offset, 84, -78 + offset, 264, 54 + offset)

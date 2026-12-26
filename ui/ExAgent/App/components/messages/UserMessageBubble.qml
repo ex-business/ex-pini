@@ -37,6 +37,7 @@ Item {
             delayed: true
             value: root.renderPolicy ? root.renderPolicy.priorityForLane(root.preparationLane) : (root.pooled ? -1 : 100)
         }
+        linePercent: Design.ChatPreferences.linePercent
         font: messageText.font
         // 负优先级已由准备队列延后执行；避免同一通知反复触发布局绑定。
         mode: RichTextPreparation.User
@@ -77,7 +78,7 @@ Item {
             color: root.flat ? Design.Theme.text : Design.Theme.messageInk
             selectedTextColor: Design.Theme.tokens.panelHighlightedText
             font.family: Design.Theme.font
-            font.pixelSize: root.flat ? 13 : 14
+            font.pixelSize: root.flat ? 13 : 15
             Accessible.name: Design.UiText.get(root.instruction ? "执行指令" : "用户消息")
             onLinkActivated: (link) => root.linkActivated(link)
         }

@@ -49,6 +49,7 @@ public:
     QVariantMap guidance() const;
     bool canGuide() const;
     Q_INVOKABLE bool appendInstruction(const QString &session, const QString &text, bool guide);
+    Q_INVOKABLE bool queueImageInstruction(const QString &session, const QString &text, const QVariantList &images);
     Q_INVOKABLE bool changeInstruction(const QString &session, const QString &id, const QString &text, bool withdraw);
     Q_INVOKABLE bool resumeInstructions(const QString &session);
     Q_PROPERTY(QVariantList correspondents READ correspondents NOTIFY mailChanged)
@@ -109,6 +110,7 @@ public:
     Q_INVOKABLE bool requestPending(const QString &session, const QString &run, const QString &token) const;
     bool authenticating() const { return m_login.state() != QProcess::NotRunning; }
     bool submit(const QString &text, const QString &cwd, const QVariantMap &reviewNote = {});
+    bool submitImages(const QString &session, const QString &text, const QString &cwd, const QVariantList &images);
     QString submitWorker(const QString &session, const QString &text);
     enum class InputOrigin { Background = 0, InteractiveControl = 1 };
     QString submitIndependent(const QString &session, const QString &text, InputOrigin origin = InputOrigin::Background);
@@ -184,9 +186,12 @@ private:
     QHash<QString,int> m_teamEfforts;
     QSet<QString> m_teamPlanning;
     bool submitTo(const QString &session, const QString &text, const QString &cwd,
-        const QVariantMap &reviewNote, bool worker, const QString &queuedId = {}, InputOrigin origin = InputOrigin::Background);
+        const QVariantMap &reviewNote, bool worker, const QString &queuedId = {}, InputOrigin origin = InputOrigin::Background,
+        const QVariantList &images = {});
+    bool appendInstructionImpl(const QString &session, const QString &text, bool guide, const QVariantList &images);
+    static bool supportsImages(const QJsonObject &spec);
     QHash<QString, QString> m_editingInstructions;
-    QVariantMap instructionScope(const ChatSession &s) const;
+    QVariantMap instructionScope(const ChatSession &s, bool withImages) const;
     bool deliverNext(const QString &session, const QString &completedRun);
     bool consumeNext(ChatSession &s, const QString &id, const QString &run);
     ChatSession *find(const QString &id) const;

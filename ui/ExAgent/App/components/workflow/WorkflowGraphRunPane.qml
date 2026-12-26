@@ -27,7 +27,7 @@ ColumnLayout {
     property bool showConsole: true
     property bool creating: false
     property bool managing: false
-    readonly property real overviewMargin: showConsole && !dashboard.opened && !managing ? Math.max(0, (width - 900) / 2) : 0
+    readonly property real overviewMargin: showConsole && !dashboard.opened && !managing ? Math.max(0, (width - 960) / 2) : 0
     signal editRequested()
     // 只有前台活动批次需要刷新运行计时。刷新不触发派发。
     Timer {
@@ -148,8 +148,8 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.leftMargin: root.overviewMargin
         Layout.rightMargin: root.overviewMargin
-        Layout.topMargin: root.showConsole ? 16 : 0
-        Layout.bottomMargin: root.showConsole ? 10 : 0
+        Layout.topMargin: root.showConsole ? 12 : 0
+        Layout.bottomMargin: root.showConsole ? 6 : 0
         spacing: 18
         Design.IconButton {
             visible: !root.showConsole
@@ -172,8 +172,15 @@ ColumnLayout {
             color: Design.Theme.text
             elide: Text.ElideRight
         }
+        // 常用入口给出可读名称，紧凑窗口保留原图标与键盘提示。
+        Design.DialogAction {
+            visible: root.showConsole && !!root.record.id && root.width >= 690 && !root.managing
+            quiet: true
+            text: dashboard.messagesOpen ? "收起消息" : "运行消息"
+            onClicked: dashboard.toggleMessages()
+        }
         Design.IconButton {
-            visible: root.showConsole && !!root.record.id
+            visible: root.showConsole && !!root.record.id && (root.width < 690 || root.managing)
             iconName: "activity"
             tooltip: "运行消息"
             iconColor: dashboard.messagesOpen ? Design.Theme.accent : Design.Theme.secondary
@@ -336,10 +343,10 @@ ColumnLayout {
             readonly property bool passed: finalReview && root.record.deliveryDecision === 1
             readonly property var reviewer: dashboard.tasks.find(t => t.id === root.record.deliveryTask)
             readonly property color ink: featured ? Design.Theme.coverInk : Design.Theme.text
-            implicitHeight: actions.implicitHeight + (featured ? 52 : 24)
+            implicitHeight: actions.implicitHeight + (featured ? 40 : 24)
             color: Design.Theme.surface
             border.color: featured ? "transparent" : Design.Theme.border
-            radius: featured ? 18 : Design.Theme.messageRadius
+            radius: featured ? 14 : Design.Theme.messageRadius
             gradient: featured ? cover : null
             Gradient {
                 id: cover
@@ -360,16 +367,16 @@ ColumnLayout {
             ColumnLayout {
                 id: actions
                 anchors.fill: parent
-                anchors.leftMargin: gate.featured ? 30 : 14
+                anchors.leftMargin: gate.featured ? 22 : 14
                 anchors.rightMargin: gate.featured && gate.width >= 680 ? gate.width * 0.45 : 14
-                anchors.topMargin: gate.featured ? 26 : 12
+                anchors.topMargin: gate.featured ? 20 : 12
                 anchors.bottomMargin: anchors.topMargin
                 spacing: gate.featured ? 8 : 4
                 Design.InterfaceLabel {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
-                    font.pixelSize: gate.featured ? 26 : 15
+                    font.pixelSize: gate.featured ? 23 : 15
                     font.weight: Font.DemiBold
                     text: gate.featured && gate.passed && root.record.state === 1 ? "交付已就绪，等你验收" :
                           gate.finalReview ? Graph.runLabel(root.record) :
@@ -389,7 +396,7 @@ ColumnLayout {
                 }
                 Flow {
                     Layout.fillWidth: true
-                    Layout.topMargin: gate.featured ? 12 : 0
+                    Layout.topMargin: gate.featured ? 6 : 0
                     spacing: 8
                     Design.DialogAction {
                         visible: !root.fixedRun
@@ -574,8 +581,9 @@ ColumnLayout {
                 Design.ProjectTaskResult {
                     id: taskResult
                     inlineControls: false
-                    proseSize: 15
-                    width: Math.min(820, documentView.availableWidth)
+                    proseSize: 14
+                    // 限定长文行宽，给原生滚动条留出可点击的边距。
+                    width: Math.max(0, Math.min(780, documentView.availableWidth - 14))
                     controller: root.controller
                     // 成果独立窗口复用原任务的读取复核，不能拿当前会话替代交付来源。
                     threadArtifact: root.selectedTask

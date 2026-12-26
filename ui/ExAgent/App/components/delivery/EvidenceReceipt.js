@@ -145,6 +145,30 @@ function fields(source, skip) {
 
 // 只将宿主支持的操作列表翻译为阅读步骤。计划不表示执行成功，未知结构保留通用字段视图。
 function browserPlan(value) {
+    if (!Array.isArray(value?.groups)) return actionPlan(value)
+    // 分组取证用计划口径呈现预期，不把预期当成通过记录。未知字段仍保留原通用视图。
+    if (Object.keys(value).length !== 1 || !value.groups.length || value.groups.length > 6) return null
+    const rows = []
+    let steps = 0
+    for (let i=0; i<value.groups.length; ++i) {
+        const group = value.groups[i]
+        if (!Array.isArray(group?.codes) || !group.codes.length ||
+            !group.codes.every(code => typeof code === "string" && code.trim()) ||
+            typeof group.expected !== "string" || !group.expected.trim() || group.expected.length > 300 ||
+            Object.keys(group).length !== 3) return null
+        const plan = actionPlan({actions:group.actions})
+        if (!plan) return null
+        const label = "第 " + (i+1) + " 组"
+        rows.push({label:label, level:0, size:0, value:group.codes.join("、") + " · 预期 " + group.expected})
+        steps += plan.fields.length
+        for (const row of plan.fields) rows.push({label:row.label,level:1,size:0,value:row.value})
+    }
+    return {decision:0,heading:"浏览器操作计划",fields:rows,score:-1,closed:[],pending:[],
+            issues:[],counts:[],checked:[],target:"",previous:"",revision:"",
+            summary:"计划分 " + value.groups.length + " 组，共 " + steps + " 步。首组预期 " + value.groups[0].expected}
+}
+
+function actionPlan(value) {
     if (!Array.isArray(value?.actions) || Object.keys(value).length !== 1 ||
         !value.actions.length || value.actions.length > 40) return null
     const names = {key:"按键",size:"调整视口",click:"点击",move:"移动指针",drag:"拖动",

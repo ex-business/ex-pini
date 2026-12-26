@@ -23,7 +23,7 @@ Run::Run(QJsonObject spec, QObject *parent)
     connect(&m_deadline, &QTimer::timeout, this, [this] {
         // 仅记录协议阶段，不输出提示词或凭据，便于区分启动、认证与派发超时。
         if (m_handshake.isValid()) {
-            qWarning() << "团队线程握手超时，运行、阶段、重连次数、耗时毫秒"
+            qWarning() << "线程握手超时，运行、阶段、重连次数、耗时毫秒"
                        << m_spec["runId"] << m_pending.values() << m_startRetries << m_handshake.elapsed();
             m_handshake.invalidate();
         }
@@ -186,8 +186,12 @@ void Run::request(const QString &method, const QJsonObject &params)
     m_pending.insert(id, method);
     if (method != "account/rateLimits/read") {
         // 恢复原线程也要初始化沙箱和历史。重连不缩短握手预算，宿主仍独立约束节点总时限。
-        const bool handshake = guarded() && (method == "thread/start" || method == "thread/resume");
-        const int budget = handshake ? (m_spec["write"].toBool() || method == "thread/resume" ? 120000 : 60000) : 30000;
+        // 带图会话冷启动可能超过 30 秒。只给首次建线程和续接留出时间，
+        // 不延长 turn/start 应答时限，也不增加任何自动重发机会。
+        const bool chatImages = m_spec["messageImageCount"].toInt() > 0 && !guarded() &&
+                                !m_spec["reconcile"].toBool();
+        const bool handshake = (guarded() || chatImages) && (method == "thread/start" || method == "thread/resume");
+        const int budget = handshake ? (chatImages || m_spec["write"].toBool() || method == "thread/resume" ? 120000 : 60000) : 30000;
         if (handshake) m_handshake.start();
         m_deadline.start(budget);
     }
@@ -270,7 +274,7 @@ void Run::receive(const QJsonObject &frame)
         const auto elapsed = m_handshake.elapsed();
         m_handshake.invalidate();
         if (m_startRetries || elapsed >= 30000)
-            qInfo() << "团队线程握手收到应答，运行、阶段、重连次数、耗时毫秒、是否报错"
+            qInfo() << "线程握手收到应答，运行、阶段、重连次数、耗时毫秒、是否报错"
                     << m_spec["runId"] << pending << m_startRetries << elapsed << frame.contains("error");
     }
     if (std::all_of(m_pending.cbegin(),m_pending.cend(),[](const QString &method){return method=="account/rateLimits/read";}))

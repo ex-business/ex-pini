@@ -58,17 +58,14 @@ ColumnLayout {
     readonly property bool choosing: (!compactStart || !setup || needsSelection) && showPeople && !sessionId && contexts.length > 0 && (!setup || contexts.length > 1)
     property bool planningModes: false
     function prepareAccess() {
-        if (!setup || !planningModes || !visible || !controller.projects.writable) return
+        if (!setup || !planningModes || !visible || !controller.projects.writable || start.importing) return
         const key = identityKey
-        const text = start.draft
         // 首次点击权限才打开本项目助手，已有草稿或消息时保留临时文字待用户合入。
         choosePerson(setupContext.binding)
         const target = sessionId
         if (!target || identityKey !== key || !setup || controller.currentSessionId !== target) return
-        if (text && !controller.draft && !controller.messages.totalCount && inputReady) {
-            controller.draft = text
-            if (controller.draft === text) start.save(key, "")
-        }
+        if (start.hasInput && !controller.draft && !controller.messages.totalCount && inputReady)
+            transferDraft(key, target, false)
         Qt.callLater(() => {
             if (root.visible && key === root.identityKey && target === root.sessionId &&
                 root.controller.currentSessionId === target && composer.enabled) composer.openPlanningAccess()
@@ -82,8 +79,31 @@ ColumnLayout {
         feedbackBinding = binding
         start.focusEditor()
     }
+    // 选人或创建会话后再次核对归属。目标已有图片时不合并，避免发出未确认的附件。
+    function transferDraft(key, target, append) {
+        if (!visible || !key || identityKey !== key || !target || sessionId !== target ||
+                controller.currentSessionId !== target || !inputReady || !controller.projects.writable ||
+                start.importing || !start.hasInput || (!append && controller.draft)) return false
+        const dest = "session:" + target
+        if (ChatImageDrafts.busy(dest) || (!append && ChatImageDrafts.previews(dest).length)) return false
+        const source = "start:" + key
+        const text = start.draft
+        const next = append && controller.draft ? controller.draft + (text ? "\n\n" + text : "") : text
+        const movingImages = start.hasImages
+        if (movingImages && !ChatImageDrafts.move(source, dest)) {
+            failure = Design.UiText.get("接收会话已有图片，请先处理原草稿。")
+            return false
+        }
+        if (controller.draft !== next) controller.draft = next
+        if (controller.currentSessionId !== target || controller.draft !== next) {
+            if (movingImages) ChatImageDrafts.move(dest, source)
+            return false
+        }
+        start.save(key, "")
+        return true
+    }
     function sendSetup() {
-        if ((!setup && !feedbackBinding) || !visible || !controller.projects.writable || !start.draft.trim()) return
+        if ((!setup && !feedbackBinding) || !visible || !controller.projects.writable || !start.hasInput || start.importing) return
         const key = identityKey
         const text = start.draft
         // 点击发送才创建首个模型会话。并发恢复到有历史或已有草稿的会话时只允许手动合入。
@@ -92,10 +112,7 @@ ColumnLayout {
         choosePerson(recipient)
         if (!visible || identityKey !== key || bindingId !== recipient || !sessionId || controller.currentSessionId !== sessionId ||
                 controller.draft || controller.messages.totalCount || !inputReady || !controller.agent.account) return
-        controller.draft = text
-        if (controller.draft !== text) return
-        start.save(key, "")
-        composer.send()
+        if (start.draft === text && transferDraft(key, sessionId, false)) composer.send()
     }
     readonly property var selectedContext: contexts.find(c => c.binding === bindingId)
     // 只允许显式选中的任职开始新会话，项目浏览和权限轮询都不得创建空会话。
@@ -369,7 +386,7 @@ ColumnLayout {
         Layout.maximumWidth: Design.ChatPreferences.textWidth
         Layout.alignment: Qt.AlignHCenter
         Layout.fillHeight: !root.showChoices && !history.active
-        Layout.preferredHeight: root.deliveryStart ? implicitHeight : history.active ? 160 : root.showChoices ? 192 : -1
+        Layout.preferredHeight: root.deliveryStart ? implicitHeight : history.active ? 160 + imageHeight : root.showChoices ? 192 + imageHeight : -1
         scope: root.identityKey
         writable: root.controller.projects.writable
         title: history.active || root.deliveryStart ? "" : root.emptyConversationTitle || root.heading
@@ -435,7 +452,7 @@ ColumnLayout {
     }
     // 恢复历史可能发生在后台授权刷新后，必须由用户确认才将临时文字追加到指定员工的草稿。
     Design.DialogAction {
-        visible: root.teamSetupAvailable && !!start.draft.trim() && !!root.sessionId &&
+        visible: root.teamSetupAvailable && start.hasInput && !!root.sessionId &&
                  root.sessionId === root.controller.currentSessionId
         enabled: root.inputReady && root.controller.projects.writable
         Layout.alignment: Qt.AlignHCenter
@@ -443,7 +460,7 @@ ColumnLayout {
         text: Design.UiText.format("将临时草稿加入 %1 的输入框", [root.selectedContext?.employeeName || root.heading])
         onClicked: {
             const key = start.scope
-            if (root.appendDraftReference(start.draft)) start.save(key, "")
+            if (root.transferDraft(key, root.sessionId, true)) root.focusDraft(root.sessionId)
         }
     }
     // 只替换阅读区，切换配置不重建会话、输入框或覆盖未发送内容。

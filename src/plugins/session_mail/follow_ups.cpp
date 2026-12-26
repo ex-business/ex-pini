@@ -2,6 +2,7 @@
 #include "application/agent/agent_controller.h"
 #include "agent/runtime_run.h"
 #include "plugins/design_mode/design_selection.h"
+#include "infrastructure/storage/conversation_image.h"
 #include <QUuid>
 #include <QFileInfo>
 #include <QCryptographicHash>
@@ -18,11 +19,17 @@ QVariantList pendingRows(const ChatSession &s) { return s.history.value(Queue).t
 }
 
 // 固定排队时的项目、权限和模型选择，不复制凭据或动态线程标识。
-QVariantMap AgentController::instructionScope(const ChatSession &s) const
+QVariantMap AgentController::instructionScope(const ChatSession &s, bool withImages) const
 {
     QVariantMap values{{"project", s.projectId}, {"session", s.id}, {"workspace", s.workspaceId}};
     for (const auto key : {"account", "accountProfile", "model", "write", "fullAccess", "terminalPolicy"})
         if (s.agent.contains(key)) values.insert(key, s.agent.value(key));
+    if (withImages) {
+        // 旧版 API 连接可能没有 accountProfile。复用实际路由的账号标识和切号策略，
+        // 换号后暂停旧图文，避免把图片送给新账号。纯文字队列仍兼容原有摘要。
+        values.insert("imageAccount", accounts::reference(s.agent));
+        values.insert("autoAccountSwitch", s.agent.value("autoAccountSwitch").toInt());
+    }
     QString directory, error;
     bool write = false;
     const auto extensions = s.history.value("inputExtensions").toMap();
@@ -70,7 +77,16 @@ bool AgentController::editPending(const QString &session, const QString &id)
 QVariantList AgentController::followUps() const
 {
     const auto *s = find(m_selected);
-    return s && m_writable ? pendingRows(*s) : QVariantList{};
+    if (!s || !m_writable) return {};
+    auto rows = pendingRows(*s);
+    // 展示层与会话命令只需知道图片数量，不能获取附件路径或存储索引。
+    for (auto &value : rows) {
+        auto row = value.toMap();
+        if (!row.contains("images")) continue;
+        row.insert("imageCount", row.take("images").toList().size());
+        value = row;
+    }
+    return rows;
 }
 
 QVariantMap AgentController::guidance() const
@@ -105,9 +121,25 @@ bool AgentController::canGuide() const
 
 bool AgentController::appendInstruction(const QString &session, const QString &text, bool guide)
 {
+    return appendInstructionImpl(session, text, guide, {});
+}
+
+bool AgentController::queueImageInstruction(const QString &session, const QString &text, const QVariantList &images)
+{
+    if (images.isEmpty() || session.isEmpty()) return false;
+    if (text.trimmed().startsWith('/') || !approval().isEmpty()) {
+        emit failure(QStringLiteral("本地指令或审批不能携带排队图片。"));
+        return false;
+    }
+    return appendInstructionImpl(session, text, false, images);
+}
+
+bool AgentController::appendInstructionImpl(const QString &session, const QString &text, bool guide,
+                                            const QVariantList &images)
+{
     auto *s = find(session);
     const auto run = m_active.constFind(session);
-    const auto body = text.trimmed();
+    const auto body = images.isEmpty() ? text.trimmed() : imageMessageText(text);
     if (!s || !canQueue() || session != m_selected || run == m_active.cend() || run->stopping
         || run->reconciliation || s->draft != text || body.isEmpty() || (guide && !canGuide())) return false;
     // 附件、人工参与和选中的历史仅属于普通发送，不能随追加指令投递或被意外清空。
@@ -143,9 +175,27 @@ bool AgentController::appendInstruction(const QString &session, const QString &t
             emit failure(QStringLiteral("上轮队列已暂停，请先处理原队列。"));
             return false;
         }
-        const auto binding = instructionScope(*s);
+        const auto binding = instructionScope(*s, !images.isEmpty());
         if (binding.isEmpty()) { emit failure(QStringLiteral("请检查工作区和写入授权。")); return false; }
         row.insert("scope", binding);
+        if (!images.isEmpty()) {
+            if (!supportsImages(run->snapshot)) {
+                emit failure(QStringLiteral("当前模型连接未启用图片能力，未加入队列。"));
+                return false;
+            }
+            QVariantList savedImages;
+            QStringList paths;
+            const auto error = appendMessageImages(m_repository.sessionDirectory(s->projectId, s->id),
+                                                   images, savedImages, paths);
+            if (!error.isEmpty()) { emit failure(error); return false; }
+            // 队列与草稿清空同次持久化。只保存摘要和展示信息，恢复时重新核对文件与权限。
+            for (auto &value : savedImages) {
+                auto image = value.toMap();
+                image.remove("url");
+                value = image;
+            }
+            row.insert("images", savedImages);
+        }
     }
     const auto history = s->history;
     records.append(row);
@@ -174,6 +224,11 @@ bool AgentController::changeInstruction(const QString &session, const QString &i
     for (int i = 0; i < rows.size(); ++i) {
         auto row = rows.at(i).toMap();
         if (row.value("id") != id) continue;
+        // 编辑只替换文字，不能把已绑定图片的追问改成本地命令。撤回始终允许。
+        if (!withdraw && row.contains("images") && text.trimmed().startsWith('/')) {
+            emit failure(QStringLiteral("带图片的追问不能改为本地命令，请先撤回。"));
+            return false;
+        }
         if (withdraw) rows.removeAt(i);
         else { row.insert("text", text.trimmed()); rows[i] = row; }
         s->history.insert(Queue, rows);
@@ -200,22 +255,27 @@ bool AgentController::deliverNext(const QString &session, const QString &complet
     if (!completedRun.isEmpty() && first.value("run") != completedRun) return false;
     // 编辑尚未确认时，完成事件不得发出旧文本。
     if (m_editingInstructions.contains(session)) return false;
-    const auto binding = instructionScope(*s);
+    const auto binding = instructionScope(*s, first.contains("images"));
     if (binding.isEmpty() || first.value("scope").toMap() != binding || first.value("id").toString().isEmpty()
         || !s->history.value("terminalSource").toMap().isEmpty() || !inputMessageMetadata(*s).isEmpty()) {
         emit failure(QStringLiteral("会话配置或参与状态已变化，队列已暂停，请核对后重新发送。"));
         return false;
     }
     const auto *workspace = m_catalog.workspace(s->projectId, s->workspaceId);
+    const auto images = first.value("images").toList();
+    if (first.contains("images") && (images.isEmpty() || first.value("text").toString().trimmed().startsWith('/'))) {
+        emit failure(QStringLiteral("排队图片缺失或追问包含本地命令，已暂停发送。"));
+        return false;
+    }
     return submitTo(session, first.value("text").toString(), workspace ? workspace->path : QString{},
-                    {}, true, first.value("id").toString());
+                    {}, true, first.value("id").toString(), InputOrigin::Background, images);
 }
 
 bool AgentController::consumeNext(ChatSession &s, const QString &id, const QString &run)
 {
     auto rows = pendingRows(s);
     if (rows.isEmpty() || rows.first().toMap().value("id") != id) return false;
-    const auto binding = instructionScope(s);
+    const auto binding = instructionScope(s, rows.first().toMap().contains("images"));
     if (binding.isEmpty() || rows.first().toMap().value("scope").toMap() != binding) return false;
     rows.removeFirst();
     for (auto &value : rows) {

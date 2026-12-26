@@ -19,7 +19,7 @@ Design.ContextMenu {
         onTriggered: root.terminalContinueRequested()
     }
     Design.ContextMenuItem { text: Design.UiText.get("会话通信"); iconName: "chat"; enabled: root.controller.projects.writable && !root.controller.previewMode; onTriggered: root.mailRequested() }
-    Design.ContextMenuItem { text: Design.UiText.get("添加图片…"); iconName: "image"; enabled: root.controller.projects.writable; onTriggered: root.attachRequested() }
+    Design.ContextMenuItem { text: Design.UiText.get("仅将图片加入会话记录…"); iconName: "image"; enabled: root.controller.projects.writable; onTriggered: root.attachRequested() }
     Design.ContextMenuItem {
         text: Design.UiText.get("整理会话…"); iconName: "folder"
         enabled: root.controller.projects.writable && !root.controller.previewMode && root.controller.messages.count > 0

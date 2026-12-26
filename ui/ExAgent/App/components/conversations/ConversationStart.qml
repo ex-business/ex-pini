@@ -1,11 +1,12 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import "WallpaperIntent.js" as Intent
+import ExAgent.Chat
 import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.App as Design
 
-// 未选接收人前只编辑本窗口的临时文字，不写当前打开的其他会话。
+// 未选接收人前只编辑当前归属的临时草稿，不写当前打开的其他会话。
 ColumnLayout {
     id: root
     required property string title
@@ -36,6 +37,12 @@ ColumnLayout {
         advice = proposal ? "" : "例如 /外观 聊天 极光 微光粒子 密度48 速度100 大小4 磨砂30 渐变"
     }
     onScopeChanged: naming = false
+    // 归属和任职会话分开命名，打开接收人之前不关联任何模型会话。
+    readonly property string imageOwner: scope ? "start:" + scope : ""
+    readonly property bool hasImages: pictures.hasImages
+    readonly property bool importing: pictures.busy || !!pictures.errorText
+    readonly property bool hasInput: !!draft.trim() || hasImages
+    readonly property int imageHeight: pictures.visible ? pictures.implicitHeight + 8 : 0
     property string guide: ""
     property bool writable: true
     property var drafts: ({})
@@ -90,7 +97,7 @@ ColumnLayout {
     }
     Rectangle {
         Layout.fillWidth: true
-        implicitHeight: root.compactEditor ? 96 : 128
+        implicitHeight: (root.compactEditor ? 96 : 128) + root.imageHeight
         radius: Design.Theme.composerRadius
         color: Design.Theme.surface
         border.color: editor.activeFocus ? Design.Theme.accent : Design.Theme.border
@@ -102,6 +109,13 @@ ColumnLayout {
             anchors.fill: parent
             anchors.margins: 12
             spacing: 8
+            Design.ImageDraftStrip {
+                id: pictures
+                Layout.fillWidth: true
+                owner: root.imageOwner
+                accepting: root.writable && !root.appearance && !root.naming && !!root.imageOwner
+                onAdded: root.focusEditor()
+            }
             ScrollView {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -125,12 +139,20 @@ ColumnLayout {
                         function onDraftChanged() { editor.reload() }
                     }
                     onTextChanged: if (loaded && loaded === root.scope) root.save(loaded, text)
+                    Keys.onShortcutOverride: event => {
+                        if (pictures.accepting && event.matches(StandardKey.Paste) && ChatImageDrafts.canPaste)
+                            event.accepted = true
+                    }
                     Keys.onPressed: event => {
-                        if ((!root.sendMode && !root.appearance) || !root.writable || inputMethodComposing ||
+                        if (pictures.accepting && event.matches(StandardKey.Paste) && pictures.paste()) {
+                            event.accepted = true
+                            return
+                        }
+                        if (root.importing || (!root.sendMode && !root.appearance) || !root.writable || inputMethodComposing ||
                             event.modifiers !== Qt.NoModifier ||
                             (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter)) return
                         event.accepted = true
-                        if (!event.isAutoRepeat && root.draft.trim()) root.appearance ? root.previewAppearance() : root.requested()
+                        if (!event.isAutoRepeat && root.hasInput) root.appearance ? root.previewAppearance() : root.requested()
                     }
                     readOnly: !root.writable
                     placeholderText: root.hint
@@ -140,11 +162,18 @@ ColumnLayout {
                     textFormat: TextEdit.PlainText
                     color: Design.Theme.text
                     placeholderTextColor: Design.Theme.secondary
-                    font.pixelSize: Design.Theme.bodySize
+                    font.pixelSize: 15
                 }
             }
             RowLayout {
                 Layout.fillWidth: true
+                Design.IconButton {
+                    visible: !root.naming && !root.appearance
+                    enabled: pictures.accepting && !root.importing
+                    iconName: "image"
+                    tooltip: Design.UiText.get("添加图片")
+                    onClicked: pictures.choose()
+                }
                 Design.DialogAction {
                     visible: root.chooserAvailable && !root.naming
                     quiet: true
@@ -200,7 +229,7 @@ ColumnLayout {
                 Design.DialogAction {
                     visible: !!root.action
                     primary: true
-                    enabled: root.writable && (!root.sendMode || !!root.draft.trim()) && (!root.naming || !!nameInput.text.trim())
+                    enabled: root.writable && !root.importing && (!root.sendMode || root.hasInput) && (!root.naming || !!nameInput.text.trim())
                     Layout.maximumWidth: Math.max(90,root.width * 0.48)
                     text: root.appearance ? Design.UiText.get("本机外观预览") : root.naming ? Design.UiText.get("确认创建") : root.action
                     onClicked: {

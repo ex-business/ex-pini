@@ -42,10 +42,71 @@ ColumnLayout {
     readonly property bool canAppend: controller.agent.canQueue && !participationBlocked && !participation.request
         && !controller.previewMode && !controller.designCaptureBusy && !controller.designSelection.selector
         && !controller.agent.terminalAgent && !controller.agent.stopping && controller.projects.writable
+    // 样例和真实会话分开保存附件。读图尚未完成时不得退回纯文本发送。
+    readonly property string imageOwner: controller.previewMode
+        ? "preview:" + JSON.stringify([controller.currentProjectId,controller.currentResourceId,controller.sessionTitle])
+        : "session:" + controller.currentSessionId
+    readonly property string imageRestriction: {
+        if (!controller.projects.writable || (!controller.previewMode && !controller.currentSessionId))
+            return "当前会话不可写"
+        if (participationBlocked || participation.request || controller.agent.approval.token)
+            return "审批与人工参与不支持图片，请先移除图片或结束审批"
+        if (controller.designCaptureBusy || controller.designSelection.selector)
+            return "不能同时发送图片和页面附件"
+        // 终端续接、Pi、Claude CLI 和 ACP 的当前入口只传文字，不替用户切换模型。
+        if (!controller.previewMode && (controller.agent.terminalAgent || [4,5,7].includes(controller.agent.account)))
+            return "当前连接只支持文字，请选择支持图片的会话"
+        return ""
+    }
+    readonly property string imageHint: !images.hasImages ? ""
+        : imageRestriction || (editor.text.trim().startsWith("/") ? "本地命令不能携带图片，请先移除图片" : "")
+    function chooseImage() {
+        if (imageRestriction) {
+            planHint = imageRestriction
+            return
+        }
+        images.choose()
+    }
+    function paste() {
+        if (ChatImageDrafts.canPaste && (imageRestriction || images.busy)) {
+            if (imageRestriction) planHint = imageRestriction
+            return
+        }
+        if (!images.paste()) editor.paste()
+    }
     property var localPlan: null
     property string planHint: ""
     function clearPlan() { localPlan = null; planHint = "" }
     function send(guide = false) {
+        if (images.busy || images.errorText) return
+        if (images.hasImages) {
+            // 即时引导不能携带图片。发送前固定归属，预览转为新会话时仍仅清除原草稿。
+            if (guide || imageHint || (controller.agent.busy && !canAppend)) return
+            const target = imageOwner
+            const fromPreview = controller.previewMode
+            const original = editor.text
+            const session = controller.currentSessionId
+            const queued = controller.agent.busy
+            const payload = ChatImageDrafts.payload(target)
+            if (!payload.length || payload.length !== images.entries.length || target !== imageOwner ||
+                session !== controller.currentSessionId || controller.agent.busy !== queued || original !== controller.draft) {
+                planHint = "图片尚未就绪，草稿已保留"
+                return
+            }
+            const accepted = queued ? controller.agent.queueImageInstruction(session, editor.text, payload)
+                                    : controller.sendImageMessage(session, payload)
+            if (!accepted) {
+                // 预览转本地会话后，磁盘写入失败也留在同一份新草稿里，不串到下一个预览。
+                if (fromPreview && !controller.previewMode && controller.currentSessionId &&
+                        controller.draft === original && !controller.messages.totalCount)
+                    ChatImageDrafts.move(target, "session:" + controller.currentSessionId)
+                return
+            }
+            ChatImageDrafts.clear(target)
+            if (queued) editor.forceActiveFocus()
+            else submitted()
+            return
+        }
         // 本机指令不进模型、不排队，也不作为审批回复。改写草稿或切换会话立即撤销预览。
         const inputText = editor.text.trim()
         if (/^\/(外观|AI外观)(?:\s|$)/.test(inputText)) {
@@ -116,10 +177,11 @@ ColumnLayout {
         text: Design.UiText.get("当前回合不支持追加，输入将保留为草稿。")
     }
     Design.InterfaceLabel {
-        visible: !!root.planHint
+        visible: !!root.imageHint || !!root.planHint
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        text: Design.UiText.get(root.planHint)
+        font.pixelSize: 12
+        text: Design.UiText.get(root.imageHint || root.planHint)
         color: Design.Theme.secondary
     }
     Loader {
@@ -184,6 +246,15 @@ ColumnLayout {
                     Design.DialogAction { quiet: true; text: Design.UiText.get("取消标记"); onClicked: { if (root.controller.teamRuntime.clearParticipationTag(root.controller.currentSessionId)) editor.forceActiveFocus() } }
                 }
             }
+            Design.ImageDraftStrip {
+                id: images
+                owner: root.imageOwner
+                accepting: !root.imageRestriction
+                onAdded: {
+                    root.clearPlan()
+                    editor.forceActiveFocus()
+                }
+            }
             ScrollView {
                 id: inputScroll
                 // 换行宽度由外层决定，避免草稿文本反向撑开滚动区。
@@ -218,6 +289,16 @@ ColumnLayout {
                     onTextChanged: {
                         root.clearPlan()
                         if (text !== root.controller.draft) root.controller.draft = text
+                    }
+                    // 仅接管图片快捷键，纯文本仍由原生编辑器处理撤销、选区和输入法。
+                    Keys.onShortcutOverride: event => {
+                        if (event.matches(StandardKey.Paste) && ChatImageDrafts.canPaste) event.accepted = true
+                    }
+                    Keys.onPressed: event => {
+                        if (event.matches(StandardKey.Paste) && ChatImageDrafts.canPaste) {
+                            root.paste()
+                            event.accepted = true
+                        }
                     }
                     // 中文输入法正在组词时让 Enter 确认候选，不能误发送。
                     Keys.onReturnPressed: (event) => {
@@ -274,12 +355,16 @@ ColumnLayout {
                 prDecision: prFollow.decision
                 onProfilesRequested: profileSettings.open()
                 Layout.fillWidth: true
-                hasText: !root.participationBlocked && editor.text.trim().length > 0 && !root.controller.designCaptureBusy
-                canPaste: editor.canPaste
+                hasImages: images.hasImages || images.busy || !!images.errorText
+                hasText: !images.busy && !images.errorText && (images.hasImages ? !root.imageHint
+                         : !root.participationBlocked && editor.text.trim().length > 0 && !root.controller.designCaptureBusy)
+                canAttach: images.canAdd
+                onAttachRequested: root.chooseImage()
+                canPaste: editor.canPaste || (images.canAdd && ChatImageDrafts.canPaste)
                 canAppend: root.canAppend
                 onGuideRequested: root.send(true)
                 onSendRequested: root.send()
-                onPasteRequested: editor.paste()
+                onPasteRequested: root.paste()
                 onNewChatRequested: root.controller.newSession()
                 onPreviewRequested: root.controller.showPreview()
                 onLongPreviewRequested: root.controller.showLongPreview()

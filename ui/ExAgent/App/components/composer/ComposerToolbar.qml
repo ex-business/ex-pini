@@ -30,6 +30,9 @@ RowLayout {
     signal employeeRequested()
     property bool canPaste: false
     signal sendRequested()
+    property bool canAttach: false
+    property bool hasImages: false
+    signal attachRequested()
     signal pasteRequested()
     signal newChatRequested()
     signal previewRequested()
@@ -43,6 +46,17 @@ RowLayout {
         onClicked: root.prRequested()
     }
     Design.IconButton {
+        id: attachButton
+        // 窄面板中保留更多菜单入口，不能挤掉排队和停止操作。
+        visible: root.width >= (root.agent.busy ? 560 : 420)
+        iconName: "image"
+        iconSize: 18
+        iconColor: root.hasImages ? Design.Theme.accent : Design.Theme.secondary
+        tooltip: Design.UiText.get("添加图片…")
+        enabled: root.canAttach
+        onClicked: root.attachRequested()
+    }
+    Design.IconButton {
         id: moreButton
         iconName: "plus"; tooltip: "更多操作"
         onClicked: moreMenu.popup(moreButton, 0, -moreMenu.height)
@@ -53,6 +67,13 @@ RowLayout {
                 text: Design.UiText.get("PR 跟进")
                 iconName: "branch"
                 onTriggered: root.prRequested()
+            }
+            Design.ContextMenuItem {
+                visible: !attachButton.visible
+                text: Design.UiText.get("添加图片…")
+                iconName: "image"
+                enabled: root.canAttach
+                onTriggered: root.attachRequested()
             }
             Design.ContextMenuItem { text: "粘贴"; iconName: "copy"; shortcutLabel: Qt.platform.os === "osx" ? "⌘V" : ""; enabled: root.canPaste; onTriggered: root.pasteRequested() }
             Design.ContextMenuItem {
@@ -134,7 +155,7 @@ RowLayout {
         onTriggered: { if (root.agent.busy) root.agent.stop(); else root.sendRequested() }
     }
     Design.DialogAction {
-        visible: root.agent.busy && root.canAppend && root.agent.canGuide
+        visible: root.agent.busy && root.canAppend && root.agent.canGuide && !root.hasImages
         enabled: root.hasText
         quiet: true
         text: Design.UiText.get("立即引导")

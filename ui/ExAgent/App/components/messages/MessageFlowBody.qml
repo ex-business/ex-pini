@@ -108,6 +108,7 @@ ColumnLayout {
                 Component {
                     id: markdownPlugin
                     Design.ProjectTaskResult {
+                        proseSize: 14
                         controller: root.controller
                         threadSession: root.threadSession
                         codeWindowAllowed: !!root.threadSession && !root.controller.previewMode

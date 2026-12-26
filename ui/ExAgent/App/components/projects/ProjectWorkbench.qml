@@ -273,7 +273,7 @@ ScrollView {
         }
         Design.ConversationStart {
             id: start
-            visible: root.gallery && ((root.firstProject && !root.workspaces.length) || !!draft)
+            visible: root.gallery && ((root.firstProject && !root.workspaces.length) || hasInput || importing)
             Layout.fillWidth: true
             Layout.maximumWidth: Design.ChatPreferences.textWidth
             Layout.alignment: Qt.AlignHCenter

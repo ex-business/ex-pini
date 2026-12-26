@@ -20,7 +20,7 @@ AbstractButton {
     activeFocusOnTab: true
     Accessible.name: text + (badgeCount > 0 ? " · " + badgeCount : "")
     readonly property bool primaryLink: ["team", "workflow", "link"].includes(iconName)
-    leftPadding: outlined ? 10 : primaryLink ? 9 : 8
+    leftPadding: outlined ? 10 : railStyle ? 8 : primaryLink ? 9 : 8
     rightPadding: outlined ? 10 : 8
     // 与行间空隙使用同一系统箭头，连续移动不切换手形。
     background: Rectangle {
@@ -32,10 +32,11 @@ AbstractButton {
         border.color: root.visualFocus ? (root.railStyle ? Design.Theme.railFocus : Design.Theme.accent) : "transparent"
     }
     contentItem: RowLayout {
-        spacing: root.outlined ? 10 : root.primaryLink ? 9 : 12
+        // 主侧栏使用固定图标槽，长短名称及未读徽标不会改变文字起点。
+        spacing: root.outlined ? 10 : root.railStyle ? 12 : root.primaryLink ? 9 : 12
         Item {
             visible: !!root.iconName
-            Layout.preferredWidth: root.outlined ? 16 : root.primaryLink ? 18 : 20
+            Layout.preferredWidth: root.outlined ? 16 : root.railStyle ? 20 : root.primaryLink ? 18 : 20
             Layout.preferredHeight: Layout.preferredWidth
 
             Design.Icon {

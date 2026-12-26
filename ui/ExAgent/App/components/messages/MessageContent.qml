@@ -63,7 +63,7 @@ ColumnLayout {
         }
         return Qt.vector3d(expected, loaded, ready)
     }
-    spacing: 14
+    spacing: runningNotice ? 8 : 16
     Design.StreamBlockRepeater {
         id: slots
         // Repeater的count可能先于item创建完成，显式跟踪槽位就绪，避免缓存永久停在占位高度。

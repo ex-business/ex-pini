@@ -270,7 +270,7 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 8
             Rectangle { implicitWidth: 4; implicitHeight: 18; radius: 2; color: panel.statusColor }
-            Caption { text: panel.report.heading; color: panel.theme.text; font.pixelSize: result.proseSize + 3; font.weight: Font.DemiBold }
+            Caption { text: panel.report.heading; color: panel.theme.text; font.pixelSize: result.proseSize + 2; font.weight: Font.DemiBold }
             Rectangle {
                 visible: panel.report.decision > 0
                 color: Qt.alpha(panel.statusColor,0.10); radius: 5
@@ -294,7 +294,13 @@ ColumnLayout {
             Item { Layout.fillWidth: true }
             Caption { text: "本轮  " + panel.report.revision; color: panel.theme.accent; font.weight: Font.Medium }
         }
-        Paragraph { visible: !!text; text: panel.report.summary }
+        Paragraph {
+            visible: !!panel.report.summary
+            textFormat: TextEdit.RichText
+            // 摘要在阅读状态下使用正文行距。原始 JSON 和复制入口仍保留原文。
+            text: '<p style="margin:0;line-height:' + Math.round(result.proseSize * 1.8) + 'px">' + String(panel.report.summary || "")
+                .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\r?\n/g, "<br>") + '</p>'
+        }
         Caption {
             visible: !!panel.report.closed?.length
             text: "已闭合  " + (panel.report.closed?.length || 0)
@@ -419,12 +425,19 @@ ColumnLayout {
             text: (panel.showChecks ? "收起" : "查看") + "已核对项 · " + panel.report.checked.length
             onClicked: {result.readingRequested(!panel.showChecks); panel.clearSelection(); panel.showChecks = !panel.showChecks}
         }
-        Repeater {
-            model: panel.showChecks ? panel.report.checked : []
-            delegate: Paragraph {
-                required property string modelData
-                text: modelData
-            }
+        // 在同一个只读文档里按序显示核对项，跨条拖选时不丢失前一段。
+        // 只解释本地排版标记，评审内容按纯文本转义，避免外部资源加载。
+        Paragraph {
+            visible: panel.showChecks && panel.report.checked.length > 0
+            textFormat: TextEdit.RichText
+            text: visible ? panel.report.checked.map((item, i) => {
+                const safe = String(item).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                    .replace(/>/g, "&gt;").replace(/\r?\n/g, "<br>")
+                const number = String(i + 1).padStart(2, "0")
+                return '<p style="margin:0 0 12px 32px;text-indent:-32px;line-height:' + Math.round(result.proseSize * 22 / 14) + 'px">' +
+                    '<span style="color:' + panel.theme.secondary + ';font-size:12px">' +
+                    number + '&nbsp;&nbsp;&nbsp;</span>' + safe + '</p>'
+            }).join("") : ""
         }
         Action {
             visible: !!panel.report.decision && !!panel.report.fields?.length

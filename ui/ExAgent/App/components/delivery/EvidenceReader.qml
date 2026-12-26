@@ -12,7 +12,7 @@ Rectangle {
     property Flickable selectionView: null
     signal collapse()
     readonly property bool narrow: width < 440
-    readonly property int inset: narrow ? 12 : 20
+    readonly property int inset: narrow ? 12 : 22
     readonly property int previewSize: 6
     readonly property int total: groups.reduce((sum,g) => sum + g.items.length,0)
     readonly property color tone: groups.some(g => g.attention) ? Design.Theme.warning : Design.Theme.accent
@@ -82,7 +82,7 @@ Rectangle {
         Design.SelectableText {
             Layout.fillWidth: true; Layout.minimumWidth: 0
             Layout.leftMargin: root.inset; Layout.rightMargin: root.inset
-            Layout.topMargin: 14; Layout.bottomMargin: 14
+            Layout.topMargin: 18; Layout.bottomMargin: 16
             fixedViewport: true
             selectionView: root.selectionView
             font.pixelSize: 14
@@ -97,7 +97,7 @@ Rectangle {
                     root.escaped(group.title) + ' &nbsp; ' + group.items.length + '</p>'
                 return heading + items.map((entry,i) => {
                     const index = String(i+1).padStart(2,"0")
-                    return '<p style="margin:0 0 12px 29px;text-indent:-29px;line-height:155%"><span style="color:' +
+                    return '<p style="margin:0 0 12px 32px;text-indent:-32px;line-height:22px"><span style="color:' +
                         Design.Theme.secondary + ';font-family:Menlo;font-size:12px">' + index + '&nbsp;&nbsp;</span>' + root.escaped(entry).replace(/^(AC[0-9]+|P[0-9]+-[0-9]+)(?=[：:｜ ])/,"<b>$1</b>") + '</p>'
                 }).join("")
             }).join("")

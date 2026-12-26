@@ -1,6 +1,5 @@
 pragma ComponentBehavior: Bound
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.App as Design
 import ExAgent.Chat
@@ -36,6 +35,8 @@ Item {
     }
     property var outerWheel: null
     property bool pooled: false
+    // 宽栏正文与姓名对齐，窄栏优先留给代码和长文本。沿用用户设定的聊天栏宽。
+    readonly property int gutter: speakerName && width >= 510 ? 36 : 0
     readonly property bool isUser: messageKind === MessageListModel.User
     // 只弱化成功的短服务事件，失败、审批和包含文档的通知仍由原渲染器完整展示。
     readonly property bool completion: isNotice && messageStatus === 0 && activity.serviceId === "codex-agent"
@@ -76,8 +77,11 @@ Item {
         // 工具展开状态由自己的布局动画处理，不用正文缓存覆盖动态块高度。
         key: root.isTool || root.dispatched || !!root.delivery.summary ? "" : "row:" + root.messageId + ":" + Design.Theme.font + ":" + Design.Theme.dark + (root.speakerName ? ":employee" : "") + (root.delivery.task ? ":deliverable" : "")
         contentWidth: root.width
-        // 连续命令共享分组标题，行间只保留少量留白。
-        naturalHeight: body.implicitHeight + (fallback.active ? fallback.implicitHeight + 8 : 0) + (root.isTool ? (root.messageTitle === "文件修改" ? 40 : root.grouped && !root.expanded && Number(root.activity.kind) === 2 ? 2 : 8) : root.dispatched ? 12 : root.isUser ? (root.speakerName ? 24 : 42) : root.isNotice ? 12 : 26)
+        // 连续工具记录采用紧凑间距；消息间的呼吸空间不随正文流式更新变化。
+        readonly property int gap: root.isTool
+            ? (root.messageTitle === "文件修改" ? 24 : root.grouped && !root.expanded ? 3 : 8)
+            : root.dispatched || root.isNotice ? 12 : root.isUser ? 22 : 20
+        naturalHeight: body.implicitHeight + (fallback.active ? fallback.implicitHeight + 8 : 0) + gap
         ready: Boolean(root.bodyContent) && root.bodyContent.layoutReady !== false
     }
     implicitHeight: auxiliaryMedia || groupHidden ? 0
@@ -107,25 +111,13 @@ Item {
         y: root.foldedReceipt ? 0 : body.implicitHeight + 8
         active: root.isNotice && !!root.delivery.task
     }
-    // 员工会话与任务回复复用同一身份行。
-    component Speaker: Loader {
-        Layout.fillWidth: true
-        active: !!root.speakerName
-        visible: active
-        sourceComponent: Design.EmployeeIdentity {
-            inlineRole: true
-            user: root.isUser
-            name: user ? Design.UiText.get("你") : root.speakerName
-            position: user ? Design.UiText.get("用户") : root.speakerPosition
-        }
-    }
     Component {
         id: userBody
         ColumnLayout {
             readonly property bool layoutReady: !userText.active || !!textArea.bubble?.layoutReady
             spacing: 8
-            Speaker { active: !root.dispatched && !!root.speakerName }
-            Design.InterfaceLabel { visible: !!root.activity["human-participation"]; text: Design.UiText.get("人工参与"); color: Design.Theme.accent; font.pixelSize: 12 }
+            // 普通提问右对齐，派发原文仍在指令折叠区。人工参与标识始终独立保留。
+            Design.InterfaceLabel { Layout.alignment: Qt.AlignRight; visible: !!root.activity["human-participation"]; text: Design.UiText.get("人工参与"); color: Design.Theme.accent; font.pixelSize: 12 }
             Design.DispatchDisclosure {
                 Layout.fillWidth: true
                 visible: root.dispatched
@@ -172,7 +164,7 @@ Item {
                     width: root.width
                     active: !root.dispatched || (!!root.activity.instructionOpen && root.dispatchDetails.session === root.controller.currentSessionId)
                     sourceComponent: Design.UserMessageBubble {
-                        flat: root.dispatched || !!root.speakerName
+                        flat: root.dispatched
                         instruction: root.dispatched
                         pooled: root.pooled
                         renderPolicy: root.outerWheel?.view?.renderPolicy ?? null
@@ -184,7 +176,17 @@ Item {
                     }
                 }
             }
-            Design.MessageAttachments { visible: root.attachments.length > 0; Layout.fillWidth: true; attachments: root.attachments; onImageRequested: (image) => root.imageRequested(image) }
+            Design.MessageAttachments {
+                visible: root.attachments.length > 0
+                attachments: root.attachments
+                // 消息图片跟随提问靠右收拢，页面选区和文件沿用各自的阅读布局。
+                questionImages: !root.dispatched && root.attachments.length > 0 &&
+                                root.attachments.every(a => a.kind === 1 && !!a.url)
+                Layout.fillWidth: true
+                Layout.maximumWidth: questionImages ? Math.min(root.width * 0.85, stripWidth) : Infinity
+                Layout.alignment: Qt.AlignRight
+                onImageRequested: (image) => root.imageRequested(image)
+            }
         }
     }
 
@@ -213,7 +215,7 @@ Item {
     Component {
         id: toolBody
         ColumnLayout {
-            spacing: 3
+            spacing: 4
             Design.ActivityGroupHeader {
                 Layout.fillWidth: true
                 visible: root.groupHead
@@ -242,10 +244,10 @@ Item {
                     expanded: !root.groupCollapsed
                     allowed: !(root.outerWheel && root.outerWheel.animating)
                 }
-                Rectangle { visible: root.grouped; x: 6; width: 1; height: parent.height; color: Design.Theme.border }
+                Rectangle { visible: root.grouped; x: 16; width: 1; height: parent.height; color: Design.Theme.border }
                 Design.ToolActivityRow {
                     id: toolRow
-                    x: root.grouped ? 22 : 0; width: parent.width - x
+                    x: root.grouped ? 30 : 0; width: Math.max(0, parent.width - x)
                     messageId: root.messageId
                     blockOffset: root.groupHead ? 1 : 0
                     activity: root.activity; attachments: root.attachments; title: root.messageTitle
@@ -264,10 +266,32 @@ Item {
             id: assistantLayout
             readonly property alias blockLayout: assistantContent
             readonly property bool layoutReady: assistantContent.layoutReady
-            spacing: root.speakerName ? 8 : 14
-            Speaker {}
+            spacing: 10
             RowLayout {
                 Layout.fillWidth: true
+                visible: !!root.speakerName
+                spacing: 8
+                Design.DefaultAvatar {
+                    identity: root.speakerName
+                    Layout.preferredWidth: 28; Layout.preferredHeight: 28
+                }
+                Design.InterfaceLabel {
+                    text: root.speakerName
+                    textFormat: Text.PlainText
+                    font.pixelSize: 15; font.weight: Font.Bold; color: Design.Theme.text
+                    Layout.maximumWidth: Math.max(40, root.width * 0.5)
+                    elide: Text.ElideRight
+                }
+                Design.InterfaceLabel {
+                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                    text: root.speakerPosition && root.speakerPosition !== root.speakerName ? root.speakerPosition : "AI"
+                    textFormat: Text.PlainText
+                    font.pixelSize: 13; color: Design.Theme.secondary; elide: Text.ElideRight
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.leftMargin: root.gutter
                 visible: !!root.delivery.summary
                 spacing: 8
                 Design.InterfaceLabel {
@@ -304,7 +328,7 @@ Item {
             // 只解析已完成的独立外观块，流式片段、未知字段和普通代码保持原文。
             readonly property var wallpaperPlan: root.messageStatus === 0 && !root.controller.previewMode
                 && root.content.includes("```pini-appearance") ? WallpaperIntent.extract(root.content) : null
-            Design.MessageContent { pooled: root.pooled; id: assistantContent; Layout.fillWidth: true; blocks: root.contentBlocks; suppressedLanguages: actionCard.item?.supported ? ["pini-open"] : assistantLayout.wallpaperPlan ? ["pini-appearance"] : (assistantLayout.preparingPlan || proposalCard.item?.formatted) ?["pini-config","pini-trigger"]:[]; messageId: root.messageId; controller: root.controller; outerWheel: root.outerWheel; onLinkActivated: (link) => root.openLink(link) }
+            Design.MessageContent { pooled: root.pooled; id: assistantContent; Layout.leftMargin: root.gutter; Layout.fillWidth: true; blocks: root.contentBlocks; suppressedLanguages: actionCard.item?.supported ? ["pini-open"] : assistantLayout.wallpaperPlan ? ["pini-appearance"] : (assistantLayout.preparingPlan || proposalCard.item?.formatted) ?["pini-config","pini-trigger"]:[]; messageId: root.messageId; controller: root.controller; outerWheel: root.outerWheel; onLinkActivated: (link) => root.openLink(link) }
             Loader {
                 Layout.fillWidth: true
                 active: !root.pooled && !!assistantLayout.wallpaperPlan
@@ -342,6 +366,7 @@ Item {
             Deliverable { id: deliveryLoader }
             RowLayout {
                 visible: root.messageStatus !== 1
+                Layout.leftMargin: Math.max(0,root.gutter - 8)
                 spacing: 6
                 Design.MessageActions {
                     pooled: root.pooled

@@ -27,7 +27,7 @@ QString MarkdownFormatter::shellPreview(const QString &command, bool dark) const
     return html;
 }
 
-QVariantMap MarkdownFormatter::userPresentation(const QString &content, const QFont &font) const
+QVariantMap MarkdownFormatter::userPresentation(const QString &content, const QFont &font, int linePercent) const
 {
     QTextDocument document;
     document.setDefaultFont(font);
@@ -38,10 +38,13 @@ QVariantMap MarkdownFormatter::userPresentation(const QString &content, const QF
     auto html = document.toHtml();
     html.replace(QRegularExpression("<body[^>]*>"), "<body>");
     html.replace(QRegularExpression("margin-(?:top|bottom):[^;]+;"), "margin-top:0px; margin-bottom:0px;");
+    // 设计稿的行高是像素值。按用户偏好比例缩放，避免给 Noto 字体自身的行间留白重复加高。
+    const int height = qRound(26.0 * qBound(120, linePercent, 200) / 150);
+    html.replace(QStringLiteral("<p style=\""), QStringLiteral("<p style=\"line-height:%1px; ").arg(height));
     return {{"html", html}, {"width", document.idealWidth()}};
 }
 namespace {
-QVariantMap proseHtml(const QString &text, bool dark, int linePercent = 150)
+QVariantMap proseHtml(const QString &text, bool dark, int linePercent = 150, bool message = false)
 {
     QTextDocument document;
     QFont font;
@@ -49,26 +52,41 @@ QVariantMap proseHtml(const QString &text, bool dark, int linePercent = 150)
     document.setDefaultFont(font);
     document.setMarkdown(text);
     struct Span { int start; int length; QTextCharFormat format; };
-    QList<Span> codeSpans;
+    QList<Span> styledSpans;
     for (auto block = document.begin(); block.isValid(); block = block.next()) {
+        const int level = message ? block.blockFormat().headingLevel() : 0;
+        if (level > 0) {
+            // Qt 重新载入 h1 等标签会再套一层默认字号。仅在展示副本上改成带标题字形的段落。
+            QTextCursor heading(block);
+            auto format = block.blockFormat();
+            format.setHeadingLevel(0);
+            heading.setBlockFormat(format);
+        }
         for (auto it = block.begin(); !it.atEnd(); ++it) {
             const auto fragment = it.fragment();
-            const auto format = fragment.charFormat();
+            auto format = fragment.charFormat();
+            // 会话中的标题层级服从阅读列宽，工作区文档仍使用原生 Markdown 比例。
+            if (level > 0) {
+                format.clearProperty(QTextFormat::FontSizeAdjustment);
+                format.clearProperty(QTextFormat::FontPointSize);
+                format.setProperty(QTextFormat::FontPixelSize, level == 1 ? 18 : level == 2 ? 16 : 15);
+            }
             if (format.fontFixedPitch() || format.font().styleHint() == QFont::TypeWriter
                 || format.font().families().join(' ').contains("mono", Qt::CaseInsensitive)) {
-                auto code = format;
-                code.setBackground(QColor(dark ? "#343434" : "#ededed"));
-                code.setForeground(QColor(dark ? "#ececec" : "#303030"));
-                codeSpans.append({fragment.position(), fragment.length(), code});
+                format.setBackground(QColor(dark ? "#343434" : "#ededed"));
+                format.setForeground(QColor(dark ? "#ececec" : "#303030"));
+            } else if (!level) {
+                continue;
             }
+            styledSpans.append({fragment.position(), fragment.length(), format});
         }
     }
-    // 在文档语义层处理行内代码，避免正则误改正文或依赖某种 HTML 字体拼写。
-    for (const auto &span : codeSpans) {
+    // 在文档语义层处理标题和行内代码，避免正则误改正文或依赖某种 HTML 字体拼写。
+    for (const auto &span : styledSpans) {
         QTextCursor cursor(&document);
         cursor.setPosition(span.start);
         cursor.setPosition(span.start + span.length, QTextCursor::KeepAnchor);
-        cursor.mergeCharFormat(span.format);
+        cursor.setCharFormat(span.format);
     }
     QVariantList rules;
     const auto styleTables = [&](auto &&self, QTextFrame *frame) -> void {
@@ -100,8 +118,12 @@ QVariantMap proseHtml(const QString &text, bool dark, int linePercent = 150)
     auto html = document.toHtml();
     html.replace(QRegularExpression("<body[^>]*>"), "<body>");
     html.replace(QRegularExpression("margin-top:[^;]+;"), "margin-top:0px;");
-    html.replace(QRegularExpression("margin-bottom:[^;]+;"), "margin-bottom:8px;");
-    html.replace(QRegularExpression("(<(?:p|li)[^>]*style=\")"), QStringLiteral("\\1line-height:%1%; ").arg(qBound(120,linePercent,200)));
+    html.replace(QRegularExpression("margin-bottom:[^;]+;"), message ? "margin-bottom:4px;" : "margin-bottom:8px;");
+    // M01 会话正文基准为 15/27。文档阅读器沿用原来的百分比，避免改变文件预览。
+    const int spacing = qBound(120, linePercent, 200);
+    const auto lineHeight = message ? QString::number(qRound(27.0 * spacing / 150)) + "px"
+                                    : QString::number(spacing) + "%";
+    html.replace(QRegularExpression("(<(?:p|li)[^>]*style=\")"), QStringLiteral("\\1line-height:%1; ").arg(lineHeight));
     // HTML 重载可能调整表格前后的段落位置；装饰线必须按实际展示文档重新取坐标。
     if (!rules.isEmpty()) {
         QTextDocument rendered;
@@ -175,7 +197,7 @@ QVariantList MarkdownFormatter::split(const QString &content) const
     append(content.size());
     return result;
 }
-QVariantMap MarkdownFormatter::prosePresentation(const QString &content, bool dark, int linePercent) const { return proseHtml(content, dark, linePercent); }
+QVariantMap MarkdownFormatter::prosePresentation(const QString &content, bool dark, int linePercent) const { return proseHtml(content, dark, linePercent, true); }
 QVariantList MarkdownFormatter::format(const QString &content, bool dark) const
 {
     auto blocks = split(content);

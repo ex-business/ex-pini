@@ -525,7 +525,27 @@ void ChatController::selectSession(const QString &id)
 
 bool ChatController::sendMessage()
 {
-    const auto text = draft().trimmed();
+    return sendDraft({});
+}
+
+bool ChatController::sendImageMessage(const QString &session, const QVariantList &images)
+{
+    // 图片由桌面在点击发送时显式提供。纯文本 CLI、审批和自动派发无法顺带消费。
+    if (images.isEmpty() || session != currentSessionId() || (!m_preview && session.isEmpty())) {
+        setError(QStringLiteral("图片或目标会话已变化，请重新确认。"));
+        return false;
+    }
+    if (draft().trimmed().startsWith('/') || (!m_preview && (!designSelection().isEmpty() ||
+        !m_agent.approval().isEmpty() || !m_agent.inputMessageMetadata(m_sessions[m_current]).isEmpty()))) {
+        setError(QStringLiteral("本地指令、审批、人工参与或页面附件不能同时携带图片。"));
+        return false;
+    }
+    return sendDraft(images);
+}
+
+bool ChatController::sendDraft(const QVariantList &images)
+{
+    const auto text = images.isEmpty() ? draft().trimmed() : imageMessageText(draft());
     if (!m_storageWritable) { setError(QStringLiteral("项目目录只读，无法保存消息。")); return false; }
     if ((!m_preview && m_current < 0) || text.isEmpty()) return false;
     if (!m_preview && !m_agent.nativeAvailable() && !m_sessions[m_current].history.value("terminalSource").toMap().isEmpty()) {
@@ -536,34 +556,74 @@ bool ChatController::sendMessage()
         setError(QStringLiteral("单条消息不能超过 64K 字符，请拆分后发送。"));
         return false;
     }
-    if (!m_preview && (m_agent.account() || m_agent.nativeAvailable())) return m_agent.submit(text,workspacePath());
+    if (!m_preview && (m_agent.account() || m_agent.nativeAvailable())) {
+        if (!images.isEmpty()) return m_agent.submitImages(currentSessionId(), text, workspacePath(), images);
+        return m_agent.submit(text,workspacePath());
+    }
     if (m_preview) {
         // 预览输入只创建新的本地会话，样例不混入真实聊天历史。
+        const auto previewText = draft();
         newSession();
+        if (m_preview || m_current < 0) return false;
+        if (!images.isEmpty()) setDraft(previewText);
     }
     ChatMessage message;
     QString imagePath;
     auto &session = m_sessions[m_current];
     const auto error = design::apply(design::pending(session), m_repository.sessionDirectory(session.projectId,session.id), message, imagePath);
     if (!error.isEmpty()) { setError(error); return false; }
-    design::setPending(session, {});
-    emit designSelectionChanged();
-    if (m_messages.count() == 0) {
-        m_sessions[m_current].title = text.simplified().left(32);
-        emit sessionChanged();
+    if (!images.isEmpty()) {
+        QStringList paths;
+        if (!imagePath.isEmpty()) paths.append(imagePath);
+        const auto issue = appendMessageImages(m_repository.sessionDirectory(session.projectId, session.id),
+                                               images, message.attachments, paths);
+        if (!issue.isEmpty()) { setError(issue); return false; }
     }
-    m_sessions[m_current].draft.clear();
-    emit draftChanged();
     message.id = createId();
     message.content = text;
-    m_messages.append(message);
     // 仅本地模式只保存本条聊天；用户选择执行账号后由 Agent 模块处理派发。
     ChatMessage notice;
     notice.id = createId();
     notice.role = MessageRole::Notice;
     notice.content = QStringLiteral("消息已保存在本地。可在会话执行设置中选择 Codex。");
-    m_messages.append(notice);
-    flush();
+    // 纯文字和设计选区保留原有的通知顺序及保存路径。
+    if (images.isEmpty()) {
+        design::setPending(session, {});
+        emit designSelectionChanged();
+        if (m_messages.count() == 0) {
+            session.title = text.simplified().left(32);
+            emit sessionChanged();
+        }
+        session.draft.clear();
+        emit draftChanged();
+        m_messages.append(message);
+        m_messages.append(notice);
+        flush();
+        return true;
+    }
+    const auto before = session;
+    design::setPending(session, {});
+    if (session.messages.isEmpty()) session.title = text.simplified().left(32);
+    session.draft.clear();
+    session.messages.append(message);
+    session.messages.append(notice);
+    session.updatedAt = notice.createdAt;
+    // 本地图片先持久化，成功后才通知桌面清空该会话的图片草稿。
+    QString issue;
+    if (!saveNow(&issue)) {
+        session = before;
+        setError(issue);
+        return false;
+    }
+    {
+        QScopedValueRollback<bool> publishing(m_projectingRows, true);
+        m_messages.append(message);
+        m_messages.append(notice);
+    }
+    emit designSelectionChanged();
+    emit sessionChanged();
+    emit draftChanged();
+    emit conversationProjectionReset(currentSessionId());
     return true;
 }
 
@@ -768,7 +828,8 @@ void ChatController::attachImage(const QUrl &file)
         return;
     }
     if (m_preview) newSession();
-    if (m_current < 0) return;
+    // 创建失败时仍停留在只读预览，不能将图片加入背后的旧会话。
+    if (m_preview || m_current < 0) return;
     const auto id = currentSessionId();
     const auto directory = m_repository.sessionDirectory(currentProjectId(), id);
     ++m_exportPending;

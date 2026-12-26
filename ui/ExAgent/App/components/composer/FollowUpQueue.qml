@@ -79,6 +79,17 @@ ColumnLayout {
                     Layout.fillWidth: true
                     spacing: 4
                     Label { text: Design.UiText.get("排队") + " " + (row.index + 1); font.pixelSize: 12; color: Design.Theme.secondary }
+                    // 只展示队列提供的图片数量，不从编辑器或当前草稿推断附件。
+                    RowLayout {
+                        visible: row.modelData.imageCount > 0
+                        spacing: 3
+                        Design.Icon { name: "image"; color: Design.Theme.accent; implicitWidth: 14; implicitHeight: 14 }
+                        Design.InterfaceLabel {
+                            text: Design.UiText.format("%1 张图片", [row.modelData.imageCount || 0])
+                            font.pixelSize: 12
+                            color: Design.Theme.accent
+                        }
+                    }
                     Label {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
@@ -91,7 +102,7 @@ ColumnLayout {
                     }
                     Design.DialogAction {
                         quiet: true
-                        text: Design.UiText.get("编辑")
+                        text: Design.UiText.get(row.modelData.imageCount > 0 ? "编辑文字" : "编辑")
                         onClicked: {
                             if (!root.agent.editPending(root.session, row.modelData.id)) return
                             root.editingSession = root.session

@@ -4,6 +4,7 @@
 #include "agent_controller.h"
 #include "plugins/design_mode/design_selection.h"
 #include "history_context.h"
+#include "infrastructure/storage/conversation_image.h"
 #include "agent/models/request.h"
 #include "agent/openai/credentials.h"
 #include "agent/runtime_run.h"
@@ -461,6 +462,23 @@ bool AgentController::submit(const QString &text, const QString &cwd, const QVar
 {
     return submitTo(m_selected, text, cwd, reviewNote, false);
 }
+bool AgentController::submitImages(const QString &session, const QString &text, const QString &cwd,
+                                   const QVariantList &images)
+{
+    if (images.isEmpty() || session.isEmpty() || session != m_selected) return false;
+    return submitTo(session, text, cwd, {}, false, {}, InputOrigin::Background, images);
+}
+
+bool AgentController::supportsImages(const QJsonObject &spec)
+{
+    switch (spec["account"].toInt()) {
+    case agent::SystemCodex:
+    case agent::DedicatedCodex:
+    case agent::OpenAIResponses: return true;
+    case agent::ModelGateway: return spec["gateway"].toObject()["images"] == 1;
+    default: return false;
+    }
+}
 QString AgentController::submitWorker(const QString &session, const QString &text)
 {
     // 监督派发沿用目标会话的权限和目录，独立输入不消费目标草稿、历史选择或附件。
@@ -478,9 +496,14 @@ QString AgentController::submitIndependent(const QString &session, const QString
     return m_active.value(session).id;
 }
 bool AgentController::submitTo(const QString &session, const QString &text, const QString &cwd,
-    const QVariantMap &reviewNote, bool worker, const QString &queuedId, InputOrigin origin)
+    const QVariantMap &reviewNote, bool worker, const QString &queuedId, InputOrigin origin, const QVariantList &images)
 {
     auto *s = find(session);
+    if (!images.isEmpty() && (!s || !reviewNote.isEmpty() || (worker && queuedId.isEmpty()) ||
+        !s->history.value("terminalSource").toMap().isEmpty())) {
+        emit failure(QStringLiteral("此入口不能接收图片，请使用支持图片的本机会话。"));
+        return false;
+    }
     if (s && workspaceAvailable && !workspaceAvailable(*s)) {
         emit failure(QStringLiteral("工作区已归档、已清理或正在处理中。"));
         return false;
@@ -618,8 +641,19 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
         }
     }
     const models::Request request{s->id, run, directory};
+    if (!images.isEmpty()) {
+        // 实际路由可能切换账号。仅在输入策略通过后绑定本条附件，后台任务不能读取桌面草稿。
+        if (!supportsImages({{"account",runConfig["account"].toInt()}, {"gateway",selected["gateway"]}})) {
+            emit failure(QStringLiteral("当前模型连接不支持图片，请启用图片能力或切换模型。"));
+            return false;
+        }
+        const auto issue = appendMessageImages(sessionPath, images, user.attachments, turn.images, !queuedId.isEmpty());
+        if (!issue.isEmpty()) { emit failure(issue); return false; }
+    }
     auto spec = request.managed(runConfig, selected, m_profiles.home(profile), !configChat.isEmpty(),
                                       !m_teamDispatches.value(session).isEmpty(), turn);
+    // 仅标识本次桌面显式附图，不改变引用历史图片或设计选区时的启动策略。
+    if (!images.isEmpty()) spec["messageImageCount"] = int(images.size());
     // 团队显式指定强度时只允许受支持的 Codex 执行器，账号路由不能静默降级。
     const int effort = m_teamEfforts.value(session);
     if (effort) {

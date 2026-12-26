@@ -31,6 +31,8 @@ Design.BlockRendererContent {
         id: markdown
         Design.MarkdownText {
             runningNotice: root.runningNotice
+            // 与后台测量使用相同字号，避免长段落换行后滚动锚点偏移。
+            proseSize: root.preparation?.font.pixelSize ?? 13
             preparation: root.preparation
             pooled: root.pooled
             width: root.width

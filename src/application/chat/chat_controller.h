@@ -151,6 +151,7 @@ public:
     Q_INVOKABLE bool returnFromRelay(const QString &session);
     Q_INVOKABLE void selectSession(const QString &id);
     Q_INVOKABLE bool sendMessage();
+    Q_INVOKABLE bool sendImageMessage(const QString &session, const QVariantList &images);
     Q_INVOKABLE void showPreview();
     Q_INVOKABLE void showLongPreview();
     Q_INVOKABLE void showLargeChatPreview();
@@ -200,6 +201,7 @@ signals:
     void resourcesChanged();
 
 private:
+    bool sendDraft(const QVariantList &images);
     void drainServiceBlocks();
     void applyServiceBlock(const QString &id);
     void dispatchBackgroundTasks();

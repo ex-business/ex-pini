@@ -9,8 +9,17 @@ ListView {
     required property var attachments
     // 工具日志使用小方图，普通聊天附件保留按原图比例计算的宽度。
     property bool compact: false
+    property bool questionImages: false
     readonly property bool singleImage: !compact && attachments.length === 1 && !!attachments[0].url && attachments[0].kind !== 2
     readonly property int tileHeight: compact ? 80 : singleImage ? 146 : 112
+    function thumbnailWidth(item) {
+        const ratio = Number(item.width || 1) / Math.max(1, Number(item.height || 1))
+        return singleImage ? Math.max(108, Math.min(340, Math.ceil((tileHeight - 10) * ratio) + 10))
+                           : Math.max(88, Math.min(210, tileHeight * ratio))
+    }
+    // 宽度只依赖附件元数据，避免异步缩略图加载时整组图片跳动。
+    readonly property real stripWidth: questionImages
+        ? attachments.reduce((sum, item) => sum + thumbnailWidth(item), 0) + Math.max(0, attachments.length - 1) * spacing : 0
     signal imageRequested(var image)
     implicitHeight: attachments.length > 0 ? tileHeight + 4 : 0
     orientation: ListView.Horizontal
@@ -20,9 +29,9 @@ ListView {
     delegate: Loader {
         id: tile
         required property var modelData
-        width: root.singleImage ? root.width : modelData.kind===2 ? 210 : root.compact ? root.tileHeight : Math.max(88, Math.min(210, root.tileHeight * Number(modelData.width || 1) / Math.max(1, Number(modelData.height || 1))))
+        width: root.singleImage ? root.width : modelData.kind===2 ? 210 : root.compact ? root.tileHeight : root.thumbnailWidth(modelData)
         height: root.tileHeight
-        sourceComponent: modelData.kind===2 ? fileCard : !modelData.url || Design.BlockRendererRegistry.messageKind("Image") !== 5 ? missing : root.singleImage ? designCard : imageCard
+        sourceComponent: modelData.kind===2 ? fileCard : !modelData.url || Design.BlockRendererRegistry.messageKind("Image") !== 5 ? missing : root.singleImage && !root.questionImages ? designCard : imageCard
         Component { id: missing; Design.UnknownBlockRenderer {} }
         Component { id: designCard; Design.DesignAttachmentPlugin {
             attachment: tile.modelData

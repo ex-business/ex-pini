@@ -122,7 +122,10 @@ Control {
         onConversationOpened: session => root.decisionOpened(session,root.projectId,root.requirementId,root.browsing)
     }
     function keepProjectDraft(project, text) {
-        conversation.startPane.save("4:" + project + ":" + project, text)
+        // 新项目创建成功后才移交同一份首条草稿，不自动提交给模型。
+        const key = "4:" + project + ":" + project
+        ChatImageDrafts.move("start:new-project", "start:" + key)
+        conversation.startPane.save(key, text)
     }
     property bool browsing: false
     property var restoreWorkspace: null

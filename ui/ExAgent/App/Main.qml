@@ -373,7 +373,10 @@ Design.WorkbenchWindow {
         onSharingRequested: mobileDialog.begin(true)
         onMailRequested: mailDialog.begin()
         onOrganizeRequested: transferDialog.begin()
-        onAttachRequested: imageAttachment.open()
+        onAttachRequested: {
+            imageAttachment.target = imageAttachment.locationKey()
+            imageAttachment.open()
+        }
         onTerminalContinueRequested: consoleWindow.continueChat()
     }
     Design.AgentHistoryDialog {
@@ -457,10 +460,21 @@ Design.WorkbenchWindow {
         }
     }
     Design.BlockWindowManager { id: blockWindows; controller: window.controller; hostWindow: window }
+    // 历史菜单仍只保存到会话记录。只有输入框明确添加的图片才随本条消息发送。
     FileDialog {
-        id: imageAttachment; title: "将图片加入会话"
+        id: imageAttachment
+        property string target
+        // 只读预览可能沿用原会话 ID，因此项目和当前预览资源也必须保持一致。
+        function locationKey() {
+            const chat = window.controller
+            return JSON.stringify([chat.currentProjectId, chat.currentSessionId, chat.previewMode, chat.currentResourceId])
+        }
+        title: Design.UiText.get("仅将图片加入会话记录")
         nameFilters: ["图片 (*.png *.jpg *.jpeg *.webp *.gif *.bmp)"]
-        onAccepted: window.controller.attachImage(selectedFile)
+        onAccepted: {
+            if (target === locationKey() && window.controller.projects.writable)
+                window.controller.attachImage(selectedFile)
+        }
     }
     FolderDialog { id: imageFolder; title: "选择图片序列目录"; onAccepted: window.controller.openImageSequence(selectedFolder) }
     FileDialog {

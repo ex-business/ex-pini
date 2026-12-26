@@ -39,6 +39,7 @@ pini_components(appearance
 pini_components(composer
     Composer.qml
     ComposerToolbar.qml
+    ImageDraftStrip.qml
     FollowUpQueue.qml
     PlanningAccessButton.qml
     SendButton.qml

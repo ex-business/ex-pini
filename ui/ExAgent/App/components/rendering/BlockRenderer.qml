@@ -80,6 +80,8 @@ Item {
         id: proseJob
         active: root.rendererKind === 1 && Number(root.block.contentMode) !== 2 && root.showContent
         sourceComponent: Design.ProsePreparation {
+            // 仅调整会话正文的排版字号，文件预览与代码沿用各自设置。
+            font.pixelSize: root.runningNotice ? 13 : 15
             presentationId: JSON.stringify([root.messageId, root.blockIndex])
             slot: root
             source: root.block.text || ""

@@ -32,13 +32,22 @@ Item {
     readonly property var advice: view.recommendation || ({})
     readonly property var usage: record.resources || ({})
     readonly property var tasks: usage.tasks || []
+    readonly property var taskById: new Map(tasks.map(t => [t.id,t]))
     readonly property var attempts: view.attempts || []
     readonly property var work: view.responsibilities || []
     readonly property var report: record.retrospective
     readonly property string batch: record.id || ""
     readonly property bool signedOff: record.deliveryOutcome === Graph.Accepted
+    readonly property var verifier: taskById.get(latest)
+    readonly property string elapsed: duration(report?.elapsedMs ?? (now - Date.parse(record.createdAt || "")))
+    readonly property int teamSize: new Set(work.map(w => w.member).filter(Boolean)).size
+    // 标题和数据行按同一列宽排版。窄栏隐藏完成时间，优先保留节点和人员。
+    readonly property bool roomy: body.width >= 530
+    readonly property int peopleWidth: roomy ? Math.round(body.width * 0.26) : 94
+    readonly property int statusWidth: roomy ? 136 : 96
     readonly property bool narrow: width < 780
     property string selected: ""
+    property bool showExperience: false
     readonly property var focusTask: work.find(w => w.task === selected) || work.find(w => [2,3,7].includes(w.state)) || work[work.length-1]
     readonly property var meter: tasks.find(t => t.id === focusTask?.task)
     readonly property var rounds: attempts.filter(a => a.task === focusTask?.task)
@@ -72,6 +81,7 @@ Item {
     onBatchChanged: {
         dismiss()
         selected = ""
+        showExperience = false
         clock = Date.now()
         Qt.callLater(() => {
             for (const area of [taskScroll, detailScroll]) {
@@ -86,7 +96,7 @@ Item {
         const seconds = Math.floor(ms/1000)
         return Math.floor(seconds/60) + " 分 " + seconds%60 + " 秒"
     }
-    function titleOf(id) { return tasks.find(t => t.id === id)?.title || id.slice(0,8) }
+    function titleOf(id) { return taskById.get(id)?.title || id.slice(0,8) }
     function person(id) { return members.find(m => m.id === id)?.name || "员工 " + String(id || "").slice(0,8) }
     function tokens(u) { return u && u.runs > u.missing ? String(u.tokens) + (u.missing ? "（部分）" : "") : "未知" }
     function stamp(s) { return s ? Qt.formatDateTime(new Date(s),"MM-dd hh:mm:ss") : "未知" }
@@ -141,34 +151,76 @@ Item {
             width: Math.max(0, taskScroll.availableWidth - 4)
             spacing: 0
             Rectangle {
+                id: overview
                 Layout.fillWidth: true
                 visible: !panel.approvalVisible || !!panel.record.detail || panel.record.state !== 1
-                implicitHeight: summary.implicitHeight + 28
-                color: Design.Theme.selected
-                radius: Design.Theme.messageRadius
+                readonly property bool illustrated: panel.signedOff && width >= 660
+                readonly property bool problem: [5,7].includes(panel.record.state)
+                readonly property int inset: width < 500 ? 14 : 22
+                implicitHeight: summary.implicitHeight + 2 * inset
+                radius: 14
+                readonly property color ink: problem ? Design.Theme.danger : Design.Theme.accent
+                gradient: Gradient {
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: Qt.tint(Design.Theme.background, Qt.alpha(overview.ink, Design.Theme.dark ? 0.14 : 0.055)) }
+                    GradientStop { position: 1; color: Qt.tint(Design.Theme.background, Qt.alpha(overview.ink, Design.Theme.dark ? 0.21 : 0.115)) }
+                }
+                border.color: Qt.alpha(problem ? Design.Theme.danger : Design.Theme.accent, 0.13)
+                Design.BrandRibbon {
+                    visible: overview.illustrated
+                    anchors.right: parent.right
+                    anchors.rightMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: Math.min(320, parent.width * 0.35)
+                    height: parent.height - 8
+                    onCover: true
+                    subtle: true
+                }
                 ColumnLayout {
                     id: summary
                     anchors.fill: parent
-                    anchors.margins: 14
-                    spacing: 6
+                    anchors.margins: overview.inset
+                    anchors.rightMargin: overview.illustrated ? overview.width * 0.36 : overview.inset
+                    spacing: 8
                     RowLayout {
-                        Heading {
-                            text: Graph.runLabel(panel.record) + "    ·    已完成 " + (panel.view.completedTasks || 0) + " 项"
-                            color: [5,7].includes(panel.record.state) ? Design.Theme.danger : Design.Theme.accent
+                        spacing: 10
+                        Rectangle {
+                            visible: panel.signedOff
+                            implicitWidth: 23; implicitHeight: 23; radius: 12
+                            color: Design.Theme.accent
+                            Design.Icon {
+                                anchors.centerIn: parent
+                                width: 16; height: 16; name: "check"
+                                color: Design.Theme.accentForeground
+                            }
                         }
-                        Design.InterfaceLabel {
-                            text: "总耗时   " + panel.duration(panel.report?.elapsedMs ?? (panel.now - Date.parse(panel.record.createdAt || "")))
-                            color: Design.Theme.text
+                        Heading {
+                            text: panel.signedOff ? "交付已签收" : Graph.runLabel(panel.record)
+                            color: overview.problem ? Design.Theme.danger : Design.Theme.text
+                            font.pixelSize: overview.width < 500 ? 18 : 21
                         }
                     }
                     Line {
-                        text: panel.signedOff ? "人工签收已记录，保留本批次成果和独立验收依据。" :
-                              [panel.record.detail || panel.advice.reason, panel.current.map(r => r.queueHint || r.title + " · " + r.employee).join("、")].filter(Boolean).join("    ")
+                        // 只读原批验收记录，不从已完成节点数推断签收。
+                        text: [panel.signedOff && panel.verifier ? panel.person(panel.verifier.member) + " 完成独立验收" : "",
+                               panel.signedOff && panel.record.deliveryVersion ? "版本 " + panel.record.deliveryVersion.slice(0,8) : "",
+                               "已完成 " + (panel.view.completedTasks || 0) + " 项", "总耗时 " + panel.elapsed].filter(Boolean).join("    ·    ")
+                    }
+                    Line {
+                        visible: !panel.signedOff && !!text
+                        color: Design.Theme.text
+                        text: [panel.record.detail || panel.advice.reason, panel.current.map(r => r.queueHint || r.title + " · " + r.employee).join("、")].filter(Boolean).join("\n")
                     }
                     Line {
                         visible: !panel.signedOff && !!panel.advice.actor && (panel.expanded || [2,5,7].includes(panel.record.state))
                         text: (panel.advice.actor || "") + "   →   " + (panel.advice.until || "")
-                        color: Design.Theme.text
+                    }
+                    Design.DialogAction {
+                        visible: panel.signedOff && !!panel.latest
+                        Layout.topMargin: 6
+                        primary: true
+                        text: "验收依据"
+                        onClicked: panel.inspect(panel.batch,panel.latest,0)
                     }
                 }
             }
@@ -176,23 +228,43 @@ Item {
                 Layout.topMargin: 18
                 Layout.bottomMargin: 10
                 Layout.fillWidth: true
+                spacing: 10
                 Heading { text: "团队进度"; font.pixelSize: 17 }
-                Design.InterfaceLabel {
-                    visible: !panel.opened && panel.width > 650
-                    color: Design.Theme.secondary
-                    font.pixelSize: 13
-                    text: new Set(panel.work.map(w => w.member).filter(Boolean)).size + " 位成员"
+                Line {
+                    visible: panel.roomy
+                    Layout.fillWidth: false
+                    text: [panel.teamSize ? panel.teamSize + " 位成员" : "",
+                           panel.view.runningTasks ? panel.view.runningTasks + " 项执行中" : "",
+                           panel.view.queuedTasks ? panel.view.queuedTasks + " 项排队" : ""].filter(Boolean).join("    ·    ")
                 }
                 Design.DialogAction {
                     quiet: true
-                    Accessible.name: "运行详情"
-                    text: [panel.view.runningTasks ? panel.view.runningTasks + " 项执行中" : "",
-                           panel.view.queuedTasks ? panel.view.queuedTasks + " 项排队" : "",
-                           "已完成 " + (panel.view.completedTasks || 0) + " 项"].filter(Boolean).join("    ") + (panel.expanded ? "   ‹" : "   ›")
+                    palette.windowText: Design.Theme.accent
+                    text: panel.expanded ? "收起详情" : "运行详情  ›"
+                    Accessible.name: panel.expanded ? "收起详情" : "运行详情"
                     onClicked: panel.toggleDetails()
                 }
             }
-            Rule {}
+            Rectangle {
+                Layout.fillWidth: true
+                visible: panel.steps.length > 0 && panel.roomy
+                implicitHeight: 34
+                color: Qt.tint(Design.Theme.background, Qt.alpha(Design.Theme.secondary, 0.065))
+                radius: 7
+                RowLayout {
+                    anchors.fill: parent
+                    anchors.leftMargin: 46
+                    anchors.rightMargin: 36
+                    spacing: 14
+                    Line { text: "流程节点"; font.pixelSize: 12 }
+                    Line { text: "负责人"; font.pixelSize: 12; Layout.fillWidth: false; Layout.preferredWidth: panel.peopleWidth }
+                    Line {
+                        text: panel.signedOff ? "最近完成" : "状态 / 时间"
+                        font.pixelSize: 12; horizontalAlignment: Text.AlignRight
+                        Layout.fillWidth: false; Layout.preferredWidth: panel.statusWidth
+                    }
+                }
+            }
             Repeater {
                 model: panel.steps.length
                 delegate: Rectangle {
@@ -205,9 +277,9 @@ Item {
                     readonly property var last: panel.lastAttempts.get(row.task)
                     readonly property bool done: row.state === 4 && !row.failed
                     readonly property string personName: job ? panel.person(job.member) : row.employee || ""
-                    readonly property bool roomy: width >= 590
+                    readonly property bool roomy: panel.roomy
                     Layout.fillWidth: true
-                    implicitHeight: Math.max(58, rowBody.implicitHeight + 16)
+                    implicitHeight: Math.max(56, rowBody.implicitHeight + 16)
                     color: picked || hover.hovered && !!job ? Design.Theme.selected : "transparent"
                     radius: Design.Theme.messageRadius
                     Accessible.role: Accessible.Button
@@ -265,16 +337,28 @@ Item {
                                 color: node.row.failed ? Design.Theme.danger : Design.Theme.accent
                             }
                         }
-                        Line {
-                            color: Design.Theme.text
-                            font.pixelSize: 14
-                            font.weight: Font.Medium
-                            text: node.row.title || ""
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            Layout.minimumWidth: 0
+                            spacing: 3
+                            Line {
+                                color: Design.Theme.text
+                                font.pixelSize: 14
+                                font.weight: Font.Medium
+                                text: node.row.title || ""
+                            }
+                            // 同一节点可以接手多次答疑，时间和打开的内容均对应最后一项关联任务。
+                            Line {
+                                readonly property string jobTitle: panel.taskById.get(node.row.task)?.title || ""
+                                visible: !!jobTitle && jobTitle !== node.row.title
+                                font.pixelSize: 12
+                                text: (node.done ? "最近 · " : "") + jobTitle
+                            }
                         }
                         RowLayout {
                             // 固定人员列的起点，姓名长度与替补标记不改变相邻行的对齐。
                             Layout.fillWidth: false
-                            Layout.minimumWidth: node.roomy ? Math.round(node.width * 0.29) : 94
+                            Layout.minimumWidth: panel.peopleWidth
                             Layout.maximumWidth: Layout.minimumWidth
                             spacing: 8
                             Design.DefaultAvatar {
@@ -289,7 +373,7 @@ Item {
                         }
                         Line {
                             Layout.fillWidth: false
-                            Layout.preferredWidth: node.done ? 80 : 110
+                            Layout.preferredWidth: panel.statusWidth
                             visible: !node.done || node.roomy
                             horizontalAlignment: Text.AlignRight
                             text: node.done && node.last?.updatedAt ? Qt.formatDateTime(new Date(node.last.updatedAt),"hh:mm") : node.row.status || ""
@@ -371,6 +455,11 @@ Item {
                     Heading { text: panel.meter ? panel.meter.title + "   ·   " + panel.person(panel.meter.member) : "等待派发" }
                     Line { visible: !!panel.meter; text: (panel.meter?.actualModel || "模型待回执") + "   ·   Token " + panel.tokens(panel.meter) + (panel.focusTask?.deliveryVersion ? "   ·   " + panel.focusTask.deliveryVersion.slice(0,10) : "") }
 
+                    Line {
+                        // 账本只保留末轮派发前总等待，不把依赖、员工或目录占用归为同一种原因。
+                        visible: Number.isFinite(panel.meter?.scheduling?.waitMs)
+                        text: "末轮派发前等待   " + panel.duration(panel.meter?.scheduling?.waitMs)
+                    }
                     Design.DialogSelect {
                         Layout.fillWidth: true
                         visible: panel.links.length > 0
@@ -403,9 +492,16 @@ Item {
                         Design.DialogAction { text: "操作记录"; onClicked: panel.inspect(panel.batch,panel.focusTask.task,3) }
                     }
                     Rule {}
-                    Heading { visible: panel.experience.length > 0; text: "项目经验" }
+                    Design.DialogAction {
+                        // 连续退回导致暂停推荐时始终显示提醒，普通历史按需展开。
+                        visible: panel.experience.length > 0
+                        quiet: true
+                        leftPadding: 0
+                        text: (panel.showExperience ? "收起项目经验" : "查看项目经验") + "  ·  " + panel.experience.length
+                        onClicked: panel.showExperience = !panel.showExperience
+                    }
                     Repeater {
-                        model: panel.experience
+                        model: panel.showExperience ? panel.experience : panel.experience.filter(e => e.state === 3)
                         delegate: ColumnLayout {
                             required property var modelData
                             Layout.fillWidth: true

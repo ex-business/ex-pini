@@ -16,7 +16,9 @@ Control {
     signal notificationRequested(var entry)
     function receiveTeamDraft(team, project, text) {
         // 新团队还没有项目授权，组建草稿只交给团队自己的配置会话。
-        teamConversation.startPane.save("1:" + team + ":", text)
+        const key = "1:" + team + ":"
+        ChatImageDrafts.move("start:team:" + project, "start:" + key)
+        teamConversation.startPane.save(key, text)
         if (teamStart.drafts["team:" + project] === text) teamStart.save("team:" + project, "")
         if (visible && projectId === project) {
             projectId = ""
@@ -300,7 +302,7 @@ Control {
                 Design.DialogAction {visible:!root.emptyDirectory && root.compact && !root.employee.id && root.workMode!==3;quiet:true;text:Design.UiText.get("选择数字员工");onClicked:root.membersOpen=!root.membersOpen}
                 Design.ConversationStart {
                     id: teamStart
-                    visible: root.emptyDirectory || (!!draft && !root.employee.id && root.workMode !== 3)
+                    visible: root.emptyDirectory || ((hasInput || importing) && !root.employee.id && root.workMode !== 3)
                     Layout.fillWidth: true
                     Layout.maximumWidth: Design.ChatPreferences.textWidth
                     Layout.alignment: Qt.AlignHCenter

@@ -22,7 +22,7 @@ ColumnLayout {
         : reply ? (employee || Design.UiText.get("AI 回复")) : Design.UiText.get("任务指令")
     signal toggleRequested()
     signal executionRequested()
-    spacing: 8
+    spacing: root.operation ? 4 : 10
     HoverHandler { id: hover }
     RowLayout {
         Layout.fillWidth: true
@@ -43,15 +43,21 @@ ColumnLayout {
             }
             contentItem: RowLayout {
                 spacing: 8
+                Design.DefaultAvatar {
+                    visible: root.reply
+                    identity: root.summary
+                    Layout.preferredWidth: 28; Layout.preferredHeight: 28
+                }
                 Design.Icon {
-                    name: root.record.role === 3 ? "terminal" : root.record.role === 4 ? "clock" : root.reply ? "activity" : "file"
+                    visible: !root.reply
+                    name: root.record.role === 3 ? "terminal" : root.record.role === 4 ? "clock" : "file"
                     implicitWidth: 16; implicitHeight: 16
                     color: root.reply ? Design.Theme.text : Design.Theme.muted
                 }
                 Design.InterfaceLabel {
                     Layout.fillWidth: true
                     text: root.summary; textFormat: Text.PlainText; elide: Text.ElideRight
-                    font.pixelSize: 13; font.weight: root.reply ? Font.Medium : Font.Normal
+                    font.pixelSize: root.reply ? 15 : 13; font.weight: root.reply ? Font.DemiBold : Font.Normal
                     color: root.reply ? Design.Theme.text : Design.Theme.secondary
                 }
                 Design.Icon {
@@ -104,7 +110,7 @@ ColumnLayout {
         // 工具输出在消息内部滚动，讨论正文保持自然高度，不让一条长输出占满整个会话。
         ScrollView {
             id: output
-            anchors.fill: parent; anchors.leftMargin: root.operation ? 24 : 0
+            anchors.fill: parent; anchors.leftMargin: root.operation ? 24 : root.reply && root.width >= 510 ? 36 : 0
             clip: true; contentWidth: availableWidth
             ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
             ScrollBar.vertical.policy: root.operation ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff

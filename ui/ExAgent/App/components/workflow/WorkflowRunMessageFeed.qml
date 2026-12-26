@@ -20,6 +20,8 @@ ListView {
         }
         return result
     }
+    // 历史事件保留其原始任务名称，不能把同一岗位的答疑都显示成主节点。
+    readonly property var titles: new Map((record.resources?.tasks || []).map(t => [t.id,t.title]))
     property bool taskLinks: true
     signal taskRequested(string runId, string task)
     readonly property var nodes: {
@@ -52,7 +54,7 @@ ListView {
     model: ListModel { id: events }
     clip: true
     reuseItems: true
-    spacing: 16
+    spacing: 12
     ScrollBar.vertical: ScrollBar {}
     Design.InterfaceLabel {
         anchors.centerIn: parent
@@ -63,13 +65,25 @@ ListView {
     }
     delegate: ColumnLayout {
         id: entry
+        required property int index
         required property string payload
         readonly property var modelData: JSON.parse(payload)
         readonly property string actor: root.actors[modelData.node] || ""
         readonly property int stateCode: modelData.state
         readonly property bool hasTask: !!modelData.task
-        width: ListView.view.width - 16
-        spacing: 8
+        // 按事件实际日期分段，沿用账本顺序，跨日才重复显示日期。
+        readonly property string day: Qt.formatDate(new Date(modelData.at), "yyyy-MM-dd")
+        readonly property string previousTime: index > 0 ? root.record.history?.[index-1]?.at || "" : ""
+        width: Math.max(0, ListView.view.width - 14)
+        spacing: 5
+        Design.InterfaceLabel {
+            visible: !entry.previousTime || entry.day !== Qt.formatDate(new Date(entry.previousTime), "yyyy-MM-dd")
+            Layout.bottomMargin: 7
+            text: entry.day
+            font.pixelSize: 12
+            font.weight: Font.DemiBold
+            color: Design.Theme.secondary
+        }
         RowLayout {
             Layout.fillWidth: true
             spacing: 12
@@ -78,7 +92,7 @@ ListView {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 name: entry.actor
-                position: root.nodes[entry.modelData.node] || ""
+                position: ""
                 inlineRole: true
             }
             Design.Icon {
@@ -101,7 +115,7 @@ ListView {
                 elide: Text.ElideRight
             }
             Design.InterfaceLabel {
-                text: Qt.formatDateTime(new Date(entry.modelData.at), "yyyy-MM-dd hh:mm:ss")
+                text: Qt.formatDateTime(new Date(entry.modelData.at), "hh:mm:ss")
                 font.pixelSize: 12
                 color: Design.Theme.secondary
             }
@@ -113,7 +127,11 @@ ListView {
             Design.InterfaceLabel {
                 Layout.fillWidth: true
                 // 历史事件描述发生过的动作，不能把早先的派发误报成仍在运行。
+                Layout.minimumWidth: 0
+                textFormat: Text.PlainText
+                readonly property string job: root.titles.get(entry.modelData.task) || (entry.actor ? root.nodes[entry.modelData.node] : "") || ""
                 text: Design.UiText.get(({1:"已创建任务", 2:"已发起人工审批", 4:"已完成", 5:"失败"})[entry.stateCode] || "执行记录")
+                    + (job ? "  ·  " + job : "")
                 font.pixelSize: 13
                 color: entry.stateCode === 5 ? Design.Theme.danger : Design.Theme.secondary
                 wrapMode: Text.Wrap
@@ -121,16 +139,19 @@ ListView {
             Design.DialogAction {
                 visible: root.taskLinks && entry.hasTask
                 quiet: true
-                text: Design.UiText.get("查看原任务与成果")
+                text: Design.UiText.get(entry.stateCode === 4 ? "查看成果" : "查看任务")
+                palette.windowText: Design.Theme.accent
+                Accessible.name: Design.UiText.get("查看原任务与成果")
                 onClicked: root.taskRequested(root.record.id, entry.modelData.task)
             }
         }
         Design.WorkflowDecision {
             Layout.fillWidth: true
             Layout.leftMargin: entry.actor ? 32 : 28
+            compact: true
             record: root.record
             event: entry.modelData
         }
-        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
+        Rectangle { Layout.fillWidth: true; Layout.topMargin: 6; implicitHeight: 1; color: Design.Theme.divider }
     }
 }

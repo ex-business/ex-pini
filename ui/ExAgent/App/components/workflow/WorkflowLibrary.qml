@@ -49,7 +49,9 @@ Control {
     signal teamSetupRequested()
     signal newProjectRequested(string draft)
     function receiveProject(project, text) {
-        flowChat.startPane.save("2:" + project + ":" + project, text)
+        const key = "2:" + project + ":" + project
+        ChatImageDrafts.move("start:flow", "start:" + key)
+        flowChat.startPane.save(key, text)
         if (flowStart.draft === text) flowStart.save("flow", "")
         begin(project)
     }

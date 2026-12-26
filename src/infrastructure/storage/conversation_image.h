@@ -10,4 +10,8 @@ struct ImageImport {
 ImageImport importConversationImage(const QString &source, const QString &directory, const QString &name);
 ImageImport storeConversationImage(QByteArray bytes, const QString &directory, const QString &name);
 QString conversationImagePath(const QString &directory, const QString &asset);
+// 桌面仅接收显式图片字节。恢复队首时仅允许读取本会话已归档的摘要。
+QString appendMessageImages(const QString &directory, const QVariantList &images, QVariantList &attachments,
+                            QStringList &paths, bool queued = false);
+QString imageMessageText(const QString &text);
 }

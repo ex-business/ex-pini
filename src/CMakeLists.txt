@@ -94,6 +94,8 @@ qt_add_qml_module(ex_agent_chat
         presentation/blocks/block_view_registry.cpp
         presentation/chat/activity_group_projection.h
         presentation/chat/activity_group_projection.cpp
+        presentation/chat/chat_image_drafts.h
+        presentation/chat/chat_image_drafts.cpp
         presentation/chat/message_list_model.h
         presentation/chat/message_list_model.cpp
         presentation/chat/session_list_model.h

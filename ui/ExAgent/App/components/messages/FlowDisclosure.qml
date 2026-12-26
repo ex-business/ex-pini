@@ -12,10 +12,12 @@ Button {
     implicitHeight: 34
     focusPolicy: Qt.StrongFocus
     Accessible.name: label + " " + action.text
-    leftPadding: 10; rightPadding: 12
+    // 正文已展开时弱化格式栏，把视觉层级留给文档标题。
+    readonly property bool reading: expanded && label === "Markdown"
+    leftPadding: reading ? 0 : 10; rightPadding: 12
     background: Rectangle {
         radius: Design.Theme.controlRadius
-        color: bar.hovered || bar.visualFocus ? Design.Theme.hover : Design.Theme.surface
+        color: bar.hovered || bar.visualFocus ? Design.Theme.hover : bar.reading ? "transparent" : Design.Theme.surface
     }
     contentItem: RowLayout {
         spacing: 8
@@ -26,7 +28,8 @@ Button {
         }
         Design.InterfaceLabel {
             Layout.fillWidth: true; text: bar.label; elide: Text.ElideRight
-            textFormat: Text.PlainText; font.pixelSize: 13
+            textFormat: Text.PlainText; font.pixelSize: bar.reading ? 12 : 13
+            color: bar.reading ? Design.Theme.secondary : Design.Theme.text
         }
         Design.InterfaceLabel {
             id: action; font.pixelSize: 12; color: Design.Theme.secondary
