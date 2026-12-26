@@ -1,3 +1,4 @@
+#include "application/agent/team_approval.h"
 #include "application/agent/agent_controller.h"
 #include "domain/content/content_block.h"
 namespace exagent {
@@ -48,6 +49,7 @@ QJsonObject AgentController::automationRunAction(const QString &session,
     *error = QStringLiteral("审批标识已变化。");
     return {};
   }
+  if (allow && it->snapshot["teamMode"]==1 && !authorizeTeamTool(find(session),m_inputPolicies,it->id,error)) return {};
   // 精确绑定会话、回合和首个审批，不切换桌面当前聊天，也不扩大原执行权限。
   if (m_worker
           .request("agent.approve",

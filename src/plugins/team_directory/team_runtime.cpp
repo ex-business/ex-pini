@@ -1,4 +1,5 @@
 #include "team_runtime.h"
+#include "orchestration/lead_history.h"
 #include "plugins/team_directory/orchestration/triggers/trigger_router.h"
 #include "plugins/network_workers/protocol.h"
 #include "runtime_helpers.h"
@@ -14,6 +15,7 @@
 namespace exagent::teams {
 // 通用桌面和 CLI 视图不下发补验的私有输入，授权后的原会话保留原始记录。
 static QVariantMap runtimeView(QJsonObject data) {
+    data.remove("experienceLinks"); // 跨项目引用只允许在授权入口解析。
     auto runs = data["graphRuns"].toArray();
     for (qsizetype i = 0; i < runs.size(); ++i) {
         auto run = runs[i].toObject();
@@ -126,7 +128,10 @@ bool TeamRuntime::commit(const std::function<bool(QJsonObject &, QString *)> &ch
     }
     const bool ok = m_store.update(change, &m_error);
     if (ok) {
+        const auto previous = m_data;
         m_data = m_store.read(&m_error);
+        // 建议记录只跟随成功提交，写入异常不能触发业务重试。
+        if (m_error.isEmpty()) orchestration::lead::changed(*this, previous, m_data);
         m_viewData = runtimeView(m_data);
     }
     emit changed();

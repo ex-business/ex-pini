@@ -1,4 +1,5 @@
 #include "workflow_control.h"
+#include "execution_overview.h"
 #include "runtime/workflow/graph_execution.h"
 #include "plugins/team_directory/orchestration/requirements/requirement_flow.h"
 #include "domain/ipc/protocol.h"
@@ -52,6 +53,9 @@ WorkflowControlIndex::WorkflowControlIndex(const QJsonObject &root) {
             if(flow["requirement"]==logical["requirement"] && flow["revision"]==logical["requirementVersion"])
                 for(const auto &w:logical["workflows"].toArray())m_states[w.toString()]=2;
         }
+    // 同一批次被两套流程同时认领时阻止新派发，取消仍优先，原运行继续对账。
+    for (const auto &id : conflictingWorkflows(root))
+        m_states[id] = qMax(m_states.value(id), int(WorkflowControl::Paused));
     const auto direct = m_states;
     QHash<QString, QString> planning;
     for (const auto &v : root["tasks"].toArray()) {

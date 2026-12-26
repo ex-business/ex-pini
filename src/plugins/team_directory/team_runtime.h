@@ -102,6 +102,7 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE QString configurationRequirement(const QString &session) const;
     Q_INVOKABLE QStringList validateWorkflowGraph(const QVariantMap &graph) const;
     Q_INVOKABLE QVariantMap workflowGraphTaskDetails(const QString &run, const QString &task);
+    QJsonObject experienceCommand(const QJsonObject &request, QString *error);
     Q_INVOKABLE QVariantMap workflowGraphRunDetails(const QString &id) const;
     bool configureHandoff(const QString &run, const QString &project, const QString &workspace,
                           bool enabled, QString *error);
@@ -111,6 +112,9 @@ class TeamRuntime final : public QObject {
     Q_INVOKABLE QString shareWorkflow(const QString &project,int version,const QString &name,int revision,const QVariantMap &roles);
     Q_INVOKABLE QString bindProjectRoutes(const QString &project,int revision,const QVariantMap &config);
     Q_INVOKABLE QVariantMap requirementRoute(const QString &project,const QString &requirement,int intent);
+    QJsonArray collaborationInbox(const QString &runId,const QString &member,QString *error);
+    QString resolveCollaboration(const QJsonObject &request);
+    QString reviseLocalWeb(const QJsonObject &request);
     QJsonObject startLocalWeb(const QJsonObject &request, QString *error);
     Q_INVOKABLE QString runRequirementRoute(const QString &project,const QString &requirement,int intent,const QString &stamp);
     bool pendingDeliveryInput(const QString &request) const;
@@ -204,7 +208,7 @@ class TeamRuntime final : public QObject {
     QVariantMap participationDetails(const QJsonObject &request);
     bool participationReadable(const QJsonObject &request,QString *error);
     QVariantMap recoveryPreview(const QJsonObject &root, const QString &id, const QString &target);
-    bool reopenDelivery(QJsonObject &root, QJsonObject run, const QString &approval, QString *error);
+    bool reopenDelivery(QJsonObject &root, QJsonObject run, const QString &approval, QString *error, const QJsonObject &revision = {});
     bool prepareRecheck(const QJsonObject &root, QJsonObject &run, const QString &task, const QString &path, QString *error);
     bool checkVerifier(const QJsonObject &binding, QString *error);
     bool checkDeliverySource(const QJsonObject &root, const QJsonObject &task, const QString &workspace, QString *error);
@@ -236,7 +240,9 @@ class TeamRuntime final : public QObject {
         const LocalAssignmentContext &ctx, const QString &key, const QJsonObject &plan,
         const QString &prompt, int reserve, QString *error);
     static QString deliveryPrompt(const QString &, const QJsonObject &, bool, bool, bool);
-    QString preparePrompt(const QJsonObject &, const LocalAssignmentContext &, QString *error, const QJsonArray &optional = {}, QJsonArray *accepted = nullptr, QStringList *warnings = nullptr);
+    QJsonObject experienceCandidate(const QJsonObject &link, const QJsonObject &task);
+    QString recommendExperience(const QJsonObject &task, int budget, QString *reference);
+    QString preparePrompt(const QJsonObject &, const LocalAssignmentContext &, QString *error, const QJsonArray &optional = {}, QJsonArray *accepted = nullptr, QStringList *warnings = nullptr, QString *experience = nullptr);
     bool input(const ChatSession &, int, QString &, QString *error, bool &readable);
     bool configurationReadContext(const QJsonObject &, LocalAssignmentContext *, QString *);
     bool configurationOwner(int kind, const QString &owner, const LocalAssignmentContext &, QJsonObject *, QString *, bool full = false) const;

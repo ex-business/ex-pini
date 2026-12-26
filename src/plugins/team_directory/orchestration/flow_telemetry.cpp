@@ -1,3 +1,4 @@
+#include "agent/codex/team_run_guard.h"
 #include "plugins/team_directory/runtime_helpers.h"
 #include "flow_recovery.h"
 #include "plugins/team_directory/orchestration/requirements/requirement_flow.h"
@@ -24,6 +25,8 @@ AgentController::teamRunMetrics(const QString &session,
       if (m.activity.contains("teamApprovalMs")) stats["approvalMs"]=m.activity.value("teamApprovalMs");
       stats["usage"] = m.activity.value("usage");
       stats["actualModel"] = m.activity.value("model");
+      if (m.activity.contains("backoffMs")) stats["backoffMs"] = m.activity.value("backoffMs");
+      stats["engineCause"] = m.activity.value("engineCause");
       stats["startRetries"] = m.activity.value("startRetries");
     }
     stats["last"] =
@@ -40,6 +43,8 @@ AgentController::teamRunMetrics(const QString &session,
   const auto active = m_active.constFind(session);
   if (active != m_active.cend() && result.contains(active->id)) {
     auto &stats = result[active->id];
+    // 完成消息尚未落盘时，用本回合的审批时钟更新实时执行耗时。
+    stats["approvalMs"] = active->waitMs();
     stats["stopping"] = active->stopping;
     if (!active->usage.isEmpty())
       stats["usage"] = active->usage.toVariantMap();
@@ -145,6 +150,10 @@ QJsonObject TeamRuntime::batchTelemetry(const QSet<QString> &workflows,
   QSet<QString> seen;
   QJsonArray tasks, employees;
   int alerts = 0, recovered = 0, active = 0;
+  // 累计员工占用时间与项目墙钟分开，审批等待从实际执行中扣除。缺少时间戳的历史回合不猜测。
+  qint64 executionMs=0, approvalMs=0, queueMs=0, budgetMs=0;
+  int missingTiming=0;
+  const auto now=QDateTime::currentDateTimeUtc();
   for (auto row : rows) {
     const auto t = row.toObject();
     const auto session = t.value("acceptanceSession").toString(sessions.value(t["binding"].toString()));
@@ -154,6 +163,8 @@ QJsonObject TeamRuntime::batchTelemetry(const QSet<QString> &workflows,
     recovered += records.size();
     records.append(t);
     Meter task;
+    QVariantList connections;
+    int reconnects = 0;
     QVariantMap last;
     for (auto record : records) {
       const auto run = record.toObject()["run"].toString();
@@ -164,12 +175,32 @@ QJsonObject TeamRuntime::batchTelemetry(const QSet<QString> &workflows,
       if (report.value("dispatch").toString() !=
           record.toObject()["dispatch"].toString())
         report.clear();
+      // 每轮单独匹配派发号，不能用最后一轮覆盖原握手失败和退避时间。
+      const int retries = report.value("startRetries").toInt();
+      reconnects += retries;
+      connections.append(QVariantMap{{"dispatch",record.toObject()["dispatch"].toString()},
+                                     {"retries", retries}, {"cause", report.value("engineCause").toInt()},
+                                     {"backoffMs",report.value("backoffMs",-1).toLongLong()}});
       if (run == t["run"])
         last = report;
       const auto usage = report.value("usage").toMap();
       task.record(usage);
       members[employee].record(usage);
       total.record(usage);
+    }
+    const auto scheduling=t["scheduling"].toObject();
+    queueMs+=scheduling["waitMs"].toInteger();
+    missingTiming+=records.size()-1;
+    if(!t["run"].toString().isEmpty()) {
+      budgetMs+=1000LL*t["timeoutSeconds"].toInt();
+      const auto start=QDateTime::fromString(t["startedAt"].toString(),Qt::ISODateWithMs);
+      const auto end=t["state"]==3?now:QDateTime::fromString(t["updatedAt"].toString(),Qt::ISODateWithMs);
+      const auto wait=last.value("approvalMs",-1).toLongLong();
+      if(start.isValid() && end.isValid() && wait>=0 && wait<=start.msecsTo(end) && t["state"]!=7) {
+        approvalMs+=wait;
+        executionMs+=start.msecsTo(end)-wait;
+        if(scheduling.isEmpty()) ++missingTiming;
+      } else ++missingTiming;
     }
     auto signal = Signal::Normal;
     if (t["state"] == 7)
@@ -196,9 +227,15 @@ QJsonObject TeamRuntime::batchTelemetry(const QSet<QString> &workflows,
     item["model"] = t["executionSnapshot"].toObject()["model"];
     // 只有本次派发的真实引擎回执能说明实际模型，配置快照仅表示计划。
     item["actualModel"] = last.value("actualModel").toString();
-    item["startRetries"] = last.value("startRetries").toInt();
+    item["startRetries"] = reconnects;
+    item["connections"] = QJsonArray::fromVariantList(connections);
     item["fault"] = int(orchestration::classifyStep(t));
+    if (t["state"]==3 && signal!=Signal::Approval) {
+      const auto wait=codex::guard::waitLabel(t["run"].toString());
+      if (!wait.isEmpty()) item["engineWait"]=wait;
+    }
     item["signal"] = int(signal);
+    if (!scheduling.isEmpty()) item["scheduling"]=scheduling;
     item["state"] = t["state"];
     item["recoveries"] = records.size() - 1;
     tasks.append(item);
@@ -210,6 +247,15 @@ QJsonObject TeamRuntime::batchTelemetry(const QSet<QString> &workflows,
     employees.append(item);
   }
   auto result = total.json();
+  // 当前回执无可信价格表或费用额度。空值表示未知，不把免费或零用量当作默认值。
+  result["cost"]=QJsonValue::Null;
+  result["costBudget"]=QJsonValue::Null;
+  result["tokenBudget"]=QJsonValue::Null;
+  result["knownQueueMs"]=queueMs;
+  result["knownExecutionMs"]=executionMs;
+  result["knownApprovalMs"]=approvalMs;
+  result["missingTiming"]=missingTiming;
+  result["executionBudgetMs"]=budgetMs;
   result["tasks"] = tasks;
   result["employees"] = employees;
   result["alerts"] = alerts;

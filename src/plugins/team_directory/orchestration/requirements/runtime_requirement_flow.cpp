@@ -1,3 +1,4 @@
+#include "../execution_overview.h"
 #include "plugins/team_directory/runtime_helpers.h"
 #include "plugins/team_directory/team_runtime.h"
 #include "domain/ipc/protocol.h"
@@ -348,6 +349,11 @@ bool TeamRuntime::applyRequirementFlowAction(QJsonObject &root,const QString &id
         if (operation == 1 && (before == int(FlowState::Draft) || before == int(FlowState::Paused))) {
             flow["state"] = int(FlowState::Active);
             replace(root, "requirementFlows", flow);
+            // 与图启动共用锁内归属检查。失败回滚本次启动，不改变另一条流程。
+            if (orchestration::conflictingWorkflows(root).contains(flow["planning"].toArray().last().toString())) {
+                *error = QStringLiteral("同一需求修订的工作区已有绑定流程，请先核对原批次。");
+                return false;
+            }
             if (before == int(FlowState::Draft) &&
                 !queuePlan(root, flow["planning"].toArray().last().toString(), error))
                 return false;
@@ -480,8 +486,10 @@ bool TeamRuntime::applyRequirementFlowAction(QJsonObject &root,const QString &id
         return replace(root, "requirementFlows", flow);
 }
 void TeamRuntime::pumpRequirementFlows() {
+    const auto conflicts = orchestration::conflictingWorkflows(m_data);
     for (const auto &v : m_data.value("requirementFlows").toArray()) {
         const auto observed = v.toObject();
+        if (conflicts.contains(observed["planning"].toArray().last().toString())) continue;
         // 只对本轮挂起的精确派发自动收取迟到回执。取消、暂停、手工关闭和其他阻塞不自动唤醒。
         if(observed["state"]==int(FlowState::Blocked) && observed.contains("pendingDispatch")) {
             const auto dispatch=observed["pendingDispatch"];
@@ -811,6 +819,7 @@ QVariantMap TeamRuntime::requirementFlowDetails(const QString &id) const {
         flow["acceptance"].toArray().size()<flow["maxRounds"].toInt() && accepted(m_data,flow)
         && !orchestration::acceptancePassed(m_data,flow);
     out["phase"] = int(phase);
+    out["executionOverview"] = orchestration::executionOverview(m_data, orchestration::ExecutionOwner::Requirement, out, m_pendingToolApprovals);
     out["complete"] = complete;
     return out.toVariantMap();
 }

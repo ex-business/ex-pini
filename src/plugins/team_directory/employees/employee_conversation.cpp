@@ -1,4 +1,5 @@
 #include "plugins/team_directory/orchestration/delivery/rework_feedback.h"
+#include "plugins/team_directory/orchestration/delivery/graph_delivery.h"
 #include "agent/context/engine.h"
 #include "plugins/team_directory/conversation/dialogue.h"
 #include "plugins/team_directory/skills/skill_catalog.h"
@@ -213,7 +214,13 @@ bool TeamRuntime::employeeInput(const ChatSession &session, int channel, QString
         QString reason;
         if (context(binding["assignment"].toString(),binding["grant"].toString(),ctx.workspaceId,
                     "artifact.read",&allowed,&reason) && allowed.readKnowledge)
-            prompt += delivery::reworkFeedback(m_data,{},binding,delivery::FeedbackUse::History,context::PromptLimit-prompt.size()-128);
+            prompt += delivery::reworkFeedback(m_data,{},binding,delivery::FeedbackUse::History,context::PromptLimit-prompt.size()-128,
+                    [this](const QJsonObject &check) {
+                        // 本项目历史也要重新核对成果，文件变化或撤权后不能继续沿用旧复验。
+                        if (delivery::version(check).isEmpty()) return false;
+                        QString issue;
+                        return checkDeliverySource(m_data,check,check["workspace"].toString(),&issue);
+                    });
         const auto history = dialogue::continuity(session);
         if (prompt.size() + history.size() + 128 <= context::PromptLimit) prompt += history;
     }

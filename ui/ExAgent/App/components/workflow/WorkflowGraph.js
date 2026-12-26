@@ -125,6 +125,12 @@ function compareRuns(a,b) {
 // 与 TeamTaskState 一致。拿到调度令牌并不意味着员工已经开始执行。
 var TaskQueued = 1, TaskStarting = 2, TaskRunning = 3
 // 项目概览与运行详情使用相同的令牌、人工等待和中断状态。
+// 运行视图按已冻结的选择展示责任人，设计图和旧批次保留原负责人。
+function assignedMember(record, node) {
+    const pool = record.staffing?.[node.id]
+    return pool?.members?.[pool.choice] || node.employee
+}
+
 function progressRecords(record, employees, translate) {
         return (record.graph?.nodes || []).map(n => {
             const tokens = (record.tokens || []).filter(t => t.node === n.id && t.state !== 3);
@@ -145,7 +151,7 @@ function progressRecords(record, employees, translate) {
             const nextStep = ["等待调度","前置完成后自动继续","会话空闲后自动继续","名额释放后自动继续","核对会话配置","等待目录准备完成","目录释放后自动继续","等待租约释放"][reason] || "等待调度";
             const running = executing || starting;
             // 审批和实际执行分别计时，排队只展示同一批次内的占用节点。
-            const activity = executing ? (live?.collecting === 1 ? "自动补证" : "执行中") + duration(live?.executionMs) :
+            const activity = executing ? live?.engineWait || (live?.collecting === 1 ? "自动补证" : "执行中") + duration(live?.executionMs) :
                 starting ? "启动中" : approval ? "等待工具审批" + duration(live?.approvalWaitMs) :
                 queued ? queue + (blocker ? " · " + blocker.name : "") + duration(queued.queueMs) : "";
             const task = tokens.find(t => !!t.task)?.task || [...events].reverse().find(e => !!e.task)?.task || "";
@@ -153,7 +159,7 @@ function progressRecords(record, employees, translate) {
             return {
                 id: n.id,
                 title: n.name,
-                employee: n.kind === 5 ? translate("由你审批") : n.kind === 1 ? employees.find(e => e.id === n.employee)?.name || translate("数字员工") : translate("流程控制"),
+                employee: n.kind === 5 ? translate("由你审批") : n.kind === 1 ? employees.find(e => e.id === assignedMember(record, n))?.name || translate("数字员工") : translate("流程控制"),
                 task: task,
                 state: tokens.length ? 1 : events.some(e => e.state === 4) ? 4 : 0,
                 queueHint: queued && record.state === 1 ? [n.name, queue, blocker?.name, nextStep].filter(Boolean).join(" · ") : "",

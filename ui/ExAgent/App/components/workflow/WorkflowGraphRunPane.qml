@@ -20,19 +20,35 @@ ColumnLayout {
     Component.onCompleted: Qt.callLater(refresh)
     property string selectedRun: ""
     property string selectedTask: ""
+    onSelectedTaskChanged: if (documentView) documentView.contentItem.contentY = 0
     property string selectedNode: ""
     property bool selectionPinned: false
     property bool showRunMessages: true
+    property bool showConsole: true
+    property bool creating: false
+    property bool managing: false
+    readonly property real overviewMargin: showConsole && !dashboard.opened && !managing ? Math.max(0, (width - 900) / 2) : 0
+    signal editRequested()
+    // 只有前台活动批次需要刷新运行计时。刷新不触发派发。
+    Timer {
+        interval: 2000
+        running: root.visible && root.record.state === 1
+        repeat: true
+        onTriggered: root.refresh()
+    }
     // 在切换批次和项目时重置选择，避免滚动位置和上次选中的任务串到新批次。
     onSelectedRunChanged: {
         failure = ""
+        managing = false
+        creating = false
         selectionPinned = false
         selectedNode = ""
         selectedTask = ""
         details = ({})
         section = 0
+        showConsole = true
         showRunMessages = true
-        runMessages.positionViewAtBeginning()
+        dashboard.dismiss()
     }
     property var details: ({})
     onDetailsChanged: if (section === 4 && !details.reworkFeedback) section = 0
@@ -43,7 +59,7 @@ ColumnLayout {
     readonly property var progressRows: Graph.progressRecords(root.record,root.employees,s => Design.UiText.get(s))
     readonly property var queueHints: progressRows.filter(row => !!row.queueHint).map(row => row.queueHint)
     readonly property var approvals: (record.tokens || []).filter(t => t.state === 2)
-    spacing: 16
+    spacing: 10
     readonly property var nodeTasks: {
         const direct = (record.history || []).filter(e => e.node === selectedNode && !!e.task).map(e => e.task).concat((record.tokens || []).filter(t => t.node === selectedNode && !!t.task).map(t => t.task));
         const source = direct.length ? direct : (record.tokens || []).filter(t => t.node === selectedNode)
@@ -91,6 +107,7 @@ ColumnLayout {
     }
     function inspect(id) {
         selectedRun = id;
+        showConsole = true
         showRunMessages = true;
         selectionPinned = false;
         selectedTask = "";
@@ -100,6 +117,7 @@ ColumnLayout {
     }
     function inspectTask(id) {
         const source = (record.history || []).find(e => e.task === id) || (record.tokens || []).find(t => t.task === id);
+        showConsole = false;
         showRunMessages = false;
         selectedNode = source?.node || "";
         selectionPinned = true;
@@ -125,10 +143,90 @@ ColumnLayout {
             root.refresh();
         }
     }
+    // 阅读时只留返回入口与批次身份，签收、暂停和草稿保存都回到概览处理。
+    RowLayout {
+        Layout.fillWidth: true
+        Layout.leftMargin: root.overviewMargin
+        Layout.rightMargin: root.overviewMargin
+        Layout.topMargin: root.showConsole ? 16 : 0
+        Layout.bottomMargin: root.showConsole ? 10 : 0
+        spacing: 18
+        Design.IconButton {
+            visible: !root.showConsole
+            iconName: "back"
+            tooltip: "返回概览"
+            onClicked: {
+                root.showRunMessages = true
+                root.showConsole = true
+                root.refresh()
+            }
+        }
+        Design.InterfaceLabel {
+            visible: root.showConsole
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            text: root.record.graph?.name || "项目流程"
+            textFormat: Text.PlainText
+            font.pixelSize: 21
+            font.weight: Font.DemiBold
+            color: Design.Theme.text
+            elide: Text.ElideRight
+        }
+        Design.IconButton {
+            visible: root.showConsole && !!root.record.id
+            iconName: "activity"
+            tooltip: "运行消息"
+            iconColor: dashboard.messagesOpen ? Design.Theme.accent : Design.Theme.secondary
+            onClicked: dashboard.toggleMessages()
+        }
+        Design.DialogAction {
+            visible: root.showConsole && root.managing
+            text: "节点详情"
+            onClicked: {
+                root.showConsole = false
+                root.showRunMessages = false
+                root.refresh()
+            }
+        }
+        Design.InterfaceLabel {
+            Layout.fillWidth: true
+            visible: !root.showConsole
+            textFormat: Text.PlainText
+            text: (root.showRunMessages ? "运行消息" : "节点详情") + "    /    " + (root.record.graph?.name || "流程") + "   v" + (root.record.version || "") + "   ·   " + root.selectedRun.slice(0,8)
+            elide: Text.ElideRight
+            color: Design.Theme.secondary
+        }
+        Design.InterfaceLabel {
+            visible: !root.showConsole
+            color: Design.Theme.secondary
+            text: Graph.runLabel(root.record)
+        }
+        Design.DialogAction {
+            visible: root.showConsole && !root.fixedRun && (root.managing || !root.record.id)
+            text: "流程设计"
+            onClicked: root.editRequested()
+        }
+        Design.IconButton {
+            visible: root.showConsole && !!root.record.id
+            iconName: root.managing ? "close" : "more"
+            tooltip: root.managing ? "收起操作" : "批次与操作"
+            onClicked: {
+                root.managing = !root.managing
+                if (!root.managing) root.creating = false
+            }
+        }
+        Design.DialogAction {
+            visible: root.showConsole && root.record.state === 7
+            text: "核对执行"
+            primary: true
+            onClicked: recovery.begin(root.selectedRun)
+        }
+    }
+    Rectangle { visible: !root.showConsole; Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
     RowLayout {
         Layout.fillWidth: true
         spacing: 12
-        visible: !root.fixedRun
+        visible: root.showConsole && !root.fixedRun && (!root.runs.length || root.creating)
         Design.DialogSelect {
             id: version
             Layout.preferredWidth: 140
@@ -155,11 +253,11 @@ ColumnLayout {
         wrapMode: Text.Wrap
         font.pixelSize: 12
         color: Design.Theme.secondary
-        visible: !root.fixedRun
+        visible: root.showConsole && !root.fixedRun && (!root.runs.length || root.creating)
         text: Design.UiText.get("每批最多64项 Agent 任务、512条节点事件；循环次数会消耗同一执行预算。")
     }
     Design.InterfaceLabel {
-        visible: !root.fixedRun && !root.versions.length
+        visible: root.showConsole && !root.fixedRun && !root.versions.length
         Layout.fillWidth: true
         wrapMode: Text.Wrap
         text: Design.UiText.get("先在设计模式校验并发布版本，再运行固定快照。")
@@ -167,6 +265,12 @@ ColumnLayout {
     }
     RowLayout {
         Layout.fillWidth: true
+        visible: root.showConsole && root.managing
+        Design.DialogAction {
+            visible: !root.fixedRun && root.runs.length > 0
+            text: root.creating ? "收起" : "新建运行"
+            onClicked: root.creating = !root.creating
+        }
         // 固定批次只显示该快照的摘要，不提供无法使用的批次选择器。
         Design.InterfaceLabel {
             visible: !!root.fixedRun
@@ -188,7 +292,9 @@ ColumnLayout {
         Design.DialogSelect {
             Layout.fillWidth: true
             visible: !root.fixedRun
-            model: root.runs.map(r => "v" + r.version + " · " + r.goal.replace(/\s+/g, " ").slice(0, 50) + " · " + Design.UiText.get(Graph.runLabel(r)))
+            id: batchPicker
+            onModelChanged: Qt.callLater(() => batchPicker.currentIndex = Qt.binding(() => root.runs.findIndex(r => r.id === root.selectedRun)))
+            model: root.runs.map(r => "v" + r.version + " · " + r.id.slice(0,8) + " · " + r.goal.replace(/\s+/g, " ").slice(0, 50) + " · " + Design.UiText.get(Graph.runLabel(r)))
             currentIndex: root.runs.findIndex(r => r.id === root.selectedRun)
             Accessible.name: Design.UiText.get("流程运行历史")
             onActivated: i => root.inspect(root.runs[i].id)
@@ -204,124 +310,152 @@ ColumnLayout {
             onClicked: root.operate(2)
         }
         Design.DialogAction {
-            visible: root.record.state === 7
-            text: Design.UiText.get("核对执行")
-            onClicked: recovery.begin(root.selectedRun)
-        }
-        Design.DialogAction {
             visible: [1, 2].includes(root.record.state)
             text: Design.UiText.get("取消运行")
             onClicked: cancelReview.open()
         }
     }
     Design.InterfaceLabel {
-        visible: !!root.failure || !!root.record.detail || !!root.record.deliveryGate
+        visible: !!root.failure
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        text: root.failure || (root.record.deliveryGate || root.record.state === 4 ?
-            [Graph.runDetail(root.record,Design.UiText.get),Design.UiText.get(Graph.runLabel(root.record))].filter(Boolean).join(" · ") :
-            root.record.detail || "")
-        color: root.failure || root.record.state === 5 ? Design.Theme.danger : Design.Theme.secondary
-    }
-    Design.InterfaceLabel {
-        Layout.fillWidth: true
-        visible: !!root.record.retrospective || root.queueHints.length > 0
-        textFormat: Text.PlainText
-        wrapMode: Text.Wrap
-        maximumLineCount: 4
-        elide: Text.ElideRight
-        color: Design.Theme.secondary
-        text: root.record.retrospective ? Graph.retrospective(root.record) : root.queueHints.join("\n")
-        ToolTip.visible: reportHover.hovered
-        ToolTip.text: text
-        HoverHandler { id: reportHover }
+        text: root.failure
+        color: Design.Theme.danger
     }
     Repeater {
-        model: root.approvals
+        model: root.showConsole ? root.approvals : []
         delegate: Rectangle {
             id: gate
             required property var modelData
             Layout.fillWidth: true
-            implicitHeight: 56
-            color: Design.Theme.selected
-            radius: Design.Theme.messageRadius
-            RowLayout {
+            Layout.leftMargin: root.overviewMargin
+            Layout.rightMargin: root.overviewMargin
+            // 只有唯一的最终签收关卡使用交付封面，并行审批保留各自的独立操作。
+            readonly property bool finalReview: root.record.deliveryGate === modelData.node
+            readonly property bool featured: finalReview && root.approvals.length === 1 && root.height >= 520 && !root.managing
+            readonly property bool passed: finalReview && root.record.deliveryDecision === 1
+            readonly property var reviewer: dashboard.tasks.find(t => t.id === root.record.deliveryTask)
+            readonly property color ink: featured ? Design.Theme.coverInk : Design.Theme.text
+            implicitHeight: actions.implicitHeight + (featured ? 52 : 24)
+            color: Design.Theme.surface
+            border.color: featured ? "transparent" : Design.Theme.border
+            radius: featured ? 18 : Design.Theme.messageRadius
+            gradient: featured ? cover : null
+            Gradient {
+                id: cover
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: Design.Theme.coverBase }
+                GradientStop { position: 0.54; color: Design.Theme.coverEdge }
+                GradientStop { position: 1; color: Design.Theme.accent }
+            }
+            Design.BrandRibbon {
+                visible: gate.featured && gate.width >= 680
+                anchors.right: parent.right
+                anchors.rightMargin: 9
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(425, gate.width * 0.47)
+                height: gate.height - 8
+                onCover: true
+            }
+            ColumnLayout {
+                id: actions
                 anchors.fill: parent
-                anchors.margins: 12
-                spacing: 8
-                Design.Icon {
-                    name: "approval"
-                    Layout.preferredWidth: 20
-                    Layout.preferredHeight: 20
-                }
+                anchors.leftMargin: gate.featured ? 30 : 14
+                anchors.rightMargin: gate.featured && gate.width >= 680 ? gate.width * 0.45 : 14
+                anchors.topMargin: gate.featured ? 26 : 12
+                anchors.bottomMargin: anchors.topMargin
+                spacing: gate.featured ? 8 : 4
                 Design.InterfaceLabel {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
-                    text: (root.record.graph?.nodes || []).find(n => n.id === gate.modelData.node)?.name || Design.UiText.get("人工审批")
-                    color: Design.Theme.text
+                    textFormat: Text.PlainText
+                    font.pixelSize: gate.featured ? 26 : 15
+                    font.weight: Font.DemiBold
+                    text: gate.featured && gate.passed && root.record.state === 1 ? "交付已就绪，等你验收" :
+                          gate.finalReview ? Graph.runLabel(root.record) :
+                          (root.record.graph?.nodes || []).find(n => n.id === gate.modelData.node)?.name || "人工审批"
+                    color: gate.ink
                 }
-                Design.DialogAction {
-                    text: Design.UiText.get("在会话中处理")
-                    enabled: root.record.state === 1
-                    onClicked: root.fixedRun ? root.participationRequested(root.fixedRun, gate.modelData.id)
-                                             : participationDialog.show(root.selectedRun, gate.modelData.id)
+                Design.InterfaceLabel {
+                    visible: gate.featured && gate.passed
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    color: gate.ink
+                    opacity: 0.88
+                    elide: Text.ElideRight
+                    font.pixelSize: 14
+                    text: (gate.reviewer ? dashboard.person(gate.reviewer.member) + " 已完成独立验收" : "技术验证通过") +
+                          (root.record.deliveryVersion ? "    ·    版本 " + root.record.deliveryVersion.slice(0,7) : "")
                 }
-                // 签收前文件发生变化时，按原批次重新调用独立审核人，保留人工签收。
-                Design.DialogAction {
-                    visible: root.record.deliveryGate === gate.modelData.node && root.record.revisionReviewAvailable === 1
-                    enabled: root.record.state === 1
-                    text: Design.UiText.get("复验新版")
-                    onClicked: root.operate(7, gate.modelData.id)
-                }
-                Design.DialogAction {
-                    text: Design.UiText.get("拒绝")
-                    enabled: root.record.state === 1
-                    visible: !root.fixedRun
-                    onClicked: root.operate(5, gate.modelData.id)
-                }
-                Design.DialogAction {
-                    readonly property bool finalReview: root.record.deliveryGate === gate.modelData.node
-                    text: Design.UiText.get(finalReview ? "确认验收" : "批准")
-                    primary: true
-                    enabled: root.record.state === 1 && (!finalReview || root.record.deliveryDecision === 1)
-                    visible: !root.fixedRun
-                    onClicked: root.operate(4, gate.modelData.id)
+                Flow {
+                    Layout.fillWidth: true
+                    Layout.topMargin: gate.featured ? 12 : 0
+                    spacing: 8
+                    Design.DialogAction {
+                        visible: !root.fixedRun
+                        text: Design.UiText.get(gate.finalReview ? "确认验收" : "批准")
+                        primary: true
+                        palette.accent: gate.featured ? gate.ink : Design.Theme.accent
+                        palette.brightText: gate.featured ? Design.Theme.coverBase : Design.Theme.accentForeground
+                        implicitHeight: gate.featured ? 36 : Design.Theme.dialogButtonHeight
+                        leftPadding: 18
+                        rightPadding: 18
+                        enabled: root.record.state === 1 && (!gate.finalReview || gate.passed)
+                        onClicked: root.operate(4, gate.modelData.id)
+                    }
+                    Design.DialogAction {
+                        visible: gate.finalReview && !!root.record.deliveryTask
+                        text: "验收依据"
+                        quiet: true
+                        palette.windowText: gate.featured && !hovered && !down ? gate.ink : Design.Theme.text
+                        implicitHeight: gate.featured ? 36 : Design.Theme.dialogButtonHeight
+                        onClicked: root.inspectTask(root.record.deliveryTask)
+                    }
+                    Design.DialogAction {
+                        visible: !!root.fixedRun || root.managing
+                        text: Design.UiText.get("在会话中处理")
+                        enabled: root.record.state === 1
+                        onClicked: root.fixedRun ? root.participationRequested(root.fixedRun, gate.modelData.id)
+                                                 : participationDialog.show(root.selectedRun, gate.modelData.id)
+                    }
+                    Design.DialogAction {
+                        visible: gate.finalReview && root.record.revisionReviewAvailable === 1
+                        enabled: root.record.state === 1
+                        text: Design.UiText.get("复验新版")
+                        onClicked: root.operate(7, gate.modelData.id)
+                    }
+                    Design.DialogAction {
+                        text: Design.UiText.get("拒绝")
+                        quiet: true
+                        palette.windowText: gate.featured && !hovered && !down ? gate.ink : Design.Theme.text
+                        implicitHeight: gate.featured ? 36 : Design.Theme.dialogButtonHeight
+                        enabled: root.record.state === 1
+                        visible: !root.fixedRun
+                        onClicked: root.operate(5, gate.modelData.id)
+                    }
                 }
             }
         }
     }
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: 12
-        Design.WorkbenchTab {
-            text: Design.UiText.get("运行消息")
-            checked: root.showRunMessages
-            onClicked: {
-                root.showRunMessages = true
-                root.details = ({})
-            }
-        }
-        Design.WorkbenchTab {
-            text: Design.UiText.get("节点详情")
-            checked: !root.showRunMessages
-            onClicked: {
-                root.showRunMessages = false
-                root.refresh()
-            }
-        }
-        Item { Layout.fillWidth: true }
-    }
-    Design.WorkflowRunMessageFeed {
-        id: runMessages
+    Design.WorkflowConsole {
+        Layout.leftMargin: root.overviewMargin
+        Layout.rightMargin: root.overviewMargin
+        id: dashboard
+        onProposeEdit: if (!root.fixedRun) root.editRequested()
         employees: root.employees
-        visible: root.showRunMessages
+        approvalVisible: root.approvals.length > 0
+        visible: root.showConsole && !!root.record.id
         Layout.fillWidth: true
         Layout.fillHeight: true
         record: root.record
-        onTaskRequested: (runId, task) => {
-            // 防止批次切换时迟到的点击选中其他批次的任务。实际读取仍经过宿主授权。
-            if (runId && runId === root.selectedRun && task)
-                root.inspectTask(task)
+        rows: root.progressRows
+        filesAllowed: !root.fixedRun
+        members: root.controller.directory?.data?.members || []
+        requirements: root.runtime?.data?.requirements || []
+        onInspect: (run, task, page) => {
+            if (!run || run !== root.selectedRun || !task) return
+            root.inspectTask(task)
+            root.section = page === 1 && root.fixedRun || page === 4 && !root.details.reworkFeedback ? 0 : page
         }
     }
     RowLayout {
@@ -334,7 +468,7 @@ ColumnLayout {
             Layout.maximumWidth: 280
             Layout.minimumWidth: 180
             Layout.fillHeight: true
-            approvalHint: Design.UiText.get("等待审批时，不依赖该审批的分支可继续执行。")
+            approvalHint: ""
             records: root.progressRows
             selectedId: root.selectedNode
             onRecordRequested: record => {
@@ -349,32 +483,67 @@ ColumnLayout {
             }
         }
 
+        Rectangle { Layout.fillHeight: true; implicitWidth: 1; color: Design.Theme.border }
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            spacing: 12
+            spacing: 16
             RowLayout {
                 Layout.fillWidth: true
-                Design.InterfaceLabel {
+                spacing: 12
+                ColumnLayout {
                     Layout.fillWidth: true
-                    text: (root.record.graph?.nodes || []).find(n => n.id === root.selectedNode)?.name || Design.UiText.get("节点详情")
-                    font.pixelSize: 14
-                    font.weight: Font.Medium
-                    color: Design.Theme.text
-                    elide: Text.ElideRight
+                    spacing: 5
+                    Design.InterfaceLabel {
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        text: (root.record.graph?.nodes || []).find(n => n.id === root.selectedNode)?.name || "节点详情"
+                        font.pixelSize: 20
+                        font.weight: Font.DemiBold
+                        color: Design.Theme.text
+                        elide: Text.ElideRight
+                    }
+                    Design.InterfaceLabel {
+                        Layout.fillWidth: true
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
+                        text: [root.details.task?.member, root.details.verification?.version ?
+                               (root.selectedTask === root.record.deliveryTask && root.record.deliveryVersion === root.details.verification.version ? "当前版本 " : "历史版本 ") +
+                               root.details.verification.version.slice(0,12) : "",
+                               root.details.verification?.resolved?.length ? "已补齐 " + root.details.verification.resolved.length : "",
+                               root.details.verification?.missing?.length ? "缺证 " + root.details.verification.missing.length : ""].filter(Boolean).join("    ·    ")
+                        visible: !!text
+                        font.pixelSize: 13
+                        color: Design.Theme.secondary
+                    }
                 }
-                Design.InterfaceLabel {
-                    visible: !!root.details.task?.member
-                    text: root.details.task?.member || ""
-                    font.pixelSize: 12
-                    color: Design.Theme.secondary
+                Design.DialogAction {
+                    visible: root.section === 0 && !!taskResult.review
+                    text: taskResult.jsonMode ? "查看排版" : "JSON"
+                    onClicked: { taskResult.jsonMode = !taskResult.jsonMode; documentView.contentItem.contentY = 0 }
+                }
+                Design.DialogAction {
+                    visible: root.section === 0 && !!taskResult.review
+                    text: "复制原文"
+                    onClicked: root.controller.copyText(taskResult.source)
+                }
+                Design.DialogSelect {
+                    id: contentPicker
+                    Layout.preferredWidth: 128
+                    visible: !!root.selectedTask
+                    Accessible.name: "节点内容"
+                    readonly property var options: [0,1,2,3,4].filter(i => i === 4 ? !!root.details.reworkFeedback : i !== 1 || !root.fixedRun)
+                    model: options.map(i => ["文档","文件","AI 讨论","操作记录","返工反馈"][i])
+                    currentIndex: options.indexOf(root.section)
+                    onModelChanged: Qt.callLater(() => currentIndex = Qt.binding(() => options.indexOf(root.section)))
+                    onActivated: i => root.section = options[i]
                 }
             }
             Design.WorkflowDecision {
                 Layout.fillWidth: true
                 record: root.record
-                event: [...(root.record.history || [])].reverse().find(e => e.node === root.selectedNode
-                        && (!root.selectedTask || !e.task || e.task === root.selectedTask)) || ({})
+                event: !root.selectedTask || root.section === 3 ? [...(root.record.history || [])].reverse().find(e => e.node === root.selectedNode
+                        && (!root.selectedTask || !e.task || e.task === root.selectedTask)) || ({}) : ({})
             }
             Design.DialogSelect {
                 visible: root.nodeTasks.length > 1
@@ -385,25 +554,6 @@ ColumnLayout {
                 onActivated: i => {
                     root.selectionPinned = true;
                     root.chooseTask(root.nodeTasks[i]);
-                }
-            }
-            RowLayout {
-                Layout.fillWidth: true
-                spacing: 24
-                Repeater {
-                    model: ["文档", "文件", "AI 讨论", "操作记录", "返工反馈"]
-                    delegate: Design.WorkbenchTab {
-                        required property string modelData
-                        required property int index
-                        text: Design.UiText.get(modelData)
-                        // 会话内仅通过成果阅读器重新核验文件，避免从旧索引直接打开。
-                        visible: index === 4 ? !!root.details.reworkFeedback : (!root.fixedRun || index !== 1)
-                        checked: root.section === index
-                        onClicked: root.section = index
-                    }
-                }
-                Item {
-                    Layout.fillWidth: true
                 }
             }
             Design.InterfaceLabel {
@@ -422,7 +572,10 @@ ColumnLayout {
                 contentWidth: availableWidth
                 clip: true
                 Design.ProjectTaskResult {
-                    width: documentView.availableWidth
+                    id: taskResult
+                    inlineControls: false
+                    proseSize: 15
+                    width: Math.min(820, documentView.availableWidth)
                     controller: root.controller
                     // 成果独立窗口复用原任务的读取复核，不能拿当前会话替代交付来源。
                     threadArtifact: root.selectedTask

@@ -13,7 +13,8 @@ QVariantMap AgentController::networkSessionIdentity(const QString &id) const {
 }
 QVariantMap AgentController::networkWorkerDescriptor(const QString &id) const {
   const auto *s = find(id);
-  if (!s || !m_repository.writable())
+  // 团队专属会话只允许团队派发。不能对外宣告可接独立输入，已发送任务仍走原回执对账。
+  if (!s || !m_repository.writable() || !sessionExtension(id, "micro-team").isEmpty())
     return {};
   const auto *w = m_catalog.workspace(s->projectId, s->workspaceId);
   if (!w || w->launch.value("host", "local").toString() != "local" ||

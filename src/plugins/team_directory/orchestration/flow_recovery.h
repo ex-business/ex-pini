@@ -22,10 +22,13 @@ enum class Recovery : int {
   Exhausted = 3,
   Check = 4
 };
+QSet<QString> currentRequirementWorkflows(const QJsonObject &flow);
 FlowFault classifyStep(const QJsonObject &task);
 bool validCheckpoints(const QJsonObject &task, QSet<QString> &dispatches, bool graphTask);
 QJsonObject recoveryStatus(const QJsonObject &root, const QJsonObject &flow);
-void requeue(QJsonObject &task);
+// 断点记录谁触发了下一轮，不用任务失败状态猜测操作来源。
+enum class RetryOrigin : int { Manual = 1, Automatic = 2, Evidence = 3 };
+void requeue(QJsonObject &task, RetryOrigin origin);
 bool retryParallel(QJsonObject &root, const QJsonObject &run, const QString &dispatch, QString *error);
 bool supplementEvidence(QJsonObject &root, QJsonObject task, QString *error);
 bool resumeSteps(QJsonObject &root, QJsonObject &flow, QString *error);

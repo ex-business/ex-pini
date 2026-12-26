@@ -232,6 +232,27 @@ QJsonObject TeamRuntime::resolveRoute(const QString &project,
       continue;
     auto role = n["role"].toString();
     auto matches = candidates.value(role);
+    // 模板只携带同岗调度偏好，员工名单必须在目标项目内重新解析。重名岗位与多工作区不合并。
+    // 读取可选字段不能插入 null，否则预览通过后启动会拒绝默认固定岗。
+    if(n.value("staffMode")==1 && matches.size()>1 && matches.size()<=8) {
+      const auto primary=matches.first();
+      QSet<QString> seen{primary.memberId};
+      QJsonArray alternates;
+      for(int j=1;j<matches.size();++j) {
+        const auto &other=matches.at(j);
+        if(seen.contains(other.memberId) || other.positionId!=primary.positionId ||
+           other.gradeProfileId!=primary.gradeProfileId ||
+           byEmployee[other.memberId]["workspace"]!=byEmployee[primary.memberId]["workspace"]) break;
+        seen.insert(other.memberId);
+        alternates.append(other.memberId);
+      }
+      if(alternates.size()==matches.size()-1) {
+        n["standbys"]=alternates;
+        matches.resize(1);
+        for(const auto &value:alternates)
+          assignments << role + QStringLiteral(" · 候选 → ") + find(d,"members",value.toString())["name"].toString();
+      }
+    }
     if (matches.size() != 1) {
       // 未授权不能当作缺员，否则会反复建立重复岗位。
       missing
@@ -251,7 +272,13 @@ QJsonObject TeamRuntime::resolveRoute(const QString &project,
       missing << role + QStringLiteral(" · ") + issue;
       continue;
     }
-    bindingMap[n["id"].toString()] = employeeBindings[id];
+    // 预览戳同时固定候选自己的会话，不能在确认后换绑同名员工。
+    auto route = employeeBindings[id].toObject();
+    QJsonObject alternates;
+    for (const auto &member : n.value("standbys").toArray())
+      alternates[member.toString()] = employeeBindings.value(member.toString());
+    if (!alternates.isEmpty()) route["standbys"] = alternates;
+    bindingMap[n["id"].toString()] = route;
     n["employee"] = id;
     nodes[i] = n;
     assignments
@@ -359,8 +386,14 @@ QJsonObject TeamRuntime::startLocalWeb(const QJsonObject &request, QString *erro
     *error=QStringLiteral("请核对需求、项目默认流程和当前绑定修订。");
     return {};
   }
+  QString standards;
   for (const auto &v : graph["nodes"].toArray()) {
     const auto node = v.toObject();
+    // 只取已绑定标准图的独立验收条款，不从用户目标或节点名称猜测标准。
+    if (deliveryPlan::stage(node)==deliveryPlan::Stage::Acceptance) {
+      const auto parts=node["prompt"].toString().split(QStringLiteral("\n验收标准："));
+      if (parts.size()==2 && parts.last().size()<=4096) standards=parts.last().trimmed();
+    }
     if (node["deliveryMode"]!=int(deliveryPlan::Mode::Browser) ||
         (node["kind"]==5 && node["purpose"]!=1) ||
         (node["kind"]==1 && graph["routeBindings"].toObject()[node["id"].toString()].toObject()["workspace"]!=workspace)) {
@@ -368,10 +401,17 @@ QJsonObject TeamRuntime::startLocalWeb(const QJsonObject &request, QString *erro
       return {};
     }
   }
-  const auto description=QStringLiteral("本次交付根目录限定为 delivery-%1/，保留所有旧文件。").arg(key);
-  const auto criteria=QStringLiteral("按项目绑定流程逐项独立评审、隔离浏览器真实操作、复验本批成果，最终由用户签收。禁止故障模拟、员工取证脚本、单元测试、提交和发布。");
+  auto description=QStringLiteral("本次交付根目录限定为 delivery-%1/，保留所有旧文件。").arg(key);
+  auto criteria=QStringLiteral("按项目绑定流程逐项独立评审、隔离浏览器真实操作、复验本批成果，最终由用户签收。禁止故障模拟、员工取证脚本、单元测试、提交和发布。");
   reload();
   const auto prior=find(m_data,"requirements",id);
+  // 保留原有网页取证和签收约束。旧请求重放仍按原文校验，不改已存需求。
+  const auto original=prior["versions"].toArray();
+  if (!standards.isEmpty() && (prior.isEmpty() ||
+      (!original.isEmpty() && original.first().toObject()["description"]==goal+"\n"+description+"\n"+criteria))) {
+    description+="\n"+criteria;
+    criteria=standards;
+  }
   if (prior.isEmpty()) {
     if (saveRequirement({{"id",id},{"project",project},{"revision",0},{"name",goal.left(120)},
           {"description",goal+"\n"+description},{"acceptance",criteria},

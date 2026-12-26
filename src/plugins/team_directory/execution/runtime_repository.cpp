@@ -72,9 +72,9 @@ QByteArray fileStamp(QFile &file,const QString &path,bool *ok) {
 #endif
 }
 bool valid(const QJsonObject &root) {
-    const QSet<QString> allowed{"version","revision","bindings","tasks","messages","replanning","workflowControls","projectTasks","requirements","requirementFlows","graphRuns","participations"};
+    const QSet<QString> allowed{"version","revision","bindings","tasks","messages","replanning","workflowControls","projectTasks","requirements","requirementFlows","graphRuns","participations","experienceLinks"};
     for(auto it=root.begin();it!=root.end();++it) if(!allowed.contains(it.key())) return false;
-    if (root.size() < 5 || root.size() > 12 || (root["version"] != 1 && root["version"] != 2 && root["version"] != 3 && root["version"] != 4 && root["version"] != 5) || !root["revision"].isDouble() ||
+    if (root.size() < 5 || root.size() > 13 || (root["version"] != 1 && root["version"] != 2 && root["version"] != 3 && root["version"] != 4 && root["version"] != 5) || !root["revision"].isDouble() ||
         root["revision"].toDouble() != root["revision"].toInt(-1) || root["revision"].toInt() < 0)
         return false;
     // 新版读取旧账本；任务归属写入后显式升级格式，旧程序拒绝读取而非丢弃新字段。
@@ -90,6 +90,20 @@ bool valid(const QJsonObject &root) {
             if (QUuid(id).isNull() || ids.contains(id))
                 return false;
             ids.insert(id);
+        }
+    }
+    if (root.contains("experienceLinks")) {
+        const auto links=root["experienceLinks"].toArray();
+        if (!root["experienceLinks"].isArray() || links.size()>512) return false;
+        QSet<QString> seen;
+        for (const auto &item:links) {
+            const auto link=item.toObject();
+            if (link.size()!=8 || seen.contains(link["id"].toString()) ||
+                !integer(link["state"],1,2) || !QDateTime::fromString(link["expiresAt"].toString(),Qt::ISODateWithMs).isValid() ||
+                link["topic"].toString().trimmed().size()<3 || link["topic"].toString().size()>64 ||
+                !QRegularExpression("^[0-9a-f]{64}$").match(link["digest"].toString()).hasMatch()) return false;
+            for (auto key:{"id","source","review","target"}) if (QUuid(link[key].toString()).isNull()) return false;
+            seen.insert(link["id"].toString());
         }
     }
     if (!orchestration::validParticipations(root)) return false;
@@ -140,6 +154,17 @@ bool valid(const QJsonObject &root) {
     for (const auto &v : root["tasks"].toArray()) {
         const auto r = v.toObject();
         auto legacy=r;legacy.remove("executionSnapshot");
+        if (r.contains("experienceRef")) {
+            if (!hash.match(r["experienceRef"].toString()).hasMatch()) return false;
+            legacy.remove("experienceRef");
+        }
+        if (r.contains("scheduling")) {
+            const auto rank=r["scheduling"].toObject();
+            if(rank.size()!=4 || r["startedAt"].toString().isEmpty() ||
+               !integer(rank["round"],0,1000000) || !integer(rank["load"],0,1000000) ||
+               !integer(rank["unlocks"],0,1000000) || rank["waitMs"].toInteger(-1)<0) return false;
+            legacy.remove("scheduling");
+        }
         if (r.contains("deliveryFiles")) {
             const auto files = r["deliveryFiles"].toObject();
             if (files.isEmpty() || files.size()>orchestration::graphFileLimit || r.contains("parallel") ||

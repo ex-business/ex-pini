@@ -6,7 +6,7 @@ inline constexpr char browserDriver[] = R"PINI(
 'use strict';
 const fs=require('node:fs'), path=require('node:path'), crypto=require('node:crypto');
 const {spawn}=require('node:child_process'), {pathToFileURL}=require('node:url');
-const {root,folder,files,actions,chrome,prefix}=JSON.parse(fs.readFileSync(0,'utf8'));
+const {root,folder,files,actions,chrome,prefix,manifest,rows}=JSON.parse(fs.readFileSync(0,'utf8'));
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 const wait=n=>new Promise(r=>setTimeout(r,n));
 const entry=folder+'/index.html', url=pathToFileURL(path.join(root,entry)).href;
@@ -272,7 +272,16 @@ async function main(){
   const body=JSON.stringify(record);
   if(Buffer.byteLength(body)>65536)throw Error('实测记录超出上限');
   const recordHash=save(prefix+'.json',body);
-  process.stdout.write(JSON.stringify({screenshot:shots[0].file,imageHash:shots[0].hash,record:prefix+'.json',recordHash}));
+  const proof={screenshot:shots[0].file,imageHash:shots[0].hash,record:prefix+'.json',recordHash};
+  if(!manifest)return process.stdout.write(JSON.stringify(proof));
+  rows.push(proof);
+  manifest.groups=manifest.groups.map(({codes,expected,estimateMs,actions},i)=>
+    ({codes,expected,estimateMs,actions,proof:rows[i]}));
+  const index=JSON.stringify(manifest);
+  if(Buffer.byteLength(index)>65536)throw Error('分组索引超出上限');
+  const recordPath=manifest.base+'-index.json';
+  const digest=save(recordPath,index);
+  process.stdout.write(JSON.stringify({...rows[0],record:recordPath,recordHash:digest}));
 }
 const timeout=setTimeout(()=>{proc.kill();process.exit(3)},125000);
 main().catch(e=>{console.error(e.message.slice(0,160));process.exitCode=1}).finally(async()=>{

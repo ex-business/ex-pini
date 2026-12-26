@@ -1,3 +1,7 @@
+#include "agent/codex/team_run_guard.h"
+#include "work_plan.h"
+#include "design_support.h"
+#include "execution_overview.h"
 #include "runtime/workflow/delivery_plan.h"
 #include "domain/content/content_block.h"
 #include "plugins/network_workers/protocol.h"
@@ -76,7 +80,7 @@ bool gatesSatisfied(const QJsonObject &root,const QJsonObject &run,const QJsonOb
   for (const auto &v : run["history"].toArray()) {
     const auto event=v.toObject();
     const auto id=event["task"].toString();
-    if (event["state"]!=4 || id.isEmpty() || !deps.contains(id)) continue;
+    if (event.contains("part") || event["state"]!=4 || id.isEmpty() || !deps.contains(id)) continue;
     const auto s=deliveryPlan::stage(node(graph,event["node"].toString()));
     latest[int(s)]=id;
     if (!event.contains("target")) accepted.insert(id);
@@ -104,6 +108,7 @@ void history(QJsonObject &run, const QJsonObject &t, int state, const QString &t
   // 循环和并行不能用相邻事件反推分支。只记录目标，显示时查批次快照，不复制任务正文。
   if (!target.isEmpty())
     event["target"] = target;
+  if (t.contains("part")) event["part"]=t["part"];
   rows.append(event);
   run["history"] = rows;
 }
@@ -262,6 +267,8 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
       if (task["state"] == int(TeamTaskState::Running)) {
         const auto session = executionSession(task, find(m_data, "bindings", task["binding"].toString()));
         const auto runId = task["run"].toString();
+        const auto wait=codex::guard::waitLabel(runId);
+        if (!wait.isEmpty()) t["engineWait"]=wait;
         t["approvalWaitMs"] = m_host.chat.agent()->approvalWaitMs(session, runId);
         if (started.isValid())
           t["executionMs"] = qMax<qint64>(0,started.msecsTo(time) - t["approvalWaitMs"].toInteger());
@@ -272,11 +279,26 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
   }
   run["tokens"] = tokens;
   QHash<QString,QVariantMap> outcomes;
-  delivery::origins(m_data,run["project"].toString(),&outcomes,run);
+  const auto origin = delivery::origins(m_data,run["project"].toString(),&outcomes,run).value(id);
+  // 复用原节点派发、冻结设置和补验来源校验，输出不含设置、提示或回执正文。
+  const auto overview = orchestration::executionOverview(m_data, orchestration::ExecutionOwner::Graph,
+                                                         run, m_pendingToolApprovals, outcomes.value(id), origin);
   // 缺项原文只能通过已授权的任务详情读取，不能经 CLI 批次详情或旧目标旁路读取。
   if (run.contains("focus")) run["goal"] = QStringLiteral("仅补验缺项");
+  // 业务裁决正文只随对应协作任务交接，运行概览不返回正文。
+  auto historyRows=run.value("history").toArray();
+  for (int i=0;i<historyRows.size();++i) {
+    auto event=historyRows.at(i).toObject();
+    if (!event.contains("ruling")) continue;
+    event.remove("ruling");
+    historyRows[i]=event;
+  }
+  run["history"]=historyRows;
   run.remove("focus");
   run.remove("deliveryVerdict");
+  // 先用未脱敏的冻结快照确认责任节点，再返回不含授权信息的投影。
+  const auto experience=delivery::experienceRows(m_data,run);
+  run.remove("experiencePlan");
   // 绑定设置摘要只用于内部校验，不能由会话或 CLI 当作授权依据。
   auto snapshots = run.value("snapshots").toObject();
   for (auto it = snapshots.begin(); it != snapshots.end(); ++it) {
@@ -288,6 +310,16 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
     it.value() = snapshot;
   }
   run["snapshots"] = snapshots;
+  // 对外只展示候选身份和选择，避免暴露会话配置摘要。
+  auto pools=run.take("staffing").toObject();
+  QJsonObject choices;
+  for(auto it=pools.begin();it!=pools.end();++it) {
+    const auto pool=it.value().toObject();
+    QJsonArray ids;
+    for(const auto &value:pool["people"].toArray()) ids.append(value.toObject()["member"]);
+    choices[it.key()]=QJsonObject{{"members",ids},{"choice",pool["choice"]}};
+  }
+  if(!choices.isEmpty()) run["staffing"]=choices;
   auto details = run.toVariantMap();
   if (run.contains("localWeb")) {
     auto info=details.value("localWeb").toMap();
@@ -295,6 +327,7 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
     details["localWeb"]=info;
   }
   details.insert(outcomes.value(id));
+  details["executionOverview"] = overview.toVariantMap();
   describeWait(details,run,currentTasks,m_pendingToolApprovals);
   const auto review = find(m_data,"tasks",details.value("deliveryTask").toString());
   if (!run.contains("evidenceSource") && review.contains("deliveryFiles") && !review.contains("parallel") &&
@@ -321,7 +354,13 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
       for (const auto &pin : run["optionalSkills"].toObject()[entry["node"].toString()].toArray())
         if (!task["scopeSkills"].toArray().contains(pin)) skipped << pin.toObject()["id"].toString();
     }
-    records << QVariantMap{{"node",entry["node"].toString()},{"task",task["id"].toString()},
+    // 冻结时选中的必需与可选引用都保留。未派发及被跳过的引用不计入注入或技能贡献。
+    QJsonArray bound;
+    for (const auto &group : {task["employeeConfiguration"].toObject()["skills"].toArray(),
+                              task["executionSnapshot"].toObject()["skills"].toArray(), task["scopeSkills"].toArray(),
+                              run["optionalSkills"].toObject()[entry["node"].toString()].toArray()})
+      for (const auto &pin : group) if (!bound.contains(pin)) bound.append(pin);
+    records << QVariantMap{{"boundRefs",bound.toVariantList()},{"node",entry["node"].toString()},{"task",task["id"].toString()},
                            {"injected",ids},{"injectedRefs",injected.toVariantList()},{"skipped",skipped},{"submitted",submitted?1:0},
                            {"evidence",task["state"]==4 && (task.contains("receiptDigest") ||
                               !task["deliveryFiles"].toObject().isEmpty()) ? 1:0}};
@@ -367,6 +406,13 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
     break;
   }
   details["skillRecords"] = records;
+  details["experienceRecords"] = experience;
+  QSet<QString> metered;
+  for (const auto &entry:historyRows) {
+    const auto event=entry.toObject();
+    if(event["state"]==1) metered.insert(event["task"].toString());
+  }
+  details["resources"]=batchTelemetry({id},{},run["project"].toString(),&metered).toVariantMap();
   if (run["state"]==4 || run["state"]==5 || run["state"]==6)
     details["retrospective"]=orchestration::retrospective(m_data,run,m_host.chat.agent());
   return details;
@@ -548,7 +594,7 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
               "图运行历史已达64项，请先导出后在资源管理中处理。");
           return false;
         }
-        QJsonObject routes, snapshots, scoped, optional;
+        QJsonObject routes, snapshots, scoped, optional, staffing;
         QHash<QString,QJsonObject> employeeDefaults;
         QJsonObject plans;
         // 项目发布使用不可变版本中的决策，需求模板只读取自身命名空间。
@@ -741,6 +787,54 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
           employeeDefaults.insert(member,defaults);
           snapshot["batch"] = QJsonObject{{"binding",chosen["id"]},{"settings",chosen["settingsDigest"]},
               {"personal",check["personalPins"]},{"effort",effort}};
+          // 仅显式同岗节点冻结候选。共用配置须逐项等价，身份和专属会话摘要各自独立。
+          if(n.contains("standbys")) {
+            const auto reject=[&] {
+              *error=QStringLiteral("节点“%1”替补身份、岗位、技能或工作区授权不一致，请重新确认名单。").arg(n["name"].toString());
+              return false;
+            };
+            if(focused || !source.isEmpty() || n["staffMode"]!=1) return reject();
+            QJsonArray people;
+            auto person=[](const QJsonObject &binding,const QJsonValue &member) {
+              return QJsonObject{{"member",member},{"binding",binding["id"]},{"settings",binding["settingsDigest"]}};
+            };
+            people.append(person(chosen,n["employee"]));
+            for(const auto &candidate:n["standbys"].toArray()) {
+              // 不能通过另一个节点的候选名单兼任交付者和审核者。
+              for(const auto &entry:graph["nodes"].toArray()) {
+                const auto other=entry.toObject();
+                if(other["employee"]==candidate || (other["employee"]!=n["employee"] &&
+                   other["standbys"].toArray().contains(candidate))) return reject();
+              }
+              int count=0;
+              for(const auto &entry:root["bindings"].toArray()) {
+                const auto b=entry.toObject();
+                LocalAssignmentContext ctx;
+                QString why;
+                if(b["project"]!=project || b["state"]!=1 || !validateBinding(b,&ctx,&why) ||
+                   ctx.execution.memberId!=candidate.toString()) continue;
+                // 项目模板的候选同样受预览时的绑定和工作区约束。
+                if (!key.isEmpty()) {
+                  const auto expected = graph["routeBindings"].toObject().value(nodeId).toObject()
+                      .value("standbys").toObject().value(candidate.toString()).toObject();
+                  if (expected["id"] != b["id"] || expected["workspace"] != b["workspace"] ||
+                      expected["settingsDigest"] != b["settingsDigest"]) return reject();
+                }
+                auto frozen=freezeExecution(ctx.execution);
+                frozen["member"]=n["employee"];
+                if(++count!=1 || frozen!=freezeExecution(chosenContext.execution) ||
+                   ctx.workspaceId!=chosenContext.workspaceId || ctx.execution.allowedTools!=chosenContext.execution.allowedTools ||
+                   b["settingsDigest"]!=chosen["settingsDigest"] || (verifier && !checkVerifier(b,&why))) return reject();
+                const auto alternate=resolveNodeSkills(catalog,b,ctx,nodeScope,plans[nodeId].toObject(),
+                    prompt,delivery::reservePrompt(graph,nodeId),&why);
+                if(!why.isEmpty() || alternate["required"]!=check["required"] ||
+                   alternate["accepted"]!=check["accepted"] || alternate["personalPins"]!=check["personalPins"]) return reject();
+                people.append(person(b,candidate));
+              }
+              if(count!=1) return reject();
+            }
+            staffing[nodeId]=QJsonObject{{"people",people},{"choice",0}};
+          }
           routes[n["id"].toString()] = chosen["id"];
           snapshots[n["id"].toString()] = snapshot;
         }
@@ -770,6 +864,7 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
                         {"history", QJsonArray{}},
                         {"createdAt", now()},
                         {"updatedAt", now()}};
+        if(!staffing.isEmpty())run["staffing"]=staffing;
         if(!optional.isEmpty())run["optionalSkills"]=optional;
         if(!scoped.isEmpty())run["scopeSkills"]=scoped;
         run["deliveryPolicy"]=1;
@@ -781,9 +876,31 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
           run["goal"]=QStringLiteral("仅补验缺项");
         }
         if (!source.isEmpty()) run["evidenceSource"] = source;
+        // 对同一节点仅选最近的有效授权。启动后新增的知识不能追加入已确认的执行计划。
+        if (source.isEmpty() && pin.isEmpty()) {
+          QJsonObject plan;
+          QSet<QString> targets;
+          for (auto it=routes.constBegin();it!=routes.constEnd();++it) targets.insert(it.value().toString());
+          const auto links=root.value("experienceLinks").toArray();
+          for (qsizetype i=links.size();i>0;--i) {
+            const auto link=links.at(i-1).toObject();
+            if (link["state"]!=1 || !goal.contains(link["topic"].toString(),Qt::CaseInsensitive) ||
+                QDateTime::fromString(link["expiresAt"].toString(),Qt::ISODateWithMs)<=QDateTime::currentDateTimeUtc() ||
+                !targets.contains(link["target"].toString())) continue;
+            const auto candidate=experienceCandidate(link,{});
+            const auto key=candidate["node"].toString();
+            if (candidate["state"]==1 && candidate["digest"]==link["digest"] && routes[key]==link["target"] &&
+                !plan.contains(key) && !delivery::cycleCheck(graph,key)) plan[key]=link["id"];
+          }
+          run["experiencePlan"]=plan;
+        }
         auto runs = root["graphRuns"].toArray();
         runs.append(run);
         root["graphRuns"] = runs;
+        if (orchestration::conflictingWorkflows(root).contains(id)) {
+          *error = QStringLiteral("同一需求修订的工作区已有需求流程，请先核对原流程。");
+          return false;
+        }
         if (!source.isEmpty()) {
           // 写入与归属校验同一事务，拒绝过期修订、失效引用和跨项目或跨团队来源。
           const auto origin = delivery::origins(root,project).value(id);
@@ -804,7 +921,7 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
 }
 bool TeamRuntime::workflowGraphAction(const QString &id, int operation,
                                       const QString &approvalToken) {
-  // 操作1暂停、2恢复、3取消、4批准、5拒绝、6重试并行任务、7复验新版。
+  // 操作1暂停、2恢复、3取消、4批准、5拒绝、6重试并行任务、7复验新版、8补正已中止的补充复审编号。
   const bool ok = commit([&](QJsonObject &root, QString *error) {
     return applyWorkflowGraphAction(root,id,operation,approvalToken,error);
   });
@@ -816,6 +933,59 @@ bool TeamRuntime::applyWorkflowGraphAction(QJsonObject &root,const QString &id,i
 
     auto run = find(root, "graphRuns", id);
     const int before = run["state"].toInt();
+    // 兼容旧版编号歧义导致的整批停止。必须明确指定原失败复审，不重放在途或已取消的写任务。
+    if (operation==8) {
+      const auto events=run["history"].toArray();
+      const auto last=events.isEmpty()?QJsonObject{}:events.last().toObject();
+      auto tokens=run["tokens"].toArray();
+      const auto reject=[&](){*error=QStringLiteral("仅可补正原编号缺失的只读复审，请核对批次、派发和前置成果。");return false;};
+      if (before!=int(orchestration::GraphRunState::Failed) || !run.contains("localWeb") ||
+          run.contains("deliveryVerdict") || last["state"]!=5 || last["task"]!=approvalToken ||
+          approvalToken.isEmpty() || run["detail"]!=QStringLiteral("独立复审遗漏补充任务验收编号。") ||
+          orchestration::workflowControl(root,id)!=2 || tokens.size()<2 || tokens.first().toObject()["state"]!=4 ||
+          events.size()>480) return reject();
+      const auto graph=run["graph"].toObject();
+      const auto parent=find(root,"tasks",tokens.at(1).toObject()["split"].toString());
+      const auto plan=workPlan::parse(root,run,parent);
+      if (!plan.error.isEmpty() || plan.rows.size()+1!=tokens.size()) return reject();
+      int count=0;
+      for (auto v : root["tasks"].toArray()) {
+        const auto task=v.toObject();
+        if (task["workflow"]==id) ++count;
+        if (task["workspace"]==parent["workspace"] && task["state"]!=4 && task["state"]!=5 && task["state"]!=6)
+          return reject();
+      }
+      if (count+plan.rows.size()+3>64) return reject();
+      bool matched=false;
+      for (int i=1;i<tokens.size();++i) {
+        auto t=tokens.at(i).toObject();
+        if (t.value("state")==3) continue;
+        const auto task=find(root,"tasks",t.value("task").toString());
+        const auto deps=t.value("context").toArray();
+        if (t.value("state")!=1 || t.value("split")!=parent["id"] || t.value("part")!=i ||
+            task["workflow"]!=id || task["dependencies"]!=deps || deps.isEmpty() ||
+            !deliveryPlan::review(deliveryPlan::stage(node(graph,t.value("node").toString()))) ||
+            delivery::dispatchedNode(run,task)!=t.value("node") ||
+            !checkVerifier(find(root,"bindings",task["binding"].toString()),error)) return reject();
+        if (task["id"]==approvalToken) {
+          const auto proof=delivery::receipt(task);
+          if (matched || last["part"]!=i || task["state"]!=4 || proof["decision"]!=1 ||
+              proof["target"]!=deps.last() || proof["checked"].toArray().isEmpty()) return reject();
+          matched=true;
+        } else if (task["state"]!=6 || !task["startedAt"].toString().isEmpty() ||
+                   !task["result"].toString().isEmpty()) return reject();
+        history(run,t,0,t.value("node").toString());
+        t["state"]=int(orchestration::GraphTokenState::Ready);
+        t["task"]="";
+        tokens[i]=t;
+      }
+      if (!matched) return reject();
+      run["tokens"]=tokens;
+      run["state"]=int(orchestration::GraphRunState::Running);
+      run["detail"]=QStringLiteral("补充复审已重新排队，等待原审核人核对验收编号。");
+      run["updatedAt"]=now();
+      return setGraphControl(root,run,0,error) && replace(root,"graphRuns",run);
+    }
     if (operation==6)
       return orchestration::retryParallel(root,run,approvalToken,error);
     if (operation == 7)
@@ -897,8 +1067,150 @@ bool TeamRuntime::applyWorkflowGraphAction(QJsonObject &root,const QString &id,i
     run["updatedAt"] = now();
     return replace(root, "graphRuns", run);
 }
+// 消息和派发同源。运行账本已持久保存原始问题、答复与复核，读取不产生新派发。
+QJsonArray TeamRuntime::collaborationInbox(const QString &runId,const QString &member,QString *error) {
+  const auto run=find(m_data,"graphRuns",runId);
+  const auto graph=run["graph"].toObject();
+  const auto dev=designSupport::stageId(graph,deliveryPlan::Stage::Development);
+  if (!collaboration::enabled(node(graph,dev))) return {};
+  QSet<QString> readable;
+  for (const auto &v : graph["nodes"].toArray()) {
+    const auto key=v.toObject()["id"].toString();
+    const auto snapshot=run["snapshots"].toObject()[key].toObject();
+    if (snapshot["member"]!=member) continue;
+    const auto binding=find(m_data,"bindings",run["bindings"].toObject()[key].toString());
+    LocalAssignmentContext reader;
+    QString issue;
+    if (context(binding["assignment"].toString(),binding["grant"].toString(),binding["workspace"].toString(),
+                "artifact.read",&reader,&issue) && reader.execution.memberId==member &&
+        reader.projectId==run["project"].toString()) readable.insert(binding["workspace"].toString());
+  }
+  if (readable.isEmpty()) { *error=QStringLiteral("当前任职没有协作读取权限。");return {}; }
+  QJsonArray result;
+  for (auto v : run["history"].toArray()) {
+    const auto event=v.toObject();
+    if (event["node"]!=dev || event["state"]!=4) continue;
+    const auto parent=find(m_data,"tasks",event["task"].toString());
+    if (!workPlan::planning(run,parent) || !readable.contains(parent["workspace"].toString())) continue;
+    const auto sender=parent["executionSnapshot"].toObject()["member"];
+    const auto raw=parent["result"].toString().trimmed().mid(workPlan::prefix.size());
+    for (auto entry : QJsonDocument::fromJson(raw.toUtf8()).array()) {
+      const auto item=entry.toObject();
+      if (item["kind"]!=collaboration::Broadcast && !(item["kind"]==collaboration::Progress && member==sender)) continue;
+      result.append(QJsonObject{{"kind",item["kind"]},{"text",item["text"]},{"sender",sender},
+          {"dispatch",parent["dispatch"]},{"task",parent["id"]},{"id",item["id"]}});
+    }
+    const auto units=workPlan::summary(m_data,run);
+    // 已通过的变更只投递到声明该前置的接收方。普通进度和广播不参与调度。
+    for (auto entry : units) {
+      const auto source=entry.toObject();
+      if (source["status"]!=collaboration::Accepted) continue;
+      for (auto downstream : units) {
+        const auto next=downstream.toObject();
+        if (next["recipient"]!=member || !next["needs"].toArray().contains(source["id"])) continue;
+        result.append(QJsonObject{{"kind",int(collaboration::Change)},{"question",source["question"]},
+            {"target",next["question"]},{"dispatch",source["answerDispatch"]},{"code",source["code"]}});
+      }
+    }
+    for (auto entry : units) {
+      auto item=entry.toObject();
+      if (item.value("parent")!=parent["id"] || (sender!=member && item.value("recipient")!=member)) continue;
+      item["sender"]=sender;
+      result.append(item);
+    }
+    // 跨版本只通知实际消费新版交付的下游。一个版本对同一员工最多一条，不重复触发任务。
+    QString current,previous;
+    QJsonObject latest;
+    bool delivered=false;
+    QHash<QString,QJsonObject> tasks;
+    for (auto row : m_data["tasks"].toArray()) {
+      const auto task=row.toObject();
+      if (task["workflow"]==runId && task["workspace"]==parent["workspace"]) tasks.insert(task["id"].toString(),task);
+    }
+    for (const auto &v : run["history"].toArray()) {
+      const auto event=v.toObject();
+      const auto task=tasks.value(event["task"].toString());
+      if (event["node"]==dev && event["state"]==4) {
+        const auto version=delivery::version(task);
+        if (version.isEmpty()) continue;
+        if (version!=current) {
+          previous=current;
+          current=version;
+          delivered=false;
+        }
+        latest=task;
+      } else if (!delivered && !previous.isEmpty() && event["node"]!=dev && event["state"]==1 &&
+                 task["executionSnapshot"].toObject()["member"]==member &&
+                 task["dependencies"].toArray().contains(latest.value("id"))) {
+        result.append(QJsonObject{{"kind",int(collaboration::Change)},{"version",current},{"previous",previous},
+            {"task",latest.value("id")},{"dispatch",latest.value("dispatch")},{"target",task["id"]}});
+        delivered=true;
+      }
+    }
+    break;
+  }
+  return result;
+}
+
+// 只有当前冲突的原始凭据可以裁决一次。裁决仅补充依据，不能替代答复或独立复核。
+QString TeamRuntime::resolveCollaboration(const QJsonObject &request) {
+  if (request["confirm"]!=true || !delivery::itemIssue(QJsonArray{request["ruling"]},"ruling").isEmpty())
+    return QStringLiteral("请确认并提供单行、至多240字的裁决。");
+  const bool ok=commit([&](QJsonObject &root,QString *error){
+    auto run=find(root,"graphRuns",request["id"].toString());
+    const auto graph=run.value("graph").toObject();
+    auto tokens=run.value("tokens").toArray();
+    const auto reject=[&](){*error=QStringLiteral("该冲突已处理或已过期，请核对当前批次与任职。");return false;};
+    if (run.value("project")!=request["project"] || run.value("state")!=1 ||
+        orchestration::workflowControl(root,request["id"].toString())!=0 ||
+        find(root,"requirements",graph["requirementId"].toString())["versions"].toArray().size()!=graph["requirementVersion"].toInt())
+      return reject();
+    for (int i=1;i<tokens.size();++i) {
+      auto t=tokens.at(i).toObject();
+      if (t.value("state")!=int(orchestration::GraphTokenState::Fork) || t.value("task")!=request["task"]) continue;
+      const auto task=find(root,"tasks",request["task"].toString());
+      const auto plan=workPlan::parse(root,run,find(root,"tasks",t.value("split").toString()));
+      if (task["dispatch"]!=request["dispatch"] || task["state"]!=4 || t.value("part")!=i ||
+          delivery::dispatchedNode(run,task)!=t.value("node") || plan.rows.size()<i) return reject();
+      const auto unit=plan.rows.at(i-1).toObject();
+      if (!unit.contains("question") || unit["question"]!=request["question"]) return reject();
+      const auto target=designSupport::stageId(graph,deliveryPlan::Stage(unit["role"].toInt()));
+      const auto binding=find(root,"bindings",run.value("bindings").toObject()[target].toString());
+      LocalAssignmentContext ctx;
+      if (!checkVerifier(binding,error) || !validateBinding(binding,&ctx,error,run.value("snapshots").toObject()[target].toObject())) return false;
+      history(run,t,0,target);
+      auto rows=run.value("history").toArray();
+      auto row=rows.last().toObject();
+      row["question"]=unit["question"];
+      row["ruling"]=request["ruling"].toString().trimmed();
+      rows[rows.size()-1]=row;
+      run["history"]=rows;
+      t["node"]=target;
+      t["state"]=int(orchestration::GraphTokenState::Ready);
+      t["task"]="";
+      tokens[i]=t;
+      run["tokens"]=tokens;
+      run["updatedAt"]=now();
+      run["detail"]=QStringLiteral("已收到用户裁决，等待原岗位重新答复和复核。");
+      return replace(root,"graphRuns",run);
+    }
+    return reject();
+  });
+  return ok?QString{}:(m_error.isEmpty()?QStringLiteral("裁决未保存。"):m_error);
+}
+// 修订与只读复验共用签收门禁。只有用户确认的修订才能重新进入原开发节点。
+QString TeamRuntime::reviseLocalWeb(const QJsonObject &request) {
+  if (request["confirm"]!=true || request["change"].toString().trimmed().isEmpty() ||
+      request["change"].toString().size()>800)
+    return QStringLiteral("请确认本次修订并提供不超过800字的修改要求。");
+  const bool ok=commit([&](QJsonObject &root,QString *error) {
+    return reopenDelivery(root,find(root,"graphRuns",request["id"].toString()),
+                          request["token"].toString(),error,request);
+  });
+  return ok ? QString{} : (m_error.isEmpty()?QStringLiteral("当前版本无法修订。"):m_error);
+}
 // 终审后的工作区外部修订不属于旧报告的补证。仅按当前人工终审令牌重新派发原只读审核人。
-bool TeamRuntime::reopenDelivery(QJsonObject &root, QJsonObject run, const QString &approval, QString *error) {
+bool TeamRuntime::reopenDelivery(QJsonObject &root, QJsonObject run, const QString &approval, QString *error, const QJsonObject &revision) {
   const auto graph = run["graph"].toObject();
   auto tokens = run["tokens"].toArray();
   const auto id = run["id"].toString();
@@ -930,7 +1242,17 @@ bool TeamRuntime::reopenDelivery(QJsonObject &root, QJsonObject run, const QStri
     const auto files = prior["deliveryFiles"].toObject();
     const auto current = orchestration::fileManifest(cwd,files.keys());
     if (current.isEmpty()) return reject(delivery::versionIssue);
-    if (current == files) return reject(QStringLiteral("交付文件没有变化，无需重复复验。"));
+    auto target=verifier;
+    if (!revision.isEmpty()) {
+      const auto deps=t["context"].toArray();
+      const auto dev=delivery::web::source(root,run,deps);
+      target=delivery::dispatchedNode(run,dev);
+      if (!run.contains("localWeb") || run.contains("focus") || deps.isEmpty() || deps.last()!=prior["id"] ||
+          !workPlan::enabled(node(graph,target)) || revision["report"]!=prior["id"] ||
+          revision["version"]!=delivery::version(prior) || current!=files || files!=dev["deliveryFiles"] ||
+          !checkDeliverySource(root,prior,binding["workspace"].toString(),error))
+        return reject(QStringLiteral("签收报告或交付内容已变化，不能按旧版修订。"));
+    } else if (current == files) return reject(QStringLiteral("交付文件没有变化，无需重复复验。"));
     int count = 0;
     for (auto v : root["tasks"].toArray()) {
       const auto task = v.toObject();
@@ -939,11 +1261,23 @@ bool TeamRuntime::reopenDelivery(QJsonObject &root, QJsonObject run, const QStri
           task["state"] == 3 || task["state"] == 7))
         return reject(QStringLiteral("工作区仍有未结束的任务，请在交付稳定后复验。"));
     }
-    if (count >= 64 || run["history"].toArray().size() > 505)
+    const int reserve=!revision.isEmpty()?3:(run.contains("localWeb")?2:1);
+    if (count+reserve > 64 || run["history"].toArray().size() > 507-2*reserve)
       return reject(QStringLiteral("本批次记录已达上限，请创建新批次。"));
     // 旧审批、会话回复和重复点击不能授权新版本。已汇合分叉必须同步保留父令牌引用。
-    history(run,t,int(orchestration::GraphTokenState::Ready),verifier);
-    auto fresh = token(verifier,t["context"].toArray(),t["loops"].toObject(),{});
+    history(run,t,int(orchestration::GraphTokenState::Ready),target);
+    if (run.contains("localWeb")) {
+      auto events=run["history"].toArray();
+      auto event=events.last().toObject();
+      // 外部修订只冻结原路径的新摘要，不覆盖原开发回执，也不授予写权限。
+      if (revision.isEmpty()) event["reviewFiles"]=current;
+      else event["amendment"]=revision["change"].toString().trimmed();
+      event["report"]=prior["id"];
+      event["version"]=delivery::version(prior);
+      events[events.size()-1]=event;
+      run["history"]=events;
+    }
+    auto fresh = token(target,t["context"].toArray(),t["loops"].toObject(),{});
     auto forks = run["forks"].toObject();
     for (const auto &key : forks.keys()) {
       auto fork = forks[key].toObject();
@@ -1022,7 +1356,7 @@ void TeamRuntime::pumpGraphRuns() {
         if (!web.isEmpty() && state==4 && orchestration::workflowControl(before,r["id"].toString())==0) {
           const auto graph=r["graph"].toObject(), n=node(graph,t["node"].toString());
           const bool developer=deliveryPlan::stage(n)==deliveryPlan::Stage::Development;
-          if (developer || (deliveryPlan::stage(n)==deliveryPlan::Stage::Acceptance && task["title"]==delivery::web::planTitle)) {
+          if ((developer && !workPlan::planning(r,task) && !designSupport::requested(n,task)) || (deliveryPlan::stage(n)==deliveryPlan::Stage::Acceptance && task["title"]==delivery::web::planTitle)) {
             const auto dev=developer ? task : delivery::web::source(before,r,t["context"].toArray());
             const auto workspace=web["workspace"].toString();
             const auto binding=find(before,"bindings",task["binding"].toString());
@@ -1038,7 +1372,7 @@ void TeamRuntime::pumpGraphRuns() {
                 !context(binding["assignment"].toString(),binding["grant"].toString(),workspace,"artifact.read",&ctx,&issue) ||
                 (!developer && !checkVerifier(binding,&issue))) {
               observed.error=delivery::versionIssue+issue.left(180);
-            } else observed=delivery::web::observe(this,r,task,dev);
+            } else observed=delivery::web::observe(this,before,r,task,dev);
             if (observed.result.isEmpty() && observed.error.isEmpty()) continue;
             observations.insert(task["id"].toString(),observed);
           }
@@ -1105,7 +1439,7 @@ void TeamRuntime::pumpGraphRuns() {
             QString issue;
             LocalAssignmentContext ctx;
             const auto observed=agent->teamRunMetrics(session,{execution}).value(execution);
-            if (settings.value("tools",-1).toInt()==0 && !agent->activeSession(session) &&
+            if (codex::guard::blocker(execution).isEmpty() && settings.value("tools",-1).toInt()==0 && !agent->activeSession(session) &&
                 observed.value("dispatch").toString()==task["dispatch"].toString() &&
                 observed.value("toolObserved").toInt()==0 && observed.value("approvalMs",-1).toLongLong()==0 &&
                 agent->teamDispatchRun(session,task["dispatch"].toString())==execution &&
@@ -1114,7 +1448,7 @@ void TeamRuntime::pumpGraphRuns() {
                 validateBinding(binding,&ctx,&issue,task["executionSnapshot"].toObject()) &&
                 matchesExecution(task["executionSnapshot"].toObject(),ctx.execution) && checkVerifier(binding,&issue)) {
               auto retry=task;
-              orchestration::requeue(retry);
+              orchestration::requeue(retry, orchestration::RetryOrigin::Automatic);
               if (!replace(root,"tasks",retry)) {
                 fail(run,QStringLiteral("无法保存重试检查点，停止派发。"));
                 break;
@@ -1233,10 +1567,55 @@ void TeamRuntime::pumpGraphRuns() {
             fail(run,QStringLiteral("已达到整改上限，重规划建议已保留在任务 %1。确认新方案前不再派发。").arg(task["id"].toString()));
             break;
           }
+          if (workPlan::planning(run,task)) {
+            const auto plan=workPlan::parse(root,run,task);
+            const auto issue=workPlan::advance(root,run,tokens,task,plan,true);
+            if (!issue.isEmpty()) { history(run,t,5); fail(run,issue); break; }
+            history(run,t,4,n["id"].toString());
+            run["detail"]=QStringLiteral("自主拆分为 %1 项，按依赖派发，复审通过后汇合。").arg(plan.rows.size());
+            qInfo()<<"自主拆分已入账，批次、父派发和任务数"<<run["id"]<<task["dispatch"]<<plan.rows.size();
+            continue;
+          }
+          // 仅完整终态回执可释放开发位置。转向与父依赖同事务保存，重启沿原令牌继续。
+          if (designSupport::requested(n,task)) {
+            const auto issue=designSupport::validate(root,run,task);
+            if (!issue.isEmpty()) {
+              history(run,t,5);
+              fail(run,issue);
+              break;
+            }
+            const auto design=designSupport::stageId(graph,deliveryPlan::Stage::Design);
+            history(run,t,4,design);
+            t["context"]=appendUnique(t["context"].toArray(),QJsonArray{task["id"]});
+            t["node"]=design;
+            t["state"]=int(orchestration::GraphTokenState::Ready);
+            t["task"]="";
+            tokens[ti]=t;
+            run["detail"]=QStringLiteral("开发已交接，等待设计补充与独立复审。");
+            qInfo()<<"开发交接设计补充，批次、任务及派发号"<<run["id"]<<task["id"]<<task["dispatch"];
+            continue;
+          }
           if (run.contains("localWeb")) {
             const auto stage=deliveryPlan::stage(n);
             const bool plan=stage==deliveryPlan::Stage::Acceptance && task["title"]==delivery::web::planTitle;
             if (stage==deliveryPlan::Stage::Development || plan) {
+              // 修订不得复用旧清单，也不能通过漏报旧文件伪造新版。
+              const auto deps=task["dependencies"].toArray();
+              const auto last=deps.isEmpty()?QJsonObject{}:find(root,"tasks",deps.last().toString());
+              if (!plan && delivery::receipt(last)["decision"]==1 &&
+                  deliveryPlan::stage(node(graph,delivery::dispatchedNode(run,last)))==deliveryPlan::Stage::Acceptance) {
+                const auto old=last["deliveryFiles"].toObject(), files=task["deliveryFiles"].toObject();
+                bool changed=false, complete=true;
+                for (const auto &key : old.keys()) {
+                  complete &= files.contains(key);
+                  changed |= files.value(key)!=old.value(key);
+                }
+                if (!complete || (!changed && files.size()==old.size())) {
+                  history(run,t,5);
+                  fail(run,QStringLiteral("修订未产生新版本或遗漏原交付文件，禁止复用旧验收。"));
+                  break;
+                }
+              }
               const auto taskId=task["id"].toString();
               if (!observations.contains(taskId)) continue;
               const auto observed=observations.value(taskId);
@@ -1271,14 +1650,67 @@ void TeamRuntime::pumpGraphRuns() {
             } else if (stage==deliveryPlan::Stage::Acceptance && delivery::receipt(task)["decision"]==1) {
               const auto proof=delivery::web::independent(root,run,t);
               const auto dev=delivery::web::source(root,run,t["context"].toArray());
+              // 计划覆盖不等于实际观察。分组终验必须逐项给出本版观察，旧版单记录仍按原契约处理。
+              if(proof["record"].toString().endsWith("-index.json")) {
+                auto remaining=delivery::web::requirements(root,run);
+                for(const auto &line:delivery::receipt(task)["checked"].toArray()) {
+                  const auto code=delivery::gapId(line.toString());
+                  for(auto i=remaining.size();i>0;--i) if(remaining.at(i-1)==code) remaining.removeAt(i-1);
+                }
+                if(!remaining.isEmpty()) {
+                  history(run,t,5);
+                  fail(run,QStringLiteral("终验缺少逐项观察，未通过的编号为 ")+QString::fromUtf8(QJsonDocument(remaining).toJson(QJsonDocument::Compact)));
+                  break;
+                }
+              }
+              QString groupFailure;
               if (proof.isEmpty() || delivery::receipt(task)["browser"]!=proof ||
-                  task["deliveryFiles"]!=dev["deliveryFiles"] ||
                   !orchestration::browserProofMatches(run["localWeb"].toObject()["root"].toString(),proof,
                       dev["deliveryFiles"].toObject(),{delivery::web::folder(run)+"/index.html"},
-                      orchestration::ProofUse::HostAcceptance)) {
+                      orchestration::ProofUse::HostAcceptance,&groupFailure) || task["deliveryFiles"]!=dev["deliveryFiles"]) {
                 history(run,t,5);
-                fail(run,QStringLiteral("终验未引用本轮独立浏览器实测，或交付已变化。"));
+                fail(run,groupFailure.isEmpty()?QStringLiteral("终验未引用本轮独立浏览器实测，或交付版本已变化。"):groupFailure);
                 break;
+              }
+            }
+          }
+          // 答复只消费当前分支正在等待的派发。工作区或来源改变不能借历史答复释放新依赖。
+          QJsonObject message;
+          if (t.contains("part")) {
+            const auto parent=find(root,"tasks",t.value("split").toString());
+            const auto plan=workPlan::parse(root,run,parent);
+            const int i=t.value("part").toInt()-1;
+            if (!plan.error.isEmpty() || i<0 || i>=plan.rows.size()) {
+              fail(run,QStringLiteral("无法关联当前协作来源。"));break;
+            }
+            message=plan.rows.at(i).toObject();
+            if (message.contains("question")) {
+              const auto deps=t.value("context").toArray();
+              const auto req=find(root,"requirements",graph["requirementId"].toString());
+              if (req["versions"].toArray().size()!=graph["requirementVersion"].toInt() ||
+                  task["dependencies"]!=deps || !deps.contains(parent["id"]) ||
+                  !deps.contains(message["basis"]) || delivery::dispatchedNode(run,task)!=n["id"] ||
+                  task["workspace"]!=parent["workspace"]) {
+                history(run,t,5);fail(run,QStringLiteral("协作依据或派发已过期，不解除依赖。"));break;
+              }
+              const bool review=deliveryPlan::review(deliveryPlan::stage(n));
+              const auto body=task["result"].toString().trimmed();
+              const auto head=body.section('\n',0,0).trimmed();
+              const auto text=body.section('\n',1).trimmed();
+              const bool conflict=review ? delivery::receipt(task)["decision"]==3 &&
+                  delivery::receipt(task)["target"]==deps.last() :
+                  head=="PINI_CONFLICT="+message["question"].toString() && !text.isEmpty();
+              if (conflict) {
+                history(run,t,4,n["id"].toString());
+                t["state"]=int(orchestration::GraphTokenState::Fork);
+                tokens[ti]=t;
+                run["detail"]=QStringLiteral("专业冲突待负责人核对并请求用户裁决，任务 %1。").arg(task["id"].toString());
+                continue;
+              }
+              if (!review && (head!=collaboration::header(message) || !text.contains(QStringLiteral("依据")) ||
+                              !text.contains(message["basis"].toString()) ||
+                              task["executionSnapshot"].toObject()["member"]!=message["recipient"])) {
+                history(run,t,5);fail(run,QStringLiteral("答复未引用原问题或缺少依据，未解除依赖。"));break;
               }
             }
           }
@@ -1336,7 +1768,18 @@ void TeamRuntime::pumpGraphRuns() {
               continue;
             }
           }
-          const auto route = delivery::advanceCheck(root,run,t,task,normal);
+          auto route = delivery::advanceCheck(root,run,t,task,normal);
+          if (deliveryPlan::stage(n)==deliveryPlan::Stage::DesignReview && route.next==normal && route.error.isEmpty()) {
+            const auto parent=designSupport::parent(run);
+            if (!parent.isEmpty() && context.contains(parent)) {
+              QSet<QString> checked;
+              for (const auto &v : delivery::receipt(task)["checked"].toArray())
+                checked.insert(delivery::gapId(v.toString()));
+              for (const auto &v : designSupport::requests(find(root,"tasks",parent)))
+                if (!checked.contains(v.toObject()["code"].toString()))
+                  route.error=QStringLiteral("设计补充复审未覆盖全部请求编号，未续接开发。");
+            }
+          }
           // 缺证只挂起本令牌，不取消其他分支，也不在下一次心跳重复执行。
           // 只有跨节点派回开发才需要写权限。同一验收人补证始终保持只读。
           if (route.wait == delivery::WaitReason::None && route.error.isEmpty() && route.next != normal &&
@@ -1375,6 +1818,52 @@ void TeamRuntime::pumpGraphRuns() {
               fail(run,QStringLiteral("自动拒绝：%1").arg(route.error));
             } else fail(run,route.error);
             break;
+          }
+          if (t.contains("part")) {
+            const auto parent=find(root,"tasks",t.value("split").toString());
+            const auto plan=workPlan::parse(root,run,parent);
+            const int index=t.value("part").toInt()-1;
+            if (!plan.error.isEmpty() || index<0 || index>=plan.rows.size() || route.replan) {
+              history(run,t,5);
+              fail(run,route.replan?QStringLiteral("补充任务整改超限，停止续接。"):QStringLiteral("补充任务来源不可核对。"));
+              break;
+            }
+            const auto row=plan.rows.at(index).toObject();
+            if (deliveryPlan::review(deliveryPlan::stage(n)) && route.next==normal) {
+              bool covered=false;
+              for (const auto &v : delivery::receipt(task)["checked"].toArray())
+                covered |= delivery::gapId(v.toString())==row["code"].toString();
+              if (!covered) {
+                // 格式错误只退回本支审核人一次，不把错误编号当作通过，也不打断并行工作。
+                bool repeated=false;
+                for (auto v : run["history"].toArray()) {
+                  const auto event=v.toObject();
+                  if (event["part"]==index+1 && event["state"]==0 && event["target"]==n["id"] &&
+                      event["node"]==n["id"]) repeated=true;
+                }
+                if (repeated) {
+                  history(run,t,5);
+                  fail(run,QStringLiteral("补正后仍缺少验收编号，已停止推进。"));
+                  break;
+                }
+                history(run,t,0,n["id"].toString());
+                // 不合格的审核回执只留在历史里，补正仍须核对原成果，不能让审核人审核自己。
+                t["context"]=task["dependencies"];
+                t["task"]="";
+                t["state"]=int(orchestration::GraphTokenState::Ready);
+                tokens[ti]=t;
+                run["detail"]=QStringLiteral("补充复审缺少 %1，已交原审核人重新核对。").arg(row["code"].toString());
+                continue;
+              }
+              history(run,t,4);
+              t["state"]=int(orchestration::GraphTokenState::Complete);
+              tokens[ti]=t;
+              const auto issue=workPlan::advance(root,run,tokens,parent,plan,false);
+              if (!issue.isEmpty()) {fail(run,issue);break;}
+              run["detail"]=tokens.first().toObject()["state"]==0 ? QStringLiteral("补充任务已全部复审，续接开发。") :
+                  QStringLiteral("已复审 %1，继续其他依赖。").arg(row["code"].toString());
+              continue;
+            }
           }
           if (route.replan) {
             history(run,t,0,route.next);
@@ -1425,6 +1914,66 @@ void TeamRuntime::pumpGraphRuns() {
             break;
           }
           QString error;
+          // 仅首次建任务前选择一次。已有派发、重试或返工均沿用原责任人，绝不重放未知写入。
+          const auto nodeKey=n["id"].toString();
+          auto staffing=run.value("staffing").toObject();
+          auto pool=staffing.value(nodeKey).toObject();
+          bool assigned=false;
+          if(!pool.isEmpty()) {
+            for(const auto &entry:run["history"].toArray()) {
+              const auto ev=entry.toObject();
+              if(ev["node"]==nodeKey && ev["state"]==1) {assigned=true;break;}
+            }
+          }
+          if(!pool.isEmpty() && !assigned) {
+            const auto people=pool["people"].toArray();
+            auto snapshots=run["snapshots"].toObject(), bindings=run["bindings"].toObject();
+            const auto primary=snapshots[nodeKey].toObject();
+            QHash<QString,int> load;
+            QSet<QString> uncertain;
+            for(const auto &entry:root["tasks"].toArray()) {
+              const auto row=entry.toObject();
+              const auto member=row["executionSnapshot"].toObject()["member"].toString();
+              const int state=row["state"].toInt();
+              if(state==1 || state==2 || state==3) ++load[member];
+              if(state==7) uncertain.insert(member);
+            }
+            int choice=0, best=-1;
+            QJsonObject selected;
+            LocalAssignmentContext owner;
+            for(int i=0;i<people.size();++i) {
+              const auto person=people.at(i).toObject();
+              const auto member=person["member"].toString();
+              const auto binding=find(root,"bindings",person["binding"].toString());
+              auto snap=primary;
+              snap["member"]=member;
+              auto batch=snap["batch"].toObject();
+              batch["binding"]=binding["id"];
+              batch["settings"]=person["settings"];
+              snap["batch"]=batch;
+              LocalAssignmentContext ctx;
+              QString why;
+              if(!validateBinding(binding,&ctx,&why,snap) || !matchesExecution(snap,ctx.execution) ||
+                 uncertain.contains(member)) {
+                if(i==0) break;
+                continue;
+              }
+              if(i==0) owner=ctx;
+              if(ctx.workspaceId!=owner.workspaceId || ctx.execution.allowedTools!=owner.execution.allowedTools) continue;
+              const int busy=load.value(member)+(m_host.chat.agent()->activeSession(binding["session"].toString())?1:0);
+              if(best<0 || busy<best) {choice=i;best=busy;selected=snap;}
+            }
+            if(choice>0) {
+              pool["choice"]=choice;
+              staffing[nodeKey]=pool;
+              snapshots[nodeKey]=selected;
+              bindings[nodeKey]=selected["batch"].toObject()["binding"];
+              run["bindings"]=bindings;
+              run["snapshots"]=snapshots;
+              run["staffing"]=staffing;
+              qInfo()<<"同岗调度首次选用低负载替补，批次、节点及候选序号"<<run["id"]<<nodeKey<<choice;
+            }
+          }
           auto instructions = deliveryPrompt(run["goal"].toString(), n,
               graph.contains("requirementId") || run.contains("evidenceSource"),
               run.contains("focus"), delivery::cycleCheck(graph,n["id"].toString()));
@@ -1434,7 +1983,7 @@ void TeamRuntime::pumpGraphRuns() {
               delivery::web::independent(root,run,t).isEmpty();
           if (run.contains("localWeb")) {
             instructions.replace(QStringLiteral("工作区根目录 index.html"),QStringLiteral("本批交付目录 index.html"));
-            if (planning) instructions=QStringLiteral("独立验收第一步，依据本轮交付和评审结论制定真实界面操作计划。\n")+run["goal"].toString();
+            if (planning) instructions=QStringLiteral("PINI_GROUPS=2\n独立验收第一步，依据本轮交付和评审结论制定真实界面操作计划。\n")+run["goal"].toString();
           }
           if (planning) {
             const auto issue=delivery::web::rejectedPlan(root,run,t);
@@ -1442,7 +1991,7 @@ void TeamRuntime::pumpGraphRuns() {
           }
           if (replanning) {
             instructions=QStringLiteral("只读重规划。基于本轮目标和连续两次返工后的失败记录，归纳根因、修改范围、责任岗位、"
-                "需用户裁决的冲突和可验证的下一步。仅提出建议，禁止执行原任务、修改文件、变更授权、发布或代签。");
+                "与已失败做法不同的替代方案、所需新证据及获取方式、需用户裁决的冲突。仅提出建议，禁止执行原任务、修改文件、变更授权、发布或代签。");
           } else if (!gap.isEmpty() && delivery::dispatchedNode(run,gap) == n["id"]) {
             instructions = QStringLiteral("验收前同版取证，仅补充原任务 %1 的实测。按原节点允许的范围操作，"
                 "禁止修改实现、覆盖旧证据、安装、联网、提交、发布或代替验收。"
@@ -1463,9 +2012,65 @@ void TeamRuntime::pumpGraphRuns() {
               break;
             }
           }
+          QString supportTitle;
+          if (!replanning && gap.isEmpty() && !run.contains("focus") && !run.contains("evidenceSource"))
+            instructions+=designSupport::instructions(run,n,t["context"].toArray(),supportTitle);
+          if (workPlan::first(run,n)) {
+            supportTitle=QStringLiteral("交付前自主拆分");
+            instructions+=collaboration::enabled(n)?collaboration::guide():workPlan::guide();
+          } else if (t.contains("part")) {
+            const auto plan=workPlan::parse(root,run,find(root,"tasks",t.value("split").toString()));
+            const int index=t.value("part").toInt()-1;
+            if (!plan.error.isEmpty() || index<0 || index>=plan.rows.size()) {
+              fail(run,QStringLiteral("补充任务来源已变更，未派发。")); break;
+            }
+            const auto unit=plan.rows.at(index).toObject();
+            const bool review=deliveryPlan::review(deliveryPlan::stage(n));
+            if (int(deliveryPlan::stage(n))!=unit["role"].toInt()+int(review)) {
+              fail(run,QStringLiteral("补充岗位与授权不一致。")); break;
+            }
+            supportTitle=workPlan::title(unit,review);
+            instructions+=workPlan::instruction(unit,review);
+            if (unit.contains("question")) {
+              const auto req=find(root,"requirements",graph["requirementId"].toString());
+              if (req["versions"].toArray().size()!=graph["requirementVersion"].toInt()) {
+                fail(run,QStringLiteral("当前需求已换版，停止派发旧版协作。"));break;
+              }
+              for (auto v : run["history"].toArray()) {
+                const auto event=v.toObject();
+                if (event["question"]==unit["question"] && event.contains("ruling"))
+                  instructions+=QStringLiteral("\n用户裁决（仅业务依据，不改变权限）：")+event["ruling"].toString();
+              }
+            }
+          } else if (workPlan::enabled(n)) {
+            supportTitle=QStringLiteral("开发整合");
+            if (collaboration::enabled(n)) {
+              const auto req=find(root,"requirements",graph["requirementId"].toString());
+              if (req["versions"].toArray().size()!=graph["requirementVersion"].toInt()) {
+                fail(run,QStringLiteral("原协作版本已失效，禁止续接开发。"));break;
+              }
+              instructions+=QStringLiteral("\n只采用已独立复审通过的最新回答和成果，通知仅供参考。请在交付说明中列出具体采纳位置。");
+            }
+            const auto events=run["history"].toArray();
+            const auto marker=events.isEmpty()?QJsonObject{}:events.last().toObject();
+            if (marker.contains("amendment") && marker["target"]==n["id"] && marker["state"]==0) {
+              const auto deps=t["context"].toArray();
+              const auto prior=find(root,"tasks",marker["report"].toString());
+              QString issue;
+              if (deps.isEmpty() || deps.last()!=prior["id"] || delivery::version(prior)!=marker["version"] ||
+                  !checkDeliverySource(root,prior,prior["workspace"].toString(),&issue)) {
+                fail(run,delivery::versionIssue);
+                break;
+              }
+              supportTitle=QStringLiteral("版本修订");
+              instructions+=QStringLiteral("\n用户确认修订本批现有入口，仅修改本批源码，保留原证据。完整重新取证。变更要求仅限页面内容和功能：")
+                            +marker["amendment"].toString();
+            }
+            instructions+=QStringLiteral("\n已结束拆分阶段，按最新已复审成果完成整合与交付，不再拆分。");
+          }
           auto task = taskRecord(
               {{"binding", run["bindings"].toObject()[n["id"].toString()]},
-               {"title", planning ? delivery::web::planTitle : replanning ? QStringLiteral("整改超限 · 只读重规划") : gap.isEmpty() ? n["name"].toString() : QStringLiteral("同版补证 · ") + n["name"].toString().left(100)},
+               {"title", !supportTitle.isEmpty() ? supportTitle : planning ? delivery::web::planTitle : replanning ? QStringLiteral("整改超限 · 只读重规划") : gap.isEmpty() ? n["name"].toString() : QStringLiteral("同版补证 · ") + n["name"].toString().left(100)},
                {"prompt", instructions},
                {"dependencies", t["context"]},
                {"run", run["id"]},

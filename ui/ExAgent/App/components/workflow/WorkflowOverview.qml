@@ -16,7 +16,12 @@ Pane {
     signal runRequested(string run)
     property string selection: ""
     property bool listing: false
-    readonly property var graph: record.graph || ({})
+    readonly property var graph: {
+        const source = record.graph || {}
+        if (!record.staffing) return source
+        return Object.assign({}, source, {nodes: (source.nodes || []).map(n =>
+            Object.assign({}, n, {employee: Graph.assignedMember(record, n)}))})
+    }
     readonly property var nodes: graph.nodes || []
     readonly property var node: nodes.find(n => n.id === selection)
     readonly property bool compact: width < 800

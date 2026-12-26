@@ -17,13 +17,16 @@ ColumnLayout {
     readonly property bool missingEvidence: evidence?.decision === 3 && (finalReport || waitingHere || !!verification.version)
     readonly property bool clarify: !missingEvidence && evidence?.decision === 3
     readonly property bool otherReport: !!batch.waitingTask && batch.waitingReason === 1 && !waitingHere
-    readonly property string issueTitle: rework ? "返工问题" : clarify ? "待澄清" : otherReport ? "原报告缺项" : "待补验"
+    // 同批终验已通过时，开发自检的缺项仅作为原始记录保留，不再向用户提供重复补验入口。
+    readonly property bool priorReport: !!batch.deliveryTask && !finalReport && batch.deliveryDecision === 1 && !waitingHere
+    readonly property string issueTitle: rework ? "返工问题" : clarify ? "待澄清" : (otherReport || priorReport) ? "原报告缺项" : "待补验"
     readonly property var remaining: verification.missing || evidence?.missing || []
     readonly property var resolved: verification.resolved || []
     required property var task
     signal supplement()
     property bool expanded: false
     property bool condensed: false
+    property Flickable selectionView: null
     readonly property bool showSummary: !condensed || historical || !!remaining.length || expanded
     readonly property var checked: evidence?.checked || []
     readonly property var changes: evidence?.changes || []
@@ -47,6 +50,7 @@ ColumnLayout {
             Design.UiText.get(root.historical ? "历史版本" :
                 root.finalReport ? Graph.runLabel(root.batch) :
                 root.rework ? "评审退回" : root.clarify ? "待澄清" :
+                root.priorReport && root.remaining.length ? "原报告 · 本批终验已通过" :
                 root.missingEvidence ? (root.waitingHere ? "等待新证据" : "原报告缺证") :
                 root.evidence?.decision === 1 ? "评审通过" :
                 root.batch.deliveryOutcome === Graph.Accepted ? "已验收" :
@@ -60,7 +64,7 @@ ColumnLayout {
     }
     // 当前缺项由补验结果决定，不再把原报告中的同一份清单重复拼进消息。
     RowLayout {
-        visible: root.showSummary && (!!root.evidence || root.remaining.length > 0)
+        visible: !root.expanded && root.showSummary && (!!root.evidence || root.remaining.length > 0)
         Layout.fillWidth: true; Layout.minimumWidth: 0
         Layout.topMargin: 5; spacing: 10
         Rectangle {
@@ -102,56 +106,45 @@ ColumnLayout {
             }
         }
     }
+    readonly property bool canSupplement: !!root.evidence && !root.rework && !root.clarify && !root.otherReport && !root.priorReport && !!root.verification.version && !!root.remaining.length && !root.historical && !root.batch.sourceLock &&
+                root.batch.latestRevision === root.delivery.revision
     Flow {
         Layout.fillWidth: true; Layout.minimumWidth: 0
         spacing: 8
-        visible: root.hasDetails
+        visible: root.hasDetails && (!root.expanded || root.canSupplement)
         Design.DialogAction {
             quiet: true; palette.windowText: Design.Theme.accent; leftPadding: 0
-            text: Design.UiText.get(root.expanded ? "收起依据" : "查看依据")
+            visible: !root.expanded
+            text: Design.UiText.get("查看依据")
             onClicked: root.expanded = !root.expanded
         }
         Design.DialogAction {
-            visible: !!root.evidence && !root.rework && !root.clarify && !root.otherReport && !!root.verification.version && !!root.remaining.length && !root.historical && !root.batch.sourceLock &&
-                root.batch.latestRevision === root.delivery.revision
+            visible: root.canSupplement
             enabled: !root.pending && root.delivery.runtime.writable
             quiet: true; palette.windowText: Design.Theme.accent; leftPadding: 0
             text: Design.UiText.get(root.pending ? "补验进行中" : "仅补验缺项")
             onClicked: root.supplement()
         }
     }
-    // 收起时卸载长清单；展开时按原始条目换行，保留完整证据和批次来源。
-    component EvidenceGroup: ColumnLayout {
-        required property string title
-        required property var entries
-        Layout.fillWidth: true; Layout.minimumWidth: 0
-        visible: entries.length > 0; spacing: 4
-        Design.InterfaceLabel {
-            text: parent.title; color: Design.Theme.text
-            font.pixelSize: 13; font.weight: Font.Medium
-        }
-        Design.InterfaceLabel {
-            Layout.fillWidth: true; Layout.minimumWidth: 0
-            text: "•  " + parent.entries.join("\n•  ")
-            color: Design.Theme.secondary; font.pixelSize: 13
-            textFormat: Text.PlainText; wrapMode: Text.Wrap
-        }
-    }
+    // 按原顺序保留每一项。复制全部不受预览条数限制，正文只允许显示转义后的报告文本。
+    readonly property var groups: [
+        { title: Design.UiText.get(issueTitle), items: remaining, attention: true },
+        { title: Design.UiText.get("已补验"), items: resolved },
+        { title: Design.UiText.get("已核对项"), items: checked },
+        { title: Design.UiText.get(rework ? "整改要求" : "变更说明"), items: changes }
+    ].filter(group => group.items.length > 0)
     Loader {
-        Layout.fillWidth: true; Layout.minimumWidth: 0
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        Layout.topMargin: 4
         active: root.expanded && root.visible && root.hasDetails
         visible: active
-        sourceComponent: ColumnLayout {
-            spacing: 12
-            Design.InterfaceLabel {
-                visible: !!root.verification.version
-                text: Design.UiText.get("原交付") + "  " + (root.verification.version || "").slice(0,8)
-                textFormat: Text.PlainText; font.pixelSize: 12; color: Design.Theme.secondary
-            }
-            EvidenceGroup { title: Design.UiText.get(root.issueTitle); entries: root.remaining }
-            EvidenceGroup { title: Design.UiText.format("已补验 %1 项",[root.resolved.length]); entries: root.resolved }
-            EvidenceGroup { title: Design.UiText.get("原报告已验"); entries: root.checked }
-            EvidenceGroup { title: Design.UiText.get(root.rework ? "整改要求" : "变更说明"); entries: root.changes }
+        sourceComponent: Design.EvidenceReader {
+            delivery: root.delivery
+            onCollapse: root.expanded = false
+            groups: root.groups
+            version: root.verification.version || ""
+            selectionView: root.selectionView
         }
     }
 }

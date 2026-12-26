@@ -396,6 +396,11 @@ QJsonObject Service::execute(const QString &action, const QJsonObject &p,
     return {{"queued", 1}};
   }
   if (action == "publish") {
+    // 在发布入口给出解决方式，避免派发后才被专属会话输入门禁拒绝。
+    if (!m_host.chat.agent()->sessionExtension(p["session"].toString(), "micro-team").isEmpty()) {
+      *error = QStringLiteral("团队专属会话只接收团队任务，请选择独立的本地 Agent 会话。");
+      return {};
+    }
     const auto descriptor =
         m_host.chat.agent()->networkWorkerDescriptor(p["session"].toString());
     if (descriptor.isEmpty() || !uuid(p["peer"].toString()) ||

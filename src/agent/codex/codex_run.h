@@ -1,6 +1,8 @@
 #pragma once
+#include <QElapsedTimer>
 #include "codex_connection.h"
 #include "thread_input.h"
+#include "team_run_guard.h"
 #include "agent/runtime_run.h"
 namespace exagent::codex {
 // 每次派发拥有独立连接。账号目录与线程用于跨回合恢复，运行事件按 runId 路由。
@@ -38,6 +40,17 @@ private:
     QList<QJsonObject> m_output;
     QJsonObject m_threadOptions;
     int m_startRetries = 0;
+    // 只计入实际发生的重连退避，不改变握手及任务超时预算。
+    QElapsedTimer m_backoff;
+    QElapsedTimer m_handshake;
+    qint64 m_backoffMs = 0;
+    bool guarded() const;
+    bool journal(guard::Phase phase);
+    bool reconnect(guard::Cause cause, qint64 delay);
+    qint64 m_pid=0, m_nextCheck=0;
+    guard::Cause m_cause=guard::None;
+    bool m_waiting=false;
+    bool m_claimed=false;
     bool retryThreadStart();
     int m_id = 0;
     bool m_done = false, m_stopping = false, m_dispatched = false;

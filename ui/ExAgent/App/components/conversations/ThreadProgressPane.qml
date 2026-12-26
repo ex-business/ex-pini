@@ -191,7 +191,11 @@ Pane {
                     Layout.fillWidth: true; Layout.minimumWidth: 0
                     active: reveal.visible && reveal.checked && pane.observing
                     visible: active
-                    sourceComponent: Design.ThreadEvidence { delivery: pane.delivery }
+                    sourceComponent: Design.ThreadEvidence {
+                        delivery: pane.delivery
+                        onCollapse: reveal.checked = false
+                        selectionView: scroller.contentItem as Flickable
+                    }
                 }
                 Rectangle { Layout.topMargin: pane.shortPane ? 14 : 22; Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.divider }
                 Flow {

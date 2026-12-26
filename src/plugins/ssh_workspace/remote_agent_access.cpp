@@ -1,3 +1,4 @@
+#include "application/agent/team_approval.h"
 #include "application/agent/agent_controller.h"
 #include "domain/content/content_block.h"
 #include <QJsonArray>
@@ -27,6 +28,8 @@ QJsonObject AgentController::remoteAgentAccess(const QString &session,
       *error = QStringLiteral("远程审批已过期或参数无效。");
       return {};
     }
+    if (p["allow"]==1 && it->snapshot["teamMode"]==1 &&
+        !authorizeTeamTool(find(session),m_inputPolicies,it->id,error)) return {};
     if (m_worker
             .request("agent.approve", {{"runId", it->id},
                                        {"token", token},

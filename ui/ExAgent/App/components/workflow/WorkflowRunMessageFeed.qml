@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "WorkflowGraph.js" as Graph
 import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.App as Design
@@ -13,8 +14,10 @@ ListView {
     readonly property var actors: {
         const names = new Map(employees.map(e => [e.id, e.name]))
         const result = Object.create(null)
-        for (const node of record.graph?.nodes || [])
-            if (node.kind === 1 && names.has(node.employee)) result[node.id] = names.get(node.employee)
+        for (const node of record.graph?.nodes || []) {
+            const actor = Graph.assignedMember(record, node)
+            if (node.kind === 1 && names.has(actor)) result[node.id] = names.get(actor)
+        }
         return result
     }
     property bool taskLinks: true
@@ -25,7 +28,28 @@ ListView {
             index[node.id] = node.name
         return index
     }
-    model: record.history || []
+    // 计时刷新不重建委托。只追加新事件，用户回看时保持当前锚点。
+    property string batch: ""
+    function syncEvents() {
+        const next = record.history || []
+        const fresh = batch !== (record.id || "")
+        const follow = fresh || !events.count || atYEnd
+        const changedLength = next.length !== events.count
+        batch = record.id || ""
+        if (fresh) events.clear()
+        while (events.count > next.length) events.remove(events.count - 1)
+        for (let i = 0; i < next.length; ++i) {
+            const raw = JSON.stringify(next[i])
+            if (i >= events.count) events.append({payload: raw})
+            else if (events.get(i).payload !== raw) events.setProperty(i, "payload", raw)
+        }
+        if (follow && !fresh && changedLength) scrollLatest()
+        if (fresh) positionViewAtBeginning()
+    }
+    function scrollLatest() { if (!moving) positionViewAtEnd() }
+    Component.onCompleted: syncEvents()
+    onRecordChanged: Qt.callLater(syncEvents)
+    model: ListModel { id: events }
     clip: true
     reuseItems: true
     spacing: 16
@@ -39,7 +63,8 @@ ListView {
     }
     delegate: ColumnLayout {
         id: entry
-        required property var modelData
+        required property string payload
+        readonly property var modelData: JSON.parse(payload)
         readonly property string actor: root.actors[modelData.node] || ""
         readonly property int stateCode: modelData.state
         readonly property bool hasTask: !!modelData.task

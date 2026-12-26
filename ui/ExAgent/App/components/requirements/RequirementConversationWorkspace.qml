@@ -442,7 +442,7 @@ Control {
                                 anchors.bottom: parent.bottom
                                 anchors.bottomMargin: 10
                                 z: 3
-                                visible: !!view.area && reports.readable && (reports.offset > 0 ||
+                                visible: !!view.area && reports.readable && reports.openReports === 0 && (reports.offset > 0 ||
                                     view.contentHeight - view.availableHeight - (view.area.contentY - view.area.originY) > 52)
                                 text: Design.UiText.get("最新成果") + "  ↓"
                                 onClicked: {
@@ -453,6 +453,7 @@ Control {
                             }
                             Design.DeliveryReportFeed {
                                 id: reports
+                                selectionView: view.area
                                 shortViewport: view.availableHeight < 560
                                 y: shortViewport ? 4 : 12
                                 x: (view.availableWidth - width) / 2

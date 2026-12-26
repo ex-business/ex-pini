@@ -301,10 +301,34 @@ ScrollView {
             visible: !root.gallery && !root.group && !root.nodeActive
             Layout.fillWidth: true
             spacing: 24
-            Design.WorkbenchTab { text: Design.UiText.get("需求"); checked: root.showRequirements && !root.showDeliverables; onClicked: root.projectChatRequested() }
-            // 文件工作区属于成果浏览，不能同时点亮流程和成果两个页签。
-            Design.WorkbenchTab { text: Design.UiText.get("流程"); checked: !root.workspaceActive && !root.showRequirements && !root.showDeliverables; onClicked: root.openSection(1) }
-            Design.WorkbenchTab { text: Design.UiText.get("成果"); checked: root.showDeliverables || root.workspaceActive; onClicked: root.openDelivery() }
+            // 当前视图从工作台状态派生。沿用原导航入口，保留草稿离开确认和工作区归属。
+            Design.DialogAction {
+                id: sectionPicker
+                quiet: true
+                readonly property int section: root.showDeliverables || root.workspaceActive ? 2 : root.showRequirements ? 0 : 1
+                text: Design.UiText.get(["需求", "流程", "成果"][section]) + "  ▾"
+                Accessible.name: "项目视图 · " + text
+                onClicked: sectionMenu.popup(sectionPicker, 0, sectionPicker.height)
+                Design.ContextMenu {
+                    id: sectionMenu
+                    implicitWidth: 168
+                    Design.ContextMenuItem {
+                        text: Design.UiText.get("需求")
+                        iconName: sectionPicker.section === 0 ? "check" : ""
+                        onTriggered: root.projectChatRequested()
+                    }
+                    Design.ContextMenuItem {
+                        text: Design.UiText.get("流程")
+                        iconName: sectionPicker.section === 1 ? "check" : ""
+                        onTriggered: root.openSection(1)
+                    }
+                    Design.ContextMenuItem {
+                        text: Design.UiText.get("成果")
+                        iconName: sectionPicker.section === 2 ? "check" : ""
+                        onTriggered: root.openDelivery()
+                    }
+                }
+            }
             Item { Layout.fillWidth: true }
             Design.DialogAction {
                 visible: root.boardActive && !runPanel.showing

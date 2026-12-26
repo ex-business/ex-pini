@@ -1,3 +1,4 @@
+#include "agent/codex/team_run_guard.h"
 #include "plugins/team_directory/execution/parallel_record.h"
 #include "plugins/team_directory/runtime_helpers.h"
 #include "plugins/team_directory/orchestration/delivery/delivery_lineage.h"
@@ -81,17 +82,31 @@ QVariantMap TeamRuntime::recoveryPreview(const QJsonObject &root, const QString 
     const auto binding = find(root, "bindings", task["binding"].toString());
     const auto session = executionSession(task, binding);
     const auto agent = m_host.chat.agent();
-    const auto execution = task.isEmpty() ? QString() : agent->teamDispatchRun(session, dispatch);
+    bool conflict = false;
+    const auto execution = task.isEmpty() ? QString() : agent->teamDispatchRun(session, dispatch, &conflict);
+    if (conflict) return {{"error", QStringLiteral("同一派发的运行标识异常，核对原会话前不可恢复。")}};
     const auto report = execution.isEmpty() ? QVariantMap() : agent->networkWorkerReport(session, execution);
     const int receipt = report.value("state").toInt();
+    // 原进程退出、等待期限届满或引擎记录变化都要求重新预览，旧页面不能授权新的重试。
+    QVariantMap probe;
+    const auto reason=codex::guard::blocker(execution.isEmpty()?task["run"].toString():execution,&probe);
+    const auto metrics=execution.isEmpty()?QVariantMap():agent->teamRunMetrics(session,{execution}).value(execution);
     // 决策凭据覆盖任务、并行等待项和实时回执。即使批次号相同，迟到回执也使旧确认失效。
     const auto stamp = digest({{"run", run},
                                {"control", control},
                                {"task", task},
                                {"frontier", pending.frontier},
                                {"execution", execution},
+                               {"engine",QJsonObject::fromVariantMap(probe)},
+                               {"blocked",!reason.isEmpty()},
                                {"receipt", receipt}});
+    // remaining 是待核对任务数。检查点余量仅表示可保存的恢复次数，不保证已获准重试。
+    const int used=int(task["checkpoints"].toArray().size());
+    const int budget=task.isEmpty()?0:qMax(0,orchestration::maxRecoveries-used);
     QVariantMap preview{{"id", id},
+                        {"taskState",task["state"].toInt()},
+                        {"checkpointCount",used},
+                        {"checkpointBudget",budget},
                         {"task", task["id"].toString()},
                         {"title", task["title"].toString()},
                         {"binding", binding["id"].toString()},
@@ -99,6 +114,10 @@ QVariantMap TeamRuntime::recoveryPreview(const QJsonObject &root, const QString 
                         {"stamp", stamp},
                         {"remaining", pending.remaining},
                         {"mode", int(Unavailable)}};
+    if (!probe.isEmpty()) preview["engine"]=probe.value("engine");
+    preview["lastProgress"]=metrics.value("last").toLongLong();
+    preview["observedTools"]=metrics.value("toolObserved").toInt();
+    preview["receipt"]=receipt;
     auto blocked = [&](const QString &reason) {
         preview["reason"] = reason;
         return preview;
@@ -132,7 +151,8 @@ QVariantMap TeamRuntime::recoveryPreview(const QJsonObject &root, const QString 
     } else {
         if (receipt == mesh::Completed || (!tree.isEmpty() && tree["state"] != Prepared))
             return blocked(QStringLiteral("已有执行结果，请核对原回执与成果，不能重复派发。"));
-        if (task["checkpoints"].toArray().size() >= orchestration::maxRecoveries)
+        if (!reason.isEmpty()) return blocked(reason);
+        if (budget==0)
             return blocked(QStringLiteral("已达恢复上限，请核对执行环境。"));
         preview["mode"] = int(RetryTask);
     }
@@ -155,7 +175,7 @@ bool TeamRuntime::resolveGraphRecovery(const QString &id, int decision, const QS
         if (decision == RetryTask) {
             auto task = find(root, "tasks", p.value("task").toString());
             previous = task["dispatch"].toString();
-            orchestration::requeue(task);
+            orchestration::requeue(task, orchestration::RetryOrigin::Manual);
             if (!replace(root, "tasks", task))
                 return false;
             // 其余未知分支仍需逐项核对，在最后一个决定前保持整批暂停。

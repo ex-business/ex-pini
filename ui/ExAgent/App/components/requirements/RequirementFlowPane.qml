@@ -89,6 +89,12 @@ ColumnLayout {
             Design.DialogAction { visible: (pane.details.stages?.[2]?.state === 4 || pane.record.state === pane.flowStates.blocked) && !(pane.record.jobs || []).length && (pane.record.planning || []).length < pane.record.maxRounds && pane.record.state !== pane.flowStates.cancelled && pane.record.state !== pane.flowStates.complete; text: Design.UiText.get("返回分析与拆解"); enabled: !!pane.runtime && pane.runtime.writable; onClicked: { if(pane.details.stages?.[2]?.state === 4 && pane.details.stages?.[2]?.reviewDecision === 0){ feedback.flowId=pane.record.id; feedback.review(pane.details.stages[2].id) } else pane.act(3) } }
         }
         Design.InterfaceLabel { Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("评审门槛") + " " + (pane.record.minScore || 0) + " · " + Design.UiText.get("分析轮次") + " " + (pane.record.planning || []).length + "/" + (pane.record.maxRounds || 1) + " · " + Design.UiText.get("任务通过") + " " + (pane.details.complete || 0) + "/" + (pane.record.jobs || []).length; color: Design.Theme.secondary }
+        Design.ProjectLeadReview {
+            Layout.fillWidth: true
+            requirements: pane.runtimeData?.requirements || []
+            overview: pane.details.executionOverview
+            members: pane.controller.directory?.data?.members || []
+        }
         Design.InterfaceLabel { visible: !!pane.record.detail; Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText; text: Design.UiText.error(pane.record.detail || ""); color: Design.Theme.warning }
         Design.FlowHealth { Layout.fillWidth: true; runtime: pane.runtime; flow: pane.details }
         Flow {

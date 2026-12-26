@@ -118,9 +118,9 @@ public:
     QVariantMap teamSessionSettings(const QString &session) const;
     bool configureTeamConversation(const QString &session, const QString &adapter, const QString &model,
                                    const QString &profile, bool write, bool tools, QString *error);
-    QString submitTeamDispatch(const QString &session, const QString &text, const QString &dispatch, const QString &tree = {}, int effort = 0);
+    QString submitTeamDispatch(const QString &session, const QString &text, const QString &dispatch, const QString &tree = {}, int effort = 0, bool planning = false);
     QHash<QString, QVariantMap> teamRunMetrics(const QString &session, const QSet<QString> &runs) const;
-    QString teamDispatchRun(const QString &session, const QString &dispatch) const;
+    QString teamDispatchRun(const QString &session, const QString &dispatch, bool *conflict = nullptr) const;
     QVariantMap networkWorkerDescriptor(const QString &session) const;
     QVariantMap networkWorkerReport(const QString &session,const QString &run, int *lastAssistantStart = nullptr) const;
     bool publishNetworkResult(const QString &session,const QString &dispatch,const QString &label,const QString &text,int state);
@@ -164,6 +164,7 @@ public:
     Q_INVOKABLE void logout();
     Q_INVOKABLE void stop();
     Q_INVOKABLE void reconcile();
+    bool reconcileTeamTurn(const QString &session, const QString &run, const QString &dispatch);
     Q_INVOKABLE void decide(const QString &token, bool allow);
 signals:
     void approvalArrived(QString session, QString run, QString token, QString title);
@@ -181,6 +182,7 @@ signals:
 private:
     QHash<QString,QString> m_teamDispatches;
     QHash<QString,int> m_teamEfforts;
+    QSet<QString> m_teamPlanning;
     bool submitTo(const QString &session, const QString &text, const QString &cwd,
         const QVariantMap &reviewNote, bool worker, const QString &queuedId = {}, InputOrigin origin = InputOrigin::Background);
     QHash<QString, QString> m_editingInstructions;

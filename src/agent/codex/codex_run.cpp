@@ -22,7 +22,22 @@ Run::Run(QJsonObject spec, QObject *parent)
     m_deadline.setInterval(30000);
     connect(&m_deadline, &QTimer::timeout, this, [this] {
         // 仅记录协议阶段，不输出提示词或凭据，便于区分启动、认证与派发超时。
+        if (m_handshake.isValid()) {
+            qWarning() << "团队线程握手超时，运行、阶段、重连次数、耗时毫秒"
+                       << m_spec["runId"] << m_pending.values() << m_startRetries << m_handshake.elapsed();
+            m_handshake.invalidate();
+        }
         if (retryThreadStart()) return;
+        if (guarded() && !m_dispatched && !m_stopping && m_pid &&
+            (m_pending.values().contains("thread/start") || m_pending.values().contains("thread/resume"))) {
+            // 建线程尚未发送任务。只有独占子进程确认退出才报启动失败，不能把失联写入判为可重试。
+            m_cause=guard::Timeout;
+            if (m_connection.closeBeforeDispatch()) {
+                finish(int(State::Failed), QStringLiteral("线程握手超时，已确认进程退出，未发送任务。"));
+                return;
+            }
+        }
+        if (guarded() && m_dispatched) m_cause=guard::Timeout;
         const auto stage=m_pending.isEmpty()?QStringLiteral("进程启动"):QStringList(m_pending.values()).join(", ");
         finish(int(State::Interrupted), QStringLiteral("引擎应答超时（%1），未自动重新派发。").arg(stage));
     });
@@ -30,51 +45,85 @@ Run::Run(QJsonObject spec, QObject *parent)
     m_flush.setInterval(32);
     connect(&m_flush, &QTimer::timeout, this, &Run::flushOutput);
     connect(&m_connection, &Connection::failure, this,
-        [this](const QString &reason) { finish(int(State::Interrupted), reason); });
+        [this](const QString &reason) {
+            if (m_waiting || m_done) return;
+            if (m_pid && !m_connection.processId() && reconnect(guard::Disconnected,1000)) return;
+            if (m_dispatched && m_cause!=guard::Limited) m_cause=guard::Disconnected;
+            finish(int(State::Interrupted),reason);
+        });
     connect(&m_connection, &Connection::frame, this, &Run::receive);
     connect(&m_connection, &Connection::ready, this, [this] {
+        if (m_waiting || m_done) return;
+        m_pid=m_connection.processId();
+        if (!journal(guard::Preparing)) return;
         request("initialize",
             { { "clientInfo",
                 QJsonObject {
                     { "name", "ex_agent_code" }, { "title", "Pini Agent" }, { "version", "0.1" } } } });
     });
 }
+bool Run::guarded() const
+{
+    return m_spec["teamMode"]==1 && m_spec.contains("teamEffort") && !m_spec["reconcile"].toBool();
+}
+bool Run::journal(guard::Phase phase)
+{
+    if (!guarded()) return true;
+    // 事件通知可能晚于桌面断线。只存定位和账号指纹，不持久化输入、输出或认证材料。
+    const QJsonObject receipt{{"session",m_spec["conversationId"]},{"dispatch",m_spec["teamDispatch"]},
+        {"threadId",m_thread},{"turnId",m_turn},{"identity",m_spec["identity"]},
+        {"account",m_spec["account"]},{"profileId",m_spec["profileId"]}};
+    if (guard::save(m_spec["runId"].toString(),m_pid,phase,m_cause,m_startRetries,m_nextCheck,receipt)) return true;
+    qWarning()<<"无法保存团队进程记录"<<m_spec["runId"];
+    if (!m_dispatched && !m_done) finish(int(State::Interrupted),QStringLiteral("无法保存进程记录，已暂停派发。"));
+    return false;
+}
+bool Run::reconnect(guard::Cause cause, qint64 delay)
+{
+    if (!guarded() || m_done || m_stopping || m_waiting || m_dispatched || !m_pid) return false;
+    m_cause=cause;
+    m_nextCheck=QDateTime::currentMSecsSinceEpoch()+delay;
+    // 超过等待窗口时保留服务端期限交人工核对，不能提早重发。所有握手共用一次机会。
+    if (m_startRetries || delay>60000) return false;
+    m_waiting=true;
+    m_handshake.invalidate();
+    m_backoff.start();
+    ++m_startRetries;
+    m_deadline.stop();
+    m_pending.clear();
+    m_threadOptions={};
+    if (!journal(guard::Waiting)) return true;
+    qWarning()<<"团队握手暂缓，运行、原因及下次检查时间"<<m_spec["runId"]<<int(cause)<<m_nextCheck;
+    // 退出当前读帧回调，再回收旧进程，保留原线程输入锁。迟到应答不进入新握手。
+    QTimer::singleShot(0,this,[this,delay] {
+        if (m_done || m_stopping) return;
+        if (!m_connection.closeBeforeDispatch()) {
+            finish(int(State::Interrupted),QStringLiteral("原连接未确认关闭，停止重试。"));
+            return;
+        }
+        QTimer::singleShot(int(delay),Qt::PreciseTimer,this,[this] {
+            if (m_done || m_stopping || m_dispatched) return;
+            m_backoffMs = m_backoff.elapsed();
+            m_backoff.invalidate();
+            m_waiting=false;
+            m_nextCheck=0;
+            m_pid=0;
+            start();
+        });
+    });
+    return true;
+}
 bool Run::retryThreadStart()
 {
-    // 冻结团队任务的只读握手卡住时，回收独占连接后从头核对配置与身份。
-    // 与线程恢复共用一次预算，明确拒绝、取消、对账、已发回合和混合请求都不重放。
-    if (!m_done && !m_stopping && !m_dispatched && m_spec["teamMode"]==1 &&
-        m_spec.contains("teamEffort") && !m_spec["reconcile"].toBool() && !m_input &&
-        m_startRetries==0 && m_pending.size()==1 && m_threadOptions.isEmpty()) {
-        const auto phase=m_pending.cbegin().value();
-        if (phase=="initialize" || phase=="config/read" || phase=="account/read") {
-            if (!m_connection.closeBeforeDispatch()) return false;
-            ++m_startRetries;
-            m_pending.clear();
-            qWarning() << "团队派发前握手超时，已关闭旧连接并重新核验" << phase << m_spec["runId"].toString();
-            start();
-            return true;
-        }
-    }
+    if (guarded()) return reconnect(guard::Timeout,0);
     // 只重试未发送 turn/start 的线程握手。已派发、取消、对账和未知回合一律不重放。
     if (m_done || m_stopping || m_dispatched || m_spec["teamMode"]!=1 ||
         m_spec["reconcile"].toBool() || m_startRetries>=2 || m_threadOptions.isEmpty()) return false;
-    if (m_spec.contains("teamEffort") && m_startRetries>0) return false;
     auto id=m_pending.key("thread/start",-1);
     if (id<0) id=m_pending.key("thread/resume",-1);
     if (id<0) return false;
-    // 冻结节点恢复同一线程时，卡住的服务会把重复请求排在原请求之后。
-    // 保留首次请求 60 秒，再用独占新连接复核账号和配置，始终持有原线程输入锁。
-    if (m_spec.contains("teamEffort") && m_pending.value(id) == "thread/resume") {
-        if (m_startRetries != 0 || !m_input || !m_connection.closeBeforeDispatch()) return false;
-        ++m_startRetries;
-        m_pending.clear();
-        qWarning() << "团队线程恢复超时，已关闭旧连接，重新握手，尚未派发任务" << m_spec["runId"].toString();
-        start();
-        return true;
-    }
     // 已冻结的流程节点只允许用原模型重试，不能套用宿主的备用模型。
-    if (m_startRetries==1 && !m_spec.contains("teamEffort")) {
+    if (m_startRetries==1) {
         // 接力由宿主显式配置，限同一账号、同一沙箱。模型和用户输入均不能指定备用路由。
         const auto routes=QJsonDocument::fromJson(qgetenv("PINI_CODEX_START_FALLBACKS")).object();
         const auto original=m_spec["model"].toString();
@@ -98,12 +147,35 @@ void Run::report(int status)
 }
 void Run::start()
 {
+    // 在启动子进程前独占原运行号。重复 IPC 或旧宿主迟到请求均不得覆盖已有记录。
+    if (guarded() && !m_startRetries) {
+        const auto path=guard::path(m_spec["runId"].toString());
+        const auto dir=QFileInfo(path).absolutePath();
+        QFile claim(path);
+        if (path.isEmpty() || QFileInfo(QFileInfo(dir).absolutePath()).isSymLink() || QFileInfo(dir).isSymLink() || !QDir().mkpath(dir) ||
+            !claim.open(QIODevice::NewOnly|QIODevice::WriteOnly)) {
+            finish(int(State::Interrupted),QStringLiteral("运行号已使用或无法登记，未启动员工进程。"));
+            return;
+        }
+        claim.close();
+        m_claimed=true;
+        if (!guard::save(m_spec["runId"].toString(),QCoreApplication::applicationPid(),
+                         guard::Preparing,guard::None,0,0)) {
+            finish(int(State::Interrupted),QStringLiteral("无法登记执行器，未启动员工进程。"));
+            return;
+        }
+    }
     m_deadline.start(30000);
     report(activity::Working);
     m_connection.start(Account(m_spec["account"].toInt()), m_spec["cwd"].toString(),m_spec["accountHome"].toString(),m_spec["teamMode"]==1);
 }
 void Run::emitEvent(QJsonObject data)
 {
+    if (guarded() && (data["kind"] == "thread" || data["kind"] == "end")) {
+        data["backoffMs"] = m_backoff.isValid() ? m_backoff.elapsed() : m_backoffMs;
+        data["startRetries"] = m_startRetries;
+        data["engineCause"] = int(m_cause);
+    }
     data.insert("conversationId", m_spec["conversationId"]);
     data.insert("runId", m_spec["runId"]);
     emit produced(data);
@@ -113,10 +185,11 @@ void Run::request(const QString &method, const QJsonObject &params)
     const int id = ++m_id;
     m_pending.insert(id, method);
     if (method != "account/rateLimits/read") {
-        // 两次恢复共用原有的 90 秒握手预算，普通请求仍使用 30 秒。
-        const bool firstResume = method == "thread/resume" && m_spec["teamMode"] == 1
-            && m_spec.contains("teamEffort") && m_startRetries == 0;
-        m_deadline.start(firstResume ? 60000 : 30000);
+        // 恢复原线程也要初始化沙箱和历史。重连不缩短握手预算，宿主仍独立约束节点总时限。
+        const bool handshake = guarded() && (method == "thread/start" || method == "thread/resume");
+        const int budget = handshake ? (m_spec["write"].toBool() || method == "thread/resume" ? 120000 : 60000) : 30000;
+        if (handshake) m_handshake.start();
+        m_deadline.start(budget);
     }
     if (!m_connection.send({ { "id", id }, { "method", method }, { "params", params } }))
         finish(int(State::Interrupted), QStringLiteral("无法向 Codex 写入请求。"));
@@ -126,6 +199,12 @@ void Run::finish(int state, const QString &detail)
     if (m_done)
         return;
     m_done = true;
+    // 已独占运行号但子进程没有启动，明确结束握手，不能把长期存活的宿主误当作员工。
+    if (!m_pid && guarded() && m_claimed)
+        journal(guard::NotStarted);
+    if (m_pid) journal(state==int(State::Complete)?guard::Completed:
+                       state==int(State::Failed)?guard::Failed:
+                       state==int(State::Cancelled)?guard::Stopped:guard::Unknown);
     m_deadline.stop();
     flushOutput();
     if (m_spec["reconcile"].toBool() && !m_dispatched)
@@ -166,7 +245,7 @@ bool Run::steer(const QString &id, const QString &turn, const QString &text)
 
 void Run::receive(const QJsonObject &frame)
 {
-    if (m_done)
+    if (m_done || m_waiting)
         return;
     const auto method = frame["method"].toString();
     const auto params = frame["params"].toObject();
@@ -187,10 +266,30 @@ void Run::receive(const QJsonObject &frame)
     const auto pending = m_pending.take(frame["id"].toInt(-1));
     if (pending.isEmpty())
         return;
+    if (m_handshake.isValid() && (pending == "thread/start" || pending == "thread/resume")) {
+        const auto elapsed = m_handshake.elapsed();
+        m_handshake.invalidate();
+        if (m_startRetries || elapsed >= 30000)
+            qInfo() << "团队线程握手收到应答，运行、阶段、重连次数、耗时毫秒、是否报错"
+                    << m_spec["runId"] << pending << m_startRetries << elapsed << frame.contains("error");
+    }
     if (std::all_of(m_pending.cbegin(),m_pending.cend(),[](const QString &method){return method=="account/rateLimits/read";}))
         m_deadline.stop();
     if (frame.contains("error")) {
         if(pending=="account/rateLimits/read")return;
+        const auto error=frame["error"].toObject();
+        const auto code=error["code"].toInt();
+        if (guarded() && (code==429 || code==502 || code==503 || code==504)) {
+            const auto data=error["data"].toObject();
+            const auto seconds=qBound<qint64>(0LL,data["retryAfter"].toInteger(),2147483647LL);
+            const auto delay=qBound<qint64>(1000LL,data["retryAfterMs"].toInteger(seconds?seconds*1000:5000),2147483647000LL);
+            const auto cause=code==429?guard::Limited:guard::Unavailable;
+            if (reconnect(cause,delay)) return;
+            m_cause=cause;
+            m_nextCheck=QDateTime::currentMSecsSinceEpoch()+delay;
+            finish(int(State::Interrupted),QStringLiteral("引擎暂不可用（%1），请核对原执行，未重新派发。").arg(code));
+            return;
+        }
         finish(int(State::Failed),
             QStringLiteral("Codex 拒绝 %1（错误码 %2）。")
                 .arg(pending)
@@ -231,6 +330,10 @@ void Run::result(const QString &method, const QJsonObject &value)
         emitEvent({{"kind","accountInfo"},{"owner",account["email"]},{"plan",account["planType"]}});
         const auto owner = identity(Account(m_spec["account"].toInt()), account);
         const auto previous = m_spec["identity"].toString();
+        if (guarded() && m_startRetries && !previous.isEmpty() && owner!=previous) {
+            finish(int(State::Interrupted),QStringLiteral("重连账号已变化，已停止派发。"));
+            return;
+        }
         if (!m_spec["threadId"].toString().isEmpty() && (owner.isEmpty() || owner != previous)) {
             if ((m_input && m_startRetries > 0) || (m_spec["reconcile"].toBool() && !previous.isEmpty())) {
                 finish(int(State::Interrupted), QStringLiteral("原回合的账号已变化，无法核对。"));
@@ -322,6 +425,7 @@ void Run::result(const QString &method, const QJsonObject &value)
         }
         emitEvent({ { "kind", "thread" }, { "identity", m_spec["identity"] }, { "threadId", m_thread },
             { "model", value["model"] }, {"startRetries",m_startRetries} });
+        if (!journal(guard::Sent)) return;
         m_dispatched = true;
         QJsonArray input;
         if (!m_spec["context"].toString().isEmpty())
@@ -351,6 +455,7 @@ void Run::result(const QString &method, const QJsonObject &value)
         }
         const bool newlyBound = m_turn.isEmpty();
         m_turn = id;
+        journal(guard::Sent);
         emitEvent({ { "kind", "turn" }, { "turnId", id } });
         if (m_stopping && newlyBound)
             request("turn/interrupt", { { "threadId", m_thread }, { "turnId", id } });
@@ -463,9 +568,43 @@ void Run::notification(const QString &method, const QJsonObject &params)
         if (method != "turn/started")
             return;
         m_turn = id;
+        journal(guard::Sent);
         emitEvent({ { "kind", "turn" }, { "turnId", id } });
         if (m_stopping)
             request("turn/interrupt", { { "threadId", m_thread }, { "turnId", id } });
+    }
+    // 原回合的流重连由引擎独占。宿主只记录可核实的协议字段，不依据提示文本猜测是否可以重发。
+    if (guarded() && (method=="error" || method=="turn/completed")) {
+        const auto fault=(method=="error"?params:turn)["error"].toObject().value("codexErrorInfo");
+        const auto detail=fault.toObject();
+        auto cause=guard::None;
+        if (fault=="usageLimitExceeded" || fault=="rateLimitExceeded") cause=guard::Limited;
+        if (fault=="serverOverloaded") cause=guard::Unavailable;
+        for (auto key:{"httpConnectionFailed","responseStreamConnectionFailed","responseStreamDisconnected"}) {
+            if (!detail.contains(key)) continue;
+            cause=detail[key].toObject()["httpStatusCode"]==429?guard::Limited:guard::Disconnected;
+        }
+        if (cause!=guard::None) {
+            m_cause=cause;
+            m_nextCheck=QDateTime::currentMSecsSinceEpoch()+(cause==guard::Limited?30000:5000);
+            if (cause==guard::Limited) {
+                for (auto key:{"primary","secondary"}) {
+                    const auto window=m_activity.value(key).toMap();
+                    const auto reset=window.value("reset").toLongLong();
+                    if (window.value("percent").toInt()>=100 && reset>0 && reset<253402300800LL)
+                        m_nextCheck=qMax(m_nextCheck,reset*1000);
+                }
+            }
+            if (method=="error") {
+                journal(guard::Sent);
+                return;
+            }
+        }
+        if (method=="turn/completed" && turn["status"]=="completed") m_nextCheck=0;
+        if (method=="turn/completed" && turn["status"]=="failed" && m_nextCheck) {
+            finish(int(State::Interrupted),QStringLiteral("原回合遇到限流或网络异常，需核对执行结果，未重新派发。"));
+            return;
+        }
     }
     if (method == "thread/tokenUsage/updated") {
         const auto last=params["tokenUsage"].toObject()["last"].toObject();

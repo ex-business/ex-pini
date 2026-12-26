@@ -14,7 +14,11 @@ try:
  p=json.loads(raw)
  if p['method'] not in ['mesh.capabilities','mesh.receive','mesh.status','mesh.ack']:raise ValueError('接口不可用')
  if not pathlib.Path(p['program']).is_absolute() or not pathlib.Path(p['endpoint']).is_absolute():raise ValueError('远端路径必须为绝对路径')
- r=subprocess.run([p['program'],'control','--endpoint',p['endpoint'],p['method'],json.dumps(p['params'],ensure_ascii=False)],capture_output=True,timeout=15)
+ # 独立 pini 直接接收方法名，旧宿主仍需 control。只调用一次，避免派发结果不明时重放。
+ cmd=[p['program']]
+ if pathlib.Path(p['program']).name.lower() not in ('pini','pini.exe'):cmd.append('control')
+ # 派发令牌和任务正文只走标准输入，避免出现在子进程参数中。
+ r=subprocess.run(cmd+['--endpoint',p['endpoint'],p['method'],'--stdin'],input=json.dumps(p['params'],ensure_ascii=False).encode('utf-8'),capture_output=True,timeout=15)
  if len(r.stdout)>262144:raise ValueError('响应超过容量')
  value=json.loads(r.stdout)
  sys.stdout.write(json.dumps(value,ensure_ascii=True))

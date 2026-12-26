@@ -116,6 +116,8 @@ Control {
             else if (JSON.stringify(old) !== JSON.stringify(n)) {
                 const fields = []
                 if (old.name !== n.name) fields.push(old.name+" → "+n.name)
+                if ((old.staffMode || 0) !== (n.staffMode || 0) || JSON.stringify(old.standbys || []) !== JSON.stringify(n.standbys || []))
+                    fields.push("同岗调度变化")
                 if (old.employee !== n.employee) fields.push("负责人变化")
                 if ((old.effort || 0) !== (n.effort || 0)) fields.push("推理强度变化")
                 if (old.prompt !== n.prompt) fields.push("任务说明变化")
@@ -264,8 +266,13 @@ Control {
         const target = next.nodes.find(n => n.id === selected);
         if (!target)
             return;
-        if (Object.keys(values).every(key => target[key] === values[key]))
+        if (!(values.staffMode === 1 && target.standbys) && Object.keys(values).every(key => target[key] === values[key]))
             return;
+        // 更换负责人时清除原候选，防止跨岗位沿用授权。
+        if ("employee" in values || "staffMode" in values) {
+            delete target.standbys;
+            delete target.staffMode;
+        }
         Object.assign(target, values);
         edit(next);
     }
@@ -359,6 +366,7 @@ Control {
         RowLayout {
             Layout.fillWidth: true
             spacing: 24
+            visible: root.viewMode !== 1
             Design.WorkbenchTab {
                 text: Design.UiText.get("设计")
                 checked: root.viewMode === 0
@@ -394,6 +402,7 @@ Control {
         }
         Design.WorkflowGraphRunPane {
             id: runView
+            onEditRequested: root.viewMode = 0
             onExecutionRequested: session => root.requestLeave(function () {
                     root.controller.selectSession(session);
                 })
@@ -748,6 +757,26 @@ Control {
                             currentIndex: root.node.effort || 0
                             onActivated: i => root.patch({effort: i})
                         }
+                        Design.DialogSelect {
+                            Layout.fillWidth: true
+                            visible: root.node.kind === 1
+                            enabled: !!root.node.employee
+                            Accessible.name: "首次派发同岗调度"
+                            readonly property var others: root.employees.filter(e => e.id !== root.node.employee)
+                            readonly property var selectedIds: root.node.standbys || []
+                            readonly property int match: selectedIds.length === 1 ? others.findIndex(e => e.id === selectedIds[0]) : -1
+                            model: ["固定负责人", "仅分享模板时按同岗匹配"].concat(others.map(e => "候选 · " + e.name),
+                                selectedIds.length && match < 0 ? ["已指定候选 · " + selectedIds.length + " 人"] : [])
+                            // Qt 更换候选模型时会把当前索引重置为首项，模型完成后再按冻结员工标识定位。
+                            function syncSelection() { currentIndex = selectedIndex }
+                            onModelChanged: Qt.callLater(syncSelection)
+                            onSelectedIndexChanged: Qt.callLater(syncSelection)
+                            readonly property int selectedIndex: !root.node.staffMode ? 0 : !selectedIds.length ? 1 : match < 0 ? others.length + 2 : match + 2
+                            onActivated: i => {
+                                if (i < 2) root.patch({staffMode: i})
+                                else if (others[i - 2]) root.patch({staffMode: 1, standbys: [others[i - 2].id]})
+                            }
+                        }
                         Label {
                             visible: root.node.kind === 1
                             text: Design.UiText.get("任务说明")
@@ -913,6 +942,7 @@ Control {
             }
         }
         Design.WorkbenchDialogActions {
+            visible: root.viewMode !== 1 || (runView.showConsole && (!root.workspaceMode || root.dirty))
             Layout.fillWidth: true
             leftPadding: 0
             rightPadding: 0

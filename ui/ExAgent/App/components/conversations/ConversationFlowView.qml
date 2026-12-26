@@ -87,7 +87,7 @@ Popup {
         id: execution
         ColumnLayout {
             // 运行消息与对话使用相近行宽，查看节点详情时为进度列留出空间。
-            readonly property real inset: Math.max(0, (width - (historyPane.showRunMessages ? 800 : 1120)) / 2)
+            readonly property real inset: Math.max(0, (width - (historyPane.showRunMessages && !historyPane.showConsole ? 800 : 1120)) / 2)
             RowLayout {
                 Layout.leftMargin: parent.inset
                 Design.DialogAction { text: Design.UiText.get("返回流程图"); onClicked: root.inspecting = false }

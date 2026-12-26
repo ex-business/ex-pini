@@ -48,44 +48,20 @@ ColumnLayout {
                     .some(v => v.id === row.id) !== !!evidence.digest) evidence.reload()
         }
     }
-    Design.InterfaceLabel {
-        text: Design.UiText.get("验收依据")
-        font.pixelSize: 14; font.weight: Font.Medium
-        color: Design.Theme.text
-    }
-    RowLayout {
-        Layout.fillWidth: true
-        visible: !!evidence.digest && !!evidence.batch.deliveryVersion
-        Design.InterfaceLabel {
-            Layout.fillWidth: true
-            text: Design.UiText.get("原交付版本")
-            font.pixelSize: 12; color: Design.Theme.secondary
-        }
-        Design.InterfaceLabel {
-            text: (evidence.batch.deliveryVersion || "").slice(0,8)
-            font.pixelSize: 13; font.weight: Font.Medium; color: Design.Theme.text
-        }
-    }
-    Repeater {
-        model: evidence.checks
-        delegate: RowLayout {
-            id: checkRow
-            required property var modelData
-            Layout.fillWidth: true
-            spacing: 8
-            Design.InterfaceLabel {
-                Layout.fillWidth: true; Layout.minimumWidth: 0
-                text: checkRow.modelData.title; textFormat: Text.PlainText
-                font.pixelSize: 13; color: Design.Theme.text; wrapMode: Text.Wrap
-            }
-            Design.InterfaceLabel {
-                Layout.maximumWidth: Math.max(76, evidence.width * 0.4)
-                text: Design.UiText.get(checkRow.modelData.label)
-                color: ["待补验","返工问题"].includes(checkRow.modelData.label) ? Design.Theme.warning :
-                    checkRow.modelData.label === "原报告已验" ? Design.Theme.secondary : (Design.Theme.success)
-                font.pixelSize: 12; wrapMode: Text.Wrap
-            }
-        }
+    signal collapse()
+    property Flickable selectionView: null
+    Design.EvidenceReader {
+        Layout.fillWidth: true; Layout.minimumWidth: 0
+        visible: evidence.activeReader && !!evidence.digest && evidence.checks.length > 0
+        onCollapse: evidence.collapse()
+        delivery: evidence.delivery
+        selectionView: evidence.selectionView
+        version: evidence.batch.deliveryVersion || ""
+        groups: ["返工问题","待补验","补验通过","原报告通过","原报告已验"].map(label => ({
+            title: Design.UiText.get(label),
+            attention: label === "返工问题" || label === "待补验",
+            items: evidence.checks.filter(row => row.label === label).map(row => row.title)
+        })).filter(group => group.items.length > 0)
     }
     Design.InterfaceLabel {
         visible: !evidence.checks.length

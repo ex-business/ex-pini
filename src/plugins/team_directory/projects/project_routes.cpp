@@ -186,9 +186,11 @@ QString TeamRuntime::shareWorkflow(const QString &project, int number,
     QJsonObject n;
     // 仅复制流程协议的公开字段，防止编辑器扩展字段夹带工作区身份。
     for (const auto &key :
-         {"id", "kind", "name", "x", "y", "limit", "join", "prompt", "purpose", "effort", "deliveryMode", "deliveryStage"})
+         {"id", "kind", "name", "x", "y", "limit", "join", "prompt", "purpose", "effort", "staffMode", "deliveryMode", "deliveryStage"})
       if (original.contains(key))
         n[key] = original[key];
+    // 具名替补仅授权本项目，分享时不能扩大为任意同岗人员。
+    if (original.contains("standbys")) n.remove("staffMode");
     if (n["kind"] == 1) {
       auto role = roleMap.value(n["id"].toString()).toString().trimmed();
       if (!text(role, 120))

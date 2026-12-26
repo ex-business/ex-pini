@@ -65,6 +65,10 @@ list(APPEND EX_BUILTIN_PLUGIN_SOURCES
 
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/flow_recovery.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/flow_recovery.h"
+    "${CMAKE_CURRENT_LIST_DIR}/orchestration/execution_overview.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/orchestration/design_support.h"
+    "${CMAKE_CURRENT_LIST_DIR}/orchestration/work_plan.h"
+    "${CMAKE_CURRENT_LIST_DIR}/orchestration/execution_overview.h"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/flow_telemetry.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/runtime_graph_execution.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/orchestration/runtime_graph_recovery.cpp"

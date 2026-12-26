@@ -168,16 +168,19 @@ void ChatController::setTeamRuntime(QObject *value) {
     emit teamRuntimeChanged();
 }
 QString AgentController::submitTeamDispatch(const QString &session, const QString &text,
-                                            const QString &dispatch, const QString &tree, int effort) {
+                                            const QString &dispatch, const QString &tree, int effort, bool planning) {
+    bool conflict = false;
     if (QUuid(dispatch).isNull() || m_teamDispatches.contains(session) ||
-        !teamDispatchRun(session, dispatch).isEmpty())
+        !teamDispatchRun(session, dispatch, &conflict).isEmpty() || conflict)
         return {};
     // 推理强度只属于本轮批次，不能写回员工的常驻会话或影响下一项任务。
     if (effort < 0 || effort > 3 || (effort && botExecutionKind(session) != "codex")) return {};
     m_teamDispatches.insert(session, dispatch);
+    if (planning) m_teamPlanning.insert(session);
     m_teamEfforts.insert(session, effort);
     const auto cleanup = qScopeGuard([this, session] {
         m_teamDispatches.remove(session);
+        m_teamPlanning.remove(session);
         m_teamEfforts.remove(session);
     });
     // 仅团队调度的本轮执行使用隔离路径，持久会话仍绑定原项目。
@@ -186,15 +189,24 @@ QString AgentController::submitTeamDispatch(const QString &session, const QStrin
         submitTo(session,text,tree,{},true);
     return teamDispatchRun(session, dispatch);
 }
-QString AgentController::teamDispatchRun(const QString &session, const QString &dispatch) const {
+QString AgentController::teamDispatchRun(const QString &session, const QString &dispatch, bool *conflict) const {
+    if (conflict) *conflict = false;
+    if (dispatch.isEmpty()) return {};
+    QString run;
     const auto *target = find(session);
     if (!target)
         return {};
     for (const auto &message : target->messages)
         if (message.role == MessageRole::Notice && message.activity.value("serviceId") == "codex-agent" &&
-            message.activity.value("teamDispatch") == dispatch)
-            return message.id;
-    return {};
+            message.activity.value("teamDispatch") == dispatch) {
+            // 同一派发只能对应一个运行，不能根据消息顺序选择回执。
+            if (QUuid(message.id).isNull() || (!run.isEmpty() && run != message.id)) {
+                if (conflict) *conflict = true;
+                return {};
+            }
+            run = message.id;
+        }
+    return run;
 }
 QString ChatController::createTeamConversation(const QString &project, const QString &workspace,
                                                const QString &title, QString *error, const QVariantMap &initialExtensions) {

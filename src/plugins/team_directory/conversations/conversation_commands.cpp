@@ -173,6 +173,71 @@ void registerConversationCommands(control::Host &host, teams::TeamRuntime *r) {
                     return done("请先确认本批交接与浏览器范围并检查工作区。",e);
                   return r->startLocalWeb(p,e);
                 });
+  // 04 首批只读协作信箱。以原派发为稳定索引，不复制员工正文，不把入账推断为已读或唤醒。
+  host.addTyped("teams.mailbox", "按项目、批次、员工查看已记录的任务交接索引。只读，不发送消息或触发调度。",
+                {{"project","string"},{"id","string"},{"member","string"}},
+                [r](const Object &p, QString *e) {
+                  r->reload();
+                  if (!r->error().isEmpty()) return done(r->error(),e);
+                  const auto run=Object::fromVariantMap(r->workflowGraphRunDetails(p["id"].toString()));
+                  const auto view=run["executionOverview"].toObject();
+                  const auto member=p["member"].toString();
+                  const auto deny=[&](){return done(QStringLiteral("协作信箱不可用，请核对项目、批次和任职范围。"),e);};
+                  if (member.isEmpty() || p["project"].toString().isEmpty() || run["id"]!=p["id"] ||
+                      view["source"]!=run["id"] || view["project"]!=p["project"] ||
+                      run["project"]!=p["project"] || view["team"]!=run["team"]) return deny();
+                  QHash<QString,Object> work;
+                  bool assigned=false;
+                  for (const auto &v : view["responsibilities"].toArray()) {
+                    const auto row=v.toObject();
+                    const auto id=row["task"].toString();
+                    if (id.isEmpty() || work.contains(id)) return deny();
+                    work.insert(id,row);
+                    assigned |= row["member"]==member;
+                  }
+                  if (!assigned) return deny();
+                  QJsonArray items;
+                  QSet<QString> seen;
+                  for (const auto &v : view["attempts"].toArray()) {
+                    const auto attempt=v.toObject();
+                    const auto row=work.value(attempt["task"].toString());
+                    if (row["member"]!=member) continue;
+                    const auto dispatch=attempt["dispatch"].toString();
+                    if (attempt["workflow"]!=run["id"] || attempt["assignment"]!=row["assignment"] ||
+                        attempt["node"]!=row["node"] || dispatch.isEmpty() || seen.contains(dispatch)) return deny();
+                    seen.insert(dispatch);
+                    Object item{{"dispatch",dispatch},{"task",row["task"]},{"node",row["node"]},
+                                {"attempt",attempt["attempt"]},{"state",attempt["state"]},
+                                {"assignment",row["assignment"]},{"updatedAt",attempt["updatedAt"]}};
+                    // 旧派发不继承重试后的依赖与文件版本。正文始终走任务详情的实时授权。
+                    if (row["dispatch"]==dispatch) {
+                      for (auto dep : row["dependencies"].toArray())
+                        if (!work.contains(dep.toString())) return deny();
+                      item["dependencies"]=row["dependencies"];
+                      if (row.contains("deliveryVersion")) item["deliveryVersion"]=row["deliveryVersion"];
+                    }
+                    items.append(item);
+                  }
+                  const auto messages=r->collaborationInbox(run["id"].toString(),member,e);
+                  if (!e->isEmpty()) return Object{};
+                  Object result{{"member",member},{"items",items},{"messages",messages}};
+                  for (auto key : {"project","source","team","version","requirement","revision"})
+                    result[key]=view[key];
+                  return result;
+                });
+  host.addTyped("teams.collaboration-resolve","仅在用户确认裁决后，用原问题、冲突任务和派发号恢复原岗位答复，仍须独立复核。",
+                {{"project","string"},{"id","string"},{"question","string"},{"task","string"},{"dispatch","string"},
+                 {"ruling","string"},{"confirm","boolean"}},[r](const Object &p,QString *e){
+                  if (p["confirm"]!=true || NavigationGuard().blocked()) return done("需要用户确认裁决。",e);
+                  return done(r->resolveCollaboration(p),e);
+                });
+  host.addTyped("flows.revise", "仅在用户确认本批修订内容后调用。绑定当前签收令牌、技术报告和文件版本，交原开发修改后完整复验，禁止自动重放。",
+                {{"id","string"},{"token","string"},{"report","string"},{"version","string"},{"change","string"},{"confirm","boolean"}},
+                [r](const Object &p, QString *e) {
+                  if (p["confirm"] != true || NavigationGuard().blocked())
+                    return done("请核对当前工作区和本次修订授权。",e);
+                  return done(r->reviseLocalWeb(p),e);
+                });
   host.addTyped("flows.run",
                 "使用 flows.preview 的相同参数和 stamp，用户授权执行后传 "
                 "confirm=true。可能产生模型费用，超时查询 "

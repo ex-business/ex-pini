@@ -20,7 +20,7 @@ QString evidenceInstructions(const QJsonObject &root, const QJsonObject &task);
 QJsonObject fileManifest(const QString &directory, const QStringList &paths);
 // 采集允许保留失败记录供返工，宿主终验必须严格核对完整证据。
 enum class ProofUse { General = 0, Capture = 1, HostAcceptance = 2 };
-bool browserProofMatches(const QString &directory, const QJsonObject &proof, const QJsonObject &files, const QSet<QString> &entries = {}, ProofUse use = ProofUse::General);
+bool browserProofMatches(const QString &directory, const QJsonObject &proof, const QJsonObject &files, const QSet<QString> &entries = {}, ProofUse use = ProofUse::General, QString *failure = nullptr);
 bool validSupplementPath(const QString &path);
 QString supplementalDigest(const QString &directory, const QString &path, QString *excerpt = nullptr);
 bool validEvidence(const QJsonValue &records);

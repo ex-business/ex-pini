@@ -1,3 +1,4 @@
+#include "agent/codex/team_run_guard.h"
 #include "flow_recovery.h"
 #include "plugins/team_directory/runtime_helpers.h"
 #include "plugins/team_directory/orchestration/requirements/requirement_flow.h"
@@ -37,13 +38,7 @@ FlowFault classifyStep(const QJsonObject &task) {
   }
   return FlowFault::None;
 }
-namespace {
-
-bool validId(const QJsonValue &id) {
-  const auto u = QUuid(id.toString());
-  return !u.isNull() && u.toString(QUuid::WithoutBraces) == id;
-}
-QSet<QString> current(const QJsonObject &flow) {
+QSet<QString> currentRequirementWorkflows(const QJsonObject &flow) {
   QSet<QString> result{flow["planning"].toArray().last().toString()};
   for (auto j : flow["jobs"].toArray())
     result.insert(j.toObject()["attempts"].toArray().last().toString());
@@ -51,6 +46,12 @@ QSet<QString> current(const QJsonObject &flow) {
   if (!rounds.isEmpty())
     result.insert(rounds.last().toObject()["workflow"].toString());
   return result;
+}
+namespace {
+
+bool validId(const QJsonValue &id) {
+  const auto u = QUuid(id.toString());
+  return !u.isNull() && u.toString(QUuid::WithoutBraces) == id;
 }
 bool retryable(FlowFault f) {
   return f == FlowFault::MissingEvidence || f == FlowFault::Execution || f == FlowFault::Interrupted ||
@@ -65,6 +66,14 @@ bool validCheckpoints(const QJsonObject &task, QSet<QString> &dispatches, bool g
   for (auto v : a) {
     auto row = v.toObject();
     // 拆解内容变化时旧审核结论仅作证据，不可放行新拆解。
+    // 旧账本只有七个字段。新断点两项一起写入，不补造旧数据。
+    if (row.contains("retryOrigin")) {
+      const auto origin = row.take("retryOrigin");
+      if ((origin != int(RetryOrigin::Manual) && origin != int(RetryOrigin::Automatic) &&
+           origin != int(RetryOrigin::Evidence)) ||
+          !QDateTime::fromString(row.take("requeuedAt").toString(), Qt::ISODateWithMs).isValid())
+        return false;
+    }
     if (row.size() != 7 ||
         (row["reviewDecision"] != 0 && row["reviewDecision"] != 1 &&
          row["reviewDecision"] != 2) ||
@@ -94,7 +103,7 @@ bool validCheckpoints(const QJsonObject &task, QSet<QString> &dispatches, bool g
 QJsonObject recoveryStatus(const QJsonObject &root, const QJsonObject &flow) {
   if (flow["state"] != int(RequirementFlowState::Blocked))
     return {};
-  const auto workflows = current(flow);
+  const auto workflows = currentRequirementWorkflows(flow);
   bool exhausted = false, unknown = false, busy = false;
   QJsonArray retry, dispatches;
   bool invalidBreakdown = false;
@@ -132,18 +141,22 @@ QJsonObject recoveryStatus(const QJsonObject &root, const QJsonObject &flow) {
   return {{"mode", int(mode)}, {"steps", retry}, {"dispatches", dispatches}};
 }
 // 补证与手工恢复共用断点格式，保留原会话、派发回执和业务轮次。
-void requeue(QJsonObject &t) {
+void requeue(QJsonObject &t, RetryOrigin origin) {
     QJsonObject checkpoint;
     for (auto key : {"dispatch", "run", "state", "result", "updatedAt"})
       checkpoint[key] = t[key];
     checkpoint["reviewDecision"] = t["reviewDecision"];
     checkpoint["reviewFeedback"] = t["reviewFeedback"].toString();
     auto history = t["checkpoints"].toArray();
+    checkpoint["retryOrigin"] = int(origin);
+    checkpoint["requeuedAt"] = now();
     history.append(checkpoint);
     t["checkpoints"] = history;
     t["dispatch"] = uuid();
     t["run"] = "";
     t["startedAt"] = "";
+    t.remove("experienceRef");
+    t.remove("scheduling"); // 新派发单独计算排队，不复用旧轮次优先级。
     t["result"] = "";
     t["reviewDecision"] = 0;
     t.remove("reviewFeedback");
@@ -162,7 +175,9 @@ bool retryParallel(QJsonObject &root, const QJsonObject &run, const QString &dis
       if (task["workflow"]!=run["id"] || task["state"]!=5 || task["dispatch"]!=dispatch ||
           task.value("parallel").toObject()["retryDispatch"]!=dispatch ||
           task.value("checkpoints").toArray().size()>=maxRecoveries) continue;
-      requeue(task);
+      const auto reason=codex::guard::blocker(task["run"].toString());
+      if (!reason.isEmpty()) { *error=reason; return false; }
+      requeue(task, RetryOrigin::Manual);
       return replace(root,"tasks",task);
     }
   }
@@ -192,7 +207,7 @@ bool supplementEvidence(QJsonObject &root, QJsonObject task, QString *error) {
       return false;
     }
   }
-  requeue(task);
+  requeue(task, RetryOrigin::Evidence);
   return replace(root, "tasks", task);
 }
 bool resumeSteps(QJsonObject &root, QJsonObject &flow, QString *error) {
@@ -208,7 +223,10 @@ bool resumeSteps(QJsonObject &root, QJsonObject &flow, QString *error) {
     auto t = tasks[i].toObject();
     if (!steps.contains(t["id"]))
       continue;
-    requeue(t);
+    // 完整回执后的协议整改和补证是新的业务步骤，仍由各自的次数上限约束。
+    const auto reason=t["state"]==int(TeamTaskState::Complete)?QString():codex::guard::blocker(t["run"].toString());
+    if (!reason.isEmpty()) { *error=reason; return false; }
+    requeue(t, RetryOrigin::Manual);
     tasks[i] = t;
   }
   root["tasks"] = tasks;

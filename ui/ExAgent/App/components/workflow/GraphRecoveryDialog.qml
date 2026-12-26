@@ -38,7 +38,7 @@ Design.WorkbenchDialog {
     parent: Overlay.overlay
     centered: true
     modal: true
-    preferredHeight: 276
+    preferredHeight: 330
     width: Math.min(500, parent ? parent.width - 32 : 500)
     title: stopping ? "确认终止" : retrying ? "确认重试" : "核对执行"
     contentItem: ScrollView {
@@ -61,9 +61,29 @@ Design.WorkbenchDialog {
                 Layout.fillWidth: true
                 text: Design.UiText.format("批次 #%1 · 派发 #%2",
                     [(panel.preview.id || "").slice(0,8), (panel.preview.dispatch || "").slice(0,8)])
+                      + (panel.preview.checkpointBudget === undefined ? "" :
+                         "\n" + Design.UiText.format("待核对 %1 项 · 当前任务剩余恢复记录额度 %2 次",
+                           [panel.preview.remaining, panel.preview.checkpointBudget]))
                 color: Design.Theme.secondary
                 font.pixelSize: 12
                 wrapMode: Text.Wrap
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: !!panel.preview.engine
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: Design.Theme.secondary
+                font.pixelSize: 12
+                text: {
+                    const e = panel.preview.engine
+                    if (!e) return ""
+                    const reason = ["", "握手超时", "连接中断", "模型限流", "服务繁忙"][e.cause]
+                    const progress = panel.preview.lastProgress
+                    return [reason, Design.UiText.format("握手重连 %1/1", [e.retries]),
+                        progress ? Design.UiText.format("末次消息 %1", [Qt.formatDateTime(new Date(progress), "MM-dd HH:mm:ss")]) : "",
+                        panel.preview.observedTools === 1 ? Design.UiText.get("有工具操作，需核对副作用") : ""].filter(Boolean).join(" · ")
+                }
             }
             Label {
                 Layout.fillWidth: true
@@ -71,7 +91,7 @@ Design.WorkbenchDialog {
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 text: panel.stopping ? Design.UiText.get("终止后不再派发后续任务，已完成的成果将保留。") :
-                      panel.retrying ? Design.UiText.get("请确认原执行已结束，重试不会重复外部操作。") :
+                      panel.retrying ? Design.UiText.get("请先确认原执行已停止，并核对已写文件和外部操作。重试可能重复执行，无法确认时请暂缓。") :
                       panel.issue ? Design.UiText.error(panel.issue) :
                       Design.UiText.get(panel.continuing ? "已收到成功回执，继续时将沿用原结果。" :
                                             "回执不确定，请先核对原执行。已完成的任务不会重跑。")

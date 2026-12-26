@@ -69,6 +69,20 @@ static QStringList validateGraph(const QJsonObject &graph, bool draft) {
       errors << QStringLiteral("节点标识、名称、类型或循环上限无效。");
     if (n["kind"] == 1 && !(draft && n["employee"] == "") && !uuid(n["employee"]))
       errors << n["name"].toString() + QStringLiteral("：需要配置数字员工。");
+    // 固定岗位仍是默认。显式候选只适用于员工节点，禁止将主岗、重复身份或空标识混入。
+    if(n.contains("staffMode") && (n["kind"]!=1 || !integer(n["staffMode"],0,1)))
+      errors << QStringLiteral("岗位调度模式无效。");
+    if(n.contains("standbys")) {
+      const auto ids=n["standbys"].toArray();
+      QSet<QString> seen{n["employee"].toString()};
+      if(n["staffMode"]!=1 || ids.isEmpty() || ids.size()>7)
+        errors << QStringLiteral("启用同岗调度后可指定一至七名候选。");
+      for(const auto &candidate:ids) {
+        if(!uuid(candidate) || seen.contains(candidate.toString()))
+          errors << QStringLiteral("替补员工标识无效或重复。");
+        seen.insert(candidate.toString());
+      }
+    }
     if (n.contains("effort") && (n["kind"] != 1 || !integer(n["effort"],0,3)))
       errors << QStringLiteral("推理强度仅限员工节点，取值为自动、低、中或高。");
     if (n.contains("purpose") && (n["kind"] != int(GraphNodeKind::Approval) || !integer(n["purpose"],0,2)))
@@ -367,6 +381,19 @@ bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJs
                                "goal",    "graph",     "bindings", "snapshots",
                                "state",   "detail",    "tokens",   "forks",
                                "history", "createdAt", "updatedAt"};
+    // 只冻结启动时匹配的授权编号，正文和授权有效性在实际派发时重新读取。
+    if (r.contains("experiencePlan")) {
+      if (!r["experiencePlan"].isObject() || r.contains("focus") || r.contains("evidenceSource")) return false;
+      const auto plan=r["experiencePlan"].toObject();
+      for (auto it=plan.begin();it!=plan.end();++it)
+        if (!r["bindings"].toObject().contains(it.key()) || !uuid(it.value())) return false;
+      fields.insert("experiencePlan");
+    }
+    const auto staffing=r["staffing"].toObject();
+    if(r.contains("staffing")) {
+      if(staffing.isEmpty()) return false;
+      fields.insert("staffing");
+    }
     // 老批次不含来源，补证批次必须保存完整的两个标识。业务归属另由投影校验。
     if (r.contains("evidenceSource")) {
       const auto source = r["evidenceSource"].toObject();
@@ -469,10 +496,21 @@ bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJs
             return false;
       }
     }
+    int partIndex=-1;
     for (const auto &item : r["tokens"].toArray()) {
+      ++partIndex;
       const auto t = item.toObject();
       // 旧令牌保持七个字段；只有等待验证与继续派发时才允许携带受限的恢复状态。
-      const int extras = int(t.contains("wait")) + int(t.contains("observed")) + int(t.contains("resumeNote"));
+      // 动态补充仅引用本批已完成的父派发，分支序号固定，主令牌不携带这两个字段。
+      if (t.contains("part") || t.contains("split")) {
+        const auto parent=tasks.value(t["split"].toString());
+        if (!uuid(t["split"]) || parent["workflow"]!=r["id"] || parent["state"]!=4 ||
+            !integer(t["part"],1,8) || !t["context"].toArray().contains(t["split"]) ||
+            !t["frames"].toArray().isEmpty() || t["state"]==2 ||
+            partIndex!=t["part"].toInt())
+          return false;
+      }
+      const int extras = (t.contains("part")?2:0) + int(t.contains("wait")) + int(t.contains("observed")) + int(t.contains("resumeNote"));
       if (t.contains("wait") && (!integer(t["wait"],1,3) || t["state"] != 1 ||
           tasks.value(t["task"].toString())["state"] != 4)) return false;
       if (t.contains("resumeNote") && (t["state"] != 0 || !bounded(t["resumeNote"],800) ||
@@ -499,7 +537,7 @@ bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJs
       }
     }
     const auto snapshots = r["snapshots"].toObject();
-    int frozenCount = 0;
+    int frozenCount = 0, pools=0;
     if (snapshots.size() != routes.size())
       return false;
     for (const auto &nv : r["graph"].toObject()["nodes"].toArray()) {
@@ -527,12 +565,33 @@ bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJs
           seen.insert(pin["id"].toString());
         }
       }
-      if (!routes.contains(n["id"].toString()) ||
-          s["member"] != n["employee"] || s["team"] != r["team"] ||
+      const auto nodeId=n["id"].toString();
+      if(staffing.contains(nodeId)) {
+        ++pools;
+        const auto pool=staffing[nodeId].toObject();
+        const auto people=pool["people"].toArray(), alternates=n["standbys"].toArray();
+        if(pool.size()!=2 || n["staffMode"]!=1 || alternates.isEmpty() ||
+           people.size()!=alternates.size()+1 || !integer(pool["choice"],0,people.size()-1)) return false;
+        QSet<QString> used;
+        const auto primary=bindings.value(people.first().toObject()["binding"].toString());
+        for(int i=0;i<people.size();++i) {
+          const auto person=people.at(i).toObject();
+          const auto key=person["binding"].toString();
+          const auto b=bindings.value(key);
+          if(person.size()!=3 || used.contains(key) || b["project"]!=r["project"] ||
+             b["workspace"]!=primary["workspace"] || person["settings"].toString().size()!=64 ||
+             person["member"]!=(i?alternates.at(i-1):n["employee"])) return false;
+          used.insert(key);
+          if(i==pool["choice"].toInt() && (routes[nodeId]!=key || s["member"]!=person["member"] ||
+             s["batch"].toObject()["settings"]!=person["settings"])) return false;
+        }
+      } else if(s["member"]!=n["employee"] || n.contains("standbys")) return false;
+      if (!routes.contains(nodeId) || s["team"] != r["team"] ||
           !integer(s["revision"], 1, 1000000000) ||
           !bounded(s["adapter"], 128) || !bounded(s["model"], 128))
         return false;
     }
+    if(pools!=staffing.size()) return false;
     if (frozenCount && frozenCount != routes.size()) return false;
     for (const auto &event : r["history"].toArray()) {
       const auto e = event.toObject();

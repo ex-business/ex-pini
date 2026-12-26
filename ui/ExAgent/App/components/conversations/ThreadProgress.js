@@ -52,7 +52,7 @@ function project(delivery, waits, theme, waitLabel, tr) {
         const pending = parents.filter(p => p.state !== 4)
         const inflight = t.state === 2 || t.state === 3
         // 遥测中的重复、循环和长时间无响应只是预警，审批及等待才暂停执行计数。
-        const running = live && t.state === 3 && t.hasRun === 1 && !reason && !approval && t.treeState !== 3
+        const running = live && t.state === 3 && t.hasRun === 1 && !reason && !approval && !t.engineWait && t.treeState !== 3
         let label = delivery.status(t)
         const failed = t.state === 5 || t.treeState === 3
         let ink = failed ? theme.danger : t.signal || t.state === 7 || t.state === 8 ? theme.warning :
@@ -61,6 +61,9 @@ function project(delivery, waits, theme, waitLabel, tr) {
             label = tr(batch.state === 6 ? "正在停止" : batch.state === 2 ? "已暂停" : "待核对")
         } else if (approval || reason) {
             label = tr(approval ? "等待工具审批" : waitLabel(reason))
+            ink = theme.warning
+        } else if (live && t.engineWait) {
+            label = t.engineWait
             ink = theme.warning
         } else if (t.state === 1) {
             label = tr(queue[token?.queueReason || (pending.length ? 1 : 0)] || queue[0])

@@ -10,6 +10,7 @@ public:
     explicit Connection(QObject *parent = nullptr);
     ~Connection() override;
     void start(Account account, const QString &cwd, const QString &home = {}, bool teamMode = false);
+    qint64 processId() const { return m_process.processId(); }
     bool closeBeforeDispatch();
     bool send(const QJsonObject &frame);
 signals:

@@ -62,6 +62,15 @@ static bool revisionCheck(const QJsonObject &run, const QString &id, const QStri
         events.at(index).toObject()["state"] != int(orchestration::GraphTokenState::Task)) return false;
     --index;
   }
+  // 本地网页独立取证会在终审退回与正式复验之间插入操作计划，最多一次计划纠正。
+  if (run.contains("localWeb")) {
+    for (int n=0;n<2 && index>=1;++n) {
+      const auto end=events.at(index).toObject(), start=events.at(index-1).toObject();
+      if (end["node"]!=id || end["target"]!=id || (end["state"]!=4 && end["state"]!=5) ||
+          start["node"]!=id || start["state"]!=1 || start["task"]!=end["task"]) break;
+      index-=2;
+    }
+  }
   if (index < 0) return false;
   const auto marker = events.at(index).toObject();
   return marker["state"] == int(orchestration::GraphTokenState::Ready) && marker["target"] == id &&
@@ -223,7 +232,7 @@ NextCheck advanceCheck(const QJsonObject &root, const QJsonObject &run,
       int attempts=0;
       for (const auto &v : run["history"].toArray()) {
         const auto event=v.toObject();
-        if (event["node"]==id && event["target"]==producer && event["state"]==4) ++attempts;
+        if (event["part"]==token["part"] && event["node"]==id && event["target"]==producer && event["state"]==4) ++attempts;
       }
       if (attempts<2) return {producer,{}};
       return exhausted(graph,QStringLiteral("该阶段两轮整改未通过，停止重复派发。"));

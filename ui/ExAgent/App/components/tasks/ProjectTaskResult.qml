@@ -14,6 +14,7 @@ ColumnLayout {
     property string source: ""
     property string identity: ""
     property var review: Evidence.documentView(source)
+    property bool inlineControls: true
     property bool jsonMode: false
     onJsonModeChanged: clearSelection()
     property string threadArtifact: ""
@@ -113,7 +114,7 @@ ColumnLayout {
         selectedBlock = -1
         selectedText = ""
         if (selectedParagraph) selectedParagraph.deselect()
-        if (reviewLoader?.item) reviewLoader.item.clearSelection()
+        if (reviewLoader?.item) (reviewLoader.item as ReviewPanel)?.clearSelection()
         if (!sections) return
         for (let i = 0; i < sections.count; ++i) {
             const loader = sections.itemAt(i) as Loader
@@ -136,7 +137,7 @@ ColumnLayout {
     spacing: 14
     RowLayout {
         Layout.fillWidth: true
-        visible: !!result.review
+        visible: !!result.review && result.inlineControls
         spacing: 2
         Repeater {
             model: ["排版", "JSON"]
@@ -263,7 +264,7 @@ ColumnLayout {
             items[i] = !items[i]
             opened = items
         }
-        onReportChanged: { clearSelection(); showChecks=false; showMissing=false; showFields=false; rowLimit=24; opened=({"0":true}) }
+        onReportChanged: { clearSelection(); showChecks=!result.inlineControls && report.checked.length <= 5; showMissing=false; showFields=false; rowLimit=24; opened=({"0":true}) }
         spacing: 12
         RowLayout {
             Layout.fillWidth: true

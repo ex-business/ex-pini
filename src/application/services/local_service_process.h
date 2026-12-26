@@ -50,6 +50,7 @@ private:
     QPointer<ipc::RpcChannel> m_channel;
     QSet<ipc::RpcChannel *> m_candidates;
     QSet<QString> m_pingRequests;
+    QString m_confirmPing;
     QString m_token, m_epoch;
     qint64 m_sequence = 0;
     quint64 m_launchGeneration = 0;

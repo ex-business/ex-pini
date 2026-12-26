@@ -165,7 +165,77 @@ bool validSupplementPath(const QString &path) {
     return path.size() <= 200 && allowed.match(path).hasMatch();
 }
 // 只读核对授权范围内的本地实拍和操作记录，不执行网页提供的命令或访问外部地址。
-bool browserProofMatches(const QString &directory, const QJsonObject &proof, const QJsonObject &files, const QSet<QString> &entries, ProofUse use) {
+bool browserProofMatches(const QString &directory, const QJsonObject &proof, const QJsonObject &files, const QSet<QString> &entries, ProofUse use, QString *failure) {
+    // 旧证明仍按原范围核对。新索引只能引用同一交付的原始记录及至多一轮同版前置证明。
+    static const QRegularExpression grouped(QStringLiteral(R"(^delivery-[0-9a-f-]{36}/evidence/[0-9a-f-]{36}-[0-9a-f]{8}-index\.json$)"));
+    if (grouped.match(proof["record"].toString()).hasMatch()) {
+        auto current=proof;
+        QString developer, folder;
+        QSet<QString> required;
+        for(int round=0;round<2;++round) {
+            const auto path=current["record"].toString();
+            auto digest=current["recordHash"].toString();
+            QByteArray bytes;
+            qint64 remaining=browserRecordBytes;
+            if (!validSupplementPath(path) || digest.size()!=64 || !matches(directory,path,digest,remaining,nullptr,&bytes)) return false;
+            const auto index=QJsonDocument::fromJson(bytes).object();
+            const auto base=index["base"].toString(), entry=index["entry"].toString();
+            const auto task=index["task"].toString();
+            const auto scenes=index["groups"].toArray();
+            const auto codes=index["required"].toArray();
+            const auto dir=entry.section('/',0,0);
+            if (index["format"]!=2 || path!=base+"-index.json" || QUuid(task).isNull() ||
+                !base.startsWith(dir+"/evidence/"+task+"-") || entry!=dir+"/index.html" ||
+                (!entries.isEmpty() && !entries.contains(entry)) || index["assets"]!=files ||
+                !files.contains(entry) || scenes.isEmpty() || scenes.size()>6 || codes.isEmpty() ||
+                QUuid(index["developer"].toString()).isNull()) return false;
+            if (!round) { developer=index["developer"].toString(); folder=dir; }
+            if (index["developer"]!=developer || folder!=dir) return false;
+            QSet<QString> covered;
+            int total=0;
+            for(int n=0;n<scenes.size();++n) {
+                const auto row=scenes.at(n).toObject();
+                const auto child=row["proof"].toObject();
+                const auto prefix=base+"-"+QString::number(n+1);
+                const auto actions=row["actions"].toArray();
+                const int estimate=row["estimateMs"].toInt();
+                if (child["record"]!=prefix+".json" || child["screenshot"]!=prefix+".png" ||
+                    (n==0 && (child["screenshot"]!=current["screenshot"] || child["imageHash"]!=current["imageHash"])) ||
+                    row["codes"].toArray().isEmpty() || row["expected"].toString().trimmed().isEmpty() ||
+                    estimate<1 || estimate>115000 || actions.isEmpty() || actions.size()>40) return false;
+                total+=estimate;
+                for (const auto &code:row["codes"].toArray()) {
+                    if(code.toString().isEmpty() || !codes.contains(code) || covered.contains(code.toString())) return false;
+                    covered.insert(code.toString());
+                }
+                // 子记录名由宿主派生，不能再指向索引。失败动作可供诊断，但任何一组失败都不能签收。
+                if (!browserProofMatches(directory,child,files,{entry},use==ProofUse::Capture?use:ProofUse::HostAcceptance)) {
+                    if(failure) *failure=QStringLiteral("%1第 %2 组 %3 操作失败或证据不完整，请核对原始截图和轨迹。")
+                        .arg(round?QStringLiteral("同版前序"):QStringLiteral("本轮")).arg(n+1)
+                        .arg(QString::fromUtf8(QJsonDocument(row["codes"].toArray()).toJson(QJsonDocument::Compact)));
+                    return false;
+                }
+                QByteArray raw;
+                auto hash=child["recordHash"].toString();
+                qint64 limit=browserRecordBytes;
+                if (!matches(directory,prefix+".json",hash,limit,nullptr,&raw)) return false;
+                const auto record=QJsonDocument::fromJson(raw).object();
+                const auto steps=record["steps"].toArray();
+                if (record["assets"]!=files || steps.size()>actions.size()+1 ||
+                    (steps.size()!=actions.size()+1 && (use!=ProofUse::Capture || record["issues"].toArray().isEmpty()))) return false;
+                for(int i=1;i<steps.size();++i) {
+                    const auto action=steps.at(i).toObject()["action"].toString();
+                    if (QJsonDocument::fromJson(action.toUtf8()).array()!=actions.at(i-1).toArray()) return false;
+                }
+            }
+            if(total!=index["estimateMs"].toInt() || total>480000 || covered.size()!=codes.size() ||
+                !covered.contains(required)) return false;
+            required=covered;
+            current=index["previous"].toObject();
+            if(current.isEmpty()) return true;
+        }
+        return false;
+    }
     const auto shot = proof["screenshot"].toString();
     const auto log = proof["record"].toString();
     if (directory.isEmpty() || !validSupplementPath(shot) || !validSupplementPath(log) ||

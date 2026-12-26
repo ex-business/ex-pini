@@ -723,15 +723,73 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
       "项目与任职由宿主固定，不能在payload扩大范围；不要同时输出两种配置块。");
   QString extra;
   if (kind == int(ConfigurationConversationKind::Requirement)) {
-    const auto snapshot = dialogue::snapshot(m_data, ctx.projectId, identity["owner"].toString(),
+    auto snapshot = dialogue::snapshot(m_data, ctx.projectId, identity["owner"].toString(),
                                              summary["revision"].toInt(), configuration::planner(identity), ctx.execution.teamId);
     const auto config = catalog["binding"].toObject();
     const bool sameTeam = !ctx.execution.teamId.isEmpty() && config["team"] == ctx.execution.teamId;
+    // 负责人使用与详情页相同的只读投影。只传本需求本修订的状态与建议，禁止回灌员工正文。
+    const bool planner = configuration::planner(identity);
+    const auto requirement = identity["owner"].toString();
+    const auto revision = summary["revision"].toInt();
+    QJsonArray briefings;
+    auto include = [&](const QVariantMap &detail) {
+      const auto overview = detail.value("executionOverview").toMap();
+      if (overview.isEmpty() || overview.value("project").toString() != ctx.projectId ||
+          overview.value("requirement").toString() != requirement ||
+          overview.value("revision").toInt() != revision ||
+          (!planner && (ctx.execution.teamId.isEmpty() || overview.value("team").toString() != ctx.execution.teamId))) return;
+      QJsonObject item;
+      for (const auto key : {"owner", "version", "summary", "completedTasks", "queuedTasks",
+                             "runningTasks", "recommendation", "deliveryOutcome"})
+        if (overview.contains(key)) item[key] = QJsonValue::fromVariant(overview.value(key));
+      // 使用宿主确认的角色和任务状态概括进度，不把个人标识、路径、摘要或交付原文送入模型。
+      int receipts = 0, manifests = 0;
+      for (const auto &entry : overview.value("responsibilities").toList()) {
+        const auto work = entry.toMap();
+        receipts += work.contains("receiptDigest");
+        manifests += work.value("fileCount").toInt() > 0;
+      }
+      item["receiptCount"] = receipts;
+      item["manifestCount"] = manifests;
+      auto coverage = QJsonObject::fromVariantMap(overview.value("coverage").toMap());
+      auto report = coverage.take("report").toObject();
+      report.remove("task");
+      if (!report.isEmpty()) coverage["report"] = report;
+      const auto entries = coverage.take("items").toArray();
+      // 对话只列有限的可核对编号，禁止把内部派发标识、路径或历史回执送给模型。
+      QJsonArray pending;
+      for (const auto &value : entries) {
+        const auto row = value.toObject();
+        if (row["coverage"] == 1 && row.contains("producer") && row.contains("reviewer")) continue;
+        if (pending.size() < 16)
+          pending.append(QJsonObject{{"line",row["line"]},{"code",row["code"]},{"coverage",row["coverage"]}});
+      }
+      coverage["pendingSample"] = pending;
+      item["coverage"] = coverage;
+      auto advice = item["recommendation"].toObject();
+      advice.remove("key");
+      item["recommendation"] = advice;
+      briefings.append(item);
+    };
+    for (const auto &entry : snapshot.value("runs").toArray())
+      include(workflowGraphRunDetails(entry.toObject()["id"].toString()));
+    for (const auto &entry : m_data.value("requirementFlows").toArray()) {
+      const auto flow = entry.toObject();
+      if (flow["requirement"] == requirement && flow["revision"] == revision)
+        include(requirementFlowDetails(flow["id"].toString()));
+    }
+    snapshot["briefings"] = briefings;
+    snapshot["routeCount"] = (planner || sameTeam) ? config["routes"].toArray().size() : 0;
+    snapshot["routeIssues"] = catalog["routeIssues"].toArray().size();
     extra = dialogue::guidance(snapshot, (configuration::planner(identity) || sameTeam)
                                   && !config["routes"].toArray().isEmpty());
   }
   // 保留用户输入和结构化契约，额外上下文不能挤占本轮有效输入。
   if (prompt.size() + extra.size() <= context::PromptLimit) prompt += extra;
+  else if (kind == int(ConfigurationConversationKind::Requirement)) {
+    *error = QStringLiteral("需求与执行摘要超过本轮输入容量，请缩短消息后再试。");
+    return false;
+  }
   const auto history = dialogue::continuity(session);
   if (prompt.size() + history.size() <= context::PromptLimit) prompt += history;
   return true;

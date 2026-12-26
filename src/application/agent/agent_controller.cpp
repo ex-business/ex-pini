@@ -1,3 +1,5 @@
+#include "agent/codex/team_run_guard.h"
+#include "application/agent/team_approval.h"
 #include "agent/context/operation_skill.h"
 #include "agent_controller.h"
 #include "plugins/design_mode/design_selection.h"
@@ -624,6 +626,13 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
         if (spec["account"] != agent::SystemCodex && spec["account"] != agent::DedicatedCodex)
             return false;
         spec["teamEffort"] = effort;
+        spec["teamDispatch"] = m_teamDispatches.value(session);
+    }
+    // 开发岗只在整合阶段可写，拆分阶段按单次只读沙箱执行，不改变员工常驻配置。
+    if (m_teamPlanning.contains(session)) {
+        if (!effort) return false;
+        spec["write"] = false;
+        spec["fullAccess"] = false;
     }
     ChatMessage marker;
     marker.id = run;
@@ -698,6 +707,51 @@ void AgentController::dispatch()
         a.queued = {};
     }
 }
+// 后台核对只读原线程。必须同时命中专属会话的最新运行、派发、账号和回合，不切换桌面选中项。
+bool AgentController::reconcileTeamTurn(const QString &session,const QString &run,const QString &dispatchId)
+{
+    const auto *s=find(session);
+    if (!s || !m_repository.writable() || activeSession(session) || dispatchId.isEmpty()) return false;
+    for (auto it=s->messages.crbegin();it!=s->messages.crend();++it) {
+        if (it->role!=MessageRole::Notice || it->activity.value("serviceId")!="codex-agent") continue;
+        auto a=it->activity;
+        if (it->id!=run || a.value("teamDispatch")!=dispatchId) return false;
+        // 只补齐同次运行未送达的标识。已落盘的任一字段冲突都不得覆盖。
+        const auto record=codex::guard::receiptFor(run,session,dispatchId);
+        const auto receipt=record["receipt"].toObject();
+        if (!receipt.isEmpty()) {
+            if (receipt["account"].toInt(-1)!=a.value("account").toInt() ||
+                receipt["profileId"].toString()!=a.value("profileId").toString()) return false;
+            for (const auto key:{"threadId","turnId","identity"}) {
+                const auto old=a.value(key).toString();
+                const auto value=receipt[key].toString();
+                if (!old.isEmpty() && !value.isEmpty() && old!=value) return false;
+                if (old.isEmpty()) a.insert(key,value);
+            }
+        }
+        if (a.value("turnId").toString().isEmpty() || a.value("threadId").toString().isEmpty() ||
+            a.value("identity").toString().isEmpty()) return false;
+        const auto kind=a.value("account").toInt();
+        if (kind!=agent::SystemCodex && kind!=agent::DedicatedCodex) return false;
+        const auto profile=a.value("profileId").toString();
+        const models::Request request{session,run,a.value("cwd").toString()};
+        auto spec=request.reconcile(a,profile,m_profiles.home(profile));
+        // 对账前记录关联，避免宿主再次中断后历史回合失去定位。
+        if (it->activity!=a) {
+            auto row=*it;
+            row.activity=a;
+            put(*find(session),row);
+            if (!save()) return false;
+        }
+        spec.insert("teamMode",1);
+        m_active.insert(session,{run,spec,{},false,{}, {},true,spec});
+        emit changed();
+        if (m_worker.state()==ipc::ServiceState::Ready) dispatch();
+        else m_worker.start();
+        return true;
+    }
+    return false;
+}
 void AgentController::reconcile()
 {
     auto *s = find(m_selected);
@@ -749,6 +803,11 @@ void AgentController::decide(const QString &token, bool allow)
     auto it = m_active.find(m_selected);
     if (it == m_active.end() || it->stopping || approval().value("token").toString() != token || token.isEmpty())
         return;
+    QString issue;
+    if (allow && it->snapshot["teamMode"]==1 && !authorizeTeamTool(find(m_selected),m_inputPolicies,it->id,&issue)) {
+        emit failure(issue);
+        return;
+    }
     if (m_worker.request("agent.approve", { { "runId", it->id }, { "token", token }, { "allow", allow } })
             .isEmpty()) {
         emit failure(QStringLiteral("审批请求未送达。"));
@@ -775,7 +834,7 @@ void AgentController::end(const QString &session, int state, const QString &deta
             if(!a.usage.isEmpty())m.activity.insert("usage",a.usage.toVariantMap());
             m.content = detail;
             // 团队批次结束后仍需区分工具审批等待和执行耗时，不保存审批内容。
-            if (!m.activity.value("teamDispatch").toString().isEmpty())
+            if (!a.reconciliation && !m.activity.value("teamDispatch").toString().isEmpty())
                 m.activity.insert("teamApprovalMs",a.waitMs());
             m.activity.insert("finishedAt", QDateTime::currentDateTimeUtc());
         }
@@ -869,6 +928,16 @@ bool AgentController::consume(const QString &, const QJsonObject &e, QString *er
         save();return true;
     }
     if (kind == "end") {
+        // 握手未完成也可能已发生退避，按当前团队运行号归档，不能套用外部会话计时。
+        if (e["backoffMs"].toInteger(-1) >= 0) {
+            for (auto &marker : s->messages) {
+                if (marker.id != it->id || !marker.activity.contains("teamDispatch")) continue;
+                marker.activity.insert("backoffMs", e["backoffMs"].toInteger());
+                marker.activity.insert("engineCause", e["engineCause"].toInt());
+                marker.activity.insert("startRetries", e["startRetries"].toInt());
+                break;
+            }
+        }
         end(session, e["state"].toInt(int(State::Interrupted)), e["detail"].toString());
         return true;
     }
@@ -905,6 +974,10 @@ bool AgentController::consume(const QString &, const QJsonObject &e, QString *er
         msg.activity.insert("identity", e["identity"].toString());
         msg.activity.insert("threadId", e["threadId"].toString());
         msg.activity.insert("model", e["model"].toString());
+        if (e["backoffMs"].toInteger(-1) >= 0 && msg.activity.contains("teamDispatch")) {
+            msg.activity.insert("backoffMs", e["backoffMs"].toInteger());
+            msg.activity.insert("engineCause", e["engineCause"].toInt());
+        }
         if (e["startRetries"].toInt()>0)
             msg.activity.insert("startRetries",e["startRetries"].toInt());
     } else if (kind == "turn") {

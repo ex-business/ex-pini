@@ -28,6 +28,8 @@ LocalServiceProcess::LocalServiceProcess(ServiceLaunch launch, QObject *parent) 
     m_heartbeat.setInterval(2000);
     connect(&m_heartbeat, &QTimer::timeout, this, [this] {
         if (!m_channel || m_state != ServiceState::Ready) return;
+        // Agent 的心跳串行，避免上一次延迟引起多个重叠超时。
+        if (m_launch.producerId == "codex-agent" && !m_pingRequests.isEmpty()) return;
         const auto id = m_channel->request("system.ping", {}, 3000);
         if (id.isEmpty()) { fail(QStringLiteral("后台控制队列已满")); return; }
         m_pingRequests.insert(id);
@@ -68,7 +70,7 @@ void LocalServiceProcess::start()
 {
     if (m_process.state() != QProcess::NotRunning) return;
     ++m_launchGeneration;
-    m_stopping = false; m_sequence = 0; m_epoch.clear(); m_pingRequests.clear();
+    m_stopping = false; m_sequence = 0; m_epoch.clear(); m_pingRequests.clear(); m_confirmPing.clear();
     m_token.clear();
     for (int i = 0; i < 8; ++i) m_token += QString::number(QRandomGenerator::system()->generate(), 16).rightJustified(8, '0');
     m_server.close();
@@ -117,6 +119,10 @@ QString LocalServiceProcess::request(const QString &method, const QJsonObject &p
     auto scoped = params;
     // 有副作用的请求绑定已协商代次，不能在新进程里自动重跑旧命令。
     if (method == "task.start" || method == "task.cancel" || method.startsWith("agent.")) scoped.insert("producerEpoch", m_epoch);
+    // 团队启动确认覆盖一次心跳复核窗口。只等原请求，不延长节点总时限，也不重发。
+    if (m_launch.producerId == "codex-agent" && method == "agent.start" && params["teamMode"] == 1
+        && params.contains("teamEffort") && !params["reconcile"].toBool())
+        return m_channel->request(method, scoped, 15000);
     return m_channel->request(method, scoped);
 }
 void LocalServiceProcess::acceptConnection()
@@ -132,18 +138,39 @@ void LocalServiceProcess::acceptConnection()
         });
         connect(channel, &RpcChannel::responseReceived, this, [this, channel](const QString &id, const QJsonValue &result) {
             if (m_channel != channel) return;
-            if (m_pingRequests.remove(id)) return;
+            if (m_pingRequests.remove(id)) {
+                if (id == m_confirmPing) {
+                    m_confirmPing.clear();
+                    qCInfo(serviceLog) << "Agent 后台心跳复核通过，保留原连接" << m_process.processId();
+                }
+                return;
+            }
             emit response(id, result);
         });
         connect(channel, &RpcChannel::requestFailed, this, [this, channel](const QString &id, int code, const QString &reason) {
             if (m_channel != channel) return;
-            if (m_pingRequests.remove(id)) { if (!m_stopping) channel->abort(QStringLiteral("后台心跳超时")); return; }
+            if (m_pingRequests.remove(id)) {
+                if (m_stopping) return;
+                // 仅对仍处于就绪状态的同一 Agent 子进程复核一次。断开、换代及业务请求均不重放。
+                if (code == -32002 && m_launch.producerId == "codex-agent" && m_confirmPing.isEmpty()
+                    && m_state == ServiceState::Ready && m_process.state() == QProcess::Running
+                    && m_process.processId() > 0 && channel->writable()) {
+                    m_confirmPing = channel->request("system.ping", {}, 7000);
+                    if (!m_confirmPing.isEmpty()) {
+                        m_pingRequests.insert(m_confirmPing);
+                        qCWarning(serviceLog) << "Agent 后台心跳延迟，正在原连接复核" << m_process.processId();
+                        return;
+                    }
+                }
+                channel->abort(QStringLiteral("后台心跳超时"));
+                return;
+            }
             emit requestFailed(id, code, reason);
         });
         connect(channel, &RpcChannel::disconnected, this, [this, channel] {
             m_candidates.remove(channel);
             if (m_channel == channel) {
-                m_channel = nullptr; m_heartbeat.stop(); m_pingRequests.clear();
+                m_channel = nullptr; m_heartbeat.stop(); m_pingRequests.clear(); m_confirmPing.clear();
                 if (!m_stopping && m_state != ServiceState::Failed && m_process.state() != QProcess::NotRunning) {
                     setState(ServiceState::Reconnecting); m_watchdog.start();
                 }

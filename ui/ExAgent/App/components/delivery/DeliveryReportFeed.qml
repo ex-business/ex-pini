@@ -12,6 +12,8 @@ ColumnLayout {
     required property var delivery
     // 矮窗口只缩短消息间距，不折叠待办或隐藏未验证状态。
     property bool shortViewport: false
+    property Flickable selectionView: null
+    property int openReports: 0
     spacing: shortViewport ? 10 : compact ? 16 : 20
     property bool compact: false
     readonly property var batch: delivery.batch
@@ -59,6 +61,13 @@ ColumnLayout {
     // 只取原文中的短段落，省略 Markdown 标题和代码，不能从“完成”推断验证通过。
     function excerpt(source) {
         // 进度列表只显示可读摘要，完整内容及 JSON 仍从原有授权文档查看。
+        // 拆分协议仅在原文里保留，阅读摘要显示本轮拆分结果。
+        if (source.trim().startsWith("PINI_WORK_PLAN=")) {
+            try {
+                const plan = JSON.parse(source.trim().slice("PINI_WORK_PLAN=".length))
+                if (Array.isArray(plan)) return plan.length ? Design.UiText.format("已拆分 %1 项任务",[plan.length]) : Design.UiText.get("无需补充任务")
+            } catch (err) { /* 格式异常保留原始摘要供排查。 */ }
+        }
         const view = Evidence.presentation(source)
         if (view) source = view.heading + " · " + (view.summary || view.fields.filter(row => !row.level)
             .slice(0,3).map(row => row.label).join("、"))
@@ -241,11 +250,12 @@ ColumnLayout {
                 }
                 onClicked: feed.delivery.inspect(row.modelData.id,false)
             }
-            Design.InterfaceLabel {
+            Design.SelectableText {
                 Layout.leftMargin: 36; Layout.fillWidth: true; Layout.minimumWidth: 0
-                text: row.quote; visible: !!text; textFormat: Text.PlainText
-                font.pixelSize: 15; lineHeightMode: Text.FixedHeight; lineHeight: 25
-                color: Design.Theme.text; maximumLineCount: 3; elide: Text.ElideRight; wrapMode: Text.Wrap
+                text: row.quote; visible: !!text; textFormat: TextEdit.PlainText
+                font.pixelSize: 15; color: Design.Theme.text
+                fixedViewport: true
+                selectionView: feed.selectionView
             }
             Design.InterfaceLabel {
                 Layout.leftMargin: 36; Layout.fillWidth: true
@@ -365,6 +375,9 @@ ColumnLayout {
                 visible: row.allowed && (row.finalCheck || !!row.receipt || hasDetails ||
                     (artifact.card && (feed.terminal || historical || !!feed.batch.deliveryOutcome)))
                 condensed: feed.terminal
+                selectionView: feed.selectionView
+                onExpandedChanged: feed.openReports += expanded ? 1 : -1
+                Component.onDestruction: if (expanded && feed) feed.openReports--
                 delivery: feed.delivery
                 task: row.modelData
                 evidence: row.receipt

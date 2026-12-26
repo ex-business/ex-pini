@@ -127,6 +127,7 @@ pini_components(delivery
     AcceptanceMessage.qml
     AcceptancePresentation.js
     DeliveryEvidence.qml
+    EvidenceReader.qml
     DeliveryFilePicker.qml
     DeliveryReportFeed.qml
     EvidenceReceipt.js
@@ -412,6 +413,7 @@ pini_components(terminal
 
 pini_components(workflow
     FlowHealth.qml
+    ProjectLeadReview.qml
     GraphDeliveryFiles.qml
     GraphParticipationDialog.qml
     GraphRecoveryDialog.qml
@@ -425,6 +427,7 @@ pini_components(workflow
     WorkflowSkillReview.qml
     WorkflowGraph.js
     WorkflowGraphRunPane.qml
+    WorkflowConsole.qml
     WorkflowLibrary.qml
     WorkflowOverview.qml
     WorkflowOverviewCanvas.qml

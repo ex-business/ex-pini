@@ -43,6 +43,11 @@ void install_team_directory(control::Host &host) {
         if (id.isEmpty()) *error=runtime->error().isEmpty()?QStringLiteral("运行参数无效。"):runtime->error();
         return QJsonObject{{"id",id}};
     });
+    host.addTyped("teams.experience", "项目经验。operation 0 预览、1 按预览摘要授权、2 撤销。传 source 批次、review 退回或通过的独立审核任务、target 绑定、topic 适用范围，授权需 digest、expiresAt，撤销传 id。",
+                  {{"request","object"}}, [runtime](const QJsonObject &p,QString *error){
+        runtime->reload();
+        return runtime->experienceCommand(p["request"].toObject(),error);
+    });
     host.add("teams.graph-run", {"id"}, [runtime](const QJsonObject &p,QString *error){runtime->reload();const auto result=runtime->workflowGraphRunDetails(p["id"].toString());if(result.contains("error"))*error=result.value("error").toString();return QJsonObject::fromVariantMap(result);});
     host.add("teams.graph-runs", {"project"}, [runtime](const QJsonObject &p,QString *error){runtime->reload();if(!runtime->error().isEmpty())*error=runtime->error();return QJsonObject{{"items",QJsonArray::fromVariantList(runtime->workflowGraphRuns(p["project"].toString()))}};});
     host.addTyped("teams.graph-handoff", "仅当前宿主与指定暂停批次，确认允许或停止在指定工作区保存超长交接副本，其他可读会话也能看到副本。1 开启，0 停止，保留既有文件。",
@@ -82,7 +87,7 @@ void install_team_directory(control::Host &host) {
             *error = runtime->error().isEmpty() ? QStringLiteral("执行状态已变化，请重新核对。") : runtime->error();
         return QJsonObject{{"ok",error->isEmpty()}};
     });
-    host.add("teams.graph-action", {"id","operation","token"}, [runtime](const QJsonObject &p,QString *error){if(!ipc::integer(p["operation"],1,7)||!runtime->workflowGraphAction(p["id"].toString(),p["operation"].toInt(),p["token"].toString()))*error=runtime->error().isEmpty()?QStringLiteral("图运行操作无效。"):runtime->error();return QJsonObject{{"ok",error->isEmpty()}};});
+    host.add("teams.graph-action", {"id","operation","token"}, [runtime](const QJsonObject &p,QString *error){if(!ipc::integer(p["operation"],1,8)||!runtime->workflowGraphAction(p["id"].toString(),p["operation"].toInt(),p["token"].toString()))*error=runtime->error().isEmpty()?QStringLiteral("图运行操作无效。"):runtime->error();return QJsonObject{{"ok",error->isEmpty()}};});
     host.add("teams.graph-task", {"id","task"}, [runtime](const QJsonObject &p,QString *error){const auto result=runtime->workflowGraphTaskDetails(p["id"].toString(),p["task"].toString());if(result.contains("error"))*error=result.value("error").toString();return QJsonObject::fromVariantMap(result);});
     host.add("teams.graph-participation-contexts", {"id","token"}, [runtime](const QJsonObject &p,QString *){
         runtime->reload();return QJsonObject{{"items",QJsonArray::fromVariantList(runtime->graphParticipationContexts(p["id"].toString(),p["token"].toString()))}};

@@ -76,8 +76,11 @@ inline QVariantMap retrospective(const QJsonObject &root, const QJsonObject &run
         auto attempts=t["checkpoints"].toArray();
         retries+=int(attempts.size());
         const auto queuedAt=attempts.isEmpty()?created:time(attempts.last().toObject()["updatedAt"]);
-        if (queuedAt.isValid() && started.isValid() && queuedAt.msecsTo(started)>queueMax) {
-            queueMax=queuedAt.msecsTo(started);
+        // 人工核对期间不在调度队列内。优先使用派发时记录的实际等待。
+        const auto wait = t["scheduling"].toObject()["waitMs"].toInteger(
+            attempts.isEmpty() && queuedAt.isValid() && started.isValid() ? queuedAt.msecsTo(started) : -1);
+        if (wait>queueMax) {
+            queueMax=wait;
             queued=node;
         }
         // 需求和设计的 decision=3 表示需业务澄清，不能计作技术缺证。
