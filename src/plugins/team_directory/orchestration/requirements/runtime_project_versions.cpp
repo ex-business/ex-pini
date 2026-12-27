@@ -189,13 +189,22 @@ void TeamRuntime::publishProjectDocuments() {
         for(const auto &v:m_versionData["releases"].toArray())projects.insert(v.toObject()["project"].toString());
         for(const auto &project:projects)for(const auto &v:projectVersionBoard(project))for(const auto &t:v.toMap()["tasks"].toList())if(t.toMap()["document"].toInt()==1)ids.insert(t.toMap()["id"].toString());
         // 员工成果不依赖交付版本；仍通过下方原有artifact.read边界收集真实文件。
-        for(const auto &v:m_data["tasks"].toArray()){const auto task=v.toObject();if(task["state"]==4 && !task["result"].toString().isEmpty())ids.insert(task["id"].toString());}
+        // 同一修订内按标识查找，避免每补一组成果都为每个历史任务重扫整张表。
+        QHash<QString,QJsonObject> tasks,bindings;
+        for(const auto &v:m_data["tasks"].toArray()){
+            const auto task=v.toObject();
+            const auto id=task["id"].toString();
+            if(task["state"]==4 && !task["result"].toString().isEmpty())ids.insert(id);
+            if(ids.contains(id))tasks.insert(id,task);
+        }
+        for(const auto &v:m_data["bindings"].toArray())bindings.insert(v.toObject()["id"].toString(),v.toObject());
         bool more=false;
         for(const auto &id:ids){
-            const auto task=find(m_data,"tasks",id),binding=find(m_data,"bindings",task["binding"].toString());
+            const auto task=tasks.value(id);
             const auto key=id+":"+digest(task);
             if(m_outputSeen.contains(key))continue;
             if(m_outputQueue.size()>=32){more=true;break;}
+            const auto binding=bindings.value(task["binding"].toString());
             QString workspace,error;LocalAssignmentContext context;
             if(this->context(binding["assignment"].toString(),binding["grant"].toString(),task["workspace"].toString(),"artifact.read",&context,&error))
                 if(const auto *w=m_host.chat.projects()->catalog.workspace(task["project"].toString(),task["workspace"].toString()))workspace=w->path;

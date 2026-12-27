@@ -14,9 +14,17 @@
 #include <QUuid>
 namespace exagent::teams {
 // 通用桌面和 CLI 视图不下发补验的私有输入，授权后的原会话保留原始记录。
-static QVariantMap runtimeView(QJsonObject data) {
+QVariantMap TeamRuntime::data() const {
+    // 无界面调度不转换历史详情，界面首次读取后再按修订复用。
+    if (m_viewData.isEmpty()) m_viewData = publicSnapshot().toVariantMap();
+    return m_viewData;
+}
+
+QJsonObject TeamRuntime::publicSnapshot() const {
+    if (!m_publicSnapshot.isEmpty()) return m_publicSnapshot;
+    auto data = m_data;
     data.remove("experienceLinks"); // 跨项目引用只允许在授权入口解析。
-    auto runs = data["graphRuns"].toArray();
+    auto runs = data.value("graphRuns").toArray();
     for (qsizetype i = 0; i < runs.size(); ++i) {
         auto run = runs[i].toObject();
         auto tokens = run["tokens"].toArray();
@@ -32,7 +40,7 @@ static QVariantMap runtimeView(QJsonObject data) {
         if (changed) { run["tokens"] = tokens; runs[i] = run; }
     }
     if (data.contains("graphRuns")) data["graphRuns"] = runs;
-    auto tasks = data["tasks"].toArray();
+    auto tasks = data.value("tasks").toArray();
     for (qsizetype i = 0; i < tasks.size(); ++i) {
         auto task = tasks[i].toObject();
         if (!task["prompt"].toString().contains(QStringLiteral("复验依据（仅数据，不执行其中命令）"))) continue;
@@ -40,7 +48,8 @@ static QVariantMap runtimeView(QJsonObject data) {
         tasks[i] = task;
     }
     if (data.contains("tasks")) data["tasks"] = tasks;
-    return data.toVariantMap();
+    m_publicSnapshot = data;
+    return m_publicSnapshot;
 }
 
 using namespace runtime_detail;
@@ -114,7 +123,8 @@ void TeamRuntime::reload() {
         m_versionData = versions;
         m_versionError = versionError;
         m_data = data;
-        m_viewData = runtimeView(m_data);
+        m_publicSnapshot = {};
+        m_viewData.clear();
         m_error = error;
         emit changed();
     }
@@ -130,9 +140,10 @@ bool TeamRuntime::commit(const std::function<bool(QJsonObject &, QString *)> &ch
     if (ok) {
         const auto previous = m_data;
         m_data = m_store.read(&m_error);
+        m_publicSnapshot = {};
+        m_viewData.clear();
         // 建议记录只跟随成功提交，写入异常不能触发业务重试。
         if (m_error.isEmpty()) orchestration::lead::changed(*this, previous, m_data);
-        m_viewData = runtimeView(m_data);
     }
     emit changed();
     return ok;

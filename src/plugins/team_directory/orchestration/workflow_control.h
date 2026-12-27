@@ -14,6 +14,7 @@ class WorkflowControlIndex {
     QHash<QString,int> m_states;
     QSet<QString> m_unfinished;
 };
+bool controlSlotsFull(const QJsonObject &root);
 bool validWorkflowControls(const QJsonObject &root);
 // 自动规划继承源批次控制，防止暂停后从另一条派发路径继续推进。
 int workflowControl(const QJsonObject &root, const QString &workflow);

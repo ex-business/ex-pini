@@ -9,6 +9,18 @@
 #include <QSet>
 #include <QUuid>
 namespace exagent::teams::orchestration {
+bool controlSlotsFull(const QJsonObject &root) {
+    // 控制记录只能在首个任务创建后落盘。新流程和独立批次共用额度，按批次去重计入预留。
+    const auto controls = root["workflowControls"].toArray();
+    const auto runs = root["graphRuns"].toArray();
+    if (controls.size() + runs.size() < 256) return false;
+    const auto closed = closedGraphIds(root);
+    QSet<QString> claimed;
+    for (const auto &v : controls) claimed.insert(v.toObject()["id"].toString());
+    for (const auto &v : runs) claimed.insert(v.toObject()["id"].toString());
+    return claimed.subtract(closed).size() >= 256;
+}
+
 bool validWorkflowControls(const QJsonObject &root) {
     if (!root.contains("workflowControls"))
         return true;

@@ -16,6 +16,7 @@ class RuntimeRepository {
         return m_directory;
     }
 
+    QString historyCapacityIssue(qsizetype runCount) const;
     bool archived(const QString &id) const { return m_archives.contains(id); }
 
   private:
@@ -33,5 +34,8 @@ class RuntimeRepository {
     QString m_directory;
     mutable QByteArray m_stamp;
     mutable QJsonObject m_cached;
+    // 只保留最近一次本进程写入的候选，读回并核实主账本与全部归档身份后才能使用。
+    mutable QByteArray m_writtenBytes;
+    mutable QJsonObject m_writtenRoot;
 };
 } // namespace exagent::teams

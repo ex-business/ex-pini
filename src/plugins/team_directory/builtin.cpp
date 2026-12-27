@@ -129,7 +129,7 @@ void install_team_directory(control::Host &host) {
         runtime->reload();
         if (!runtime->error().isEmpty())
             *error = runtime->error();
-        const auto data = QJsonObject::fromVariantMap(runtime->data());
+        const auto data = runtime->publicSnapshot();
         return QJsonObject{{"revision", data["revision"]},
                            {"writable", runtime->writable() ? 1 : 0},
                            {"bindings", data["bindings"].toArray().size()},
@@ -143,14 +143,19 @@ void install_team_directory(control::Host &host) {
                      *error = runtime->error();
                      return QJsonObject{};
                  }
-                 const auto data = QJsonObject::fromVariantMap(runtime->data());
+                 const auto data = runtime->publicSnapshot();
                  const auto collection = p["collection"].toString();
                  if (collection != "bindings" && collection != "tasks" && collection != "messages" && collection != "replanning" && collection != "workflowControls" && collection != "projectTasks" && collection != "requirements" && collection != "requirementFlows") {
                      *error = QStringLiteral("未知团队运行集合。");
                      return QJsonObject{};
                  }
+                 // 先按原始标识分页，只整理当前页；返回前仍逐项剔除内部输入与交付凭据。
+                 auto paging = p;
+                 paging.remove("collection");
+                 auto page = control::paginate(data[collection].toArray(), paging, error);
+                 if (page.isEmpty()) return page;
                  QJsonArray rows;
-                 for (const auto &v : data[collection].toArray()) {
+                 for (const auto &v : page.value("items").toArray()) {
                      auto r = v.toObject();
                      r.remove("prompt");
                      r.remove("executionSnapshot");
@@ -161,9 +166,8 @@ void install_team_directory(control::Host &host) {
                          r["text"] = r["text"].toString().left(256);
                      rows.append(r);
                  }
-                 auto paging = p;
-                 paging.remove("collection");
-                 return control::paginate(rows, paging, error);
+                 page["items"] = rows;
+                 return page;
              });
     host.add("teams.runtime-get", {"collection", "id"}, [runtime](const QJsonObject &p, QString *error) {
         runtime->reload();
@@ -176,10 +180,10 @@ void install_team_directory(control::Host &host) {
             *error = QStringLiteral("未知团队运行集合。");
             return QJsonObject{};
         }
-        const auto rows = runtime->data().value(collection).toList();
+        const auto rows = runtime->publicSnapshot().value(collection).toArray();
         for (const auto &v : rows)
-            if (v.toMap().value("id").toString() == p["id"].toString()) {
-                auto row = QJsonObject::fromVariantMap(v.toMap());
+            if (v.toObject()["id"].toString() == p["id"].toString()) {
+                auto row = v.toObject();
                 // 文件指纹属于内部核对凭据，通用运行记录不提供额外路径索引。
                 row.remove("deliveryFiles");
                 return row;

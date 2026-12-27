@@ -35,10 +35,8 @@ class TeamRuntime final : public QObject {
   public:
     explicit TeamRuntime(control::Host &host);
     QObject *triggers() const { return m_triggers; }
-    QVariantMap data() const {
-        // 界面绑定可能多次读取同一账本，复用已转换快照，避免每次深层转换全部历史。
-        return m_viewData;
-    }
+    QVariantMap data() const;
+    QJsonObject publicSnapshot() const;
     QString error() const {
         return m_error;
     }
@@ -252,6 +250,7 @@ class TeamRuntime final : public QObject {
     QJsonObject resolveNodeSkills(const QJsonObject &catalog, const QJsonObject &binding,
         const LocalAssignmentContext &ctx, const QString &key, const QJsonObject &plan,
         const QString &prompt, int reserve, QString *error);
+    QString storeRequirement(const QVariantMap &record, const QJsonObject &webGraph);
     QJsonObject webOption(const QJsonObject &payload, const QString &folder, const QString &workspace,
                           QJsonObject graph, const QString &requirement, QString &issue) const;
     static QString deliveryPrompt(const QString &, const QJsonObject &, bool, bool, bool);
@@ -273,7 +272,8 @@ class TeamRuntime final : public QObject {
     QString m_versionError;
     QLockFile m_owner;
     QJsonObject m_data;
-    QVariantMap m_viewData;
+    mutable QVariantMap m_viewData;
+    mutable QJsonObject m_publicSnapshot;
     QString m_error;
     QTimer m_timer;
     LocalEndpointArbiter m_arbiter;

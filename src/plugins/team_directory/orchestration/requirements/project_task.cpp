@@ -1,4 +1,6 @@
 #include "project_task.h"
+#include "../workflow_control.h"
+#include "../work_plan.h"
 #include "runtime/workflow/graph_history.h"
 #include "requirement_flow.h"
 #include "plugins/team_directory/team_runtime.h"
@@ -33,17 +35,96 @@ qsizetype projectTaskCount(const QJsonObject &root, bool reserve) {
         const auto row = value.toObject();
         const auto id = row["id"].toString();
         const auto workflows = row["workflows"].toArray();
-        if (workflows.size() != 1 || workflows.first() != id) continue;
-        if (closed.contains(id)) --count;
-        pending.remove(id);
+        // 混合记录本身占一个名额，但已归属的同名流程不再另算预留。
+        if (workflows.contains(id)) pending.remove(id);
+        if (workflows.size() == 1 && workflows.first() == id && closed.contains(id)) --count;
     }
     return count + pending.size();
 }
+
+// 串行与并行必经节点各需一次建档。条件和循环不预测路径，只为当前可执行步骤核算。
+// 已经派发的节点无需再预留，返工、补证等动态步骤在实际出现时重新竞争名额。
+qsizetype minimumTasks(const QJsonObject &graph, const QJsonArray &history, bool localWeb) {
+    QHash<QString,int> pending;
+    qsizetype total = 0;
+    for (const auto &v : graph["nodes"].toArray()) {
+        const auto n = v.toObject();
+        const auto kind = GraphNodeKind(n["kind"].toInt());
+        if (kind == GraphNodeKind::Condition || kind == GraphNodeKind::Loop) return history.isEmpty() ? 1 : 0;
+        if (kind != GraphNodeKind::Employee) continue;
+        // 开发拆分与实施、浏览器操作计划与独立验收分别建档，不能只数图上的节点。
+        const bool plan = workPlan::enabled(n) ||
+            (localWeb && deliveryPlan::stage(n) == deliveryPlan::Stage::Acceptance);
+        const int count = plan ? 2 : 1;
+        pending.insert(n["id"].toString(),count);
+        total += count;
+    }
+    for (const auto &v : history) {
+        const auto event = v.toObject();
+        if (event["state"] != int(GraphTokenState::Task) || event.contains("part")) continue;
+        auto it = pending.find(event["node"].toString());
+        if (it != pending.end() && it.value() > 0) {
+            --it.value();
+            --total;
+        }
+    }
+    return total;
 }
-QString graphCapacityIssue(const QJsonObject &root) {
-    // 预览和正式启动共用两项独立配额。首个任务尚未入账的在途图也要预占项目任务名额。
+}
+
+// 临近上限时按原登记顺序为能连续推进的批次留出余额，避免两批各抢一半、都无法收尾。
+// 每次从同一修订重算，暂停、取消和完成后无需额外清理预留记录。
+QSet<QString> waitingForTaskCapacity(const QJsonObject &root) {
+    QSet<QString> waiting;
+    if (root["tasks"].toArray().size() <= ActiveTaskLimit - TaskReservationWindow) return waiting;
+    auto room = ActiveTaskLimit - activeRecordCount(root, "tasks", "workflow");
+    if (room >= TaskReservationWindow) return waiting;
+    for (const auto &v : root["graphRuns"].toArray()) {
+        const auto run = v.toObject();
+        if (run["state"] != int(GraphRunState::Running)) continue;
+        const auto graph = run["graph"].toObject();
+        QSet<QString> employees;
+        for (const auto &row : graph["nodes"].toArray()) {
+            const auto n = row.toObject();
+            if (n["kind"] == int(GraphNodeKind::Employee)) employees.insert(n["id"].toString());
+        }
+        qsizetype ready = 0;
+        bool advancing = false;
+        for (const auto &row : run["tokens"].toArray()) {
+            const auto t = row.toObject();
+            if (t.contains("wait")) continue;
+            if (t["state"] == int(GraphTokenState::Task)) advancing = true;
+            if (t["state"] != int(GraphTokenState::Ready)) continue;
+            advancing = true;
+            const auto frames = t["frames"].toArray();
+            // 抵达汇合点的各分支只合并上下文，后续员工任务由父令牌统一创建一次。
+            if (!frames.isEmpty() &&
+                run["forks"].toObject()[frames.last().toObject()["id"].toString()].toObject()["join"] == t["node"])
+                continue;
+            if (employees.contains(t["node"].toString())) ++ready;
+        }
+        if (!advancing) continue;
+        const auto needed = qMax(ready, minimumTasks(graph,run["history"].toArray(),run.contains("localWeb")));
+        if (needed <= room) room -= needed;
+        else if (ready) waiting.insert(run["id"].toString());
+    }
+    return waiting;
+}
+
+QString graphCapacityIssue(const QJsonObject &root, const QJsonObject &graph, bool localWeb) {
+    // 预览和正式启动共用容量口径，首个任务尚未入账的在途图也要预占名额。
     if (activeGraphCount(root) >= ActiveGraphLimit)
         return QStringLiteral("活动流程已达64项，请先核对或结束未完成批次。");
+    if (controlSlotsFull(root))
+        return QStringLiteral("活动批次控制记录已达上限，请先核对尚未收尾的批次，未启动新流程。");
+    const auto required = qMax(qsizetype(1), minimumTasks(graph, {}, localWeb));
+    if (required > GraphTaskLimit)
+        return QStringLiteral("流程必需任务至少 %1 项，超过单批次64项上限，请拆分流程。").arg(required);
+    if (root["tasks"].toArray().size() > ActiveTaskLimit - required) {
+        const auto room = ActiveTaskLimit - activeRecordCount(root, "tasks", "workflow");
+        if (room < required)
+            return QStringLiteral("活动任务名额剩余 %1 项，本流程至少需要 %2 项，未启动新流程。").arg(room).arg(required);
+    }
     if (projectTaskCount(root, true) >= projectTaskLimit)
         return QStringLiteral("活动项目任务已达上限，请先核对在途流程或整理项目任务，未启动新批次。");
     return {};
@@ -154,6 +235,19 @@ bool organizeProjectTask(QJsonObject &root, const QJsonObject &input, QString *e
     if (!found) rows.append(record);
     else for (qsizetype i = 0; i < rows.size(); ++i) if (rows[i].toObject()["id"] == record["id"]) { rows[i] = record; break; }
     auto candidate = root; candidate["projectTasks"] = rows;
+    // 首个任务建档前，手工整理不能抢走在途流程的标识和名额。兼容已超额账本的等额整理。
+    if (!found && !workflows.contains(record["id"])) {
+        for (const auto &v : root.value("graphRuns").toArray()) {
+            if (v.toObject()["id"] != record["id"]) continue;
+            *error = QStringLiteral("项目任务标识已由流程占用，请使用其他标识。");
+            return false;
+        }
+    }
+    const auto used = projectTaskCount(candidate, true);
+    if (used > projectTaskLimit && used > projectTaskCount(root, true)) {
+        *error = QStringLiteral("活动项目任务已达上限，已为在途流程预留名额，请先核对或结束未完成批次。");
+        return false;
+    }
     if (!validProjectTasks(candidate)) {
         *error = QStringLiteral("项目任务记录无效，执行批次必须唯一归属同一项目和团队。"); return false;
     }

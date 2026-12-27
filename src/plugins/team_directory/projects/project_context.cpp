@@ -390,7 +390,8 @@ QJsonObject TeamRuntime::webOption(const QJsonObject &payload, const QString &fo
                 .arg(goal.size()).arg(goal.size() - 4096);
   // 先按需求图拼出实际员工任务，不能等确认版落盘才发现节点或项目任务容量超限。
   // 此处只作预检；正式注册仍在持锁事务内重新核对图、权限及并发占用。
-  if (issue.isEmpty()) issue = orchestration::graphCapacityIssue(m_data);
+  if (issue.isEmpty()) issue = orchestration::graphCapacityIssue(m_data,graph,true);
+  if (issue.isEmpty()) issue = m_store.historyCapacityIssue(m_data.value("graphRuns").toArray().size());
   if (issue.isEmpty()) {
     graph["requirementId"]=requirement;
     for (const auto &entry : graph["nodes"].toArray()) {
@@ -571,9 +572,9 @@ QJsonObject TeamRuntime::startLocalWeb(const QJsonObject &request, QString *erro
     criteria=option["criteria"].toString();
   }
   if (prior.isEmpty()) {
-    if (saveRequirement({{"id",id},{"project",project},{"revision",0},{"name",goal.left(120)},
+    if (storeRequirement({{"id",id},{"project",project},{"revision",0},{"name",goal.left(120)},
           {"description",description},{"acceptance",criteria},
-          {"state",int(orchestration::RequirementState::Confirmed)}}).isEmpty()) {
+          {"state",int(orchestration::RequirementState::Confirmed)}},graph).isEmpty()) {
       *error=m_error;
       return {};
     }
@@ -601,12 +602,14 @@ QJsonObject TeamRuntime::startLocalWeb(const QJsonObject &request, QString *erro
 QString TeamRuntime::runLocalWebRoute(const QString &project, const QString &requirement,
                                       int intent, const QString &stamp) {
   auto expected = QJsonObject::fromVariantMap(requirementRoute(project, requirement, intent));
+  // 预览后若名额被其他批次占用，直接说明阻断原因，避免误导用户反复确认授权。
+  if (!expected.value("error").toString().isEmpty()) return expected.value("error").toString();
   const auto option = expected.take("localWeb").toObject();
   const auto workspace = option["workspace"].toString();
   if (stamp.isEmpty() || expected.take("stamp").toString() != stamp || workspace.isEmpty())
     return QStringLiteral("需求、任职或网页交付范围已变化，请重新预览并确认本批授权。");
   // 确认版使用草稿修订号做并发校验。保存后按原模板再核对，不将旧授权套给新修订。
-  if (saveRequirement(option["record"].toObject().toVariantMap()).isEmpty()) return m_error;
+  if (storeRequirement(option["record"].toObject().toVariantMap(),expected["graph"].toObject()).isEmpty()) return m_error;
   auto actual = QJsonObject::fromVariantMap(buildRequirementRoute(project, requirement, routes::Default, false));
   const auto graph = expected["graph"].toObject();
   if (actual.take("stamp").toString().isEmpty() || actual != expected ||

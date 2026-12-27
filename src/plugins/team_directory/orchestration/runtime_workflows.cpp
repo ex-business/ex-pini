@@ -74,8 +74,7 @@ bool TeamRuntime::workflowAction(const QString &workflow, int operation) {
             *error = QStringLiteral("批次已结束，无需暂停或取消。");
             return false;
         }
-        if (saved.isEmpty() && controls.size() >= 256 &&
-            orchestration::activeRecordCount(root, "workflowControls", "id") >= 256) {
+        if (saved.isEmpty() && orchestration::controlSlotsFull(root)) {
             *error = QStringLiteral("活动批次控制记录最多256项，请先核对尚未收尾的批次。");
             return false;
         }

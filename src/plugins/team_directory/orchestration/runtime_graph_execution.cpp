@@ -273,7 +273,7 @@ QJsonObject TeamRuntime::evidenceProgress(const QJsonObject &run, const QJsonObj
 }
 // 流程状态用于暂停和取消，不用它推断是否正消耗模型额度。多分支优先展示须处理的等待。
 static void describeWait(QVariantMap &view, const QJsonObject &run, const QHash<QString, QJsonObject> &tasks,
-                         const QSet<QString> &approvals) {
+                         const QSet<QString> &approvals, const QSet<QString> &waiting) {
   const auto plan=delivery::pendingProposal(run);
   if (!plan.isEmpty()) view["replanTask"]=plan["task"].toString();
   if (run["state"] != int(orchestration::GraphRunState::Running)) return;
@@ -293,6 +293,12 @@ static void describeWait(QVariantMap &view, const QJsonObject &run, const QHash<
     executing |= state == int(TeamTaskState::Starting) || state == int(TeamTaskState::Running);
   }
   if (queued && !executing) view["queuePending"] = 1;
+  // 容量排队仅作实时展示，不能改动审批摘要或把等待时间计成模型执行时间。
+  if (!executing && !view.contains("waitReason") && !view.contains("toolApprovalPending") &&
+      plan.isEmpty() && waiting.contains(run["id"].toString())) {
+    view["queuePending"] = 1;
+    view["detail"] = QStringLiteral("活动任务名额不足，请核对占用记录。名额恢复后自动继续。");
+  }
 }
 
 QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
@@ -401,7 +407,7 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
   }
   details.insert(outcomes.value(id));
   details["executionOverview"] = overview.toVariantMap();
-  describeWait(details,run,currentTasks,m_pendingToolApprovals);
+  describeWait(details,run,currentTasks,m_pendingToolApprovals,orchestration::waitingForTaskCapacity(m_data));
   const auto review = find(m_data,"tasks",details.value("deliveryTask").toString());
   if (!run.contains("evidenceSource") && review.contains("deliveryFiles") && !review.contains("parallel") &&
       !run.contains("deliveryVerdict") && details.value("deliveryDecision").toInt() == int(orchestration::VerificationDecision::Passed))
@@ -498,6 +504,7 @@ QVariantList TeamRuntime::workflowGraphRuns(const QString &project) const {
     return rows;
   QHash<QString,QVariantMap> outcomes;
   const auto lineage = delivery::origins(m_data,project,&outcomes);
+  const auto waiting = orchestration::waitingForTaskCapacity(m_data);
   QHash<QString,QJsonObject> currentTasks;
   for (auto v : m_data.value("tasks").toArray()) {
     const auto task = v.toObject();
@@ -515,7 +522,7 @@ QVariantList TeamRuntime::workflowGraphRuns(const QString &project) const {
     if (r.contains("focus")) summary["goal"] = QStringLiteral("仅补验缺项");
     summary.insert(lineage.value(r["id"].toString()));
     summary.insert(outcomes.value(r["id"].toString()));
-    describeWait(summary,r,currentTasks,m_pendingToolApprovals);
+    describeWait(summary,r,currentTasks,m_pendingToolApprovals,waiting);
     rows.prepend(summary);
   }
   return rows;
@@ -680,7 +687,11 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
           *error = QStringLiteral("该运行批次已存在，请核对原记录。");
           return false;
         }
-        if (const auto issue=orchestration::graphCapacityIssue(root); !issue.isEmpty()) {
+        if (!find(root, "projectTasks", id).isEmpty()) {
+          *error = QStringLiteral("运行批次标识已由项目任务占用，未启动。");
+          return false;
+        }
+        if (const auto issue=orchestration::graphCapacityIssue(root,graph,!webWorkspace.isEmpty()); !issue.isEmpty()) {
           *error = issue;
           return false;
         }
@@ -1439,6 +1450,7 @@ void TeamRuntime::pumpGraphRuns() {
   if (!needsWrite)
     return;
   // 先在内存检查等待任务，避免运行中每秒无变化地重写账本。
+  const auto blocked = orchestration::waitingForTaskCapacity(before);
   QHash<QString,delivery::web::Observation> observations;
   bool ready = false;
   for (const auto &v : before["graphRuns"].toArray()) {
@@ -1448,8 +1460,14 @@ void TeamRuntime::pumpGraphRuns() {
     for (const auto &tv : r["tokens"].toArray()) {
       const auto t = tv.toObject();
       if (t.contains("wait")) continue;
-      if (t["state"] == 0)
-        ready = true;
+      if (t["state"] == 0) {
+        // 全局满载时保留就绪令牌，仍推进并行汇合、审批及已有任务的收尾，不空写修订。
+        const auto frames = t["frames"].toArray();
+        const bool joining = !frames.isEmpty() &&
+            r["forks"].toObject()[frames.last().toObject()["id"].toString()].toObject()["join"] == t["node"];
+        if (!blocked.contains(r["id"].toString()) || joining || node(r["graph"].toObject(),t["node"].toString())["kind"] != 1)
+          ready = true;
+      }
       if (t["state"] == 1) {
         const auto task = find(before, "tasks", t["task"].toString());
         const int state = task["state"].toInt(-1);
@@ -1512,7 +1530,14 @@ void TeamRuntime::pumpGraphRuns() {
     return;
   const bool saved = commit([&](QJsonObject &root, QString *error) {
     auto runs = root["graphRuns"].toArray();
-    int budget = 64;
+    int budget = orchestration::GraphStepBudget;
+    // 同次事务可能横跨多个流程。只为本轮实际新增的任务扣减余量，不能因最后一项超限回滚整轮。
+    const auto waiting = orchestration::waitingForTaskCapacity(root);
+    constexpr auto taskLimit = orchestration::ActiveTaskLimit;
+    constexpr auto window = orchestration::TaskReservationWindow;
+    const auto freeSlots = root.value("tasks").toArray().size() <= taskLimit - window
+        ? window : taskLimit - orchestration::activeRecordCount(root, "tasks", "workflow");
+    qsizetype available = freeSlots;
     for (qsizetype ri = 0; ri < runs.size() && budget > 0; ++ri) {
       auto run = runs[ri].toObject();
       if (run["state"] != 1)
@@ -1527,12 +1552,18 @@ void TeamRuntime::pumpGraphRuns() {
       auto tokens = run["tokens"].toArray();
       auto forks = run["forks"].toObject();
       const auto graph = run["graph"].toObject();
+      // 临近上限只推进本轮已核算的令牌。新展开的分支下轮统一争用名额，不能绕过预留。
+      const auto initialTokens = tokens.size();
       for (qsizetype ti = 0;
-           ti < tokens.size() && budget > 0 && run["state"] == 1; ++ti) {
+           ti < tokens.size() && (freeSlots >= window || ti < initialTokens) && budget > 0 && run["state"] == 1; ++ti) {
         auto t = tokens[ti].toObject();
         int state = t["state"].toInt();
         if (t.contains("wait") || state == 2 || state == 3 || state == 4)
           continue;
+        // 等待执行、重试或浏览器回执的令牌不消耗推进预算，避免前 64 项长期挡住其他批次。
+        const auto pendingTask = state == 1 ? find(root, "tasks", t["task"].toString()) : QJsonObject{};
+        const int ts = pendingTask["state"].toInt(-1);
+        if (state == 1 && ts >= 0 && ts <= 3) continue;
         --budget;
         if (run["history"].toArray().size() >= 510) {
           fail(run,
@@ -1542,10 +1573,7 @@ void TeamRuntime::pumpGraphRuns() {
         const auto n = node(graph, t["node"].toString());
         const auto links = exits(graph, t["node"].toString());
         if (state == 1) {
-          const auto task = find(root, "tasks", t["task"].toString());
-          const int ts = task["state"].toInt(-1);
-          if (ts == 0 || ts == 1 || ts == 2 || ts == 3)
-            continue;
+          const auto &task = pendingTask;
           if (ts == 7) {
             fail(run,
                  QStringLiteral("任务派发结果未知，保留运行边界，需人工核对。"),
@@ -1598,7 +1626,10 @@ void TeamRuntime::pumpGraphRuns() {
             }
           }
           // 等待人工重试的分支不取消其他并行任务。
-          if (ts == 5 && task.value("parallel").toObject()["retryDispatch"]==task["dispatch"]) continue;
+          if (ts == 5 && task.value("parallel").toObject()["retryDispatch"]==task["dispatch"]) {
+            ++budget;
+            continue;
+          }
           const auto gap = delivery::collectionSource(root,run,t["node"].toString(),t["context"].toArray());
           if (!gap.isEmpty() && delivery::dispatchedNode(run,gap) == n["id"]) {
             // 前置取证只允许一次。保留原开发为业务依赖，失败时交给独立审核判定缺项。
@@ -1761,7 +1792,10 @@ void TeamRuntime::pumpGraphRuns() {
             const bool plan=stage==deliveryPlan::Stage::Acceptance && task["title"]==delivery::web::planTitle;
             if (stage==deliveryPlan::Stage::Development || plan) {
               const auto taskId=task["id"].toString();
-              if (!observations.contains(taskId)) continue;
+              if (!observations.contains(taskId)) {
+                ++budget;
+                continue;
+              }
               const auto observed=observations.value(taskId);
               // 未进入浏览器的开发回执错误只退回原岗一次。保留原任务和依赖，不重复拆分或消耗验收轮次。
               if (!plan && observed.invalidPlan && !observed.correctionDigest.isEmpty() && run["localWeb"].toObject().contains("supplementLimit") &&
@@ -2102,10 +2136,14 @@ void TeamRuntime::pumpGraphRuns() {
           for (const auto &v : root["tasks"].toArray())
             if (v.toObject()["workflow"] == run["id"])
               ++taskCount;
-          if (taskCount >= 64) {
+          if (taskCount >= orchestration::GraphTaskLimit) {
             fail(run, QStringLiteral(
                           "单批次已达64项 Agent 任务上限，未创建更多任务。"));
             break;
+          }
+          if (available <= 0 || waiting.contains(run["id"].toString())) {
+            ++budget;
+            continue;
           }
           QString error;
           // 仅首次建任务前选择一次。已有派发、重试或返工均沿用原责任人，绝不重放未知写入。
@@ -2375,6 +2413,7 @@ void TeamRuntime::pumpGraphRuns() {
           task["state"] = linked ? 0 : 1;
           auto tasks = root["tasks"].toArray();
           tasks.append(task);
+          --available;
           root["tasks"] = tasks;
           if (find(root, "workflowControls", run["id"].toString()).isEmpty()) {
             QString controlError;

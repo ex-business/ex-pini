@@ -47,9 +47,18 @@ bool validRequirements(const QJsonObject &root) {
 namespace exagent::teams {
 using namespace runtime_detail;
 QString TeamRuntime::saveRequirement(const QVariantMap &request) {
+    return storeRequirement(request, {});
+}
+QString TeamRuntime::storeRequirement(const QVariantMap &request, const QJsonObject &webGraph) {
     const auto input = QJsonObject::fromVariantMap(request);
     const auto id = input["id"].toString().isEmpty() ? uuid() : input["id"].toString();
     if (!commit([&](QJsonObject &root, QString *error) {
+        // 即使预览后有其他批次入账，也不能在满载时把草稿升级成无法启动的确认版。
+        if (!webGraph.isEmpty()) {
+            *error = orchestration::graphCapacityIssue(root,webGraph,true);
+            if (error->isEmpty()) *error = m_store.historyCapacityIssue(root.value("graphRuns").toArray().size());
+            if (!error->isEmpty()) return false;
+        }
         const QSet<QString> keys{"id","project","revision","name","description","acceptance","state"};
         for (auto it=input.begin();it!=input.end();++it) if (!keys.contains(it.key())) { *error=QStringLiteral("需求包含未知字段。"); return false; }
         const auto *project = m_host.chat.projects()->catalog.find(input["project"].toString());
