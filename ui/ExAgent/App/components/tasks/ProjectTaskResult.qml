@@ -193,6 +193,9 @@ ColumnLayout {
         JsonSwitch {}
     }
     Loader {
+        id: jsonLoader
+        transform: Design.EntranceMotion { id: jsonMotion; targetItem: jsonLoader; stationary: true; ready: jsonLoader.status === Loader.Ready }
+        opacity: jsonMotion.contentOpacity
         Layout.fillWidth: true; Layout.minimumWidth: 0
         active: !!result.review && result.jsonMode
         visible: active
@@ -256,6 +259,8 @@ ColumnLayout {
     }
     Loader {
         id: reviewLoader
+        transform: Design.EntranceMotion { id: reviewMotion; targetItem: reviewLoader; stationary: true; ready: reviewLoader.status === Loader.Ready }
+        opacity: reviewMotion.contentOpacity
         Layout.fillWidth: true
         visible: active && !result.jsonMode
         active: !!result.review
@@ -393,6 +398,9 @@ ColumnLayout {
         }
         Popup {
             id: preview
+            // 仅预览层轻微缩放，原图尺寸、平移和验权不参与动画。
+            enter: Design.PreviewTransition {}
+            exit: Design.PreviewTransition { closing: true }
             parent: Overlay.overlay
             anchors.centerIn: parent
             width: Math.min(1320, (parent?.width || 1000) - 48)
@@ -550,34 +558,37 @@ ColumnLayout {
                         else scene.showSteps = !scene.showSteps
                     }
                 }
-                Rectangle {
-                    Layout.fillWidth: true; Layout.minimumWidth: 0
-                    visible: !!scene.modelData.expected && scene.expanded
-                    implicitHeight: expected.implicitHeight + 20
-                    color: result.reviewTheme.sidebar; radius: 8
+                Design.RevealSection {
+                    id: stepSection
+                    expanded: scene.expanded
+                    Rectangle {
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                        visible: !!scene.modelData.expected
+                        implicitHeight: expected.implicitHeight + 20
+                        color: result.reviewTheme.sidebar; radius: 8
+                        Paragraph {
+                            id: expected
+                            x: 12; y: 10; width: Math.max(0,parent.width - 24)
+                            textFormat: TextEdit.RichText
+                            text: '<p style="white-space:pre-wrap;margin:0;line-height:' + Math.round(result.proseSize * 1.65) +
+                                'px"><b>预期结果　</b>' + planView.safeText(scene.modelData.expected) + '</p>'
+                        }
+                    }
                     Paragraph {
-                        id: expected
-                        x: 12; y: 10; width: Math.max(0,parent.width - 24)
+                        id: stepText
+                        Layout.leftMargin: 4
                         textFormat: TextEdit.RichText
-                        text: '<p style="white-space:pre-wrap;margin:0;line-height:' + Math.round(result.proseSize * 1.65) +
-                            'px"><b>预期结果　</b>' + planView.safeText(scene.modelData.expected) + '</p>'
-                    }
-                }
-                Paragraph {
-                    id: stepText
-                    visible: scene.expanded
-                    Layout.leftMargin: 4
-                    textFormat: TextEdit.RichText
-                    text: !visible ? "" : planView.shotsOnly && !scene.modelData.shots ? "本组未安排截图" :
-                        planView.lines(planView.shotsOnly ? scene.modelData.steps.filter(s => s.op === "snap") :
-                                      scene.modelData.steps, scene.width, scene.index + 1)
-                    onLinkActivated: link => {
-                        const match = /^shot-([0-9]+)$/.exec(link)
-                        if (match) planView.openImage(scene.index + 1, Number(match[1]))
-                    }
-                    HoverHandler {
-                        enabled: !!stepText.hoveredLink
-                        cursorShape: Qt.PointingHandCursor
+                        text: !stepSection.displayed ? "" : planView.shotsOnly && !scene.modelData.shots ? "本组未安排截图" :
+                            planView.lines(planView.shotsOnly ? scene.modelData.steps.filter(s => s.op === "snap") :
+                                          scene.modelData.steps, scene.width, scene.index + 1)
+                        onLinkActivated: link => {
+                            const match = /^shot-([0-9]+)$/.exec(link)
+                            if (match) planView.openImage(scene.index + 1, Number(match[1]))
+                        }
+                        HoverHandler {
+                            enabled: !!stepText.hoveredLink
+                            cursorShape: Qt.PointingHandCursor
+                        }
                     }
                 }
             }
@@ -736,21 +747,25 @@ ColumnLayout {
                             onClicked: panel.toggle(issue.index)
                         }
                     }
-                    Rectangle { visible: issue.expanded; Layout.fillWidth: true; implicitHeight: 1; color: panel.theme.divider }
-                    Repeater {
-                        model: issue.expanded ? issue.modelData.details : []
-                        delegate: RowLayout {
-                            id: detail
-                            required property var modelData
-                            Layout.fillWidth: true; spacing: 10
-                            Caption {
-                                Layout.alignment: Qt.AlignTop
-                                Layout.topMargin: 1
-                                Layout.preferredWidth: 36; text: detail.modelData.label
-                                color: detail.modelData.label === "复验" ? panel.theme.accent : panel.theme.secondary
-                                font.weight: Font.Medium
+                    Design.RevealSection {
+                        id: issueBody
+                        expanded: issue.expanded
+                        Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: panel.theme.divider }
+                        Repeater {
+                            model: issueBody.displayed ? issue.modelData.details : []
+                            delegate: RowLayout {
+                                id: detail
+                                required property var modelData
+                                Layout.fillWidth: true; spacing: 10
+                                Caption {
+                                    Layout.alignment: Qt.AlignTop
+                                    Layout.topMargin: 1
+                                    Layout.preferredWidth: 36; text: detail.modelData.label
+                                    color: detail.modelData.label === "复验" ? panel.theme.accent : panel.theme.secondary
+                                    font.weight: Font.Medium
+                                }
+                                Paragraph { text: detail.modelData.text }
                             }
-                            Paragraph { text: detail.modelData.text }
                         }
                     }
                 }
@@ -762,11 +777,15 @@ ColumnLayout {
             text: (panel.showMissing ? "收起" : "查看") + "待补充项 · " + (panel.report.unmatched?.length || 0)
             onClicked: {result.readingRequested(!panel.showMissing); panel.clearSelection(); panel.showMissing = !panel.showMissing}
         }
-        Repeater {
-            model: panel.showMissing ? panel.report.unmatched || [] : []
-            delegate: Paragraph {
-                required property string modelData
-                text: modelData
+        Design.RevealSection {
+            id: missingBody
+            expanded: panel.showMissing
+            Repeater {
+                model: missingBody.displayed ? panel.report.unmatched || [] : []
+                delegate: Paragraph {
+                    required property string modelData
+                    text: modelData
+                }
             }
         }
         Action {
@@ -776,17 +795,20 @@ ColumnLayout {
         }
         // 在同一个只读文档里按序显示核对项，跨条拖选时不丢失前一段。
         // 只解释本地排版标记，评审内容按纯文本转义，避免外部资源加载。
-        Paragraph {
-            visible: panel.showChecks && panel.report.checked.length > 0
-            textFormat: TextEdit.RichText
-            text: visible ? panel.report.checked.map((item, i) => {
-                const safe = String(item).replace(/&/g, "&amp;").replace(/</g, "&lt;")
-                    .replace(/>/g, "&gt;").replace(/\r?\n/g, "<br>")
-                const number = String(i + 1).padStart(2, "0")
-                return '<p style="margin:0 0 12px 32px;text-indent:-32px;line-height:' + Math.round(result.proseSize * 22 / 14) + 'px">' +
-                    '<span style="color:' + panel.theme.secondary + ';font-size:' + Design.Theme.captionSize + 'px">' +
-                    number + '&nbsp;&nbsp;&nbsp;</span>' + safe + '</p>'
-            }).join("") : ""
+        Design.RevealSection {
+            id: checksBody
+            expanded: panel.showChecks && panel.report.checked.length > 0
+            Paragraph {
+                textFormat: TextEdit.RichText
+                text: checksBody.displayed ? panel.report.checked.map((item, i) => {
+                    const safe = String(item).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+                        .replace(/>/g, "&gt;").replace(/\r?\n/g, "<br>")
+                    const number = String(i + 1).padStart(2, "0")
+                    return '<p style="margin:0 0 12px 32px;text-indent:-32px;line-height:' + Math.round(result.proseSize * 22 / 14) + 'px">' +
+                        '<span style="color:' + panel.theme.secondary + ';font-size:' + Design.Theme.captionSize + 'px">' +
+                        number + '&nbsp;&nbsp;&nbsp;</span>' + safe + '</p>'
+                }).join("") : ""
+            }
         }
         Action {
             visible: !!panel.report.decision && !!panel.report.fields?.length
@@ -794,49 +816,52 @@ ColumnLayout {
             onClicked: {result.readingRequested(!panel.showFields); panel.clearSelection(); panel.showFields = !panel.showFields}
         }
         // 消息、节点和评审附加信息共享键值排版。大对象按原顺序增量展开，避免创建无界委托。
-        ColumnLayout {
-            id: fields
-            visible: !!panel.report.fields?.length && (!panel.report.decision || panel.showFields)
-            Layout.fillWidth: true; Layout.minimumWidth: 0
-            spacing: 8
-            Repeater {
-                model: fields.visible ? panel.report.fields.slice(0,panel.rowLimit) : []
-                delegate: GridLayout {
-                    id: field
-                    required property var modelData
-                    required property int index
-                    readonly property bool group: modelData.size > 0
-                    readonly property bool numbered: !!modelData.ordinal
-                    readonly property real keyWidth: numbered ? 30 : Math.min(148, Math.floor(fields.width * 0.30))
-                    readonly property bool stacked: !numbered && (fields.width < 340 ||
-                        key.implicitWidth > keyWidth || (!group && (modelData.value.length > 100 || modelData.value.includes("\n"))))
-                    Layout.fillWidth: true; Layout.minimumWidth: 0
-                    Layout.leftMargin: Math.min(modelData.level,5) * (fields.width < 400 ? 8 : 14)
-                    Layout.topMargin: group && index ? 8 : 0
-                    columns: stacked ? 1 : 2
-                    columnSpacing: 10; rowSpacing: 4
-                    Paragraph {
-                        id: key
-                        Layout.alignment: Qt.AlignTop
-                        Layout.fillWidth: field.stacked
-                        Layout.preferredWidth: field.stacked ? -1 : field.keyWidth
-                        Layout.maximumWidth: field.stacked ? Infinity : field.keyWidth
-                        text: field.numbered ? String(field.modelData.ordinal).padStart(2,"0") : field.modelData.label
-                        font.pixelSize: field.group ? result.proseSize : Math.max(Design.Theme.captionSize, result.proseSize - 1)
-                        font.weight: field.group ? Font.DemiBold : Font.Medium
-                        color: field.group ? panel.theme.text : panel.theme.secondary
-                    }
-                    Paragraph {
-                        text: field.modelData.value
-                        font.pixelSize: field.group ? Design.Theme.captionSize : result.proseSize
-                        color: field.group ? panel.theme.secondary : panel.theme.text
+        Design.RevealSection {
+            id: fieldSection
+            expanded: !!panel.report.fields?.length && (!panel.report.decision || panel.showFields)
+            ColumnLayout {
+                id: fields
+                Layout.fillWidth: true; Layout.minimumWidth: 0
+                spacing: 8
+                Repeater {
+                    model: fieldSection.displayed ? panel.report.fields.slice(0,panel.rowLimit) : []
+                    delegate: GridLayout {
+                        id: field
+                        required property var modelData
+                        required property int index
+                        readonly property bool group: modelData.size > 0
+                        readonly property bool numbered: !!modelData.ordinal
+                        readonly property real keyWidth: numbered ? 30 : Math.min(148, Math.floor(fields.width * 0.30))
+                        readonly property bool stacked: !numbered && (fields.width < 340 ||
+                            key.implicitWidth > keyWidth || (!group && (modelData.value.length > 100 || modelData.value.includes("\n"))))
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                        Layout.leftMargin: Math.min(modelData.level,5) * (fields.width < 400 ? 8 : 14)
+                        Layout.topMargin: group && index ? 8 : 0
+                        columns: stacked ? 1 : 2
+                        columnSpacing: 10; rowSpacing: 4
+                        Paragraph {
+                            id: key
+                            Layout.alignment: Qt.AlignTop
+                            Layout.fillWidth: field.stacked
+                            Layout.preferredWidth: field.stacked ? -1 : field.keyWidth
+                            Layout.maximumWidth: field.stacked ? Infinity : field.keyWidth
+                            text: field.numbered ? String(field.modelData.ordinal).padStart(2,"0") : field.modelData.label
+                            font.pixelSize: field.group ? result.proseSize : Math.max(Design.Theme.captionSize, result.proseSize - 1)
+                            font.weight: field.group ? Font.DemiBold : Font.Medium
+                            color: field.group ? panel.theme.text : panel.theme.secondary
+                        }
+                        Paragraph {
+                            text: field.modelData.value
+                            font.pixelSize: field.group ? Design.Theme.captionSize : result.proseSize
+                            color: field.group ? panel.theme.secondary : panel.theme.text
+                        }
                     }
                 }
-            }
-            Action {
-                visible: (panel.report.fields || []).length > panel.rowLimit
-                text: "显示更多字段  ·  余 " + Math.max(0,(panel.report.fields || []).length - panel.rowLimit) + " 项"
-                onClicked: { result.readingRequested(true); panel.rowLimit += 24 }
+                Action {
+                    visible: (panel.report.fields || []).length > panel.rowLimit
+                    text: "显示更多字段  ·  余 " + Math.max(0,(panel.report.fields || []).length - panel.rowLimit) + " 项"
+                    onClicked: { result.readingRequested(true); panel.rowLimit += 24 }
+                }
             }
         }
         Caption {

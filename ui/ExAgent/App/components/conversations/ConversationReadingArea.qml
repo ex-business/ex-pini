@@ -18,6 +18,7 @@ Item {
         preferredReaderWidth = Math.round(Math.max(360, Math.min(maximumReaderWidth, value)))
     }
     property bool reading: false
+    property string readerKey: ""
     property bool expanded: false
     readonly property bool canResize: width >= 1000
     readonly property bool documentOnly: reading && (expanded || !canResize)
@@ -34,7 +35,7 @@ Item {
         Item {
             id: dock
             // 只在进入阅读时过渡，不移动滚动层，文档重排与更新不会重播。
-            transform: Design.EntranceMotion { id: readingMotion; targetItem: dock; stationary: true }
+            transform: Design.EntranceMotion { id: readingMotion; targetItem: dock; stationary: true; contentKey: area.readerKey }
             opacity: readingMotion.contentOpacity
             visible: area.reading
             x: area.documentOnly ? 0 : area.width - width

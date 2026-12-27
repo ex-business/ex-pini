@@ -312,6 +312,10 @@ ColumnLayout {
             }
             Design.SelectableText {
                 Layout.leftMargin: feed.gutter; Layout.fillWidth: true; Layout.minimumWidth: 0
+                // 只对手动展开和收起做补间，轮询刷新不追逐正文高度。
+                Layout.preferredHeight: implicitHeight
+                Design.DisclosureHeight on Layout.preferredHeight { id: quoteMotion; manual: true; longDocument: true }
+                clip: quoteMotion.running
                 // 摘录来自员工正文，仅使用本地排版标记，正文不解释为 HTML。
                 visible: !!row.quote
                 textFormat: TextEdit.RichText
@@ -354,8 +358,9 @@ ColumnLayout {
                     palette.windowText: Design.Theme.secondary
                     text: row.expandedQuote ? "收起摘要" : "展开摘要"
                     onClicked: {
-                        if (row.expandedQuote) row.expandedQuote = false
-                        else if (row.confirmQuote()) row.expandedQuote = true
+                        if (!row.expandedQuote && !row.confirmQuote()) return
+                        quoteMotion.arm()
+                        row.expandedQuote = !row.expandedQuote
                     }
                 }
                 CopyExcerpt {
@@ -587,7 +592,7 @@ ColumnLayout {
         onRunIdChanged: opened = false
         onVisibleChanged: if (!visible) opened = false
         readonly property var events: {
-            if (!opened || !visible) return []
+            if (!approvalBody.displayed || !visible) return []
             const count = feed.delivery.batch.approvedCount
             const run = feed.delivery.runtime.workflowGraphRunDetails(runId)
             if (!count || run.project !== feed.delivery.projectId || run.id !== runId) return []
@@ -609,19 +614,25 @@ ColumnLayout {
             }
             Item { Layout.fillWidth: true }
         }
-        Repeater {
-            model: confirmations.events
-            delegate: Design.InterfaceLabel {
-                required property string modelData
-                Layout.fillWidth: true; Layout.minimumWidth: 0
-                text: modelData; textFormat: Text.PlainText; wrapMode: Text.Wrap
-                font.pixelSize: Design.Theme.bodySize; color: Design.Theme.text
+        Design.RevealSection {
+            id: approvalBody
+            expanded: confirmations.opened
+            available: confirmations.visible
+            contentKey: confirmations.runId
+            Repeater {
+                model: confirmations.events
+                delegate: Design.InterfaceLabel {
+                    required property string modelData
+                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                    text: modelData; textFormat: Text.PlainText; wrapMode: Text.Wrap
+                    font.pixelSize: Design.Theme.bodySize; color: Design.Theme.text
+                }
             }
-        }
-        Design.InterfaceLabel {
-            visible: confirmations.opened && !confirmations.events.length
-            text: Design.UiText.get("审批记录当前不可用")
-            color: Design.Theme.warning; font.pixelSize: Design.Theme.captionSize
+            Design.InterfaceLabel {
+                visible: confirmations.opened && !confirmations.events.length
+                text: Design.UiText.get("审批记录当前不可用")
+                color: Design.Theme.warning; font.pixelSize: Design.Theme.captionSize
+            }
         }
     }
     Repeater {

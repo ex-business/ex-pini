@@ -19,7 +19,7 @@ OpacityAnimator {
         function onInterrupted() { entrance.cancel() }
     }
     target: surface
-    from: 0.92
+    from: 0.78
     to: 1
     duration: Design.Theme.disclosureDuration
     easing.type: Easing.OutCubic

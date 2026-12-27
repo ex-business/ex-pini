@@ -7,6 +7,8 @@ Behavior {
     property bool allowed: true
     // 手动模式只消费点击引起的第一次高度变化，不追逐后续异步排版、流式输出或权限刷新。
     // 指令只在从零高度首次展开时播放，后续宽度变化不再触发。
+    // 仅固定宽度、手动切换的文档允许裁剪长内容。
+    property bool longDocument: false
     property bool shortChange: false
     property bool revealOnly: false
     property real lastHeight: 0
@@ -33,7 +35,7 @@ Behavior {
         rapidChange = previousChangeMs > 0 && now - previousChangeMs < Design.Theme.disclosureDuration + 40
         previousChangeMs = now
     }
-    enabled: ready && shortChange && allowed && (!revealOnly || opening) && (!manual || requested) && !rapidChange && Design.Theme.motionEnabled && Design.InteractionMotion.allowed
+    enabled: ready && (shortChange || (manual && longDocument)) && allowed && (!revealOnly || opening) && (!manual || requested) && !rapidChange && Design.Theme.motionEnabled && Design.InteractionMotion.allowed
     onEnabledChanged: if (!enabled && heightMotion && heightMotion.running) heightMotion.complete()
     Component.onCompleted: ready = true
     readonly property bool running: heightMotion.running

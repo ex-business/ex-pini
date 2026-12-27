@@ -13,8 +13,8 @@ Popup {
     width: parent ? parent.width : 1000
     height: parent ? parent.height : 700
     modal: true; focus: true; padding: 0
-    enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Design.Theme.disclosureDuration } }
-    exit: Transition { NumberAnimation { property: "opacity"; from: 1; to: 0; duration: Design.Theme.pressDuration } }
+    enter: Design.PreviewTransition {}
+    exit: Design.PreviewTransition { closing: true }
     closePolicy: Popup.CloseOnEscape
     function openImage(image) { imageInfo = image; open() }
     background: Rectangle { color: Design.Theme.mediaTokens.mediaScrim }

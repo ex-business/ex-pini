@@ -14,7 +14,7 @@ Translate {
     property real offset: 0
     // 连续阅读只改变明度，整列文字与鼠标命中位置保持不动。
     property bool stationary: false
-    readonly property real contentOpacity: 1 - 0.08 * offset / 4
+    readonly property real contentOpacity: 1 - 0.22 * offset / (horizontal ? 6 : 4)
     x: horizontal ? offset : 0
     y: horizontal || stationary ? 0 : offset
     // 只移动渲染坐标。保留完整首帧和点击区域，不在切换时重排或清空页面。
@@ -23,7 +23,7 @@ Translate {
         property: "offset"
         from: motion.horizontal ? 6 : 4
         to: 0
-        duration: motion.horizontal ? 140 : 120
+        duration: Design.Theme.disclosureDuration
         easing.type: Easing.OutCubic
     }
     property Design.MotionRegistration registration: Design.MotionRegistration {

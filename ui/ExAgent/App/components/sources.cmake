@@ -221,7 +221,9 @@ pini_components(motion
     EntranceMotion.qml
     HoverTint.qml
     MotionRegistration.qml
+    RevealSection.qml
     PressFeedback.qml
+    PreviewTransition.qml
     WindowEntrance.qml
 )
 

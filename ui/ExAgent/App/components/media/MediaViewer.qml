@@ -30,6 +30,15 @@ FocusScope {
     Rectangle { anchors.fill: parent; color: viewer.overlayMode ? "transparent" : Design.Theme.mediaTokens.background }
     Design.MediaCanvas {
         id: canvas
+        // 只在静态图片首次解码后淡入。缩放重采样和序列播放不重复过渡。
+        property bool presented: false
+        onReadyChanged: if (ready) presented = true
+        Component.onCompleted: if (ready) presented = true
+        imageOpacity: playback.sequence || presented ? 1 : 0
+        Behavior on imageOpacity {
+            enabled: Design.Theme.motionEnabled && Design.InteractionMotion.allowed
+            NumberAnimation { duration: Design.Theme.pressDuration; easing.type: Easing.OutCubic }
+        }
         anchors.fill: parent; anchors.topMargin: 76
         anchors.bottomMargin: playback.sequence ? sequencePanel.height + 68 : 70
         session: playback; interactive: true; surfaceColor: "transparent"

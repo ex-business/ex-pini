@@ -27,7 +27,7 @@ ColumnLayout {
     property bool expanded: false
     property bool condensed: false
     property Flickable selectionView: null
-    readonly property bool showSummary: !condensed || historical || !!remaining.length || expanded
+    readonly property bool showSummary: !condensed || historical || !!remaining.length
     readonly property var checked: evidence?.checked || []
     readonly property var changes: evidence?.changes || []
     // 空回执不提供无内容的展开入口，单独记录的原交付版本仍可查看。
@@ -64,7 +64,7 @@ ColumnLayout {
     }
     // 当前缺项由补验结果决定，不再把原报告中的同一份清单重复拼进消息。
     RowLayout {
-        visible: !root.expanded && root.showSummary && (!!root.evidence || root.remaining.length > 0)
+        visible: root.showSummary && (!!root.evidence || root.remaining.length > 0)
         Layout.fillWidth: true; Layout.minimumWidth: 0
         Layout.topMargin: 5; spacing: 10
         Rectangle {
@@ -99,7 +99,7 @@ ColumnLayout {
             }
             Design.InterfaceLabel {
                 Layout.fillWidth: true; Layout.minimumWidth: 0
-                visible: !root.expanded && root.remaining.length > 0
+                visible: root.remaining.length > 0
                 text: root.remaining[0] || ""
                 font.pixelSize: Design.Theme.bodySize; color: Design.Theme.text
                 textFormat: Text.PlainText; elide: Text.ElideRight
@@ -111,16 +111,15 @@ ColumnLayout {
     Flow {
         Layout.fillWidth: true; Layout.minimumWidth: 0
         spacing: 8
-        visible: root.hasDetails && (!root.expanded || root.canSupplement)
+        visible: root.hasDetails
         Design.DialogAction {
             quiet: true; palette.windowText: Design.Theme.accent; leftPadding: 0
-            visible: !root.expanded
-            text: Design.UiText.get("查看依据")
+            text: Design.UiText.get(root.expanded ? "收起验收依据" : "查看依据")
             onClicked: root.expanded = !root.expanded
         }
         Design.DialogAction {
             visible: root.canSupplement
-            enabled: !root.pending && root.delivery.runtime.writable
+            enabled: visible && !root.pending && root.delivery.runtime.writable
             quiet: true; palette.windowText: Design.Theme.accent; leftPadding: 0
             text: Design.UiText.get(root.pending ? "补验进行中" : "仅补验缺项")
             onClicked: root.supplement()
@@ -133,18 +132,23 @@ ColumnLayout {
         { title: Design.UiText.get("已核对项"), items: checked },
         { title: Design.UiText.get(rework ? "整改要求" : "变更说明"), items: changes }
     ].filter(group => group.items.length > 0)
-    Loader {
-        Layout.fillWidth: true
-        Layout.minimumWidth: 0
+    Design.RevealSection {
+        id: disclosure
+        contentKey: root.identity
         Layout.topMargin: 4
-        active: root.expanded && root.visible && root.hasDetails
-        visible: active
-        sourceComponent: Design.EvidenceReader {
-            delivery: root.delivery
-            onCollapse: root.expanded = false
-            groups: root.groups
-            version: root.verification.version || ""
-            selectionView: root.selectionView
+        available: root.visible && root.hasDetails && root.delivery.observing
+        expanded: root.expanded
+        Loader {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            active: disclosure.displayed
+            sourceComponent: Design.EvidenceReader {
+                delivery: root.delivery
+                headerCollapse: false
+                groups: root.groups
+                version: root.verification.version || ""
+                selectionView: root.selectionView
+            }
         }
     }
 }

@@ -249,6 +249,9 @@ Control {
             Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumWidth: 0
             Design.ConversationReadingArea {
                 id: readingArea
+                // 同一阅读区在看板、成果和文档之间复用时，只随页面身份过渡。
+                readerKey: delivery.expanded ? "board" : root.employeeDocument?.index ? "index"
+                         : root.employeeDocument ? "result" : root.readingDocument ? "requirement" : ""
                 readerWidth: 464
                 reading: root.readingDocument || !!root.employeeDocument || delivery.expanded
                 anchors.fill: parent

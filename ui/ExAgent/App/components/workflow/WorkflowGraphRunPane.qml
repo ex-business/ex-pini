@@ -492,6 +492,15 @@ ColumnLayout {
 
         Rectangle { Layout.fillHeight: true; implicitWidth: 1; color: Design.Theme.border }
         ColumnLayout {
+            id: nodeReader
+            // 切换节点或阅读类型只淡入右栏，左侧任务与滚动位置不动。
+            transform: Design.EntranceMotion {
+                id: nodeMotion
+                targetItem: nodeReader
+                stationary: true
+                contentKey: JSON.stringify([root.selectedTask, root.section])
+            }
+            opacity: nodeMotion.contentOpacity
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 16

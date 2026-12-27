@@ -249,15 +249,21 @@ Pane {
                     quiet: true; checkable: true
                     text: Design.UiText.get(checked ? "收起验收依据" : "查看验收依据")
                 }
-                Loader {
-                    id: evidence
-                    Layout.fillWidth: true; Layout.minimumWidth: 0
-                    active: reveal.visible && reveal.checked && pane.observing
-                    visible: active
-                    sourceComponent: Design.ThreadEvidence {
-                        delivery: pane.delivery
-                        onCollapse: reveal.checked = false
-                        selectionView: scroller.contentItem as Flickable
+                Design.RevealSection {
+                    id: evidenceSection
+                    contentKey: pane.batch.id || ""
+                    expanded: reveal.checked
+                    available: reveal.visible && pane.observing
+                    Loader {
+                        id: evidence
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                        active: evidenceSection.displayed
+                        visible: active
+                        sourceComponent: Design.ThreadEvidence {
+                            delivery: pane.delivery
+                            onCollapse: reveal.checked = false
+                            selectionView: scroller.contentItem as Flickable
+                        }
                     }
                 }
                 Rectangle { Layout.topMargin: 12; Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.divider }

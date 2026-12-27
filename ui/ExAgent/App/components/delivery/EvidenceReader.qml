@@ -10,14 +10,13 @@ Rectangle {
     required property var groups
     required property string version
     property Flickable selectionView: null
+    property bool headerCollapse: true
     signal collapse()
     readonly property bool narrow: width < 440
     readonly property int inset: narrow ? 12 : 22
     readonly property int previewSize: 6
     readonly property int total: groups.reduce((sum,g) => sum + g.items.length,0)
     // 报告与依据共用中性纸面，切换报告时不随验收结果改变整张卡片的底色。
-    transform: Design.EntranceMotion { id: reveal; targetItem: root; stationary: true }
-    opacity: reveal.contentOpacity
     // 宿主轮询会刷新对象，相同内容不能把用户正在阅读的长列表重新折叠。
     readonly property string contentKey: JSON.stringify([version,groups])
     onContentKeyChanged: { full = false; copied.stop() }
@@ -74,9 +73,10 @@ Rectangle {
                     text: Design.UiText.get(copied.running ? "已复制" : "复制全部")
                     onClicked: root.copyAll()
                 }
-                Rectangle { implicitHeight: 13; implicitWidth: 1; color: Design.Theme.border }
+                Rectangle { visible: root.headerCollapse; implicitHeight: 13; implicitWidth: 1; color: Design.Theme.border }
                 Design.DialogAction {
                     quiet: true; palette.windowText: Design.Theme.accent
+                    visible: root.headerCollapse
                     text: Design.UiText.get("收起")
                     onClicked: root.collapse()
                 }
@@ -87,6 +87,9 @@ Rectangle {
             Layout.fillWidth: true; Layout.minimumWidth: 0
             Layout.leftMargin: root.inset; Layout.rightMargin: root.inset
             Layout.topMargin: 18; Layout.bottomMargin: 16
+            Layout.preferredHeight: implicitHeight
+            Design.DisclosureHeight on Layout.preferredHeight { id: listMotion; manual: true; longDocument: true }
+            clip: listMotion.running
             fixedViewport: true
             selectionView: root.selectionView
             font.pixelSize: Design.Theme.bodySize
@@ -113,7 +116,7 @@ Rectangle {
             visible: root.hiddenCount > 0
             quiet: true; palette.windowText: Design.Theme.accent
             text: root.full ? Design.UiText.get("收起长列表") : Design.UiText.format("展开其余 %1 项",[root.hiddenCount])
-            onClicked: root.full = !root.full
+            onClicked: { listMotion.arm(); root.full = !root.full }
         }
     }
 }

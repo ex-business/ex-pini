@@ -239,6 +239,16 @@ ScrollView {
     }
     clip: true; contentWidth: availableWidth
     ColumnLayout {
+        id: projectBody
+        // 项目内切换只过渡内容，侧栏、滚动位置和已有页面实例保持原状。
+        transform: Design.EntranceMotion {
+            id: projectMotion
+            targetItem: projectBody
+            stationary: true
+            contentKey: root.nodeActive ? "node" : root.taskActive ? "task" : root.showDeliverables ? "files"
+                      : root.boardActive ? "flow" : root.showRequirements ? "requirements" : "projects"
+        }
+        opacity: projectMotion.contentOpacity
         width: Math.max(0, root.availableWidth - 48); x: 24; spacing: 16
         Design.WindowHeadingRow {
             visible: !root.headerInWindow && !root.taskActive && !root.nodeActive

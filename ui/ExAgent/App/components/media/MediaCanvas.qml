@@ -8,6 +8,8 @@ Item {
     id: canvas
     required property Design.MediaSession session
     property bool interactive: false
+    // 仅图片参与首帧渐显，加载说明和错误重试始终可见。
+    property real imageOpacity: 1
     property color surfaceColor: Design.Theme.code
     property real decodedScale: 1
     // 矢量资源按显示倍率重新栅格化；普通图片与序列仍沿用原有解码预算。
@@ -67,6 +69,7 @@ Item {
     Rectangle { anchors.fill: parent; radius: Design.Theme.messageRadius; color: canvas.surfaceColor }
     Image {
         id: bufferA
+        opacity: canvas.imageOpacity
         visible: canvas.session.frameIndex % 2 === 0
         x: (canvas.width - bufferA.width) / 2 + canvas.panX; y: (canvas.height - bufferA.height) / 2 + canvas.panY
         width: canvas.naturalWidth * canvas.actualScale; height: canvas.naturalHeight * canvas.actualScale
@@ -77,6 +80,7 @@ Item {
     }
     Image {
         id: bufferB
+        opacity: canvas.imageOpacity
         visible: canvas.session.frameIndex % 2 === 1
         x: (canvas.width - bufferB.width) / 2 + canvas.panX; y: (canvas.height - bufferB.height) / 2 + canvas.panY
         width: canvas.naturalWidth * canvas.actualScale; height: canvas.naturalHeight * canvas.actualScale
