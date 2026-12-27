@@ -24,8 +24,8 @@ Item {
         }
         RowLayout {
             Layout.fillWidth: true
-            Text { Layout.fillWidth: true; text: preview.session.sequence ? "图片序列 · " + preview.session.frames.length + " 张" : preview.session.frame.label || "图片"; elide: Text.ElideMiddle; color: Design.Theme.secondary; font.pixelSize: 12 }
-            Text { text: "点击查看 ↗"; color: Design.Theme.muted; font.pixelSize: 11 }
+            Text { Layout.fillWidth: true; text: preview.session.sequence ? "图片序列 · " + preview.session.frames.length + " 张" : preview.session.frame.label || "图片"; elide: Text.ElideMiddle; color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize }
+            Text { text: "点击查看 ↗"; color: Design.Theme.muted; font.pixelSize: Design.Theme.compactSize }
         }
     }
 }

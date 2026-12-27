@@ -126,7 +126,7 @@ Pane {
                     }
                 }
             }
-            Design.InterfaceLabel { visible: root.historical; Layout.fillWidth: true; text: Design.UiText.get("历史版本只读，返回最新版后新建任务。"); wrapMode: Text.Wrap; color: Design.Theme.secondary; font.pixelSize: 12 }
+            Design.InterfaceLabel { visible: root.historical; Layout.fillWidth: true; text: Design.UiText.get("历史版本只读，返回最新版后新建任务。"); wrapMode: Text.Wrap; color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize }
             Design.RequirementDocumentContents {
                 id: contents
                 visible: root.contentsOpen; Layout.fillWidth: true
@@ -168,7 +168,7 @@ Pane {
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
                         color: Design.Theme.text
-                        font.pixelSize: reading.proseSize + 7
+                        font.pixelSize: reading.proseSize + 3
                         font.weight: Font.DemiBold
                     }
                     Design.InterfaceLabel { id: descriptionHeading; text: Design.UiText.get("需求说明"); color: Design.Theme.text; font.pixelSize: reading.proseSize + 2; font.weight: Font.DemiBold; activeFocusOnTab: true }
@@ -205,7 +205,7 @@ Pane {
             }
             RowLayout {
                 Layout.fillWidth: true
-                Design.InterfaceLabel { Layout.fillWidth: true; text: Design.UiText.get("选中文字后引用到会话，不会自动发送。"); color: Design.Theme.secondary; font.pixelSize: 12; wrapMode: Text.Wrap }
+                Design.InterfaceLabel { Layout.fillWidth: true; text: Design.UiText.get("选中文字后引用到会话，不会自动发送。"); color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize; wrapMode: Text.Wrap }
                 Design.DialogAction {
                     text: Design.UiText.get("引用文字到会话")
                     enabled: root.canQuote && !!root.selectedQuote.trim()

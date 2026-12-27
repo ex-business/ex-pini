@@ -160,7 +160,7 @@ Pane {
             visible: root.compact
             text: cell.caption
             color: Design.Theme.secondary
-            font.pixelSize: 12
+            font.pixelSize: Design.Theme.captionSize
         }
         Design.InterfaceLabel {
             id: body
@@ -170,7 +170,7 @@ Pane {
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
             color: cell.proposed ? Design.Theme.accent : Design.Theme.text
-            font.pixelSize: 13
+            font.pixelSize: Design.Theme.bodySize
             maximumLineCount: root.expanded ? 2147483647 : 5
             elide: Text.ElideRight
         }
@@ -182,7 +182,7 @@ Pane {
         Layout.alignment: Qt.AlignTop
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
-        font.pixelSize: 12
+        font.pixelSize: Design.Theme.captionSize
         color: Design.Theme.secondary
     }
     component DifferenceRow: ColumnLayout {
@@ -229,7 +229,7 @@ Pane {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
                 text: Design.UiText.get(root.triggerReceipt ? "触发配置已保存" : root.applied ? "方案已应用" : root.preview.state === 2 ? "配置方案不可用" : "配置变更预览")
-                font.pixelSize: 13
+                font.pixelSize: Design.Theme.bodySize
                 font.weight: Font.Medium
                 color: Design.Theme.text
                 wrapMode: Text.Wrap
@@ -237,7 +237,7 @@ Pane {
             Design.InterfaceLabel {
                 visible: root.preview.state === 0
                 text: Design.UiText.get(root.preview.reconcile === 1 ? "待核对回执" : "尚未生效")
-                font.pixelSize: 12
+                font.pixelSize: Design.Theme.captionSize
                 color: Design.Theme.accent
             }
         }
@@ -248,7 +248,7 @@ Pane {
                 required property var modelData
                 Layout.fillWidth:true
                 textFormat:Text.PlainText;wrapMode:Text.Wrap
-                font.pixelSize:13;color:Design.Theme.text
+                font.pixelSize:Design.Theme.bodySize;color:Design.Theme.text
                 text: {
                     const n=modelData
                     if(n.matches>1)return n.node+" · "+Design.UiText.get("存在多个任职，请先核对执行员工。")
@@ -301,7 +301,7 @@ Pane {
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
                         color: Design.Theme.secondary
-                        font.pixelSize: 12
+                        font.pixelSize: Design.Theme.captionSize
                     }
                     Design.InterfaceLabel {
                         Layout.fillWidth: true
@@ -310,7 +310,7 @@ Pane {
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
                         color: Design.Theme.text
-                        font.pixelSize: 13
+                        font.pixelSize: Design.Theme.bodySize
                     }
                     Rectangle {
                         Layout.fillWidth: true
@@ -340,8 +340,8 @@ Pane {
             text: Design.UiText.get(root.expanded ? "收起差异" : "展开完整差异")
             onClicked: root.toggleDetails()
         }
-        Design.InterfaceLabel {visible:root.preview.state===0;Layout.fillWidth:true;text:Design.UiText.get(root.flowControl?"仅操作所列批次，不修改需求版本。":root.preview.launch?"确认后保存需求并启动所列流程，将使用模型额度。":root.preview.kind===7?"仅更新本项目的团队和流程引用，不授予执行权限。":root.preview.kind===6?"新触发器先保存草稿；启用需另行确认，原运行继续使用固定规则。":root.preview.kind===5?"仅保存明确范围的员工技能与记忆；不扩大权限，不修改已有任务。":root.preview.draftOnly?"仅保存流程草稿，不发布、不启动执行。":root.preview.kind===2?"确认后保存为新流程版本；正在执行的批次继续使用原版本。":root.preview.kind>=3?"确认后保存需求草稿；保留当前会话，不自动启动任务。":"仅调整当前团队，不扩大项目权限；模型变更后需在任职配置中重新绑定，原回合不切换。");wrapMode:Text.Wrap;font.pixelSize:12;color:Design.Theme.secondary}
-        Design.InterfaceLabel {visible:!!root.preview.error;Layout.fillWidth:true;text:Design.UiText.error(root.preview.error || "");textFormat:Text.PlainText;wrapMode:Text.Wrap;font.pixelSize:13;color:Design.Theme.warning}
+        Design.InterfaceLabel {visible:root.preview.state===0;Layout.fillWidth:true;text:Design.UiText.get(root.flowControl?"仅操作所列批次，不修改需求版本。":root.preview.launch?"确认后保存需求并启动所列流程，将使用模型额度。":root.preview.kind===7?"仅更新本项目的团队和流程引用，不授予执行权限。":root.preview.kind===6?"新触发器先保存草稿；启用需另行确认，原运行继续使用固定规则。":root.preview.kind===5?"仅保存明确范围的员工技能与记忆；不扩大权限，不修改已有任务。":root.preview.draftOnly?"仅保存流程草稿，不发布、不启动执行。":root.preview.kind===2?"确认后保存为新流程版本；正在执行的批次继续使用原版本。":root.preview.kind>=3?"确认后保存需求草稿；保留当前会话，不自动启动任务。":"仅调整当前团队，不扩大项目权限；模型变更后需在任职配置中重新绑定，原回合不切换。");wrapMode:Text.Wrap;font.pixelSize:Design.Theme.captionSize;color:Design.Theme.secondary}
+        Design.InterfaceLabel {visible:!!root.preview.error;Layout.fillWidth:true;text:Design.UiText.error(root.preview.error || "");textFormat:Text.PlainText;wrapMode:Text.Wrap;font.pixelSize:Design.Theme.bodySize;color:Design.Theme.warning}
         RowLayout {
             Layout.fillWidth:true
             Design.DialogAction {

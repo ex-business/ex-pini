@@ -105,8 +105,8 @@ Control {
         Design.WindowHeadingRow {
             settings: true
             Layout.fillWidth: true
-            Design.InterfaceLabel { text: Design.UiText.get("设置"); color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium }
-            Design.InterfaceLabel { text: Design.UiText.get("此设备"); color: Design.Theme.secondary; font.pixelSize: 12 }
+            Design.InterfaceLabel { text: Design.UiText.get("设置"); color: Design.Theme.text; font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium }
+            Design.InterfaceLabel { text: Design.UiText.get("此设备"); color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize }
             Item { Layout.fillWidth: true }
             Design.DialogAction { text: Design.UiText.get("返回工作台"); onClicked: root.finish() }
         }
@@ -135,7 +135,7 @@ Control {
                         }
                         Text {
                             text: "Pini Agent"; color: Design.Theme.railText
-                            font.family: Design.Theme.font; font.pixelSize: 18; font.weight: Font.DemiBold
+                            font.family: Design.Theme.font; font.pixelSize: Design.Theme.pageTitleSize; font.weight: Font.DemiBold
                         }
                     }
                     Repeater {
@@ -192,7 +192,7 @@ Control {
                     Design.InterfaceLabel {
                         text: Design.UiText.get(root.categories[root.category])
                         color: Design.Theme.text
-                        font.pixelSize: 22
+                        font.pixelSize: Design.Theme.pageTitleSize
                         font.weight: Font.DemiBold
                     }
                     Design.InterfaceLabel {

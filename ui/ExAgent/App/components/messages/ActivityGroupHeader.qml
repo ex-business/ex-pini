@@ -26,7 +26,7 @@ Rectangle {
             wrapMode: TextEdit.Wrap
             text: header.group.summary || "工具操作"
             textFormat: TextEdit.PlainText
-            font.family: Design.Theme.font; font.pixelSize: 13; font.weight: Font.Medium
+            font.family: Design.Theme.font; font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium
             color: Design.Theme.secondary
             messageId: header.messageId; blockIndex: 0; selectionManager: header.visible ? header.selectionManager : null
             onTapped: header.toggleRequested()

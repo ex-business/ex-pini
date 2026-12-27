@@ -75,7 +75,7 @@ Pane {
             Label {
                 Layout.fillWidth: true; elide: Text.ElideRight
                 text: Design.UiText.get(panel.filesOnly ? "交付文件索引" : "任务成果") + " · " + panel.delivery.sourceLabel
-                color: Design.Theme.text; font.pixelSize: 13; font.weight: Font.Medium
+                color: Design.Theme.text; font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium
             }
             Design.IconButton { iconName: "close"; tooltip: Design.UiText.get("关闭文件面板"); onClicked: panel.closeRequested() }
         }

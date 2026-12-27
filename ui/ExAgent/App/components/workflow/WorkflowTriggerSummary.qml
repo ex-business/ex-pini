@@ -51,7 +51,7 @@ ColumnLayout {
     Timer {id:update;interval:180;onTriggered:root.refresh()}
     Design.InterfaceLabel {
         visible:(root.record.triggers || []).some(t=>t.listener?.state>=3) || (root.record.events || []).some(e=>e.delivery?.state===6)
-        Layout.fillWidth:true;wrapMode:Text.Wrap;color:Design.Theme.warning;font.pixelSize:13
+        Layout.fillWidth:true;wrapMode:Text.Wrap;color:Design.Theme.warning;font.pixelSize:Design.Theme.bodySize
         text:Design.UiText.get("已接收事件保留，来源不支持历史补拉。连接失败最多重试 3 次，其他任务继续。")
     }
     component LinkAction: Design.DialogAction {
@@ -65,7 +65,7 @@ ColumnLayout {
         Design.InterfaceLabel {
             Layout.fillWidth: true
             text: Design.UiText.get(root.summaryOnly ? "触发与交付" : "触发与路由")
-            font.pixelSize: root.summaryOnly ? 13 : 14
+            font.pixelSize: Design.Theme.bodySize
             font.weight: Font.Medium
             color: Design.Theme.text
         }
@@ -75,7 +75,7 @@ ColumnLayout {
             onClicked: root.showAll = !root.showAll
         }
     }
-    Design.InterfaceLabel {visible:!(root.record.triggers || []).length;Layout.fillWidth:true;text:Design.UiText.get("在流程会话中描述启动方式，确认配置草稿后再启用。");wrapMode:Text.Wrap;font.pixelSize:12;color:Design.Theme.secondary}
+    Design.InterfaceLabel {visible:!(root.record.triggers || []).length;Layout.fillWidth:true;text:Design.UiText.get("在流程会话中描述启动方式，确认配置草稿后再启用。");wrapMode:Text.Wrap;font.pixelSize:Design.Theme.captionSize;color:Design.Theme.secondary}
     Repeater {
         // 折叠时仍显示连接失败和离线中的所有来源，避免异常藏在更多配置内。
         model: (root.record.triggers || []).filter((t,i) => (!root.summaryOnly && (root.showAll || i < 2)) || t.listener?.state >= 3)
@@ -91,14 +91,14 @@ ColumnLayout {
                     text: trigger.modelData.name
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
-                    font.pixelSize: 13
+                    font.pixelSize: Design.Theme.bodySize
                     font.weight: Font.Medium
                     color: Design.Theme.text
                 }
                 Design.InterfaceLabel {
                     id: stateLabel
                     text: Design.UiText.get(["草稿","已启用","已暂停"][trigger.modelData.state]) + " · v" + trigger.modelData.revision
-                    font.pixelSize: 12
+                    font.pixelSize: Design.Theme.captionSize
                     color: trigger.modelData.state === 1 ? Design.Theme.accent : Design.Theme.secondary
                 }
                 Item { Layout.fillWidth: true }
@@ -112,11 +112,11 @@ ColumnLayout {
             Design.InterfaceLabel {
                 visible:trigger.modelData.kind===2;Layout.fillWidth:true
                 text:Design.UiText.get(["本机来源未监听","本机来源正在监听","正在准备来源连接","来源连接失败","来源离线 · 正在重试"][trigger.modelData.listener?.state || 0])
-                wrapMode:Text.Wrap;font.pixelSize:12;color:trigger.modelData.listener?.state===3?Design.Theme.warning:Design.Theme.secondary
+                wrapMode:Text.Wrap;font.pixelSize:Design.Theme.captionSize;color:trigger.modelData.listener?.state===3?Design.Theme.warning:Design.Theme.secondary
             }
             Design.InterfaceLabel {
                 visible:trigger.modelData.kind===2 && !!trigger.modelData.listener?.detail;Layout.fillWidth:true
-                text:Design.UiText.error(trigger.modelData.listener?.detail || "");textFormat:Text.PlainText;wrapMode:Text.Wrap;font.pixelSize:12;color:Design.Theme.warning
+                text:Design.UiText.error(trigger.modelData.listener?.detail || "");textFormat:Text.PlainText;wrapMode:Text.Wrap;font.pixelSize:Design.Theme.captionSize;color:Design.Theme.warning
             }
             LinkAction {
                 visible: !discussAction.visible
@@ -130,7 +130,7 @@ ColumnLayout {
         visible: root.summaryOnly && !!root.record.triggers?.length
         Layout.fillWidth: true
         color: Design.Theme.secondary
-        font.pixelSize: 12
+        font.pixelSize: Design.Theme.captionSize
         wrapMode: Text.Wrap
         text: Design.UiText.get("全部") + " " + (root.record.triggers || []).length
               + "   ·   " + Design.UiText.get("已启用") + " " + (root.record.triggers || []).filter(t => t.state === 1).length
@@ -143,7 +143,7 @@ ColumnLayout {
         quiet: false
         onClicked: root.detailsRequested()
     }
-    Design.InterfaceLabel {visible:!root.summaryOnly && (root.record.events || []).length>0;Layout.fillWidth:true;Layout.topMargin:12;text:Design.UiText.get("最近来源事件");font.pixelSize:14;font.weight:Font.Medium;color:Design.Theme.text}
+    Design.InterfaceLabel {visible:!root.summaryOnly && (root.record.events || []).length>0;Layout.fillWidth:true;Layout.topMargin:12;text:Design.UiText.get("最近来源事件");font.pixelSize:Design.Theme.bodySize;font.weight:Font.Medium;color:Design.Theme.text}
     Repeater {
         model:root.summaryOnly ? (root.record.events || []).filter(e => e.state === 4 || e.state === 6 || e.takeover === 1 || e.delivery?.state === 6)
                                : (root.record.events || [])
@@ -179,21 +179,21 @@ ColumnLayout {
                     spacing: 5
                     RowLayout {
                         Layout.fillWidth: true
-                        Design.InterfaceLabel {Layout.maximumWidth: Math.max(0, eventCopy.width - eventStatus.implicitWidth - 12);text:event.modelData.externalId;textFormat:Text.PlainText;elide:Text.ElideMiddle;Layout.minimumWidth:0;font.pixelSize:13;font.weight:Font.Medium;color:Design.Theme.text}
+                        Design.InterfaceLabel {Layout.maximumWidth: Math.max(0, eventCopy.width - eventStatus.implicitWidth - 12);text:event.modelData.externalId;textFormat:Text.PlainText;elide:Text.ElideMiddle;Layout.minimumWidth:0;font.pixelSize:Design.Theme.bodySize;font.weight:Font.Medium;color:Design.Theme.text}
                         Design.InterfaceLabel {
                             id: eventStatus
                             text: Design.UiText.get(event.modelData.state === 3 && event.deliveryWarning
                                 ? (event.deliveryState === 5 ? "投递失败" : "等待重试")
                                 : ["排队中","派发中","执行中","已完成","待核对","已结束","待定位","观察中"][event.modelData.state])
-                            font.pixelSize: 12
+                            font.pixelSize: Design.Theme.captionSize
                             color: event.deliveryWarning || event.modelData.state === 4 || event.modelData.state === 6
                                    ? Design.Theme.warning : Design.Theme.secondary
                         }
                         Item {Layout.fillWidth:true}
                     }
-                    Design.InterfaceLabel {visible:!!event.modelData.delivery;Layout.fillWidth:true;text:event.expanded || root.summaryOnly ? event.receipt : event.outcome;textFormat:Text.PlainText;wrapMode:Text.Wrap;font.pixelSize:12;color:event.deliveryWarning?Design.Theme.warning:Design.Theme.secondary}
-                    Design.InterfaceLabel {visible:event.modelData.takeover===1;Layout.fillWidth:true;text:Design.UiText.get("人工接管中，新消息暂不自动派发。");wrapMode:Text.Wrap;font.pixelSize:12;color:Design.Theme.accent}
-                    Design.InterfaceLabel {visible:event.expanded && !root.summaryOnly && !!event.modelData.result;Layout.fillWidth:true;text:visible ? event.modelData.result : "";textFormat:Text.PlainText;wrapMode:Text.Wrap;font.pixelSize:12;color:Design.Theme.secondary}
+                    Design.InterfaceLabel {visible:!!event.modelData.delivery;Layout.fillWidth:true;text:event.expanded || root.summaryOnly ? event.receipt : event.outcome;textFormat:Text.PlainText;wrapMode:Text.Wrap;font.pixelSize:Design.Theme.captionSize;color:event.deliveryWarning?Design.Theme.warning:Design.Theme.secondary}
+                    Design.InterfaceLabel {visible:event.modelData.takeover===1;Layout.fillWidth:true;text:Design.UiText.get("人工接管中，新消息暂不自动派发。");wrapMode:Text.Wrap;font.pixelSize:Design.Theme.captionSize;color:Design.Theme.accent}
+                    Design.InterfaceLabel {visible:event.expanded && !root.summaryOnly && !!event.modelData.result;Layout.fillWidth:true;text:visible ? event.modelData.result : "";textFormat:Text.PlainText;wrapMode:Text.Wrap;font.pixelSize:Design.Theme.captionSize;color:Design.Theme.secondary}
                 }
                 Flow {
                     // 按可见操作的实际宽度右对齐；窄窗换行后仍按键盘顺序阅读。
@@ -221,5 +221,5 @@ ColumnLayout {
         }
     }
     Design.TriggerEventActionDialog {id:eventAction;router:root.router;onActionCompleted:root.refresh()}
-    Design.InterfaceLabel {id:failure;Layout.fillWidth:true;visible:!!text;wrapMode:Text.Wrap;font.pixelSize:12;color:Design.Theme.warning}
+    Design.InterfaceLabel {id:failure;Layout.fillWidth:true;visible:!!text;wrapMode:Text.Wrap;font.pixelSize:Design.Theme.captionSize;color:Design.Theme.warning}
 }

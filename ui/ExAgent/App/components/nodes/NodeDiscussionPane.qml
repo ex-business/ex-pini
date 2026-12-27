@@ -89,7 +89,7 @@ ColumnLayout {
         cursor=result.conversation?.next || ""
     }
     Timer {interval:2000;repeat:true;running:root.visible && root.paged && [1,2,3].includes(root.details.task?.state);onTriggered:root.refreshTail()}
-    Label {visible:!root.compact;Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get("仅显示本次执行的实际消息与操作，不代表模型内部思考。");color:Design.Theme.muted;font.pixelSize:12}
+    Label {visible:!root.compact;Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get("仅显示本次执行的实际消息与操作，不代表模型内部思考。");color:Design.Theme.muted;font.pixelSize:Design.Theme.captionSize}
     ScrollView {
         id:scroll;Layout.fillWidth:true;Layout.fillHeight:true;contentWidth:availableWidth;clip:true
         ColumnLayout {width:Math.min(scroll.availableWidth,820);x:(scroll.availableWidth-width)/2;spacing:16
@@ -118,7 +118,7 @@ ColumnLayout {
                 text: Design.UiText.get(root.section === 1 && [2, 3].includes(root.details.task?.state)
                     ? "正在等待员工的第一条执行记录…" : "暂无此类记录")
                 color: Design.Theme.secondary
-                font.pixelSize: 13
+                font.pixelSize: Design.Theme.bodySize
             }
             Design.DialogAction {visible:!!root.cursor;text:Design.UiText.get("加载更多记录");onClicked:root.more()}
             Loader { Layout.fillWidth:true; active:root.trailingContent!==null; sourceComponent:root.trailingContent }

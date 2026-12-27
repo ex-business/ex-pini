@@ -51,7 +51,7 @@ GridLayout {
         Label {
             Layout.fillWidth: true; Layout.minimumWidth: 0
             text: root.title; color: Design.Theme.text
-            font.pixelSize: 14; font.weight: Font.Medium
+            font.pixelSize: Design.Theme.sectionSize; font.weight: Font.Medium
             textFormat: Text.PlainText; elide: Text.ElideRight
         }
         Label {
@@ -59,7 +59,7 @@ GridLayout {
             visible: root.singleVersion
             text: root.singleVersion ? "v" + root.versions[0].revision : ""
             Accessible.name: root.versionLabel + " " + text
-            font.pixelSize: 12
+            font.pixelSize: Design.Theme.captionSize
             color: Design.Theme.secondary
         }
         Design.IconButton {

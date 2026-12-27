@@ -21,7 +21,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Design.InterfaceLabel {
             text: Design.UiText.get("流程进度")
-            font.pixelSize: 14
+            font.pixelSize: Design.Theme.bodySize
             font.weight: Font.Medium
             color: Design.Theme.text
             Layout.fillWidth: true
@@ -29,7 +29,7 @@ ColumnLayout {
         Design.InterfaceLabel {
             text: root.completed + " / " + root.records.length
             color: Design.Theme.secondary
-            font.pixelSize: 12
+            font.pixelSize: Design.Theme.captionSize
         }
     }
     Rectangle {
@@ -47,7 +47,7 @@ ColumnLayout {
     Design.InterfaceLabel {
         visible: text.length > 0 && root.records.some(r => !!r.attention)
         text: root.approvalHint
-        font.pixelSize: 12
+        font.pixelSize: Design.Theme.captionSize
         color: Design.Theme.secondary
         Layout.fillWidth: true
         wrapMode: Text.Wrap
@@ -107,7 +107,7 @@ ColumnLayout {
                 textFormat: Text.PlainText
                 text: entry.modelData.groupTitle || ""
                 color: Design.Theme.secondary
-                font.pixelSize: 12
+                font.pixelSize: Design.Theme.captionSize
                 font.weight: Font.Medium
                 wrapMode: Text.Wrap
                 maximumLineCount: 2
@@ -157,7 +157,7 @@ ColumnLayout {
                             Layout.fillWidth: true
                             text: row.text
                             textFormat: Text.PlainText
-                            font.pixelSize: 13
+                            font.pixelSize: Design.Theme.bodySize
                             font.weight: entry.selected ? Font.Medium : Font.Normal
                             color: Design.Theme.text
                             elide: Text.ElideRight
@@ -167,7 +167,7 @@ ColumnLayout {
                             textFormat: Text.PlainText
                             text: entry.modelData.employee || ""
                             color: Design.Theme.secondary
-                            font.pixelSize: 12
+                            font.pixelSize: Design.Theme.captionSize
                             elide: Text.ElideRight
                         }
                     }
@@ -176,7 +176,7 @@ ColumnLayout {
                         Layout.maximumWidth: row.width * 0.4
                         text: Design.UiText.get(entry.modelData.status || "")
                         color: entry.ink
-                        font.pixelSize: 12
+                        font.pixelSize: Design.Theme.captionSize
                         elide: Text.ElideRight
                     }
                 }

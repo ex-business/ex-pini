@@ -99,7 +99,7 @@ Item {
                         ItemDelegate {
                             Layout.fillWidth: true; Layout.fillHeight: true
                             background: Item {}
-                            contentItem: Text { text: tab.caption || tab.lastUrl || Design.UiText.get("新标签页"); color: Design.Theme.text; textFormat: Text.PlainText; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; font.pixelSize: 12 }
+                            contentItem: Text { text: tab.caption || tab.lastUrl || Design.UiText.get("新标签页"); color: Design.Theme.text; textFormat: Text.PlainText; elide: Text.ElideRight; verticalAlignment: Text.AlignVCenter; font.pixelSize: Design.Theme.captionSize }
                             onClicked: pages.activateTab(tab.index)
                         }
                         Design.IconButton { iconName:"close"; iconSize:12; implicitWidth:24; tooltip:Design.UiText.get("关闭标签页"); onClicked:pages.closeTab(tab.index) }

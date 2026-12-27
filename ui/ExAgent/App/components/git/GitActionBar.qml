@@ -44,7 +44,7 @@ ColumnLayout {
             text: actions.detail
             textFormat: TextEdit.PlainText
             readOnly: true; selectByMouse: true; wrapMode: TextEdit.WrapAnywhere
-            font.family: Design.Theme.monoFont; font.pixelSize: 11
+            font.family: Design.Theme.monoFont; font.pixelSize: Design.Theme.compactSize
             color: Design.Theme.secondary
             background: null
         }
@@ -56,7 +56,7 @@ ColumnLayout {
             text: bar.changes.branch ? "origin/" + bar.changes.branch : Design.UiText.get("无可推送分支")
             Accessible.name: Design.UiText.get("推送目标") + " " + text
             textFormat: Text.PlainText; elide: Text.ElideMiddle
-            color: Design.Theme.secondary; font.pixelSize: 12
+            color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize
         }
         Design.DialogAction {
             text: Design.UiText.get("提交…")
@@ -119,7 +119,7 @@ ColumnLayout {
                     id: errorText
                     text: actions.detail; textFormat: TextEdit.PlainText
                     readOnly: true; selectByMouse: true; wrapMode: TextEdit.WrapAnywhere
-                    font.family: Design.Theme.monoFont; font.pixelSize: 11
+                    font.family: Design.Theme.monoFont; font.pixelSize: Design.Theme.compactSize
                 }
             }
         }

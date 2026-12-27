@@ -49,7 +49,7 @@ ColumnLayout {
             "请先核对原执行，结果未知时不会重发。", "已达恢复上限，请核对执行环境。", "请等待在途任务结束。"][health.mode] || "")].filter(Boolean).join("\n")
         wrapMode: Text.Wrap
         color: Design.Theme.warning
-        font.pixelSize: 12
+        font.pixelSize: Design.Theme.captionSize
     }
     Design.DialogAction {
         enabled: health.runtime.writable
@@ -110,7 +110,7 @@ ColumnLayout {
             textFormat: Text.PlainText
             text: (modelData.name || modelData.member.slice(0,8)) + "  ·  " + health.usage(modelData)
             color: Design.Theme.text
-            font.pixelSize: 13
+            font.pixelSize: Design.Theme.bodySize
             wrapMode: Text.Wrap
         }
     }
@@ -125,7 +125,7 @@ ColumnLayout {
                    Design.UiText.get(health.notices[modelData.signal] || health.faults[modelData.fault] || "")].filter(Boolean).join(" · ")
             wrapMode: Text.Wrap
             color: modelData.signal ? Design.Theme.warning : Design.Theme.secondary
-            font.pixelSize: 12
+            font.pixelSize: Design.Theme.captionSize
         }
     }
 }

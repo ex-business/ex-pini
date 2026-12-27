@@ -95,7 +95,7 @@ Rectangle {
                         (root.width - width) / 2 - titleSpace.x - titleSpace.parent.x))
                     elide: Text.ElideRight
                     color: Design.Theme.text
-                    font.pixelSize: root.projectMode ? 14 : 12
+                    font.pixelSize: root.projectMode ? Design.Theme.sectionSize : Design.Theme.captionSize
                     font.weight: root.projectMode ? Font.Medium : Font.Normal
                 }
             }

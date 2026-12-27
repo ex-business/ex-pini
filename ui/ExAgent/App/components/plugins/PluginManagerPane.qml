@@ -298,7 +298,7 @@ Control {
                 visible: pluginList.count === 0 && !root.errorText
                 anchors.centerIn: parent; width: Math.max(0, parent.width - 32); spacing: 8
                 Design.InterfaceLabel { width: parent.width; text: Design.UiText.get("尚未安装插件"); horizontalAlignment: Text.AlignHCenter; font.weight: Font.Medium }
-                Design.InterfaceLabel { width: parent.width; text: Design.UiText.get("使用上方“Git／插件目录…”获取插件，或选择“安装或升级…”导入本地插件目录。"); textFormat: Text.PlainText; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter; color: Design.Theme.secondary; font.pixelSize: 12 }
+                Design.InterfaceLabel { width: parent.width; text: Design.UiText.get("使用上方“Git／插件目录…”获取插件，或选择“安装或升级…”导入本地插件目录。"); textFormat: Text.PlainText; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter; color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize }
             }
             delegate: ColumnLayout {
                 id: row

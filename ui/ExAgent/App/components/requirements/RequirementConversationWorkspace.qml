@@ -283,6 +283,9 @@ Control {
                     }
                     Design.ConversationDelivery {
                         id: delivery
+                        // 摘要隐藏后不参与剩余高度分配，留给下方可滚动的交付消息。
+                        Layout.fillHeight: false
+                        Layout.maximumHeight: implicitHeight
                         visible: !!batch.id
                         Layout.fillWidth: true
                         Layout.maximumWidth: Design.ChatPreferences.textWidth
@@ -561,7 +564,7 @@ Control {
                             Layout.fillWidth: true
                             text: Design.UiText.get(root.assignmentsVisible ? "团队分工" : "关联会话")
                             color: Design.Theme.text
-                            font.pixelSize: 12
+                            font.pixelSize: Design.Theme.captionSize
                             elide: Text.ElideRight
                         }
                         Design.DialogAction {
@@ -570,7 +573,7 @@ Control {
                             quiet: true
                             checkable: true
                             text: Design.UiText.get(checked ? "收起说明" : "说明")
-                            font.pixelSize: 12
+                            font.pixelSize: Design.Theme.captionSize
                             ToolTip.text: Design.UiText.get("查看说明与计划阶段")
                             ToolTip.visible: hovered
                         }
@@ -596,7 +599,7 @@ Control {
                                 text: Design.UiText.get("需求文档、审核与任务仍保留原版本归属；在会话中讨论，确认后进入实施。")
                                 wrapMode: Text.Wrap
                                 color: Design.Theme.secondary
-                                font.pixelSize: 12
+                                font.pixelSize: Design.Theme.captionSize
                             }
                             // 多需求项目保留直接切换入口，不必退出会话返回看板。
                             Design.DialogAction {
@@ -650,7 +653,9 @@ Control {
         }
         // 窗口收窄后“成果”仍指本批。只有明确选择全部项目成果才离开会话。
         Design.ContextMenuItem {
-            visible: heading.deliveryEnabled && heading.lineWidth < 600 && heading.indexReady
+            visible: heading.deliveryEnabled && heading.lineWidth < 600 && !heading.indexOpen
+            enabled: heading.indexReady
+            Accessible.description: heading.indexHint
             text: Design.UiText.get("交付成果")
             onTriggered: heading.indexRequested()
         }

@@ -430,9 +430,9 @@ ColumnLayout {
         Layout.fillWidth:true;spacing:12
         Layout.maximumWidth: Design.ChatPreferences.textWidth
         Layout.alignment: Qt.AlignHCenter
-        Design.InterfaceLabel {Layout.fillWidth:true;text:root.emptyConversationTitle;textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:18;font.weight:Font.Medium}
-        Design.InterfaceLabel {visible:!!root.emptyConversationDescription;Layout.fillWidth:true;text:root.emptyConversationDescription;wrapMode:Text.Wrap;color:Design.Theme.secondary;font.pixelSize:13}
-        Design.InterfaceLabel {visible:!!root.emptyConversationDescription;Layout.fillWidth:true;text:Design.UiText.get("先聊目标，不用先画流程");color:Design.Theme.secondary;font.pixelSize:13}
+        Design.InterfaceLabel {Layout.fillWidth:true;text:root.emptyConversationTitle;textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:Design.Theme.pageTitleSize;font.weight:Font.Medium}
+        Design.InterfaceLabel {visible:!!root.emptyConversationDescription;Layout.fillWidth:true;text:root.emptyConversationDescription;wrapMode:Text.Wrap;color:Design.Theme.secondary;font.pixelSize:Design.Theme.bodySize}
+        Design.InterfaceLabel {visible:!!root.emptyConversationDescription;Layout.fillWidth:true;text:Design.UiText.get("先聊目标，不用先画流程");color:Design.Theme.secondary;font.pixelSize:Design.Theme.bodySize}
         // 引导只追加到当前草稿，保留原文，由用户检查并主动发送。
         Flow {
             visible: root.conversationStarters.length > 0
@@ -515,14 +515,14 @@ ColumnLayout {
         Layout.alignment: Qt.AlignHCenter
         text: root.readonlyDescription
         color: Design.Theme.secondary
-        font.pixelSize: 12
+        font.pixelSize: Design.Theme.captionSize
         wrapMode: Text.Wrap
     }
     Design.InterfaceLabel {
         visible: root.setup && !!root.sessionId && root.controller.currentSessionId === root.sessionId
         Layout.alignment: Qt.AlignHCenter
         text: root.setup ? root.setupContext.model + " · " + Design.UiText.get("中等推理") : ""
-        font.pixelSize: 12
+        font.pixelSize: Design.Theme.captionSize
         color: Design.Theme.secondary
     }
     Design.Composer {

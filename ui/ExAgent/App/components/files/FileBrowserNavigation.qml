@@ -24,7 +24,7 @@ RowLayout {
             enabled: index === 0 || (index === 1 ? root.hasPreview : root.hasWorkspace)
             implicitHeight: 32
             onClicked: root.modeRequested(index)
-            contentItem: Text { text: tabButton.text; font.pixelSize: 12; color: tabButton.enabled ? Design.Theme.text : Design.Theme.muted; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+            contentItem: Text { text: tabButton.text; font.pixelSize: Design.Theme.captionSize; color: tabButton.enabled ? Design.Theme.text : Design.Theme.muted; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
             background: Rectangle { radius: Design.Theme.controlRadius; color: root.mode === tabButton.index ? Design.Theme.selected : tabButton.hovered ? Design.Theme.hover : "transparent" }
         }
     }

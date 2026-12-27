@@ -41,7 +41,7 @@ Design.WorkbenchDialog {
      ColumnLayout {
       Layout.fillWidth:true; Layout.minimumWidth:0; spacing:4
       Design.InterfaceLabel {text:channelRow.modelData.name+" · "+channelRow.modelData.identity;Layout.fillWidth:true;Layout.minimumWidth:0;elide:Text.ElideMiddle;textFormat:Text.PlainText}
-      Design.InterfaceLabel {text:"/bots/"+channelRow.modelData.id;Layout.fillWidth:true;Layout.minimumWidth:0;wrapMode:Text.WrapAnywhere;font.pixelSize:12;color:Design.Theme.secondary;textFormat:Text.PlainText}
+      Design.InterfaceLabel {text:"/bots/"+channelRow.modelData.id;Layout.fillWidth:true;Layout.minimumWidth:0;wrapMode:Text.WrapAnywhere;font.pixelSize:Design.Theme.captionSize;color:Design.Theme.secondary;textFormat:Text.PlainText}
      }
      Design.DialogAction {text:Design.UiText.get("渠道活动");onClicked:activity.begin(channelRow.modelData)}
      Label {visible:channelRow.modelData.state===2;text:Design.UiText.get("已撤权");color:Design.Theme.secondary}

@@ -28,7 +28,7 @@ ColumnLayout {
         Layout.fillWidth: true
         text: Design.UiText.format("本轮汇总 %1 项交付，请结合验收报告核对整体结果。", [root.deliveries.length])
         textFormat: Text.PlainText
-        font.pixelSize: 13
+        font.pixelSize: Design.Theme.bodySize
         wrapMode: Text.Wrap
         color: Design.Theme.text
     }
@@ -59,7 +59,7 @@ ColumnLayout {
                 columns: summary.width < 400 ? 1 : 2
                 rowSpacing: 2
                 columnSpacing: 12
-                Design.InterfaceLabel { text: summary.text; color: Design.Theme.text; font.pixelSize: 13; font.weight: Font.Medium }
+                Design.InterfaceLabel { text: summary.text; color: Design.Theme.text; font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium }
                 Design.InterfaceLabel {
                     id: names
                     visible: !!text
@@ -68,7 +68,7 @@ ColumnLayout {
                     textFormat: Text.PlainText
                     elide: Text.ElideRight
                     color: Design.Theme.secondary
-                    font.pixelSize: 12
+                    font.pixelSize: Design.Theme.captionSize
                 }
             }
         }

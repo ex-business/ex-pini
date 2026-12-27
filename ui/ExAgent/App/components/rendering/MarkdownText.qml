@@ -19,7 +19,7 @@ Item {
     property var suppliedPresentation: null
     property bool fixedViewport: false
     // 文档阅读器单独调整字号，消息列表仍使用 SelectableText 的原字号。
-    property int proseSize: 13
+    property int proseSize: Design.Theme.bodySize
     readonly property var activePresentation: suppliedPresentation || preparation?.value || ({})
     property string displayHtml: root.activePresentation.html || ""
     readonly property bool layoutReady: !!suppliedPresentation || preparation?.state === RichTextPreparation.Ready || preparation?.state === RichTextPreparation.Failed
@@ -69,7 +69,7 @@ Item {
         visible: root.preparation?.state === RichTextPreparation.Failed
         text: "内容准备失败，原文仍保留"
         color: Design.Theme.muted
-        font.pixelSize: 12
+        font.pixelSize: Design.Theme.captionSize
     }
     Design.SelectableText {
         id: prose

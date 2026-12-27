@@ -116,7 +116,7 @@ private:
                 // 每份QTextDocument在工作线程内独立创建和销毁，不跨线程搬动GUI资源。
                 MarkdownFormatter formatter;
                 auto result = input.mode == RichTextPreparation::User ? formatter.userPresentation(input.source, input.font, input.linePercent)
-                    : formatter.prosePresentation(input.source, input.dark, input.linePercent);
+                    : formatter.prosePresentation(input.source, input.dark, input.linePercent, input.font);
                 if (!cancel->load() && input.width > 0) {
                     // 与最终TextEdit使用相同HTML、字体和可用宽度，先在独立文档里完成换行测量。
                     // 高度随准备结果进入有界缓存，不用字符数猜测已访问消息的高度。

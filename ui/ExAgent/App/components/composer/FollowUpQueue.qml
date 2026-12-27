@@ -33,7 +33,7 @@ ColumnLayout {
         Label {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
-            font.pixelSize: 12
+            font.pixelSize: Design.Theme.captionSize
             textFormat: Text.PlainText
             elide: Text.ElideRight
             text: Design.UiText.get(["", "引导发送中", "已接收引导", "引导被拒绝", "引导结果未知，请核对后再发送"][root.receipt.state] || "引导") + " · " + (root.receipt.text || "")
@@ -52,7 +52,7 @@ ColumnLayout {
     RowLayout {
         visible: root.pending.length > 0 && !root.agent.busy
         Layout.fillWidth: true
-        Label { Layout.fillWidth: true; color: Design.Theme.secondary; font.pixelSize: 12; text: Design.UiText.get("队列已暂停") }
+        Label { Layout.fillWidth: true; color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize; text: Design.UiText.get("队列已暂停") }
         Design.DialogAction {
             quiet: true
             enabled: !root.editing
@@ -78,7 +78,7 @@ ColumnLayout {
                     required property int index
                     Layout.fillWidth: true
                     spacing: 4
-                    Label { text: Design.UiText.get("排队") + " " + (row.index + 1); font.pixelSize: 12; color: Design.Theme.secondary }
+                    Label { text: Design.UiText.get("排队") + " " + (row.index + 1); font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary }
                     // 只展示队列提供的图片数量，不从编辑器或当前草稿推断附件。
                     RowLayout {
                         visible: row.modelData.imageCount > 0
@@ -86,7 +86,7 @@ ColumnLayout {
                         Design.Icon { name: "image"; color: Design.Theme.accent; implicitWidth: 14; implicitHeight: 14 }
                         Design.InterfaceLabel {
                             text: Design.UiText.format("%1 张图片", [row.modelData.imageCount || 0])
-                            font.pixelSize: 12
+                            font.pixelSize: Design.Theme.captionSize
                             color: Design.Theme.accent
                         }
                     }
@@ -97,7 +97,7 @@ ColumnLayout {
                         textFormat: Text.PlainText
                         maximumLineCount: 1
                         elide: Text.ElideRight
-                        font.pixelSize: 13
+                        font.pixelSize: Design.Theme.bodySize
                         color: Design.Theme.text
                     }
                     Design.DialogAction {

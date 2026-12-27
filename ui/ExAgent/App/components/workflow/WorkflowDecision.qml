@@ -46,14 +46,14 @@ ColumnLayout {
     }
     Design.InterfaceLabel {
         Layout.fillWidth: true
-        font.pixelSize: 13; font.weight: Font.Medium; color: Design.Theme.text
+        font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium; color: Design.Theme.text
         visible: !root.worker
         text: Design.UiText.get(root.automatic ? "自动继续" : root.manual ? "人工批准" : root.waiting ? "审批请求" : "决策依据") + " · v" + root.record.version
         wrapMode: Text.Wrap
     }
     Design.InterfaceLabel {
         Layout.fillWidth: true; textFormat: Text.PlainText; wrapMode: Text.Wrap
-        font.pixelSize: 12
+        font.pixelSize: Design.Theme.captionSize
         color: root.rework && root.worker ? Design.Theme.warning : Design.Theme.secondary
         text: root.worker ? root.workerLabel + (root.destination ? "  →  " + root.destination : root.redirected ? " · 目标未识别" : "") : root.reason() + (!root.waiting && root.destination ? "\n" + Design.UiText.get("后续节点") + " · " + root.destination : "")
     }

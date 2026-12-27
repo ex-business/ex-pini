@@ -159,8 +159,8 @@ ListView {
             }
             ColumnLayout {
                 Layout.fillWidth:true;spacing:0
-                Design.InterfaceLabel {id:titleText;Layout.fillWidth:true;Layout.minimumWidth:0;text:entry.modelData.title;textFormat:Text.PlainText;elide:Text.ElideRight;font.pixelSize:13;font.weight:entry.employee?Font.Medium:Font.Normal;color:Design.Theme.text}
-                Design.InterfaceLabel {id:detailText;visible:!!entry.modelData.subtitle;Layout.fillWidth:true;Layout.minimumWidth:0;text:entry.modelData.subtitle;textFormat:Text.PlainText;elide:Text.ElideRight;color:Design.Theme.secondary;font.pixelSize:12}
+                Design.InterfaceLabel {id:titleText;Layout.fillWidth:true;Layout.minimumWidth:0;text:entry.modelData.title;textFormat:Text.PlainText;elide:Text.ElideRight;font.pixelSize:Design.Theme.bodySize;font.weight:entry.employee?Font.Medium:Font.Normal;color:Design.Theme.text}
+                Design.InterfaceLabel {id:detailText;visible:!!entry.modelData.subtitle;Layout.fillWidth:true;Layout.minimumWidth:0;text:entry.modelData.subtitle;textFormat:Text.PlainText;elide:Text.ElideRight;color:Design.Theme.secondary;font.pixelSize:Design.Theme.captionSize}
             }
             Rectangle {visible:entry.employee&&entry.modelData.employee.active>0;implicitWidth:6;implicitHeight:6;radius:3;color:Design.Theme.accent}
         }

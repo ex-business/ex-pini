@@ -29,17 +29,20 @@ Design.WindowHeadingRow {
             text: root.projectLabel
             textFormat: Text.PlainText
             color: Design.Theme.secondary
-            font.pixelSize: 13
+            font.pixelSize: Design.Theme.bodySize
             elide: Text.ElideRight
         }
         Design.Icon { name: "right"; color: Design.Theme.muted; Layout.preferredWidth: 14; Layout.preferredHeight: 14 }
     }
     Design.InterfaceLabel {
         Layout.minimumWidth: 0
-        Layout.maximumWidth: Math.max(0, root.lineWidth - buttons.implicitWidth - (root.backLabel ? 60 : 16) - path.Layout.preferredWidth - (root.showProject ? projectCrumb.implicitWidth + 16 : 0))
+        Layout.maximumWidth: Math.max(0, root.lineWidth - buttons.implicitWidth
+            - (originText.visible ? Math.min(originText.implicitWidth, originText.Layout.maximumWidth) + 10 : 0)
+            - (root.backLabel ? 60 : 16) - path.Layout.preferredWidth
+            - (root.showProject ? projectCrumb.implicitWidth + 16 : 0))
         // 一句话需求的完整原文保留在会话与悬浮提示中，面包屑优先显示首个完整分句。
         readonly property string firstClause: root.title.split(/[，。！？\n]/, 1)[0].trim()
-        text: root.projectLabel && root.title.length > 26 && firstClause.length >= 6
+        text: (root.projectLabel || originText.visible) && root.title.length > 26 && firstClause.length >= 6
               ? firstClause : root.title
         textFormat: Text.PlainText
         elide: Text.ElideRight
@@ -48,7 +51,7 @@ Design.WindowHeadingRow {
         ToolTip.visible: titleHover.hovered && (truncated || text !== root.title)
         ToolTip.delay: 450
         ToolTip.text: root.title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-        font.pixelSize: 15; font.weight: Font.DemiBold; color: Design.Theme.text
+        font.pixelSize: Design.Theme.sectionSize; font.weight: Font.DemiBold; color: Design.Theme.text
     }
     Loader {
         id: path
@@ -60,11 +63,13 @@ Design.WindowHeadingRow {
         sourceComponent: root.breadcrumb
     }
     Design.InterfaceLabel {
+        // 先给来源留出可读宽度，避免长需求只留下项目编号。
+        id: originText
         Layout.maximumWidth: root.lineWidth * 0.25
         Layout.minimumWidth: 0
         visible: !root.showProject && !root.breadcrumb && root.lineWidth >= 620 && !!root.subtitle
         text: root.subtitle; textFormat: Text.PlainText; elide: Text.ElideRight
-        font.pixelSize: 12; color: root.linked ? Design.Theme.accent : Design.Theme.secondary
+        font.pixelSize: Design.Theme.captionSize; color: root.linked ? Design.Theme.accent : Design.Theme.secondary
     }
     Item { Layout.fillWidth: true; Layout.minimumWidth: 0 }
     RowLayout { id: buttons; spacing: 4 }

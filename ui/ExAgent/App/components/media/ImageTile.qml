@@ -28,13 +28,13 @@ Rectangle {
         sourceSize: Qt.size(Math.ceil(tile.width * Screen.devicePixelRatio), Math.ceil(tile.height * Screen.devicePixelRatio))
         fillMode: Image.PreserveAspectFit
     }
-    Text { anchors.centerIn: parent; visible: thumbnail.status !== Image.Ready; text: thumbnail.status === Image.Error ? "图片不可用" : "加载中…"; color: Design.Theme.muted; font.pixelSize: 12 }
+    Text { anchors.centerIn: parent; visible: thumbnail.status !== Image.Ready; text: thumbnail.status === Image.Error ? "图片不可用" : "加载中…"; color: Design.Theme.muted; font.pixelSize: Design.Theme.captionSize }
     Rectangle {
         visible: tile.count > 1
         anchors.right: parent.right; anchors.top: parent.top; anchors.margins: 9
         width: badge.implicitWidth + 14; height: 23; radius: 11
         color: Design.Theme.mediaTokens.mediaTileScrim
-        Text { id: badge; anchors.centerIn: parent; text: tile.count + " 张"; color: Design.Theme.mediaTokens.text; font.pixelSize: 11 }
+        Text { id: badge; anchors.centerIn: parent; text: tile.count + " 张"; color: Design.Theme.mediaTokens.text; font.pixelSize: Design.Theme.compactSize }
     }
     MouseArea {
         id: pointer

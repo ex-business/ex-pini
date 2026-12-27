@@ -26,7 +26,7 @@ Item {
             text: Design.UiText.get("一起把想法变成代码")
             color: Design.Theme.text
             font.family: Design.Theme.font
-            font.pixelSize: root.compact ? 18 : 26
+            font.pixelSize: root.compact ? Design.Theme.pageTitleSize : Design.Theme.displaySize
             font.weight: Font.DemiBold
         }
         Text {
@@ -35,7 +35,7 @@ Item {
             Layout.fillWidth: true; wrapMode: Text.Wrap; horizontalAlignment: Text.AlignHCenter
             text: Design.UiText.get("从一个问题、一段代码，或一个新想法开始。")
             color: Design.Theme.secondary
-            font.pixelSize: 13
+            font.pixelSize: Design.Theme.bodySize
         }
         GridLayout {
             columns: root.width < 420 ? 1 : 3
@@ -53,7 +53,7 @@ Item {
                     text: Design.UiText.get(modelData)
                     onClicked: root.promptSelected(modelData)
                     background: Rectangle { radius: Design.Theme.messageRadius; color: suggestion.hovered ? Design.Theme.hover : "transparent"; border.color: Design.Theme.border }
-                    contentItem: Text { text: suggestion.text; color: Design.Theme.secondary; font.pixelSize: 12; horizontalAlignment: Text.AlignHCenter }
+                    contentItem: Text { text: suggestion.text; color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize; horizontalAlignment: Text.AlignHCenter }
                     padding: root.compact ? 6 : 12
                 }
             }
@@ -66,7 +66,7 @@ Item {
             text: Design.UiText.get("预览消息样式") + "  →"
             flat: true
             onClicked: root.previewRequested()
-            contentItem: Text { text: previewButton.text; color: previewButton.hovered ? Design.Theme.text : Design.Theme.muted; font.pixelSize: 12 }
+            contentItem: Text { text: previewButton.text; color: previewButton.hovered ? Design.Theme.text : Design.Theme.muted; font.pixelSize: Design.Theme.captionSize }
             background: Item {}
         }
     }

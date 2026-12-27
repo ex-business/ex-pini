@@ -54,9 +54,9 @@ Rectangle {
                 background: Rectangle { radius: 5; color: file.hovered ? Design.Theme.hover : "transparent" }
                 contentItem: RowLayout {
                     spacing: 6
-                    Design.SelectableText { text: file.modelData.path; textFormat: TextEdit.PlainText; wrapMode: TextEdit.NoWrap; messageId: root.messageId; blockIndex: file.index; selectionManager: root.selectionManager; Layout.fillWidth: true; clip: true; color: Design.Theme.secondary; font.pixelSize: 13; onTapped: root.fileRequested(file.modelData.path) }
-                    Text { visible: typeof file.modelData.added === "number"; text: "+" + (file.modelData.added || 0); color: Design.Theme.tokens.diffAdded; font.pixelSize: 12 }
-                    Text { visible: typeof file.modelData.removed === "number"; text: "−" + (file.modelData.removed || 0); color: Design.Theme.danger; font.pixelSize: 12 }
+                    Design.SelectableText { text: file.modelData.path; textFormat: TextEdit.PlainText; wrapMode: TextEdit.NoWrap; messageId: root.messageId; blockIndex: file.index; selectionManager: root.selectionManager; Layout.fillWidth: true; clip: true; color: Design.Theme.secondary; font.pixelSize: Design.Theme.bodySize; onTapped: root.fileRequested(file.modelData.path) }
+                    Text { visible: typeof file.modelData.added === "number"; text: "+" + (file.modelData.added || 0); color: Design.Theme.tokens.diffAdded; font.pixelSize: Design.Theme.captionSize }
+                    Text { visible: typeof file.modelData.removed === "number"; text: "−" + (file.modelData.removed || 0); color: Design.Theme.danger; font.pixelSize: Design.Theme.captionSize }
                 }
             }
         }
@@ -74,7 +74,7 @@ Rectangle {
             Accessible.name: text
             onClicked: { root.animateDisclosure(); root.expanded = !root.expanded }
             background: Item {}
-            contentItem: Text { text: toggle.text; color: Design.Theme.text; font.pixelSize: 13 }
+            contentItem: Text { text: toggle.text; color: Design.Theme.text; font.pixelSize: Design.Theme.bodySize }
         }
     }
 }

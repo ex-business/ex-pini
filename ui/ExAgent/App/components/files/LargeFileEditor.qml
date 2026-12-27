@@ -42,7 +42,7 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true; Layout.leftMargin: 8; Layout.rightMargin: 8
         DialogAction { text: Design.UiText.get("上一页"); enabled: !!root.page && root.page.number>1; onClicked: { root.page.show(root.page.number-1); root.focusEditor() } }
-        Text { Layout.fillWidth: true; text: root.page ? root.page.number + " / " + root.page.count + " · " + Design.UiText.get("起始行") + " " + root.page.firstLine : ""; color: Design.Theme.secondary; font.pixelSize: 12 }
+        Text { Layout.fillWidth: true; text: root.page ? root.page.number + " / " + root.page.count + " · " + Design.UiText.get("起始行") + " " + root.page.firstLine : ""; color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize }
         DialogInput { id: targetLine; Layout.preferredWidth: 105; placeholderText: Design.UiText.get("跳转行号"); validator: IntValidator { bottom: 1; top: root.page ? root.page.lines : 1 }
             onAccepted: { root.page.goToLine(Number(text)); root.focusEditor() } }
         DialogAction { text: Design.UiText.get("下一页"); enabled: !!root.page && root.page.number<root.page.count; onClicked: { root.page.show(root.page.number+1); root.focusEditor() } }

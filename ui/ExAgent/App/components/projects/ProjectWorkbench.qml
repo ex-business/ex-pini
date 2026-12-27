@@ -246,7 +246,7 @@ ScrollView {
             Design.InterfaceLabel {
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 text: root.gallery ? Design.UiText.get("项目") : (root.project.title || "")
-                font.pixelSize: 14; font.weight: Font.Medium; color: Design.Theme.text
+                font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium; color: Design.Theme.text
                 elide: Text.ElideRight; textFormat: Text.PlainText
             }
             Design.DialogAction {
@@ -259,7 +259,7 @@ ScrollView {
         Design.InterfaceLabel { visible: !!root.controller.errorMessage; text: Design.UiText.error(root.controller.errorMessage); Layout.fillWidth: true; wrapMode: Text.Wrap; color: Design.Theme.warning; textFormat: Text.PlainText }
         RowLayout {
             visible: (root.gallery || root.group) && (root.repositories.length > 0 || !!projectSearch.text.trim()); Layout.fillWidth: true; spacing: 12
-            Design.InterfaceLabel { text: Design.UiText.get(root.group ? "成员仓库" : "全部项目") + " · " + root.visibleRepositories.length; color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium; Layout.fillWidth: true }
+            Design.InterfaceLabel { text: Design.UiText.get(root.group ? "成员仓库" : "全部项目") + " · " + root.visibleRepositories.length; color: Design.Theme.text; font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium; Layout.fillWidth: true }
             Design.DialogInput { id: projectSearch; Layout.preferredWidth: Math.min(250, root.availableWidth * 0.45); maximumLength: 120; placeholderText: Design.UiText.get("搜索项目"); Accessible.name: placeholderText }
         }
         Repeater {
@@ -395,7 +395,7 @@ ScrollView {
         Design.ProjectTaskPane { id: taskPane; visible: !root.nodeActive && !root.gallery && !root.group && !root.showDeliverables && (root.showRequirements || root.taskActive); Layout.fillWidth: true; controller: root.controller; configuration: taskDirectory.data; onConfigureRequested: root.teamRequested(true); onConversationRequested:requirement=>root.requirementConversationRequested(requirement); onStageLocated:target=>root.revealStage(target) }
         RowLayout {
             visible: !root.detailActive && ((!root.gallery && !root.group) || root.workspaces.length > 0); Layout.fillWidth: true; spacing: 12
-            Design.InterfaceLabel { text: Design.UiText.get(root.gallery ? "未归档工作区" : "工作目录与工作树") + " · " + root.workspaces.length; color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium; Layout.fillWidth: true }
+            Design.InterfaceLabel { text: Design.UiText.get(root.gallery ? "未归档工作区" : "工作目录与工作树") + " · " + root.workspaces.length; color: Design.Theme.text; font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium; Layout.fillWidth: true }
             Repeater {
                 model: !root.group && root.controller.currentWorkspaceId ? root.controller.projects.taskProviders : []
                 delegate: Design.DialogAction {

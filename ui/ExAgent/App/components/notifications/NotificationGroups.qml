@@ -57,7 +57,7 @@ ListView {
                     Design.InterfaceLabel {
                         text: group.title
                         textFormat: Text.PlainText
-                        font.pixelSize: 13; font.weight: Font.Medium
+                        font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium
                         color: Design.Theme.text
                         Layout.minimumWidth: 0
                         elide: Text.ElideRight
@@ -65,7 +65,7 @@ ListView {
                     Design.InterfaceLabel {
                         visible: group.modelData.pending > 0
                         text: " · " + Design.UiText.get("%1 项待你参与").arg(group.modelData.pending)
-                        font.pixelSize: 13
+                        font.pixelSize: Design.Theme.bodySize
                         color: Design.Theme.accent
                     }
                     Item { Layout.fillWidth: true }
@@ -74,13 +74,13 @@ ListView {
                     Layout.fillWidth: true; Layout.minimumWidth: 0
                     text: [group.modelData.latest.projectTitle, group.modelData.latest.title].filter(Boolean).join("  ·  ")
                     textFormat: Text.PlainText; elide: Text.ElideRight
-                    font.pixelSize: 12; color: Design.Theme.secondary
+                    font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary
                 }
                 Design.InterfaceLabel {
                     Layout.fillWidth: true; elide: Text.ElideRight
                     text: Qt.formatDateTime(new Date(group.modelData.latest.time), "MM-dd hh:mm") + "  ·  " +
                           Design.UiText.get("未读") + " " + group.modelData.unread
-                    font.pixelSize: 12; color: Design.Theme.secondary
+                    font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary
                 }
             }
             Design.Icon { name: "right"; implicitWidth: 14; implicitHeight: 14 }

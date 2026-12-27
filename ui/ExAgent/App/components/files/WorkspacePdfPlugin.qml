@@ -67,7 +67,7 @@ ColumnLayout {
         Design.DialogAction {text:Design.UiText.get(root.notes && root.notes.exporting?"正在导出…":"导出副本…");enabled:!!root.notes && root.notes.canExport && root.notes.editable;onClicked:{exportDialog.targetNotes=root.notes;exportPath.text=root.workspace.activePath.replace(/\.pdf$/i,"")+"-annotated.pdf";exportDialog.open()}}
     }
     Design.StructuredDocumentToolbar {Layout.fillWidth:true;document:root.notes?root.notes.document:null;busy:!!root.notes && root.notes.exporting}
-    Text {Layout.fillWidth:true;Layout.leftMargin:10;Layout.rightMargin:10;text:Design.UiText.get("批注保存到独立文件；导出创建带批注PDF副本，保留原PDF。");font.pixelSize:11;color:Design.Theme.secondary;wrapMode:Text.Wrap}
+    Text {Layout.fillWidth:true;Layout.leftMargin:10;Layout.rightMargin:10;text:Design.UiText.get("批注保存到独立文件；导出创建带批注PDF副本，保留原PDF。");font.pixelSize:Design.Theme.compactSize;color:Design.Theme.secondary;wrapMode:Text.Wrap}
     Text {visible:!!text;Layout.fillWidth:true;Layout.leftMargin:10;Layout.rightMargin:10;text:Design.UiText.get(root.notes && root.notes.error && (!root.notes.document || !root.notes.document.error)?root.notes.error:search.searching?"正在跨页搜索…":search.message);textFormat:Text.PlainText;color:Design.Theme.warning;wrapMode:Text.Wrap}
     Text {visible:!!root.notes && !!root.notes.exportedPath;Layout.fillWidth:true;Layout.leftMargin:10;Layout.rightMargin:10;text:root.notes?root.notes.exportedPath:"";textFormat:Text.PlainText;color:Design.Theme.accent;elide:Text.ElideMiddle;MouseArea {anchors.fill:parent;cursorShape:Qt.PointingHandCursor;onClicked:if(root.notes)root.workspace.open(root.notes.exportedPath)}}
     Design.WorkspaceViewerStatus {model:fileData;Layout.fillWidth:true;Layout.margins:visible?16:0}
@@ -128,7 +128,7 @@ ColumnLayout {
                 delegate:ItemDelegate {
                     id:entry;required property var modelData;required property int index;width:ListView.view?ListView.view.width:0
                     implicitHeight:Math.max(52,description.implicitHeight+20)
-                    contentItem:Text {id:description;text:(entry.modelData.page+1)+" · "+(entry.modelData.text||Design.UiText.get("区域标记"));textFormat:Text.PlainText;color:Design.Theme.text;wrapMode:Text.Wrap;maximumLineCount:3;elide:Text.ElideRight;font.pixelSize:12}
+                    contentItem:Text {id:description;text:(entry.modelData.page+1)+" · "+(entry.modelData.text||Design.UiText.get("区域标记"));textFormat:Text.PlainText;color:Design.Theme.text;wrapMode:Text.Wrap;maximumLineCount:3;elide:Text.ElideRight;font.pixelSize:Design.Theme.captionSize}
                     onClicked:if(root.panelMode===1)root.openResult(index);else{root.openAnnotation(modelData);root.compose(modelData.page,modelData.kind,modelData.x,modelData.y,modelData.width,modelData.height,modelData.text,modelData.id)}
                 }
             }

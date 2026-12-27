@@ -54,7 +54,7 @@ Design.WorkbenchDialog {
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
                 font.weight: Font.Medium
-                font.pixelSize: 14
+                font.pixelSize: Design.Theme.bodySize
             }
             Label {
                 visible: !!panel.preview.dispatch
@@ -65,7 +65,7 @@ Design.WorkbenchDialog {
                          "\n" + Design.UiText.format("待核对 %1 项 · 当前任务剩余恢复记录额度 %2 次",
                            [panel.preview.remaining, panel.preview.checkpointBudget]))
                 color: Design.Theme.secondary
-                font.pixelSize: 12
+                font.pixelSize: Design.Theme.captionSize
                 wrapMode: Text.Wrap
             }
             Label {
@@ -74,7 +74,7 @@ Design.WorkbenchDialog {
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 color: Design.Theme.secondary
-                font.pixelSize: 12
+                font.pixelSize: Design.Theme.captionSize
                 text: {
                     const e = panel.preview.engine
                     if (!e) return ""

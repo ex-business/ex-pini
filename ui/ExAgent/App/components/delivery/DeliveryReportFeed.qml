@@ -114,7 +114,7 @@ ColumnLayout {
             }
             maximumLineCount: 3; wrapMode: Text.Wrap; elide: Text.ElideRight
             textFormat: Text.PlainText; color: Design.Theme.messageInk
-            font.pixelSize: 14; lineHeightMode: Text.FixedHeight; lineHeight: 24
+            font.pixelSize: Design.Theme.bodySize; lineHeightMode: Text.FixedHeight; lineHeight: Design.Theme.bodyLineHeight
         }
         background: Rectangle {
             radius: Design.Theme.messageRadius
@@ -134,8 +134,8 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 4
             RowLayout {
-                Design.InterfaceLabel { text: "Pini"; font.pixelSize: 14; font.weight: Font.DemiBold; color: Design.Theme.text }
-                Design.InterfaceLabel { text: Design.UiText.get("项目助手"); font.pixelSize: 13; color: Design.Theme.secondary }
+                Design.InterfaceLabel { text: "Pini"; font.pixelSize: Design.Theme.bodySize; font.weight: Font.DemiBold; color: Design.Theme.text }
+                Design.InterfaceLabel { text: Design.UiText.get("项目助手"); font.pixelSize: Design.Theme.bodySize; color: Design.Theme.secondary }
             }
             Design.InterfaceLabel {
                 Layout.fillWidth: true
@@ -152,7 +152,7 @@ ColumnLayout {
                 }
                 color: Design.Theme.text
                 textFormat: Text.PlainText
-                font.pixelSize: 14
+                font.pixelSize: Design.Theme.bodySize
                 wrapMode: Text.Wrap
             }
         }
@@ -176,7 +176,7 @@ ColumnLayout {
         Design.InterfaceLabel {
             Layout.fillWidth: true; Layout.minimumWidth: 0
             text: Design.UiText.format("已完成 %1 项",[feed.delivery.rows.filter(t => t.state === 4).length])
-            color: Design.Theme.secondary; font.pixelSize: 12; elide: Text.ElideRight
+            color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize; elide: Text.ElideRight
         }
     }
     component CopyExcerpt: Design.DialogAction {
@@ -262,28 +262,28 @@ ColumnLayout {
                         verified: row.modelData.state === 4 && !!row.modelData.treeState
                     }
                     Design.InterfaceLabel {
-                        text: row.employee; font.pixelSize: 14; font.weight: Font.DemiBold
+                        text: row.employee; font.pixelSize: Design.Theme.bodySize; font.weight: Font.DemiBold
                         Layout.maximumWidth: Math.max(48,feed.width*0.28)
                         textFormat: Text.PlainText; elide: Text.ElideRight; color: Design.Theme.text
                     }
                     Design.InterfaceLabel {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
                         Layout.leftMargin: 2
-                        text: row.role !== row.employee ? row.role : ""; font.pixelSize: 12; color: Design.Theme.secondary
+                        text: row.role !== row.employee ? row.role : ""; font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary
                         textFormat: Text.PlainText; elide: Text.ElideRight
                     }
                     Design.InterfaceLabel {
                         visible: author.inlineModel
                         Layout.maximumWidth: author.width * 0.32
                         text: row.modelData.actualModel || ""
-                        font.pixelSize: 12; color: Design.Theme.secondary
+                        font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary
                         textFormat: Text.PlainText; elide: Text.ElideRight
                     }
                     Design.InterfaceLabel {
                         // updatedAt 是报告记录的更新时间，不能展示为模型开始时间。
                         visible: author.width >= 350 && Number.isFinite(Date.parse(row.modelData.updatedAt || ""))
                         text: visible ? Qt.formatDateTime(new Date(row.modelData.updatedAt), "MM-dd hh:mm") : ""
-                        font.pixelSize: 12; color: Design.Theme.secondary
+                        font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary
                     }
                     CopyExcerpt { reportRow: row; visible: !row.showCopyBelow && !!row.quote }
                 }
@@ -294,8 +294,8 @@ ColumnLayout {
                 // 摘录来自员工正文，仅使用本地排版标记，正文不解释为 HTML。
                 visible: !!row.quote
                 textFormat: TextEdit.RichText
-                text: '<p style="margin:0;line-height:24px">' + row.shownQuote.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;") + '</p>'
-                font.pixelSize: 14; color: Design.Theme.text
+                text: '<p style="margin:0;line-height:' + Design.Theme.bodyLineHeight + 'px">' + row.shownQuote.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;") + '</p>'
+                font.pixelSize: Design.Theme.bodySize; color: Design.Theme.text
                 fixedViewport: true
                 selectionView: feed.selectionView
             }
@@ -316,7 +316,7 @@ ColumnLayout {
                     contentItem: Design.InterfaceLabel {
                         text: feed.delivery.taskLabel(row.modelData)
                         textFormat: Text.PlainText; elide: Text.ElideRight
-                        font.pixelSize: 13; color: Design.Theme.accent
+                        font.pixelSize: Design.Theme.bodySize; color: Design.Theme.accent
                     }
                     background: Rectangle {
                         radius: Design.Theme.controlRadius
@@ -347,7 +347,7 @@ ColumnLayout {
             }
             Design.InterfaceLabel {
                 Layout.leftMargin: feed.gutter; Layout.fillWidth: true
-                visible: !!text && !author.inlineModel; font.pixelSize: 12; color: Design.Theme.secondary
+                visible: !!text && !author.inlineModel; font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary
                 textFormat: Text.PlainText; wrapMode: Text.Wrap
                 text: {
                     const t = row.modelData
@@ -381,13 +381,13 @@ ColumnLayout {
                                 Layout.fillWidth: true; Layout.minimumWidth: 0
                                 text: [Design.UiText.get("组合交付"),feed.batch.deliveryVersion?.slice(0,8)].filter(Boolean).join("  ·  ")
                                 textFormat: Text.PlainText; elide: Text.ElideRight
-                                font.weight: Font.Medium; font.pixelSize: 13; color: Design.Theme.text
+                                font.weight: Font.Medium; font.pixelSize: Design.Theme.bodySize; color: Design.Theme.text
                             }
                             Design.InterfaceLabel {
                                 Layout.fillWidth: true; Layout.minimumWidth: 0
                                 text: [row.employee,row.role !== row.employee ? row.role : ""].filter(Boolean).join("  ·  ")
                                 textFormat: Text.PlainText; elide: Text.ElideRight
-                                font.pixelSize: 12; color: Design.Theme.secondary
+                                font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary
                             }
                         }
                     }
@@ -438,12 +438,12 @@ ColumnLayout {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
                         text: feed.delivery.taskLabel(row.modelData)
                         textFormat: Text.PlainText; elide: Text.ElideRight
-                        font.pixelSize: 13; color: Design.Theme.text
+                        font.pixelSize: Design.Theme.bodySize; color: Design.Theme.text
                     }
                     Design.InterfaceLabel {
                         text: Design.UiText.format("交付文件 %1",[row.files])
                         visible: row.files > 0 && artifact.width > 300
-                        font.pixelSize: 12; color: Design.Theme.secondary
+                        font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary
                     }
                     Design.Icon { name: "right"; color: Design.Theme.secondary }
                 }
@@ -526,7 +526,7 @@ ColumnLayout {
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 text: gate.failure ? Design.UiText.error(gate.failure) : feed.delivery.phase
                 color: gate.failure ? Design.Theme.danger : Design.Theme.secondary
-                font.pixelSize: 13; wrapMode: Text.Wrap; textFormat: Text.PlainText
+                font.pixelSize: Design.Theme.bodySize; wrapMode: Text.Wrap; textFormat: Text.PlainText
             }
             RowLayout {
                 Design.DialogAction {
@@ -550,7 +550,7 @@ ColumnLayout {
     Design.InterfaceLabel {
         Layout.fillWidth: true; Layout.leftMargin: feed.gutter
         visible: feed.readable && !!feed.batch.autoDecision && !feed.offset
-        textFormat: Text.PlainText; wrapMode: Text.Wrap; font.pixelSize: 13
+        textFormat: Text.PlainText; wrapMode: Text.Wrap; font.pixelSize: Design.Theme.bodySize
         color: feed.batch.autoDecision === 4 ? Design.Theme.secondary : Design.Theme.warning
         text: feed.batch.autoDecision === 4 ? Design.UiText.get("只读验证通过，已自动验收") + " · " + (feed.batch.deliveryVersion || "").slice(0,8)
             : feed.batch.autoDecision === 5 ? Design.UiText.error(feed.batch.detail) : ""
@@ -579,7 +579,7 @@ ColumnLayout {
             Design.InterfaceLabel {
                 Layout.minimumWidth: 0
                 text: Design.UiText.format("已有 %1 次审批通过",[feed.delivery.batch.approvedCount || 0]); elide: Text.ElideRight
-                font.pixelSize: 12; color: Design.Theme.secondary
+                font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary
             }
             Design.DialogAction {
                 quiet: true
@@ -594,13 +594,13 @@ ColumnLayout {
                 required property string modelData
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 text: modelData; textFormat: Text.PlainText; wrapMode: Text.Wrap
-                font.pixelSize: 13; color: Design.Theme.text
+                font.pixelSize: Design.Theme.bodySize; color: Design.Theme.text
             }
         }
         Design.InterfaceLabel {
             visible: confirmations.opened && !confirmations.events.length
             text: Design.UiText.get("审批记录当前不可用")
-            color: Design.Theme.warning; font.pixelSize: 12
+            color: Design.Theme.warning; font.pixelSize: Design.Theme.captionSize
         }
     }
     Repeater {

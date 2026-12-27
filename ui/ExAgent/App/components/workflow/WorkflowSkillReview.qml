@@ -80,7 +80,7 @@ Design.WorkbenchDialog {
         textFormat: Text.PlainText
         wrapMode: Text.WrapAnywhere
         color: Design.Theme.secondary
-        font.pixelSize: 13
+        font.pixelSize: Design.Theme.bodySize
         visible: text.length > 0
     }
     contentItem: ColumnLayout {
@@ -104,7 +104,7 @@ Design.WorkbenchDialog {
                         Layout.fillWidth: true
                         spacing: 7
                         Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
-                        Note { font.pixelSize: 15; font.weight: Font.DemiBold; color: Design.Theme.text
+                        Note { font.pixelSize: Design.Theme.sectionSize; font.weight: Font.DemiBold; color: Design.Theme.text
                             text: section.modelData.name + (section.modelData.role ? "  ·  "+section.modelData.role : "") }
                         Note {
                             visible: !!section.modelData.model

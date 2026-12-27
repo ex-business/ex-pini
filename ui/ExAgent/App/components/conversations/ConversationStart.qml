@@ -75,7 +75,7 @@ ColumnLayout {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             text: root.title
-            font.pixelSize: root.compactEditor ? 18 : 24
+            font.pixelSize: root.compactEditor ? Design.Theme.pageTitleSize : Design.Theme.displaySize
             font.weight: Font.DemiBold
             color: Design.Theme.text
             wrapMode: Text.Wrap
@@ -162,7 +162,7 @@ ColumnLayout {
                     textFormat: TextEdit.PlainText
                     color: Design.Theme.text
                     placeholderTextColor: Design.Theme.secondary
-                    font.pixelSize: 14
+                    font.pixelSize: Design.Theme.bodySize
                 }
             }
             RowLayout {
@@ -220,7 +220,7 @@ ColumnLayout {
                     Layout.minimumWidth: 0
                     text: root.advice ? Design.UiText.get(root.advice) : root.note
                     color: Design.Theme.secondary
-                    font.pixelSize: 12
+                    font.pixelSize: Design.Theme.captionSize
                     wrapMode: Text.Wrap
                     maximumLineCount: 2
                     elide: Text.ElideRight

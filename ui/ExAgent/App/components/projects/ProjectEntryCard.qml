@@ -24,10 +24,10 @@ AbstractButton {
         }
         ColumnLayout {
             Layout.fillWidth: true; Layout.minimumWidth: 0; spacing: 4
-            Text { textFormat: Text.PlainText; text: root.title; Layout.fillWidth: true; elide: Text.ElideRight; color: Design.Theme.text; font.pixelSize: 15; font.weight: Font.DemiBold }
-            Text { textFormat: Text.PlainText; visible: !!root.detail; text: root.detail; Layout.fillWidth: true; elide: Text.ElideMiddle; color: Design.Theme.secondary; font.pixelSize: 12 }
+            Text { textFormat: Text.PlainText; text: root.title; Layout.fillWidth: true; elide: Text.ElideRight; color: Design.Theme.text; font.pixelSize: Design.Theme.sectionSize; font.weight: Font.DemiBold }
+            Text { textFormat: Text.PlainText; visible: !!root.detail; text: root.detail; Layout.fillWidth: true; elide: Text.ElideMiddle; color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize }
         }
-        Text { textFormat: Text.PlainText; visible: !!root.badge; text: root.badge; color: root.badgeColor; font.pixelSize: 12 }
+        Text { textFormat: Text.PlainText; visible: !!root.badge; text: root.badge; color: root.badgeColor; font.pixelSize: Design.Theme.captionSize }
         Design.Icon { name: "right"; color: Design.Theme.secondary; implicitWidth: 14; implicitHeight: 14 }
     }
 }

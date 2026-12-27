@@ -114,6 +114,6 @@ ColumnLayout {
         wrapMode: Text.Wrap
         text: Design.UiText.get(root.validParent ? "尚无关联任务" : "需求明确后，审核、任务与验收会话会在这里关联。")
         color: Design.Theme.secondary
-        font.pixelSize: 12
+        font.pixelSize: Design.Theme.captionSize
     }
 }

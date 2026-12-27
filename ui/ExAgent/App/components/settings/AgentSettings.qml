@@ -87,7 +87,7 @@ WorkbenchDialog {
             placeholderText: Design.UiText.get("私有 env 文件绝对路径；留空使用启动环境")
         }
         Design.InterfaceLabel { visible: mode.currentIndex === 3; Layout.fillWidth: true; wrapMode: Text.Wrap
-            color: Design.Theme.tokens.panelPlaceholderText; font.pixelSize: 12
+            color: Design.Theme.tokens.panelPlaceholderText; font.pixelSize: Design.Theme.captionSize
             text: Design.UiText.get("使用 Responses API；文件读写逐项审批，不提供终端执行。请填写模型 ID。")
         }
         Design.InterfaceLabel { id: feedback; visible: text.length > 0; Layout.fillWidth: true; wrapMode: Text.Wrap }
@@ -114,13 +114,13 @@ WorkbenchDialog {
         }
         Design.InterfaceLabel {
             visible: mode.currentIndex > 0; Layout.fillWidth: true; wrapMode: Text.Wrap
-            color: Design.Theme.tokens.panelPlaceholderText; font.pixelSize: 12
+            color: Design.Theme.tokens.panelPlaceholderText; font.pixelSize: Design.Theme.captionSize
             text: mode.currentIndex === 5 ? Design.UiText.get("ACP工具逐次审批，只读模式须由Agent声明；不提供系统级沙箱。") : mode.currentIndex === 3 ? Design.UiText.get("文件工具每次都需审批；仅允许当前工作区，不支持命令执行。") : access.currentIndex === 2 ? Design.UiText.get("可访问文件和网络，执行时无需审批。")
                 : access.currentIndex === 1 ? Design.UiText.get("允许修改当前工作区中的文件。") : Design.UiText.get("允许读取文件。")
         }
         Design.InterfaceLabel {
             visible: mode.currentIndex > 0; Layout.fillWidth: true; elide: Text.ElideMiddle
-            color: Design.Theme.tokens.panelPlaceholderText; font.pixelSize: 12; textFormat: Text.PlainText
+            color: Design.Theme.tokens.panelPlaceholderText; font.pixelSize: Design.Theme.captionSize; textFormat: Text.PlainText
             text: root.controller.workspacePath ? Design.UiText.get("工作区　") + root.controller.workspacePath
                 : access.currentIndex > 0 ? Design.UiText.get("写入文件前，请先绑定工作区。") : Design.UiText.get("普通聊天 · 未绑定工作区")
         }
@@ -146,7 +146,7 @@ WorkbenchDialog {
         }
         Design.InterfaceLabel {
             visible: mode.currentIndex > 0; Layout.fillWidth: true; wrapMode: Text.Wrap
-            color: Design.Theme.tokens.panelPlaceholderText; font.pixelSize: 12
+            color: Design.Theme.tokens.panelPlaceholderText; font.pixelSize: Design.Theme.captionSize
             text: Design.UiText.get("首次运行从新输入开始；续接线程时沿用已有上下文。")
         }
         }

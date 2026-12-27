@@ -68,7 +68,7 @@ ColumnLayout {
         delegate: Label {
             required property var modelData
             text: "#" + modelData.seq + " · " + root.eventLabel(modelData.event) + " · " + root.phaseLabel(modelData.phase) + "\n" + modelData.time
-            textFormat: Text.PlainText; color: Design.Theme.secondary; font.pixelSize: 12
+            textFormat: Text.PlainText; color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize
             Layout.fillWidth: true; wrapMode: Text.Wrap
         }
     }

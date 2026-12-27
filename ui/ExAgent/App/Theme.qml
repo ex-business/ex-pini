@@ -66,7 +66,7 @@ QtObject {
     readonly property int dialogConfirmHeight: 280
     readonly property int dialogPadding: metrics.dialogPadding
     readonly property int dialogRadius: metrics.dialogRadius
-    readonly property int dialogTitleSize: metrics.dialogTitleSize
+    readonly property int dialogTitleSize: Math.max(bodySize, Math.min(metrics.dialogTitleSize, pageTitleSize))
     readonly property int dialogButtonHeight: metrics.dialogButtonHeight
     readonly property int dialogButtonGap: metrics.dialogButtonGap
     readonly property int dialogHeaderGap: metrics.dialogHeaderGap
@@ -80,7 +80,16 @@ QtObject {
     readonly property int composerRadius: Math.min(18, controlRadius + 11)
     readonly property int controlRadius: metrics.controlRadius
     readonly property int controlHeight: metrics.controlHeight
+    // 界面、消息与文档共用用户选择的正文字号。徽标受固定容器限制，编辑器和终端保留各自偏好。
     readonly property int bodySize: metrics.bodySize
+    readonly property int captionSize: Math.max(12, bodySize - 1)
+    readonly property int compactSize: Math.min(13, Math.max(11, bodySize - 2))
+    readonly property int badgeSize: Math.min(11, bodySize - 3)
+    readonly property int sectionSize: bodySize + 1
+    readonly property int pageTitleSize: bodySize + 3
+    readonly property int displaySize: bodySize + 5
+    readonly property int readingSize: Math.max(19, bodySize + 4)
+    readonly property int bodyLineHeight: Math.round(bodySize * 1.7)
     readonly property color picker: tokens.picker
     readonly property color background: tokens.background
     readonly property color sidebar: tokens.sidebar

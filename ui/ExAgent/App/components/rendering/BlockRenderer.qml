@@ -81,7 +81,7 @@ Item {
         active: root.rendererKind === 1 && Number(root.block.contentMode) !== 2 && root.showContent
         sourceComponent: Design.ProsePreparation {
             // 仅调整会话正文的排版字号，文件预览与代码沿用各自设置。
-            font.pixelSize: root.runningNotice ? 13 : 14
+            font.pixelSize: Design.Theme.bodySize
             presentationId: JSON.stringify([root.messageId, root.blockIndex])
             slot: root
             source: root.block.text || ""
@@ -117,7 +117,7 @@ Item {
         text: "内容已关闭 · 重新打开"
         onClicked: root.controller.blockViews.reopen(root.blockId)
     }
-    Label { visible: !root.showContent && root.viewState.placement === BlockViewRegistry.Windowed; text: "内容已在独立窗口打开"; color: Design.Theme.secondary; font.pixelSize: 12 }
+    Label { visible: !root.showContent && root.viewState.placement === BlockViewRegistry.Windowed; text: "内容已在独立窗口打开"; color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize }
     Item {
         Layout.fillWidth: true
         // 异步加载器尚未绑定到本块时，静态代码按真实行数占位，正文优先使用同宽缓存。

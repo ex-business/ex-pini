@@ -28,5 +28,6 @@ Design.WorkbenchDialog {
             Slider { id: fontSize; Layout.fillWidth: true; from: 10; to: 24; stepSize: 1; Accessible.name: Design.UiText.get("终端字号") }
             Design.InterfaceLabel { Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("保存后同步终端网格尺寸，运行中的进程继续执行。"); color: displayDialog.surfaceTokens.panelPlaceholderText }
             Design.InterfaceLabel { id: displayError; property string sourceText: ""; text: Design.UiText.get(sourceText); Layout.fillWidth: true; wrapMode: Text.Wrap; visible: !!text }
+            Item { Layout.fillHeight: true; Layout.minimumHeight: 0 }
         }
     }

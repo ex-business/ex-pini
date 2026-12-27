@@ -38,7 +38,7 @@ Item {
         horizontalAlignment: Text.AlignHCenter
         text: Design.UiText.get("请核对员工的项目授权。")
         color: Design.Theme.secondary
-        font.pixelSize: 14
+        font.pixelSize: Design.Theme.bodySize
         wrapMode: Text.Wrap
     }
 }

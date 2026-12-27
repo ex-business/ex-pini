@@ -22,9 +22,9 @@ Item {
         contentItem: RowLayout {
             id: labels
             spacing: 4
-            Text { text: (root.summary.fileCount || 0) + " 个文件已更改"; color: Design.Theme.muted; font.pixelSize: 13 }
-            Text { text: "+" + (root.summary.added || 0); color: Design.Theme.tokens.diffAdded; font.pixelSize: 13 }
-            Text { text: "−" + (root.summary.removed || 0); color: Design.Theme.danger; font.pixelSize: 13 }
+            Text { text: (root.summary.fileCount || 0) + " 个文件已更改"; color: Design.Theme.muted; font.pixelSize: Design.Theme.bodySize }
+            Text { text: "+" + (root.summary.added || 0); color: Design.Theme.tokens.diffAdded; font.pixelSize: Design.Theme.bodySize }
+            Text { text: "−" + (root.summary.removed || 0); color: Design.Theme.danger; font.pixelSize: Design.Theme.bodySize }
         }
     }
     Design.WorkbenchDialog {

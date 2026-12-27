@@ -46,7 +46,7 @@ Item {
                 Design.DialogAction { text: Design.UiText.get(root.sortMode===1?"文本排序":"数字排序"); onClicked: root.sortMode=root.sortMode===1?2:1 }
                 Design.DialogAction { text: Design.UiText.get("应用排序"); enabled: root.viewSorted && root.tableData.editable; onClicked: {if(root.tableData.applySort())root.viewSorted=false} }
             }
-            Text { Layout.fillWidth: true; Layout.leftMargin: 10; Layout.rightMargin: 10; text: Design.UiText.get(root.tableData.sorting?"正在后台排序…":root.viewSorted?"排序仅影响视图；点击应用排序后保存到文件。":"点击列标题排序；双击单元格编辑。公式作为文本保存。"); color: Design.Theme.secondary; font.pixelSize: 11; wrapMode: Text.Wrap }
+            Text { Layout.fillWidth: true; Layout.leftMargin: 10; Layout.rightMargin: 10; text: Design.UiText.get(root.tableData.sorting?"正在后台排序…":root.viewSorted?"排序仅影响视图；点击应用排序后保存到文件。":"点击列标题排序；双击单元格编辑。公式作为文本保存。"); color: Design.Theme.secondary; font.pixelSize: Design.Theme.compactSize; wrapMode: Text.Wrap }
             Text { visible: !!root.tableData.error && !root.tableData.document.error; text: Design.UiText.get(root.tableData.error); Layout.fillWidth: true; Layout.margins: 10; color: Design.Theme.warning; textFormat: Text.PlainText; wrapMode: Text.Wrap }
             HorizontalHeaderView {
                 Layout.fillWidth: true; syncView: grid; clip: true
@@ -54,7 +54,7 @@ Item {
                     id: heading
                     required property int column
                     implicitWidth: 180; implicitHeight: 32; color: Design.Theme.surface
-                    Text { x: (parent.width-width)/2; y: (parent.height-height)/2; text: (heading.column+1)+(root.sortColumn===heading.column?(root.sortDirection===1?" ↑":" ↓"):""); color: Design.Theme.secondary; font.pixelSize: 12 }
+                    Text { x: (parent.width-width)/2; y: (parent.height-height)/2; text: (heading.column+1)+(root.sortColumn===heading.column?(root.sortDirection===1?" ↑":" ↓"):""); color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize }
                     TapHandler { enabled: !root.tableData.sorting; onTapped: root.sort(heading.column) }
                     HoverHandler { cursorShape: Qt.PointingHandCursor }
                 }
@@ -72,7 +72,7 @@ Item {
                     implicitWidth: 180; implicitHeight: 36
                     color: root.selectedRow===row && root.selectedColumn===column?Design.Theme.hover:row%2?Design.Theme.surface:Design.Theme.background
                     border.width: root.selectedRow===row && root.selectedColumn===column?1:0; border.color: Design.Theme.accent
-                    Text { anchors.fill: parent; anchors.margins: 8; text: cell.display.replace(/\r?\n/g," ↵ "); textFormat: Text.PlainText; color: Design.Theme.text; elide: Text.ElideRight; font.pixelSize: 12 }
+                    Text { anchors.fill: parent; anchors.margins: 8; text: cell.display.replace(/\r?\n/g," ↵ "); textFormat: Text.PlainText; color: Design.Theme.text; elide: Text.ElideRight; font.pixelSize: Design.Theme.captionSize }
                     TapHandler { onTapped: root.select(cell.row,cell.column); onDoubleTapped: {root.select(cell.row,cell.column);root.openEditor()} }
                 }
                 ScrollBar.vertical: ScrollBar { width: 6 }

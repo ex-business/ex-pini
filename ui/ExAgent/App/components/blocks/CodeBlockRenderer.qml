@@ -94,7 +94,7 @@ Design.BlockRendererContent {
                         onClicked: root.page = index
                         contentItem: Text {
                             text: tab.text; verticalAlignment: Text.AlignVCenter
-                            font.family: Design.Theme.font; font.pixelSize: 12
+                            font.family: Design.Theme.font; font.pixelSize: Design.Theme.captionSize
                             font.weight: root.page === tab.index ? Font.DemiBold : Font.Normal
                             color: root.page === tab.index || tab.hovered ? Design.Theme.text : Design.Theme.secondary
                         }
@@ -123,7 +123,7 @@ Design.BlockRendererContent {
                     elide: Text.ElideRight
                     text: ["✓ 成功", "执行中", "执行失败", "已取消"][code.commandStatus] || ""
                     color: code.commandStatus === 2 ? Design.Theme.danger : Design.Theme.secondary
-                    font.pixelSize: 11
+                    font.pixelSize: Design.Theme.compactSize
                 }
                 Design.IconButton {
                     // 窄栏隐藏时归还整段按钮宽度；保留 Tab 焦点，使键盘进入后恢复点击区域。

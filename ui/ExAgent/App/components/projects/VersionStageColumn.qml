@@ -17,8 +17,8 @@ Rectangle {
         id:body;x:10;y:12;width:parent.width-20;spacing:10
         RowLayout {
             Layout.fillWidth:true
-            Design.InterfaceLabel {Layout.fillWidth:true;text:Design.UiText.get(column.heading);color:Design.Theme.text;font.weight:Font.Medium;font.pixelSize:13}
-            Design.InterfaceLabel {text:column.ids.length;color:Design.Theme.muted;font.pixelSize:12}
+            Design.InterfaceLabel {Layout.fillWidth:true;text:Design.UiText.get(column.heading);color:Design.Theme.text;font.weight:Font.Medium;font.pixelSize:Design.Theme.bodySize}
+            Design.InterfaceLabel {text:column.ids.length;color:Design.Theme.muted;font.pixelSize:Design.Theme.captionSize}
         }
         Rectangle {Layout.fillWidth:true;implicitHeight:1;color:Design.Theme.border}
         Repeater {

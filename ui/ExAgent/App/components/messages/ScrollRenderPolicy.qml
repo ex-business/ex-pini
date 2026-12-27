@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import ExAgent.App as Design
 
 // 每个聊天视口独立管理快速模式和有界预排版高度；不预建整个会话。
 QtObject {
@@ -84,13 +85,19 @@ QtObject {
     }
     function beginScroll() { if (!scrolling) frameY = view.contentY; scrolling = true; quiet.restart() }
     function reset() { scrolling = false; fast = false; direction = 0; speed = 0; slowSamples = 0; previousMs = 0; quiet.stop(); heights = ({}); order = [] }
+    // 字体和行距改变时，未加载的消息不能沿用同宽旧排版的占位高度。
+    readonly property string typeKey: JSON.stringify([Design.Theme.font, Design.Theme.bodySize,
+                                                      Design.Theme.monoFont, Design.ChatPreferences.linePercent])
+    function heightKey(key: string, width: real): string {
+        return typeKey + ':' + key + ':' + Math.round(width)
+    }
     function heightFor(key: string, width: real): real {
         const revision = heightRevision
-        return heights[key + ':' + Math.round(width)] || 0
+        return heights[heightKey(key, width)] || 0
     }
     function remember(key: string, width: real, height: real) {
         if (!key || height <= 0) return
-        const id = key + ':' + Math.round(width)
+        const id = heightKey(key, width)
         if (heights[id] === height) return
         if (heights[id] === undefined) order.push(id)
         heights[id] = height

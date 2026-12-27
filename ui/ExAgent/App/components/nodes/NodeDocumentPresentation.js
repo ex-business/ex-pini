@@ -38,7 +38,7 @@ function readingHtml(html, size, message, secondary) {
     return html.replace(/(<(?:p|li)\b[^>]*style=")line-height:150%;/g, '$1line-height:' + line + 'px;')
         .replace(/<h([1-6]) style="[^"]*">([\s\S]*?)<\/h\1>/g, (_, level, content) => {
             const n = Number(level)
-            const extra = message ? [0, 2, 1, 0] : [0, 7, 2, 1]
+            const extra = message ? [0, 2, 1, 0] : [0, 3, 2, 1]
             const px = size + (extra[n] || 0)
             // 保留标题内的链接与强调，去掉 Qt 相对字号，避免重新载入时再次放大。
             const body = content.replace(/(<span style="[^"]*?)font-size:[^;"]+;/g, "$1")

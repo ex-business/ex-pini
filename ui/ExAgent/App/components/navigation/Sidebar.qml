@@ -379,10 +379,10 @@ Rectangle {
                 text: "Pini Agent"
                 color: Design.Theme.railText
                 font.family: Design.Theme.font
-                font.pixelSize: 18
+                font.pixelSize: Design.Theme.pageTitleSize
                 font.letterSpacing: -0.6
                 font.weight: Font.DemiBold
-                minimumPixelSize: 14
+                minimumPixelSize: Design.Theme.sectionSize
                 fontSizeMode: Text.HorizontalFit
                 elide: Text.ElideRight
             }
@@ -448,7 +448,7 @@ Rectangle {
                 Layout.minimumWidth: 0
                 Layout.fillWidth: true
                 Layout.preferredWidth: 74
-                captionSize: 13
+                captionSize: Design.Theme.bodySize
                 text: Design.UiText.get("项目")
                 checked: !root.threads
                 onClicked: root.browsingProjects = true
@@ -458,7 +458,7 @@ Rectangle {
                 Layout.minimumWidth: 0
                 Layout.fillWidth: true
                 Layout.preferredWidth: 74
-                captionSize: 13
+                captionSize: Design.Theme.bodySize
                 text: Design.UiText.get("正在协作")
                 checked: root.threads
                 enabled: root.canBrowseThreads

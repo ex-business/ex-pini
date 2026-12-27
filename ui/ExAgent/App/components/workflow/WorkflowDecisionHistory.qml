@@ -36,7 +36,7 @@ ColumnLayout {
     onRunsChanged: if (runtime && runs) refresh()
     RowLayout {
         Layout.fillWidth: true
-        Design.InterfaceLabel {Layout.fillWidth:true;text:Design.UiText.get(root.messages ? "运行消息" : "执行影响");font.pixelSize:14;font.weight:Font.Medium;color:Design.Theme.text}
+        Design.InterfaceLabel {Layout.fillWidth:true;text:Design.UiText.get(root.messages ? "运行消息" : "执行影响");font.pixelSize:Design.Theme.bodySize;font.weight:Font.Medium;color:Design.Theme.text}
         Design.DialogAction {text:Design.UiText.get("返回会话");quiet:true;onClicked:root.closed()}
     }
     Design.DialogSelect {
@@ -48,19 +48,19 @@ ColumnLayout {
         onActivated: i => root.selectRun(root.runs[i].id)
     }
     Design.InterfaceLabel {
-        Layout.fillWidth:true;wrapMode:Text.Wrap;color:Design.Theme.secondary;font.pixelSize:12
+        Layout.fillWidth:true;wrapMode:Text.Wrap;color:Design.Theme.secondary;font.pixelSize:Design.Theme.captionSize
         text:Design.UiText.get("按已发布的连线自动继续。普通询问不阻断执行，必要审批只等待依赖分支。")
     }
     Design.InterfaceLabel {
         readonly property var pending: (root.record.tokens || []).filter(t => t.state === 2)
         visible: root.record.state === 1 && pending.length > 0
-        Layout.fillWidth:true;wrapMode:Text.Wrap;textFormat:Text.PlainText;color:Design.Theme.accent;font.pixelSize:13
+        Layout.fillWidth:true;wrapMode:Text.Wrap;textFormat:Text.PlainText;color:Design.Theme.accent;font.pixelSize:Design.Theme.bodySize
         text:Design.UiText.get("局部等待") + " · " + pending.map(t =>
             root.record.graph.nodes.find(n => n.id === t.node)?.name || "").join(" · ")
     }
     Design.InterfaceLabel {
         Layout.fillWidth:true;visible:!!root.failure;text:root.failure
-        textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.danger;font.pixelSize:13
+        textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.danger;font.pixelSize:Design.Theme.bodySize
     }
     Design.WorkflowRunMessageFeed {
         id:feed

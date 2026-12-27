@@ -87,21 +87,26 @@ Design.WorkbenchDialog {
                 required property var modelData
                 required property int index
                 width: list.width
-                Accessible.name: modelData.title + " " + (modelData.detail || "")
+                // 项目名与副标题相同时只显示和朗读一次，路径不同的工作树仍保留完整说明。
+                readonly property string detail: modelData.detail && modelData.detail !== modelData.title ? modelData.detail : ""
+                Accessible.name: modelData.title + (detail ? " " + detail : "")
+                verticalPadding: 8
+                horizontalPadding: 12
                 background: Rectangle { radius: Design.Theme.controlRadius; color: row.index === list.currentIndex ? Design.Theme.selected : row.hovered ? Design.Theme.hover : "transparent" }
                 contentItem: RowLayout {
+                    spacing: 12
                     ColumnLayout {
                         spacing: 2; Layout.fillWidth: true; Layout.minimumWidth: 0
-                        Label { text: row.modelData.title; textFormat: Text.PlainText; elide: Text.ElideRight; Layout.fillWidth: true }
-                        Label { text: row.modelData.detail || ""; textFormat: Text.PlainText; elide: Text.ElideMiddle; Layout.fillWidth: true; font.pixelSize: 12; color: Design.Theme.secondary }
+                        Design.InterfaceLabel { text: row.modelData.title; textFormat: Text.PlainText; elide: Text.ElideRight; Layout.fillWidth: true }
+                        Design.InterfaceLabel { visible: !!row.detail; text: row.detail; textFormat: Text.PlainText; elide: Text.ElideMiddle; Layout.fillWidth: true; font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary }
                     }
-                    Label { text: Design.UiText.get(row.modelData.type || "文件"); font.pixelSize: 12; color: row.modelData.pending ? Design.Theme.warning : Design.Theme.secondary }
+                    Design.InterfaceLabel { text: Design.UiText.get(row.modelData.type || "文件"); font.pixelSize: Design.Theme.captionSize; color: row.modelData.pending ? Design.Theme.warning : Design.Theme.secondary }
                 }
                 onClicked: panel.targetChosen(modelData)
             }
             Label { anchors.centerIn: parent; visible: !list.count
                 text: Design.UiText.get(panel.files && indexer.loading ? "正在索引文件…" : panel.files && !panel.workspace.writableWorkspace ? "请先打开工作树" : "没有匹配结果"); color: Design.Theme.secondary }
         }
-        Label { visible: panel.files && indexer.limited; text: Design.UiText.get("当前索引达到十万项上限"); color: Design.Theme.secondary; font.pixelSize: 12 }
+        Label { visible: panel.files && indexer.limited; text: Design.UiText.get("当前索引达到十万项上限"); color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize }
     }
 }

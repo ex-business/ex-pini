@@ -13,7 +13,7 @@ RowLayout {
         Layout.fillWidth: true
         text: root.title
         color: Design.Theme.text
-        font.pixelSize: 14
+        font.pixelSize: Design.Theme.sectionSize
         font.weight: Font.Medium
         elide: Text.ElideRight
     }

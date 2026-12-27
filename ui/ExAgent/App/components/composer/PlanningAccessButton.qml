@@ -32,7 +32,7 @@ Button {
     contentItem: RowLayout {
         spacing: 4
         Design.Icon { name: "shield"; color: label.color; implicitWidth: 14; implicitHeight: 14 }
-        Text { id: label; text: root.text; color: root.writing ? Design.Theme.accent : Design.Theme.secondary; font.pixelSize: 12 }
+        Text { id: label; text: root.text; color: root.writing ? Design.Theme.accent : Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize }
         Design.Icon { name: "down"; color: label.color; implicitWidth: 12; implicitHeight: 12 }
     }
     function refresh() {

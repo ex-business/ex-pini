@@ -125,7 +125,7 @@ Design.WorkbenchDialog {
             text: Design.UiText.get(panel.section === 0 ? "先为团队命名，再添加职位、职级和成员。" : "本地团队配置 · 职位共享技能，职级绑定模型与项目授权。配置完成后，在执行工作台绑定任职并派发任务。")
             wrapMode: Text.Wrap
             color: Design.Theme.secondary
-            font.pixelSize: 13
+            font.pixelSize: Design.Theme.bodySize
         }
         GridLayout {
             columns: panel.width < 650 ? 1 : 2
@@ -160,7 +160,7 @@ Design.WorkbenchDialog {
                 Layout.fillWidth: true
                 Layout.alignment: Qt.AlignTop
                 Layout.columnSpan: panel.width >= 650 && !panel.rows.length ? 2 : 1
-                Label { text: Design.UiText.get(panel.section === 0 ? "团队名称" : "名称"); color: Design.Theme.text; font.pixelSize: 13 }
+                Label { text: Design.UiText.get(panel.section === 0 ? "团队名称" : "名称"); color: Design.Theme.text; font.pixelSize: Design.Theme.bodySize }
                 Design.DialogInput { id: name; Accessible.name: Design.UiText.get(panel.section === 0 ? "团队名称" : "名称"); Layout.fillWidth: true; placeholderText: Design.UiText.get("名称"); onTextEdited: { panel.dirty=true; panel.executionPreview={} } }
                 Repeater {
                     model: panel.fieldDefinitions[panel.section]

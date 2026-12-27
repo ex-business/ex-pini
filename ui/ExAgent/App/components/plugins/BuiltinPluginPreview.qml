@@ -40,7 +40,7 @@ ColumnLayout {
         Caption {
             text: preview.guide.label("插件预览", "Plugin preview")
             font.weight: Font.DemiBold
-            font.pixelSize: 16
+            font.pixelSize: Design.Theme.sectionSize
             color: Design.Theme.text
         }
         Design.PluginRuntimeStatus {
@@ -71,10 +71,10 @@ ColumnLayout {
             opacity: sectionMotion.contentOpacity
             width: Math.max(0, Math.min(800, scroll.width - 18))
             x: Math.max(0, (scroll.width - width) / 2)
-            spacing: 15
+            spacing: 16
             RowLayout {
                 Layout.fillWidth: true
-                spacing: 14
+                spacing: 12
                 Rectangle {
                     implicitWidth: 48
                     implicitHeight: 48
@@ -90,10 +90,10 @@ ColumnLayout {
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
-                    spacing: 3
+                    spacing: 4
                     Caption {
                         text: Design.UiText.get(preview.entry.name)
-                        font.pixelSize: 19
+                        font.pixelSize: Design.Theme.pageTitleSize
                         font.weight: Font.DemiBold
                         color: Design.Theme.text
                     }
@@ -222,7 +222,7 @@ ColumnLayout {
             ColumnLayout {
                 visible: preview.currentTab === 2
                 Layout.fillWidth: true
-                spacing: 9
+                spacing: 8
                 Caption { text: Design.UiText.get("依赖"); font.weight: Font.DemiBold; color: Design.Theme.text }
                 Caption { text: preview.dependencies || Design.UiText.get("无内置插件依赖") }
                 Caption {
@@ -234,7 +234,7 @@ ColumnLayout {
                 Caption { text: preview.topic.scope }
                 Caption { text: Design.UiText.get(preview.entry.stopPolicy || ""); visible: !!text }
                 Caption { text: Design.UiText.get(preview.entry.stopReason || ""); visible: !!text; color: Design.Theme.danger }
-                Caption { text: preview.entry.id; font.family: Design.Theme.monoFont; font.pixelSize: 12 }
+                Caption { text: preview.entry.id; font.family: Design.Theme.monoFont; font.pixelSize: Design.Theme.captionSize }
             }
         }
     }
@@ -243,7 +243,7 @@ ColumnLayout {
         spacing: 8
         Design.Icon { name: "shield" }
         Caption {
-            font.pixelSize: 12
+            font.pixelSize: Design.Theme.captionSize
             text: preview.diff ? preview.guide.label("仅使用示例文件。退出预览即清空批注，不会发送。", "Sample file only. Comments clear on exit and are never sent.")
                                : preview.guide.label("预览仅介绍用法，不执行插件或更改设置。", "Previewing does not run the plugin or change settings.")
         }

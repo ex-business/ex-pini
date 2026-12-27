@@ -172,7 +172,7 @@ ColumnLayout {
         visible: root.controller.agent.busy && !root.canAppend && !root.controller.agent.stopping
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        font.pixelSize: 12
+        font.pixelSize: Design.Theme.captionSize
         color: Design.Theme.secondary
         text: Design.UiText.get("当前回合不支持追加，输入将保留为草稿。")
     }
@@ -180,7 +180,7 @@ ColumnLayout {
         visible: !!root.imageHint || !!root.planHint
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        font.pixelSize: 12
+        font.pixelSize: Design.Theme.captionSize
         text: Design.UiText.get(root.imageHint || root.planHint)
         color: Design.Theme.secondary
     }
@@ -229,7 +229,7 @@ ColumnLayout {
                 Text {
                     Layout.fillWidth: true
                     text: root.controller.designCaptureBusy ? Design.UiText.get("正在准备页面截图…") : root.controller.designSelection.selector || ""
-                    color: Design.Theme.secondary; font.pixelSize: 12; textFormat: Text.PlainText; elide: Text.ElideMiddle
+                    color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize; textFormat: Text.PlainText; elide: Text.ElideMiddle
                 }
                 Design.IconButton { iconName: "close"; iconSize: 16; implicitHeight: 32; implicitWidth: 32; tooltip: Design.UiText.get("移除页面附件"); onClicked: root.controller.clearDesignSelection() }
             }
@@ -242,7 +242,7 @@ ColumnLayout {
                 contentItem:RowLayout {
                     spacing:8
                     Design.Icon { name: "participation"; color: Design.Theme.accent; Layout.preferredWidth: 20; Layout.preferredHeight: 20 }
-                    Label { text: Presentation.tag(root.participation, key => Design.UiText.get(key)); color: root.participationBlocked ? Design.Theme.warning : Design.Theme.accent; Layout.minimumWidth: 0; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText }
+                    Label { text: Presentation.tag(root.participation, key => Design.UiText.get(key)); color: root.participationBlocked ? Design.Theme.warning : Design.Theme.accent; Layout.minimumWidth: 0; font.pixelSize: Design.Theme.captionSize; Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText }
                     Design.DialogAction { quiet: true; text: Design.UiText.get("取消标记"); onClicked: { if (root.controller.teamRuntime.clearParticipationTag(root.controller.currentSessionId)) editor.forceActiveFocus() } }
                 }
             }
@@ -319,7 +319,7 @@ ColumnLayout {
                 visible: root.controller.agent.busy && (root.controller.agent.stopping || !!root.controller.agent.approval.token)
                 text: root.controller.agent.stopping ? "正在停止…" : "等待你批准操作"
                 color: Design.Theme.secondary
-                font.pixelSize: 12
+                font.pixelSize: Design.Theme.captionSize
             }
             Label { visible: root.controller.agent.contextLabel.length > 0; text: root.controller.agent.contextLabel }
             ColumnLayout {
@@ -376,6 +376,6 @@ ColumnLayout {
         Layout.alignment: Qt.AlignHCenter
         text: root.controller.previewMode ? "展示样例 · 输入消息将创建本地聊天" : "Enter 发送  ·  Shift + Enter 换行  ·  会话保存在本机"
         color: Design.Theme.muted
-        font.pixelSize: 10
+        font.pixelSize: Design.Theme.badgeSize
     }
 }

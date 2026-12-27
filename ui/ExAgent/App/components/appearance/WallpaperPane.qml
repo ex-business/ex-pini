@@ -20,7 +20,7 @@ ColumnLayout {
         Design.InterfaceLabel {
             Layout.fillWidth: true
             text: Design.UiText.get("背景")
-            font.pixelSize: 18
+            font.pixelSize: Design.Theme.sectionSize
             font.weight: Font.Medium
         }
         Design.DialogAction {

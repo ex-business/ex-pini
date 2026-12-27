@@ -34,13 +34,13 @@ WorkbenchDialog {
             Label {
                 visible: !!panel.message
                 text: Design.UiText.get(panel.message); textFormat: Text.PlainText
-                opacity: 0.8; font.pixelSize: 13; wrapMode: Text.Wrap
+                opacity: 0.8; font.pixelSize: Design.Theme.bodySize; wrapMode: Text.Wrap
                 Layout.fillWidth: true; Layout.minimumWidth: 0
             }
             Label {
                 visible: !!panel.contextText
                 text: panel.contextText; textFormat: Text.PlainText
-                font.family: Design.Theme.monoFont; font.pixelSize: 12; opacity: 0.8; wrapMode: Text.Wrap
+                font.family: Design.Theme.monoFont; font.pixelSize: Design.Theme.captionSize; opacity: 0.8; wrapMode: Text.Wrap
                 Layout.fillWidth: true; Layout.minimumWidth: 0
             }
             Control {
@@ -54,7 +54,7 @@ WorkbenchDialog {
                 }
                 contentItem: Label {
                     text: panel.detail.split("\n").map(line => Design.UiText.get(line)).join("\n")
-                    textFormat: Text.PlainText; wrapMode: Text.Wrap; font.pixelSize: 12
+                    textFormat: Text.PlainText; wrapMode: Text.Wrap; font.pixelSize: Design.Theme.captionSize
                 }
             }
         }

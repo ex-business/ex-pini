@@ -141,7 +141,7 @@ FocusScope {
         selectionColor: root.selectingCells ? "transparent" : root.selectionColor
         selectedTextColor: root.selectingCells ? "transparent" : root.selectedTextColor
         font.family: Design.Theme.font
-        font.pixelSize: 13
+        font.pixelSize: Design.Theme.bodySize
         Accessible.name: root.Accessible.name
         onLinkActivated: (link) => root.linkActivated(link)
         Keys.onShortcutOverride: (event) => {

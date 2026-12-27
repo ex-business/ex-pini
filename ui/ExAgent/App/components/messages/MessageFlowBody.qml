@@ -111,7 +111,7 @@ ColumnLayout {
                     id: markdownPlugin
                     Design.ProjectTaskResult {
                         inMessage: true
-                        proseSize: 14
+                        proseSize: Design.Theme.bodySize
                         controller: root.controller
                         threadSession: root.threadSession
                         codeWindowAllowed: !!root.threadSession && !root.controller.previewMode

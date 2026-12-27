@@ -84,14 +84,14 @@ ColumnLayout {
                             text: String(diffRow.index + 16)
                             font.family: Design.Theme.monoFont
                             color: Design.Theme.secondary
-                            font.pixelSize: 12
+                            font.pixelSize: Design.Theme.captionSize
                         }
                         Design.InterfaceLabel {
                             Layout.fillWidth: true
                             text: diffRow.modelData
                             textFormat: Text.PlainText
                             font.family: Design.Theme.monoFont
-                            font.pixelSize: 13
+                            font.pixelSize: Design.Theme.bodySize
                             wrapMode: Text.Wrap
                             color: diffRow.ink
                         }

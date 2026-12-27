@@ -68,12 +68,12 @@ Design.WorkbenchDialog {
                     ColumnLayout {
                         spacing: 3; Layout.fillWidth: true; Layout.minimumWidth: 0
                         Label { text: row.modelData.title || Design.UiText.get("新聊天"); textFormat: Text.PlainText; elide: Text.ElideRight; Layout.fillWidth: true; font.weight: Font.Medium }
-                        Label { text: [row.modelData.project, row.modelData.workspace].filter(Boolean).join("  ·  "); textFormat: Text.PlainText; elide: Text.ElideMiddle; Layout.fillWidth: true; color: Design.Theme.secondary; font.pixelSize: 11 }
+                        Label { text: [row.modelData.project, row.modelData.workspace].filter(Boolean).join("  ·  "); textFormat: Text.PlainText; elide: Text.ElideMiddle; Layout.fillWidth: true; color: Design.Theme.secondary; font.pixelSize: Design.Theme.compactSize }
                     }
                     ColumnLayout {
                         spacing: 3
-                        Label { Layout.alignment: Qt.AlignRight; text: row.statusText + (row.modelData.pending > 1 ? " ×" + row.modelData.pending : ""); font.pixelSize: 12; color: row.modelData.pending ? Design.Theme.warning : row.modelData.state === 3 ? Design.Theme.danger : Design.Theme.secondary }
-                        Label { Layout.alignment: Qt.AlignRight; text: Qt.formatDateTime(new Date(row.modelData.time), "MM-dd hh:mm"); font.pixelSize: 11; color: Design.Theme.secondary }
+                        Label { Layout.alignment: Qt.AlignRight; text: row.statusText + (row.modelData.pending > 1 ? " ×" + row.modelData.pending : ""); font.pixelSize: Design.Theme.captionSize; color: row.modelData.pending ? Design.Theme.warning : row.modelData.state === 3 ? Design.Theme.danger : Design.Theme.secondary }
+                        Label { Layout.alignment: Qt.AlignRight; text: Qt.formatDateTime(new Date(row.modelData.time), "MM-dd hh:mm"); font.pixelSize: Design.Theme.compactSize; color: Design.Theme.secondary }
                     }
                 }
                 onClicked: {

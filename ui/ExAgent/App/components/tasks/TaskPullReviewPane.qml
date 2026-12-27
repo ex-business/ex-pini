@@ -57,7 +57,7 @@ ColumnLayout {
                 id: entry; required property var modelData; required property int index
                 width: entries.width; highlighted: root.selectedFile===index
                 implicitHeight: Math.max(44,label.implicitHeight+18)
-                contentItem: Text {id:label;text:entry.modelData.path || ((entry.modelData.author||entry.modelData.name||"")+" · "+(entry.modelData.statusLabel||""));textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:12}
+                contentItem: Text {id:label;text:entry.modelData.path || ((entry.modelData.author||entry.modelData.name||"")+" · "+(entry.modelData.statusLabel||""));textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:Design.Theme.captionSize}
                 onClicked: root.selectedFile=index
                 background:Rectangle {radius: Design.Theme.controlRadius;color:entry.highlighted?Design.Theme.selected:entry.hovered?Design.Theme.hover:"transparent"}
             }
@@ -77,7 +77,7 @@ ColumnLayout {
         }
     }
     Rectangle { Layout.fillWidth:true;implicitHeight:1;color:Design.Theme.border }
-    Text { text:Design.UiText.get("审查草稿")+" · "+draft.headSha.slice(0,12)+" · "+draft.comments.length+Design.UiText.get(" 条行批注");color:Design.Theme.secondary;font.pixelSize:12 }
+    Text { text:Design.UiText.get("审查草稿")+" · "+draft.headSha.slice(0,12)+" · "+draft.comments.length+Design.UiText.get(" 条行批注");color:Design.Theme.secondary;font.pixelSize:Design.Theme.captionSize }
     Design.DialogTextArea {id:reviewBody;objectName:"remoteReviewBody";Layout.fillWidth:true;Layout.preferredHeight:100;text:draft.body;onTextChanged:if(text!==draft.body)draft.body=text;placeholderText:Design.UiText.get("填写审查意见，草稿按PR提交版本保留")}
     RowLayout {
         Design.DialogSelect {id:eventChoice;Layout.fillWidth:true;model:[Design.UiText.get("评论"),Design.UiText.get("批准"),Design.UiText.get("请求修改")];currentIndex:draft.event-1;onActivated:draft.event=currentIndex+1}

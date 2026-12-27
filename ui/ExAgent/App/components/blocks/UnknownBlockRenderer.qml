@@ -11,7 +11,7 @@ Design.BlockRendererContent {
         x: 12; y: 9; width: Math.max(0, parent.width - 24)
         text: Design.UiText.get("暂不支持此内容 · 未找到可用的渲染插件")
         font.family: Design.Theme.font
-        font.pixelSize: 12; wrapMode: Text.Wrap; textFormat: Text.PlainText
+        font.pixelSize: Design.Theme.captionSize; wrapMode: Text.Wrap; textFormat: Text.PlainText
         color: Design.Theme.secondary
     }
 }

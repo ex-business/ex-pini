@@ -131,7 +131,7 @@ ColumnLayout {
                 if(!row.pooled&&(prepared.state===WorkspaceMarkdownModel.Ready||prepared.state===WorkspaceMarkdownModel.Failed))root.rememberHeight(row.geometryKey,Math.max(48,implicitHeight))
 
             }
-            Label {text:Design.UiText.get(row.role===1?"用户":"远程 Agent");color:Design.Theme.secondary;font.pixelSize:12}
+            Label {text:Design.UiText.get(row.role===1?"用户":"远程 Agent");color:Design.Theme.secondary;font.pixelSize:Design.Theme.captionSize}
             Design.DialogAction {visible:row.body.length<row.total;text:Design.UiText.get("加载后续正文");enabled:!root.loadingText;onClicked:root.loadText(row.messageId)}
             WorkspaceMarkdownModel {id:prepared;active:root.visible;filePath:"ssh:"+root.pairId+":"+row.messageId;source:row.body;dark:Design.Theme.dark;previewWidth:Math.max(16,row.width)}
             Loader {

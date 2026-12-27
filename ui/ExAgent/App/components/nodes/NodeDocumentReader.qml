@@ -202,14 +202,14 @@ Item {
                 visible: !dialog.inlineHeader && !prose.review && !!dialog.document.title && !!dialog.document.digest
                          && (dialog.raw || !/^\s*#[ \t]+\S/.test(dialog.displaySource))
                 text: dialog.document.title || ""; textFormat: Text.PlainText
-                font.pixelSize: 16; font.weight: Font.Medium; wrapMode: Text.Wrap
+                font.pixelSize: Design.Theme.pageTitleSize; font.weight: Font.Medium; wrapMode: Text.Wrap
                 color: Design.Theme.text
             }
             Design.InterfaceLabel {
                 visible: dialog.inlineHeader && !dialog.raw && !!dialog.displaySource && !prose.layoutReady
                 text: Design.UiText.get("正在加载…")
                 color: Design.Theme.secondary
-                font.pixelSize: 12
+                font.pixelSize: Design.Theme.captionSize
             }
             Design.ProjectTaskResult {
                 id: prose
@@ -235,7 +235,7 @@ Item {
             Design.InterfaceLabel { visible: !!dialog.document.outputs?.missing?.length; Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("部分引用文件不存在或不在授权目录，未作为交付产物收集。"); color: Design.Theme.warning }
             ColumnLayout {
                 id:notes;visible:dialog.notesExpanded;Layout.fillWidth:true;spacing:12
-                Design.InterfaceLabel {Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get("批注绑定此执行成果；不会自动发给 Agent 或放行审批。");color:Design.Theme.secondary;font.pixelSize:12}
+                Design.InterfaceLabel {Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get("批注绑定此执行成果；不会自动发给 Agent 或放行审批。");color:Design.Theme.secondary;font.pixelSize:Design.Theme.captionSize}
             Rectangle { Layout.fillWidth: true;implicitHeight: 1;color: Design.Theme.border }
             Design.InterfaceLabel { text: Design.UiText.get("文档批注");color: Design.Theme.text;font.bold: true }
             Repeater {
@@ -245,7 +245,7 @@ Item {
                     Layout.fillWidth: true;spacing: 6
                     Design.InterfaceLabel { visible: !!parent.modelData.quote;Layout.fillWidth: true;textFormat: Text.PlainText;wrapMode: Text.Wrap;text: parent.modelData.quote;color: Design.Theme.secondary }
                     TextArea { Layout.fillWidth: true;readOnly: true;selectByMouse: true;wrapMode: TextEdit.Wrap;textFormat: TextEdit.PlainText;text: parent.modelData.text;color: Design.Theme.text;background: Rectangle {color: Design.Theme.selected;radius: Design.Theme.controlRadius} }
-                    Design.InterfaceLabel { text: parent.modelData.createdAt;color: Design.Theme.muted;font.pixelSize: 12 }
+                    Design.InterfaceLabel { text: parent.modelData.createdAt;color: Design.Theme.muted;font.pixelSize: Design.Theme.captionSize }
                 }
             }
             Design.DialogInput { id: quote;onTextChanged:dialog.noteRequestId="";Layout.fillWidth: true;maximumLength: 1000;placeholderText: Design.UiText.get("引用原文（可选，粘贴需要批注的片段）");Accessible.name: placeholderText }
@@ -272,7 +272,7 @@ Item {
         RowLayout {
             Layout.fillWidth:true
             visible: dialog.showQuoteAction && !dialog.document.readOnly
-            Design.InterfaceLabel {Layout.fillWidth:true;text:Design.UiText.get("选中文字后引用到会话，不会自动发送。");color:Design.Theme.secondary;font.pixelSize:12;wrapMode:Text.Wrap}
+            Design.InterfaceLabel {Layout.fillWidth:true;text:Design.UiText.get("选中文字后引用到会话，不会自动发送。");color:Design.Theme.secondary;font.pixelSize:Design.Theme.captionSize;wrapMode:Text.Wrap}
             Design.DialogAction {text:Design.UiText.get("引用文字到会话");enabled:dialog.canQuote && (!dialog.memberId || dialog.document.canQuote===true) && !dialog.raw && !!prose.selectedText.trim();onClicked: { if (dialog.permitted()) dialog.quoteRequested(dialog.referenceText(),dialog.taskId,dialog.document.digest) }}
         }
     }

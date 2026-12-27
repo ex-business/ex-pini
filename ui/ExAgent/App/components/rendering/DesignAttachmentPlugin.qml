@@ -21,7 +21,7 @@ Item {
         Design.InterfaceLabel {
             id: caption; anchors.centerIn: parent; width: Math.max(0, parent.width - 16)
             text: (preview.attachment.name || Design.UiText.get("图片")) + "   ·   " + Design.UiText.get("查看大图")
-            font.pixelSize: 12; textFormat: Text.PlainText; elide: Text.ElideMiddle
+            font.pixelSize: Design.Theme.captionSize; textFormat: Text.PlainText; elide: Text.ElideMiddle
         }
     }
 }

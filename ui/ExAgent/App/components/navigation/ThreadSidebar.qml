@@ -43,7 +43,7 @@ ColumnLayout {
             elide: Text.ElideRight
             color: Design.Theme.railSecondary
             text: Design.UiText.get("团队成员")
-            font.pixelSize: 12
+            font.pixelSize: Design.Theme.captionSize
             font.weight: Font.Medium
         }
         // 待办只出现一次，沿用原进度入口，不因数量变化移动上方导航。
@@ -58,7 +58,7 @@ ColumnLayout {
             contentItem: Design.InterfaceLabel {
                 id: label
                 text: pendingAction.text
-                font.pixelSize: 12
+                font.pixelSize: Design.Theme.captionSize
                 color: Design.Theme.railWarning
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
@@ -121,7 +121,7 @@ ColumnLayout {
                             Layout.minimumWidth: 0
                             text: person.employee
                             textFormat: Text.PlainText
-                            font.pixelSize: 13
+                            font.pixelSize: Design.Theme.bodySize
                             font.weight: Font.Medium
                             color: person.highlighted ? Design.Theme.railSelectedText : Design.Theme.railText
                             elide: Text.ElideRight
@@ -129,7 +129,7 @@ ColumnLayout {
                         Design.InterfaceLabel {
                             Layout.maximumWidth: Math.max(46, people.width * 0.41)
                             text: person.status
-                            font.pixelSize: 12
+                            font.pixelSize: Design.Theme.captionSize
                             elide: Text.ElideRight
                             color: person.highlighted ? Design.Theme.railSelectedText : person.pending || person.modelData.signal || [5,7,8].includes(person.modelData.state)
                                 ? Design.Theme.railWarning : [2,3].includes(person.modelData.state) ? Design.Theme.railFocus : Design.Theme.railSecondary
@@ -141,7 +141,7 @@ ColumnLayout {
                         Layout.minimumWidth: 0
                         text: person.job
                         textFormat: Text.PlainText
-                        font.pixelSize: 12
+                        font.pixelSize: Design.Theme.captionSize
                         color: person.highlighted ? Design.Theme.railSelectedText : Design.Theme.railSecondary
                         elide: Text.ElideRight
                     }
@@ -160,7 +160,7 @@ ColumnLayout {
             width: people.width
             horizontalAlignment: Text.AlignHCenter
             text: Design.UiText.get("还没有员工加入")
-            font.pixelSize: 12
+            font.pixelSize: Design.Theme.captionSize
             color: Design.Theme.railSecondary
         }
     }

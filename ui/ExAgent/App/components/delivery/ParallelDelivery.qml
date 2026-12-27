@@ -19,14 +19,14 @@ ColumnLayout {
         spacing: 8
         Design.InterfaceLabel {
             text: Design.UiText.get("独立工作树") + "  " + root.writers.length
-            font.pixelSize: 12
+            font.pixelSize: Design.Theme.captionSize
             color: Design.Theme.secondary
         }
         Design.InterfaceLabel {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             elide: Text.ElideRight
-            font.pixelSize: 12
+            font.pixelSize: Design.Theme.captionSize
             color: Design.Theme.accent
             text: root.conflicts.length ? Design.UiText.get("汇总冲突") :
                 root.newest ? Design.UiText.get(root.writers.some(t => t.state !== 2) ? "部分汇总" : "已汇总") + " · " + root.newest.commit.slice(0,7) :
@@ -51,7 +51,7 @@ ColumnLayout {
                 text: issue.modelData.title
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
-                font.pixelSize: 12
+                font.pixelSize: Design.Theme.captionSize
                 color: Design.Theme.secondary
             }
             Design.DialogAction {

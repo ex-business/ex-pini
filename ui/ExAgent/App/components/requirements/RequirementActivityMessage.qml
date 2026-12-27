@@ -21,7 +21,7 @@ AbstractButton {
     implicitHeight: hasExcerpt ? 92 : 68
     component ActivityText: Text {
         font.family: Design.Theme.font
-        font.pixelSize: 12
+        font.pixelSize: Design.Theme.captionSize
         font.weight: Font.Normal
         color: Design.Theme.secondary
         textFormat: Text.PlainText
@@ -70,14 +70,14 @@ AbstractButton {
                 ActivityText {
                     Layout.fillWidth: true
                     text: root.entry.name
-                    font.pixelSize: 14; font.weight: Font.Medium; color: Design.Theme.text
+                    font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium; color: Design.Theme.text
                 }
                 ActivityText { text: root.stateLabel }
             }
             ActivityText {
                 Layout.fillWidth: true; Layout.topMargin: 2
                 visible: root.hasExcerpt
-                text: root.summary; font.pixelSize: 13
+                text: root.summary; font.pixelSize: Design.Theme.bodySize
             }
         }
     }

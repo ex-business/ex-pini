@@ -18,7 +18,7 @@ Design.WorkbenchDialog {
     onOpened:{requestId=controller.teamRuntime.newRequirementNoteRequestId();failure=""}
     contentItem:ColumnLayout {
         spacing:12
-        Label {Layout.fillWidth:true;text:Design.UiText.get("未回复不代表已选择；其他工作继续。意见只关联当前请求。");wrapMode:Text.Wrap;color:Design.Theme.secondary;font.pixelSize:13}
+        Label {Layout.fillWidth:true;text:Design.UiText.get("未回复不代表已选择；其他工作继续。意见只关联当前请求。");wrapMode:Text.Wrap;color:Design.Theme.secondary;font.pixelSize:Design.Theme.bodySize}
         Design.DialogSelect {id:kind;Layout.fillWidth:true;model:[Design.UiText.get("补充信息"),Design.UiText.get("选择请求")];Accessible.name:Design.UiText.get("请求类型")}
         Design.DialogInput {id:subject;Layout.fillWidth:true;placeholderText:Design.UiText.get("事项标题");maximumLength:120;Accessible.name:placeholderText}
         Design.DialogTextArea {id:question;Layout.fillWidth:true;Layout.preferredHeight:100;placeholderText:Design.UiText.get("需要补充的信息或选择的问题");Accessible.name:placeholderText}

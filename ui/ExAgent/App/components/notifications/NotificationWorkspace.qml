@@ -44,7 +44,7 @@ Pane {
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 text: feed.drillDown ? feed.selectedName : Design.UiText.get("通知")
                 textFormat: Text.PlainText; elide: Text.ElideRight
-                font.pixelSize: 14; font.weight: Font.Medium; color: Design.Theme.text
+                font.pixelSize: Design.Theme.sectionSize; font.weight: Font.Medium; color: Design.Theme.text
             }
             Design.DialogSelect {
                 id: projects

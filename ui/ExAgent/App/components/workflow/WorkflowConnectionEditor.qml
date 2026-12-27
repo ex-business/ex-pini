@@ -40,7 +40,7 @@ ColumnLayout {
             Layout.fillWidth: true
             text: root.targetName
             color: Design.Theme.secondary
-            font.pixelSize: 12
+            font.pixelSize: Design.Theme.captionSize
             elide: Text.ElideRight
         }
         Design.IconButton {

@@ -6,6 +6,7 @@ import ExAgent.App as Design
 
 ColumnLayout {
     id: pane
+    spacing: 8
     required property var entries
     property bool previewOnly: false
     signal closeRequested()
@@ -74,8 +75,9 @@ ColumnLayout {
         Layout.fillWidth: true
         placeholderText: previewGuide.label("按名称或用途搜索，例如「批注」", "Search by name or use, e.g. comment")
     }
-    Label {
+    Design.InterfaceLabel {
         id: explanation
+        font.pixelSize: Design.Theme.captionSize
         visible: !previewLoader.active && !pane.previewOnly
         Layout.fillWidth: true
         wrapMode: Text.Wrap
@@ -90,7 +92,7 @@ ColumnLayout {
         Layout.fillHeight: true
         Layout.preferredHeight: Math.max(100, Math.min(pane.maximumHeight - filter.implicitHeight - explanation.implicitHeight - 2 * pane.spacing, contentHeight))
         clip: true
-        spacing: 18
+        spacing: 12
         reuseItems: true
         model: pluginRows
         // 本地插件使用固定表头，避免宿主异步返回时池化出重复的无障碍节点。
@@ -189,7 +191,7 @@ ColumnLayout {
                                 Layout.fillWidth: true
                                 Layout.minimumWidth: 0
                                 text: Design.UiText.get(row.modelData.name)
-                                font.pixelSize: 18
+                                font.pixelSize: Design.Theme.pageTitleSize
                                 font.weight: Font.DemiBold
                                 elide: Text.ElideRight
                             }
@@ -214,7 +216,7 @@ ColumnLayout {
                                 x: 12
                                 y: 8
                                 width: parent.width - 24
-                                spacing: 5
+                                spacing: 4
                                 Repeater {
                                     model: ["style.css", "17  − outline: none;", "18  + outline: 3px solid #345BFF;", "19  + outline-offset: 3px;"]
                                     delegate: Design.InterfaceLabel {
@@ -222,7 +224,7 @@ ColumnLayout {
                                         required property string modelData
                                         Layout.fillWidth: true
                                         font.family: Design.Theme.monoFont
-                                        font.pixelSize: 12
+                                        font.pixelSize: Design.Theme.captionSize
                                         text: modelData
                                         wrapMode: Text.Wrap
                                         color: index === 0 ? Design.Theme.text : index === 1 ? Design.Theme.danger
@@ -266,7 +268,7 @@ ColumnLayout {
                             Layout.fillWidth: true
                             Layout.minimumWidth: 0
                             text: Design.UiText.get(row.modelData.name)
-                            font.pixelSize: 15
+                            font.pixelSize: Design.Theme.sectionSize
                             font.weight: Font.DemiBold
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
@@ -284,7 +286,7 @@ ColumnLayout {
                         maximumLineCount: row.expanded ? 100 : 2
                         elide: Text.ElideRight
                         textFormat: Text.PlainText
-                        font.pixelSize: 12
+                        font.pixelSize: Design.Theme.captionSize
                         color: Design.Theme.secondary
                     }
                 }
@@ -322,7 +324,7 @@ ColumnLayout {
                 text: Design.UiText.get(row.modelData.stopReason)
                 color: Design.Theme.danger
                 wrapMode: Text.Wrap
-                font.pixelSize: 12
+                font.pixelSize: Design.Theme.captionSize
             }
             ColumnLayout {
                 visible: row.expanded && !pane.previewOnly
@@ -332,21 +334,21 @@ ColumnLayout {
                     Layout.fillWidth: true
                     text: row.modelData.id
                     color: Design.Theme.secondary
-                    font.pixelSize: 12
+                    font.pixelSize: Design.Theme.captionSize
                     elide: Text.ElideRight
                 }
                 Label {
                     Layout.fillWidth: true
                     text: Design.UiText.get("依赖") + " · " + (pane.dependencyNames(row.modelData.dependencies) || Design.UiText.get("无内置插件依赖"))
                     color: Design.Theme.secondary
-                    font.pixelSize: 12
+                    font.pixelSize: Design.Theme.captionSize
                     wrapMode: Text.Wrap
                 }
                 Label {
                     Layout.fillWidth: true
                     text: Design.UiText.get(row.modelData.stopPolicy)
                     color: Design.Theme.secondary
-                    font.pixelSize: 12
+                    font.pixelSize: Design.Theme.captionSize
                     wrapMode: Text.Wrap
                 }
                 Design.DialogAction {

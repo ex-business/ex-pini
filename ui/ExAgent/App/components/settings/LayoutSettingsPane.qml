@@ -90,7 +90,7 @@ ScrollView {
                             x: 12
                             y: 60
                             text: Design.UiText.get(option.modelData.title)
-                            font.pixelSize: 13
+                            font.pixelSize: Design.Theme.bodySize
                             color: Design.Theme.text
                         }
                     }
@@ -120,7 +120,7 @@ ScrollView {
         Design.InterfaceLabel {
             Layout.fillWidth: true
             wrapMode: Text.Wrap
-            font.pixelSize: 12
+            font.pixelSize: Design.Theme.captionSize
             color: Design.Theme.secondary
             text: Design.UiText.get("项目和团队页会暂时收起文件面板；工作区与聊天沿用布局偏好。")
         }

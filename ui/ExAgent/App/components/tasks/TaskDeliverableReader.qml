@@ -79,7 +79,7 @@ Pane {
             Layout.fillWidth: true; Layout.minimumWidth: 0
             visible: !!text && reader.taskId === root.entry.task
             text: [root.entry.sourceLabel, root.flowComplete ? Design.UiText.get("流程已完成") : ""].filter(Boolean).join(" · ")
-            font.pixelSize: 12; color: Design.Theme.secondary; wrapMode: Text.Wrap
+            font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary; wrapMode: Text.Wrap
         }
         Design.EmployeeDocumentReader {
             id: reader

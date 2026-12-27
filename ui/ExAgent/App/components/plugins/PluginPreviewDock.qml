@@ -55,7 +55,7 @@ Pane {
                 Layout.fillWidth: true
                 text: Design.UiText.get("插件库")
                 font.weight: Font.DemiBold
-                font.pixelSize: 16
+                font.pixelSize: Design.Theme.pageTitleSize
                 color: Design.Theme.text
             }
             Design.DialogAction {

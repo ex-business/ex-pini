@@ -15,6 +15,8 @@ Design.ConversationHeaderTitle {
     property bool boardOpen: false
     property bool indexOpen: false
     property bool indexReady: false
+    // 宽窗按钮和窄窗菜单共用验收条件说明，返回会话时不朗读禁用原因。
+    readonly property string indexHint: indexReady || indexOpen ? "" : Design.UiText.get("独立验收后可查阅本批成果")
     signal indexRequested()
     signal boardRequested()
     property bool progressOpen: false
@@ -41,6 +43,7 @@ Design.ConversationHeaderTitle {
             text: root.indexOpen ? Design.UiText.get("会话") : Design.UiText.get("成果")
             Accessible.name: root.indexOpen ? Design.UiText.get("返回会话") : Design.UiText.get("交付成果")
             enabled: root.indexOpen || root.indexReady
+            Accessible.description: root.indexHint
             onClicked: root.indexOpen ? root.backRequested() : root.indexRequested()
         },
         Rectangle {

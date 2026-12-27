@@ -19,7 +19,7 @@ ColumnLayout {
         Text { text: "Jupyter"; font.bold: true; color: Design.Theme.text }
         Design.SelectableText {
             id: kernelStatus
-            Layout.fillWidth: true; clip: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.NoWrap; font.pixelSize: 12
+            Layout.fillWidth: true; clip: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.NoWrap; font.pixelSize: Design.Theme.captionSize
             text: Design.UiText.get(!root.kernel || root.kernel.state===0?"内核未连接":root.kernel.state===1?"内核连接中…":root.kernel.state===2?"内核就绪":root.kernel.state===3?"正在执行单元格…":root.kernel.state===5?"正在停止内核…":"内核连接失败")
             color: Design.Theme.secondary
             Design.ExecutionIndicator { anchors.fill: parent; label: kernelStatus; running: !!root.kernel && (root.kernel.state===1 || root.kernel.state===3 || root.kernel.state===5) }
@@ -42,7 +42,7 @@ ColumnLayout {
             width: list.width-24; x: 12; spacing: 8
             RowLayout {
                 Layout.fillWidth: true; spacing: 8
-                Text { text: cell.cellData.kind===1?"In ["+(cell.cellData.execution===null?" ":cell.cellData.execution)+"]":cell.cellData.kind===2?"Markdown":"Raw"; color: Design.Theme.secondary; font.pixelSize: 11; Layout.fillWidth: true }
+                Text { text: cell.cellData.kind===1?"In ["+(cell.cellData.execution===null?" ":cell.cellData.execution)+"]":cell.cellData.kind===2?"Markdown":"Raw"; color: Design.Theme.secondary; font.pixelSize: Design.Theme.compactSize; Layout.fillWidth: true }
                 Design.DialogAction { text: Design.UiText.get("运行"); quiet: true; visible: cell.cellData.kind===1; enabled: !!root.notebook && root.notebook.editable && !!root.kernel && root.kernel.state===2; onClicked: root.notebook.runCell(cell.index) }
                 Design.DialogAction { text: Design.UiText.get("编辑"); quiet: true; enabled: !!root.notebook && root.notebook.editable; onClicked: root.editCell(cell.index) }
                 Design.IconButton { iconName: "more"; implicitWidth: 28; tooltip: Design.UiText.get("单元格操作"); onClicked: {root.menuCell=cell.index;cellMenu.popup()} }

@@ -67,6 +67,6 @@ ColumnLayout {
         visible: !evidence.checks.length
         Layout.fillWidth: true
         text: Design.UiText.get(evidence.digest ? "暂无可查看的验证依据" : "报告当前不可读，请核对权限。")
-        color: Design.Theme.secondary; font.pixelSize: 13; wrapMode: Text.Wrap
+        color: Design.Theme.secondary; font.pixelSize: Design.Theme.bodySize; wrapMode: Text.Wrap
     }
 }

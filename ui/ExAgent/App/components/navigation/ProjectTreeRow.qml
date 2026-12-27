@@ -103,10 +103,10 @@ Rectangle {
                         rightPadding: overflow > 0 && width > 6 * font.pixelSize ?
                             Math.max(0, 3 * font.pixelSize - overflow) : 0
                         text: root.entry.kind === ProjectNavigator.UnboundRow ? Design.UiText.get(root.entry.title) : (root.entry.compactTitle || root.entry.title)
-                        font.family: Design.Theme.font; font.pixelSize: 13; font.weight: root.project ? Font.Medium : Font.Normal
+                        font.family: Design.Theme.font; font.pixelSize: Design.Theme.bodySize; font.weight: root.project ? Font.Medium : Font.Normal
                         color: root.selected || label.down ? Design.Theme.railSelectedText : Design.Theme.railText
                     }
-                    Text { visible: !!root.entry.context; Layout.fillWidth: true; text: root.entry.context || ""; elide: Text.ElideMiddle; font.pixelSize: 12; color: root.selected || label.down ? Design.Theme.railSelectedText : Design.Theme.railSecondary }
+                    Text { visible: !!root.entry.context; Layout.fillWidth: true; text: root.entry.context || ""; elide: Text.ElideMiddle; font.pixelSize: Design.Theme.captionSize; color: root.selected || label.down ? Design.Theme.railSelectedText : Design.Theme.railSecondary }
                 }
             }
         }

@@ -53,7 +53,7 @@ Rectangle {
                     Layout.minimumWidth: 0; Layout.maximumWidth: Math.max(60,root.width-235)
                     text: root.groups.length === 1 ? root.groups[0].title : Design.UiText.get("验收依据")
                     textFormat: Text.PlainText; elide: Text.ElideRight
-                    font.pixelSize: 14; font.weight: Font.DemiBold; color: Design.Theme.text
+                    font.pixelSize: Design.Theme.bodySize; font.weight: Font.DemiBold; color: Design.Theme.text
                 }
                 Rectangle {
                     visible: !root.narrow && root.total > 0
@@ -61,7 +61,7 @@ Rectangle {
                     implicitHeight: 20; implicitWidth: count.implicitWidth + 14
                     Design.InterfaceLabel {
                         id: count; anchors.centerIn: parent
-                        text: root.total; font.pixelSize: 12; font.weight: Font.DemiBold; color: root.tone
+                        text: root.total; font.pixelSize: Design.Theme.captionSize; font.weight: Font.DemiBold; color: root.tone
                     }
                 }
                 Item { Layout.fillWidth: true }
@@ -85,11 +85,11 @@ Rectangle {
             Layout.topMargin: 18; Layout.bottomMargin: 16
             fixedViewport: true
             selectionView: root.selectionView
-            font.pixelSize: 14
+            font.pixelSize: Design.Theme.bodySize
             color: Design.Theme.text
             textFormat: TextEdit.RichText
             wrapMode: TextEdit.Wrap
-            text: (root.version ? '<p style="margin:0 0 12px 0;font-size:12px;color:' + Design.Theme.secondary + '">' +
+            text: (root.version ? '<p style="margin:0 0 12px 0;font-size:' + Design.Theme.captionSize + 'px;color:' + Design.Theme.secondary + '">' +
                 root.escaped(Design.UiText.get("原交付版本") + "  " + root.version) + '</p>' : "") + root.groups.map(group => {
                 const items = root.full ? group.items : group.items.slice(0,root.previewSize)
                 const tone = group.attention ? Design.Theme.warning : Design.Theme.accent
@@ -97,8 +97,8 @@ Rectangle {
                     root.escaped(group.title) + ' &nbsp; ' + group.items.length + '</p>'
                 return heading + items.map((entry,i) => {
                     const index = String(i+1).padStart(2,"0")
-                    return '<p style="margin:0 0 12px 32px;text-indent:-32px;line-height:22px"><span style="color:' +
-                        Design.Theme.secondary + ';font-family:Menlo;font-size:12px">' + index + '&nbsp;&nbsp;</span>' + root.escaped(entry).replace(/^(AC[0-9]+|P[0-9]+-[0-9]+)(?=[：:｜ ])/,"<b>$1</b>") + '</p>'
+                    return '<p style="margin:0 0 12px 32px;text-indent:-32px;line-height:' + Design.Theme.bodyLineHeight + 'px"><span style="color:' +
+                        Design.Theme.secondary + ';font-family:monospace;font-size:' + Design.Theme.captionSize + 'px">' + index + '&nbsp;&nbsp;</span>' + root.escaped(entry).replace(/^(AC[0-9]+|P[0-9]+-[0-9]+)(?=[：:｜ ])/,"<b>$1</b>") + '</p>'
                 }).join("")
             }).join("")
         }

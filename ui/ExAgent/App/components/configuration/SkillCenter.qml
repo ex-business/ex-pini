@@ -100,13 +100,13 @@ Design.WorkbenchDialog {
             ColumnLayout {
                 Layout.fillWidth:true;Layout.fillHeight:true;spacing:10
                 Design.InterfaceLabel {
-                    Layout.fillWidth:true;elide:Text.ElideRight;font.pixelSize:16;font.weight:Font.Medium
+                    Layout.fillWidth:true;elide:Text.ElideRight;font.pixelSize:Design.Theme.pageTitleSize;font.weight:Font.Medium
                     text:panel.view.skill ? panel.view.skill+"   ·   v"+panel.view.version : ""
                 }
                 ScrollView {
                     Layout.fillWidth:true;Layout.fillHeight:true;clip:true
                     TextArea {readOnly:true;selectByMouse:true;wrapMode:TextEdit.Wrap;textFormat:TextEdit.PlainText
-                        text:panel.view.text || "";color:Design.Theme.text;background:null;font.pixelSize:13}
+                        text:panel.view.text || "";color:Design.Theme.text;background:null;font.pixelSize:Design.Theme.bodySize}
                 }
                 Design.InterfaceLabel {
                     visible: panel.scope === 5

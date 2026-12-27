@@ -56,8 +56,8 @@ Design.WorkbenchDialog {
                 delegate:ItemDelegate {
                     id:row;required property var modelData;width:results.width;implicitHeight:Math.max(62,label.implicitHeight+18)
                     contentItem:Column {
-                        Text {id:label;width:parent.width;text:row.modelData.title;textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:13}
-                        Text {width:parent.width;text:row.modelData.label+" · "+row.modelData.statusLabel;textFormat:Text.PlainText;elide:Text.ElideMiddle;color:Design.Theme.secondary;font.pixelSize:11}
+                        Text {id:label;width:parent.width;text:row.modelData.title;textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:Design.Theme.bodySize}
+                        Text {width:parent.width;text:row.modelData.label+" · "+row.modelData.statusLabel;textFormat:Text.PlainText;elide:Text.ElideMiddle;color:Design.Theme.secondary;font.pixelSize:Design.Theme.compactSize}
                     }
                     onClicked:{panel.selectedUrl=modelData.url;taskDetail.inspect(modelData.url);panel.page=1}
                     background:Rectangle {radius: Design.Theme.messageRadius;color:row.hovered?Design.Theme.hover:Design.Theme.surface}
@@ -80,7 +80,7 @@ Design.WorkbenchDialog {
         Design.SelectableText {
             id:progress;Layout.fillWidth:true;visible:panel.page===0?catalog.busy:taskDetail.busy
             text:Design.UiText.get(panel.page===0 || taskDetail.state===1?"正在读取任务…":taskDetail.state===2?"正在核对远端版本…":taskDetail.state===3?"正在写入远端…":"正在读回确认…")
-            textFormat:TextEdit.PlainText;color:Design.Theme.secondary;font.pixelSize:12
+            textFormat:TextEdit.PlainText;color:Design.Theme.secondary;font.pixelSize:Design.Theme.captionSize
             Design.ExecutionIndicator {anchors.fill:parent;label:progress;running:progress.visible}
         }
         Text {visible:!!text;Layout.fillWidth:true;text:panel.message(panel.page===0?(catalog.error||catalog.notice):taskDetail.error||taskDetail.notice||panel.notice);color:Design.Theme.warning;textFormat:Text.PlainText;wrapMode:Text.Wrap}

@@ -61,7 +61,7 @@ ListView {
         visible: !root.count
         text: Design.UiText.get("暂无执行记录")
         color: Design.Theme.secondary
-        font.pixelSize: 13
+        font.pixelSize: Design.Theme.bodySize
     }
     delegate: ColumnLayout {
         id: entry
@@ -80,7 +80,7 @@ ListView {
             visible: !entry.previousTime || entry.day !== Qt.formatDate(new Date(entry.previousTime), "yyyy-MM-dd")
             Layout.bottomMargin: 7
             text: entry.day
-            font.pixelSize: 12
+            font.pixelSize: Design.Theme.captionSize
             font.weight: Font.DemiBold
             color: Design.Theme.secondary
         }
@@ -109,14 +109,14 @@ ListView {
                 visible: !entry.actor
                 text: root.nodes[entry.modelData.node] || Design.UiText.get("流程控制")
                 textFormat: Text.PlainText
-                font.pixelSize: 13
+                font.pixelSize: Design.Theme.bodySize
                 font.weight: Font.Medium
                 color: Design.Theme.text
                 elide: Text.ElideRight
             }
             Design.InterfaceLabel {
                 text: Qt.formatDateTime(new Date(entry.modelData.at), "hh:mm:ss")
-                font.pixelSize: 12
+                font.pixelSize: Design.Theme.captionSize
                 color: Design.Theme.secondary
             }
         }
@@ -132,7 +132,7 @@ ListView {
                 readonly property string job: root.titles.get(entry.modelData.task) || (entry.actor ? root.nodes[entry.modelData.node] : "") || ""
                 text: Design.UiText.get(({1:"已创建任务", 2:"已发起人工审批", 4:"已完成", 5:"失败"})[entry.stateCode] || "执行记录")
                     + (job ? "  ·  " + job : "")
-                font.pixelSize: 13
+                font.pixelSize: Design.Theme.bodySize
                 color: entry.stateCode === 5 ? Design.Theme.danger : Design.Theme.secondary
                 wrapMode: Text.Wrap
             }

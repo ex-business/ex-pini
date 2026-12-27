@@ -32,9 +32,9 @@ AbstractButton {
             Layout.fillWidth: true; Layout.minimumWidth: 0
             horizontalAlignment: Text.AlignHCenter; textFormat: Text.PlainText
             text: root.caption; color: root.checked ? Design.Theme.accent : root.hovered ? Design.Theme.text : Design.Theme.secondary
-            font.family: Design.Theme.font; font.pixelSize: 12
+            font.family: Design.Theme.font; font.pixelSize: Design.Theme.captionSize
             font.weight: root.checked ? Font.DemiBold : Font.Medium
-            fontSizeMode: Text.Fit; minimumPixelSize: 10
+            fontSizeMode: Text.Fit; minimumPixelSize: Design.Theme.badgeSize
         }
     }
     Rectangle {
@@ -42,6 +42,6 @@ AbstractButton {
         anchors.top: parent.top; anchors.right: parent.right
         anchors.topMargin: 3; anchors.rightMargin: 3
         width: Math.max(16,label.implicitWidth+6); height: 16; radius: 8; color: Design.Theme.accent
-        Text { id: label; anchors.centerIn: parent; text: root.badgeCount > 99 ? "99+" : root.badgeCount; color: Design.Theme.accentForeground; font.pixelSize: 9 }
+        Text { id: label; anchors.centerIn: parent; text: root.badgeCount > 99 ? "99+" : root.badgeCount; color: Design.Theme.accentForeground; font.pixelSize: Design.Theme.badgeSize }
     }
 }

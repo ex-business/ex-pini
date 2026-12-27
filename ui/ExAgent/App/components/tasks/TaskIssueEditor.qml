@@ -11,9 +11,9 @@ ColumnLayout {
     readonly property var item: remote.item
     property string notice: ""
     spacing: 12
-    Text { Layout.fillWidth: true; text: root.item.label || ""; color: Design.Theme.secondary; textFormat: Text.PlainText; font.pixelSize: 12 }
-    Text { Layout.fillWidth: true; text: root.item.title || ""; color: Design.Theme.text; textFormat: Text.PlainText; wrapMode: Text.Wrap; font.pixelSize: 20; font.weight: Font.DemiBold }
-    Text { Layout.fillWidth: true; text: (root.item.statusLabel || "") + " · " + (root.item.updated || ""); color: Design.Theme.secondary; textFormat: Text.PlainText; font.pixelSize: 12 }
+    Text { Layout.fillWidth: true; text: root.item.label || ""; color: Design.Theme.secondary; textFormat: Text.PlainText; font.pixelSize: Design.Theme.captionSize }
+    Text { Layout.fillWidth: true; text: root.item.title || ""; color: Design.Theme.text; textFormat: Text.PlainText; wrapMode: Text.Wrap; font.pixelSize: Design.Theme.displaySize; font.weight: Font.DemiBold }
+    Text { Layout.fillWidth: true; text: (root.item.statusLabel || "") + " · " + (root.item.updated || ""); color: Design.Theme.secondary; textFormat: Text.PlainText; font.pixelSize: Design.Theme.captionSize }
     ScrollView {
         Layout.fillWidth: true; Layout.fillHeight: true; clip: true
         TextArea { text: root.item.description || ""; readOnly: true; selectByMouse: true; textFormat: TextEdit.PlainText; wrapMode: TextEdit.Wrap; color: Design.Theme.text; background: Item {} }

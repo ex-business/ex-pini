@@ -39,7 +39,7 @@ ColumnLayout {
         visible: !root.embedded
         Layout.fillWidth:true
         Design.DialogAction {quiet:true;text:Design.UiText.get("返回版本看板");onClicked:root.backRequested()}
-        Label {Layout.fillWidth:true;text:root.projectTitle+" / "+root.versionName;textFormat:Text.PlainText;elide:Text.ElideMiddle;color:Design.Theme.muted;font.pixelSize:12}
+        Label {Layout.fillWidth:true;text:root.projectTitle+" / "+root.versionName;textFormat:Text.PlainText;elide:Text.ElideMiddle;color:Design.Theme.muted;font.pixelSize:Design.Theme.captionSize}
         Design.DialogSelect {visible:root.attempts.length>1;Layout.preferredWidth:260;model:root.attempts;textRole:"label";valueRole:"id";currentIndex:root.attempts.findIndex(t=>t.id===root.taskId);Accessible.name:Design.UiText.get("执行轮次");onActivated:index=>root.attemptRequested(root.attempts[index].id)}
     }
     RowLayout {
@@ -54,7 +54,7 @@ ColumnLayout {
                 textFormat: Text.PlainText
                 wrapMode: Text.Wrap
                 color: Design.Theme.text
-                font.pixelSize: 18
+                font.pixelSize: Design.Theme.pageTitleSize
                 font.weight: Font.Medium
             }
             RowLayout {
@@ -66,7 +66,7 @@ ColumnLayout {
                     Layout.maximumWidth: 124
                     text: Design.UiText.get(root.record.stepTitle || "")
                     textFormat: Text.PlainText
-                    font.pixelSize: 12
+                    font.pixelSize: Design.Theme.captionSize
                     color: Design.Theme.secondary
                     elide: Text.ElideRight
                 }

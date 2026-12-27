@@ -167,7 +167,7 @@ ColumnLayout {
             Layout.minimumWidth: 0
             text: root.record.graph?.name || "项目流程"
             textFormat: Text.PlainText
-            font.pixelSize: 21
+            font.pixelSize: Design.Theme.displaySize
             font.weight: Font.DemiBold
             color: Design.Theme.text
             elide: Text.ElideRight
@@ -258,7 +258,7 @@ ColumnLayout {
     Design.InterfaceLabel {
         Layout.fillWidth: true
         wrapMode: Text.Wrap
-        font.pixelSize: 12
+        font.pixelSize: Design.Theme.captionSize
         color: Design.Theme.secondary
         visible: root.showConsole && !root.fixedRun && (!root.runs.length || root.creating)
         text: Design.UiText.get("每批最多64项 Agent 任务、512条节点事件；循环次数会消耗同一执行预算。")
@@ -286,7 +286,7 @@ ColumnLayout {
             text: root.record.id ? [Graph.headline(root.record.goal || ""), "v" + root.record.version,
                                     Design.UiText.get(Graph.runLabel(root.record))].filter(Boolean).join(" · ") : ""
             textFormat: Text.PlainText
-            font.pixelSize: 14
+            font.pixelSize: Design.Theme.bodySize
             font.weight: Font.Medium
             color: Design.Theme.text
             elide: Text.ElideRight
@@ -376,7 +376,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
-                    font.pixelSize: gate.featured ? 23 : 15
+                    font.pixelSize: gate.featured ? Design.Theme.displaySize : Design.Theme.sectionSize
                     font.weight: Font.DemiBold
                     text: gate.featured && gate.passed && root.record.state === 1 ? "交付已就绪，等你验收" :
                           gate.finalReview ? Graph.runLabel(root.record) :
@@ -390,7 +390,7 @@ ColumnLayout {
                     color: gate.ink
                     opacity: 0.88
                     elide: Text.ElideRight
-                    font.pixelSize: 14
+                    font.pixelSize: Design.Theme.bodySize
                     text: (gate.reviewer ? dashboard.person(gate.reviewer.member) + " 已完成独立验收" : "技术验证通过") +
                           (root.record.deliveryVersion ? "    ·    版本 " + root.record.deliveryVersion.slice(0,7) : "")
                 }
@@ -505,7 +505,7 @@ ColumnLayout {
                         Layout.fillWidth: true
                         textFormat: Text.PlainText
                         text: (root.record.graph?.nodes || []).find(n => n.id === root.selectedNode)?.name || "节点详情"
-                        font.pixelSize: 20
+                        font.pixelSize: Design.Theme.displaySize
                         font.weight: Font.DemiBold
                         color: Design.Theme.text
                         elide: Text.ElideRight
@@ -520,7 +520,7 @@ ColumnLayout {
                                root.details.verification?.resolved?.length ? "已补齐 " + root.details.verification.resolved.length : "",
                                root.details.verification?.missing?.length ? "缺证 " + root.details.verification.missing.length : ""].filter(Boolean).join("    ·    ")
                         visible: !!text
-                        font.pixelSize: 13
+                        font.pixelSize: Design.Theme.bodySize
                         color: Design.Theme.secondary
                     }
                 }
@@ -581,7 +581,7 @@ ColumnLayout {
                 Design.ProjectTaskResult {
                     id: taskResult
                     inlineControls: false
-                    proseSize: 14
+                    proseSize: Design.Theme.bodySize
                     // 限定长文行宽，给原生滚动条留出可点击的边距。
                     width: Math.max(0, Math.min(780, documentView.availableWidth - 14))
                     controller: root.controller

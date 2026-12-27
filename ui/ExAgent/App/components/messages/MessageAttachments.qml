@@ -45,8 +45,8 @@ ListView {
             color:Design.Theme.surface;radius:Design.Theme.controlRadius;border.color:Design.Theme.border
             Column {anchors.fill:parent;anchors.margins:12;spacing:8
                 Label {width:parent.width;text:tile.modelData.name||Design.UiText.get("文件附件");textFormat:Text.PlainText;elide:Text.ElideMiddle;color:Design.Theme.text}
-                Label {text:Math.ceil(Number(tile.modelData.size||0)/1024)+" KiB";font.pixelSize:12;color:Design.Theme.secondary}
-                Label {text:Design.UiText.get("已保存在会话中");font.pixelSize:12;color:Design.Theme.secondary}
+                Label {text:Math.ceil(Number(tile.modelData.size||0)/1024)+" KiB";font.pixelSize:Design.Theme.captionSize;color:Design.Theme.secondary}
+                Label {text:Design.UiText.get("已保存在会话中");font.pixelSize:Design.Theme.captionSize;color:Design.Theme.secondary}
             }
         }}
     }

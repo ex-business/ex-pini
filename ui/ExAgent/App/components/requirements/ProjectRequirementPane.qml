@@ -50,7 +50,7 @@ ColumnLayout {
         Layout.alignment: Qt.AlignHCenter
         Layout.fillWidth: true
         Design.DialogAction { visible: !!pane.selected.id; quiet: true; text: Design.UiText.get("项目需求"); onClicked: pane.selectedRequirement = "" }
-        Design.InterfaceLabel { Layout.fillWidth: true; textFormat: Text.PlainText; text: pane.selected.name || Design.UiText.get("项目需求"); color: Design.Theme.text; font.bold: true; font.pixelSize: 14; elide: Text.ElideRight }
+        Design.InterfaceLabel { Layout.fillWidth: true; textFormat: Text.PlainText; text: pane.selected.name || Design.UiText.get("项目需求"); color: Design.Theme.text; font.bold: true; font.pixelSize: Design.Theme.bodySize; elide: Text.ElideRight }
         Design.DialogAction { visible: !!pane.selected.id; quiet:true; text: Design.UiText.get("返回需求会话"); onClicked:pane.conversationRequested(pane.selected.id) }
         Design.DialogAction { visible: !!pane.selected.id; text: Design.UiText.get("编辑需求"); enabled: !!pane.controller.teamRuntime && pane.controller.teamRuntime.writable; onClicked: editor.begin(pane.selected) }
         Design.DialogAction { visible: !pane.selected.id; primary: true; text: Design.UiText.get("新建需求"); enabled: !!pane.controller.teamRuntime && pane.controller.teamRuntime.writable && (!pane.selected.id || pane.shown.revision === pane.selected.revision); onClicked: { if (pane.selected.id) pane.createTaskRequested(pane.selected.id); else pane.conversationRequested("") } }

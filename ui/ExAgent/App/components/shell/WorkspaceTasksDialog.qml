@@ -106,7 +106,7 @@ Design.WorkbenchDialog {
                 onClicked: dialog.selectTask(modelData.ws.workspace,modelData.link.url)
                 contentItem: Column {
                     Label { width: parent.width; text: row.modelData.link.label; textFormat: Text.PlainText; elide: Text.ElideMiddle }
-                    Label { width: parent.width; text: row.modelData.ws.projectTitle + "  /  " + row.modelData.ws.path; textFormat: Text.PlainText; elide: Text.ElideMiddle; font.pixelSize: 11; color: Design.Theme.secondary }
+                    Label { width: parent.width; text: row.modelData.ws.projectTitle + "  /  " + row.modelData.ws.path; textFormat: Text.PlainText; elide: Text.ElideMiddle; font.pixelSize: Design.Theme.compactSize; color: Design.Theme.secondary }
                 }
                 background: Rectangle {
                     radius: Design.Theme.controlRadius

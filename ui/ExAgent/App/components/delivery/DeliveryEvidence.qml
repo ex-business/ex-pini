@@ -44,7 +44,7 @@ ColumnLayout {
     spacing: 4
     Design.InterfaceLabel {
         Layout.fillWidth: true
-        font.pixelSize: 12; color: Design.Theme.secondary; wrapMode: Text.Wrap
+        font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary; wrapMode: Text.Wrap
         visible: root.showSummary || (root.task.id === root.batch.deliveryTask && !root.delivery.gates.length)
         text: Design.UiText.format("需求 v%1 · 任务已完成",[root.delivery.revision]) + " · " +
             Design.UiText.get(root.historical ? "历史版本" :
@@ -60,7 +60,7 @@ ColumnLayout {
         visible: root.showSummary && !root.evidence
         Layout.fillWidth: true
         text: Design.UiText.get("验证范围未记录，请打开报告核对")
-        font.pixelSize: 12; color: Design.Theme.secondary; wrapMode: Text.Wrap
+        font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary; wrapMode: Text.Wrap
     }
     // 当前缺项由补验结果决定，不再把原报告中的同一份清单重复拼进消息。
     RowLayout {
@@ -79,29 +79,29 @@ ColumnLayout {
                 Design.InterfaceLabel {
                     visible: root.remaining.length > 0
                     text: Design.UiText.get(root.issueTitle) + "  " + root.remaining.length
-                    color: Design.Theme.warning; font.pixelSize: 13; font.weight: Font.Medium
+                    color: Design.Theme.warning; font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium
                 }
                 Design.InterfaceLabel {
                     visible: root.checked.length > 0
                     text: Design.UiText.get("已验") + "  " + root.checked.length
-                    color: Design.Theme.secondary; font.pixelSize: 13
+                    color: Design.Theme.secondary; font.pixelSize: Design.Theme.bodySize
                 }
                 Design.InterfaceLabel {
                     visible: root.resolved.length > 0
                     text: Design.UiText.format("已补验 %1 项", [root.resolved.length])
-                    color: Design.Theme.secondary; font.pixelSize: 13
+                    color: Design.Theme.secondary; font.pixelSize: Design.Theme.bodySize
                 }
                 Design.InterfaceLabel {
                     visible: !root.checked.length && !root.remaining.length && !root.resolved.length
                     text: Design.UiText.get("验证范围未记录，请打开报告核对")
-                    font.pixelSize: 12; color: Design.Theme.secondary
+                    font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary
                 }
             }
             Design.InterfaceLabel {
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 visible: !root.expanded && root.remaining.length > 0
                 text: root.remaining[0] || ""
-                font.pixelSize: 13; color: Design.Theme.text
+                font.pixelSize: Design.Theme.bodySize; color: Design.Theme.text
                 textFormat: Text.PlainText; elide: Text.ElideRight
             }
         }

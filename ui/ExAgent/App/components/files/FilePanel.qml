@@ -147,7 +147,7 @@ Rectangle {
             height: visible ? implicitHeight : 0
             padding: 8; wrapMode: Text.Wrap
             text: Design.UiText.get(root.filter.text ? "没有匹配项，可清空筛选或进入其他目录。" : "当前目录没有可显示的文件。")
-            color: Design.Theme.secondary; font.pixelSize: 12
+            color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize
         }
         delegate: Design.FileBrowser.Entry {
             id: entry

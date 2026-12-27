@@ -73,7 +73,7 @@ AbstractButton {
             id: badge
             y: 112; anchors.right: parent.right
             text: card.applied ? Design.UiText.get("已应用") : ""
-            font.pixelSize: 12; color: Design.Theme.accent
+            font.pixelSize: Design.Theme.captionSize; color: Design.Theme.accent
         }
     }
 }

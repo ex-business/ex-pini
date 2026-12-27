@@ -36,7 +36,7 @@ Pane {
         RowLayout {
             spacing: 8
             Design.Icon { name: root.archivedPrompt ? "history" : "participation"; color: root.archivedPrompt ? Design.Theme.secondary : Design.Theme.accent; Layout.preferredWidth: 20; Layout.preferredHeight: 20 }
-            Design.InterfaceLabel { Layout.fillWidth: true; text: (root.archivedPrompt && root.request.title ? "" : Presentation.kind(root.request, key => Design.UiText.get(key)) + " · ") + Design.UiText.get(root.request.title || ""); color: root.archivedPrompt ? Design.Theme.text : Design.Theme.accent; font.pixelSize: 13; font.weight: Font.Medium; wrapMode: Text.Wrap; textFormat: Text.PlainText }
+            Design.InterfaceLabel { Layout.fillWidth: true; text: (root.archivedPrompt && root.request.title ? "" : Presentation.kind(root.request, key => Design.UiText.get(key)) + " · ") + Design.UiText.get(root.request.title || ""); color: root.archivedPrompt ? Design.Theme.text : Design.Theme.accent; font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium; wrapMode: Text.Wrap; textFormat: Text.PlainText }
             Design.DialogAction {
                 id: original
                 onPressedChanged: if (!pressed) originalMotion.arm()
@@ -63,10 +63,10 @@ Pane {
                    Presentation.reference(root.request), Presentation.version(root.request, key => Design.UiText.get(key))]
                   .filter(Boolean).join(" · ")
             color: root.stale ? Design.Theme.warning : Design.Theme.secondary
-            font.pixelSize: 12; wrapMode: Text.Wrap
+            font.pixelSize: Design.Theme.captionSize; wrapMode: Text.Wrap
         }
-        Design.InterfaceLabel { id: originalQuestion; Layout.fillWidth: true; visible: !root.archivedPrompt || original.checked; text: Design.UiText.get(root.request.question || ""); color: Design.Theme.text; font.pixelSize: 13; wrapMode: Text.Wrap; textFormat: Text.PlainText }
-        Design.InterfaceLabel { Layout.fillWidth:true; visible:root.stale ? !root.showResult : root.general && [0,5].includes(root.request.state); text:Design.UiText.get(root.stale ? "旧意见已保留，未应用到当前版本。" : root.request.kind === 5 && !!root.sessionId && [0,5].includes(root.request.state) ? "选择只填入草稿，也可以直接输入意见。" : "此询问不阻断其他工作，答复只关联本事项。"); color:Design.Theme.secondary;font.pixelSize:12;wrapMode:Text.Wrap }
+        Design.InterfaceLabel { id: originalQuestion; Layout.fillWidth: true; visible: !root.archivedPrompt || original.checked; text: Design.UiText.get(root.request.question || ""); color: Design.Theme.text; font.pixelSize: Design.Theme.bodySize; wrapMode: Text.Wrap; textFormat: Text.PlainText }
+        Design.InterfaceLabel { Layout.fillWidth:true; visible:root.stale ? !root.showResult : root.general && [0,5].includes(root.request.state); text:Design.UiText.get(root.stale ? "旧意见已保留，未应用到当前版本。" : root.request.kind === 5 && !!root.sessionId && [0,5].includes(root.request.state) ? "选择只填入草稿，也可以直接输入意见。" : "此询问不阻断其他工作，答复只关联本事项。"); color:Design.Theme.secondary;font.pixelSize:Design.Theme.captionSize;wrapMode:Text.Wrap }
         Flow {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
@@ -105,7 +105,7 @@ Pane {
             }
         }
         // 成功答复已在原聊天正文中展示，员工列表和异常提示仍保留处理结果。
-        Design.InterfaceLabel { Layout.fillWidth: true; visible: root.showResult; text: root.latestReply.result || ""; color: Design.Theme.text; font.pixelSize: 13; wrapMode: Text.Wrap; textFormat: Text.PlainText }
+        Design.InterfaceLabel { Layout.fillWidth: true; visible: root.showResult; text: root.latestReply.result || ""; color: Design.Theme.text; font.pixelSize: Design.Theme.bodySize; wrapMode: Text.Wrap; textFormat: Text.PlainText }
         Design.DialogAction {visible:!root.compactTiming && root.canSchedule;quiet:true;text:Design.UiText.get("等待与提醒");onClicked:timing.open()}
         Design.InterfaceLabel {
             Layout.fillWidth: true
@@ -113,7 +113,7 @@ Pane {
             text: [root.request.subject,root.request.basis].filter(Boolean).join(" · ")
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
-            font.pixelSize: root.archivedPrompt ? 12 : 13
+            font.pixelSize: root.archivedPrompt ? Design.Theme.captionSize : Design.Theme.bodySize
             color: root.archivedPrompt ? Design.Theme.secondary : Design.Theme.text
         }
         // 保留原输入框与草稿，只有第二次显式确认能提交冻结的审批对象。
@@ -152,7 +152,7 @@ Pane {
                 wrapMode: Text.Wrap
                 textFormat: Text.PlainText
                 color: decisionBar.failure ? Design.Theme.danger : Design.Theme.text
-                font.pixelSize: 13
+                font.pixelSize: Design.Theme.bodySize
                 text: {
                     const d = decisionBar
                     if (d.receipt) return [Design.UiText.get(d.receipt.decision === 1 ? "已批准" : d.graph ? "已拒绝并停止" : "已退回修改"),

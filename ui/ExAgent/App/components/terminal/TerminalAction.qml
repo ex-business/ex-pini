@@ -25,7 +25,7 @@ AbstractButton {
     contentItem: RowLayout {
         spacing: 6
         Design.Icon { name: button.glyph; implicitWidth: 15; implicitHeight: 15; color: label.color }
-        Text { id: label; text: button.text; font.family: Design.Theme.font; font.pixelSize: 12
+        Text { id: label; text: button.text; font.family: Design.Theme.font; font.pixelSize: Design.Theme.captionSize
             color: button.darkChrome ? (button.primary ? Design.Theme.terminalTokens.onAccent : button.checked ? Design.Theme.terminalTokens.text : Design.Theme.terminalTokens.secondary) : Design.Theme.text }
     }
     HoverHandler { cursorShape: Qt.PointingHandCursor }

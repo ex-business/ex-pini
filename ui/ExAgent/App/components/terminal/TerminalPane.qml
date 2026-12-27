@@ -19,7 +19,7 @@ Rectangle {
         RowLayout {
             Layout.leftMargin: 11; Layout.rightMargin: 6; Layout.fillWidth: true; Layout.preferredHeight: 32
             Design.Icon { name: "terminal"; color: Design.Theme.terminalTokens.secondary; implicitWidth: 16; implicitHeight: 16 }
-            Text { text: root.caption; color: Design.Theme.terminalTokens.text; font.pixelSize: 12; Layout.fillWidth: true; elide: Text.ElideMiddle }
+            Text { text: root.caption; color: Design.Theme.terminalTokens.text; font.pixelSize: Design.Theme.captionSize; Layout.fillWidth: true; elide: Text.ElideMiddle }
             Design.IconButton { iconName: "dots"; tooltip: "终端工具"; iconColor: Design.Theme.terminalTokens.secondary; implicitWidth: 32; implicitHeight: 32; onClicked: terminalMenu.popup() }
             Design.IconButton { text: "查找"; tooltip: "查找终端回滚"; iconName: "search"; iconColor: Design.Theme.terminalTokens.secondary; iconSize: 16; implicitWidth: 32; implicitHeight: 32; onClicked: history.open() }
         }

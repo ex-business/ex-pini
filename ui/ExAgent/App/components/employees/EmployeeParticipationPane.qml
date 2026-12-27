@@ -52,14 +52,14 @@ ColumnLayout {
         spacing: 8
         Design.SidebarModeButton {
             Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.minimumWidth: 0
-            captionSize: 12
+            captionSize: Design.Theme.captionSize
             text: Design.UiText.get("全部")
             checked: root.filter === 0
             onClicked: root.filter = 0
         }
         Design.SidebarModeButton {
             Layout.fillWidth: true; Layout.preferredWidth: 1; Layout.minimumWidth: 0
-            captionSize: 12
+            captionSize: Design.Theme.captionSize
             text: Design.UiText.get("待处理")
             checked: root.filter === 1
             onClicked: root.filter = 1
@@ -70,7 +70,7 @@ ColumnLayout {
             visible: !root.scope
             Layout.preferredWidth: 76; Layout.minimumWidth: 0
             Layout.preferredHeight: 32
-            font.family: Design.Theme.font; font.pixelSize: 12
+            font.family: Design.Theme.font; font.pixelSize: Design.Theme.captionSize
             leftPadding: 6; rightPadding: 26
             model: root.options
             textRole: "title"
@@ -115,9 +115,9 @@ ColumnLayout {
             background:Rectangle {radius: Design.Theme.controlRadius;color:entry.hovered||entry.visualFocus?Design.Theme.hover:"transparent"}
             contentItem:ColumnLayout {
                 spacing:4
-                Design.InterfaceLabel {Layout.fillWidth:true;text:entry.modelData.title;textFormat:Text.PlainText;wrapMode:Text.Wrap;maximumLineCount:2;elide:Text.ElideRight;font.pixelSize:13;color:Design.Theme.text}
-                Design.InterfaceLabel {Layout.fillWidth:true;lineHeight:22;text:[entry.projectName,root.position].filter(Boolean).join(" · ");textFormat:Text.PlainText;elide:Text.ElideRight;color:Design.Theme.secondary;font.pixelSize:12}
-                Design.InterfaceLabel {Layout.fillWidth:true;lineHeight:22;wrapMode:Text.Wrap;text:Design.UiText.get(["待开始","排队中","正在启动","执行中","已完成","失败","已取消","结果待核对","已阻塞"][entry.modelData.state]||"")+" · "+entry.modelData.count+Design.UiText.get(" 项任务")+" · "+entry.updated.slice(5);color:Design.Theme.accent;font.pixelSize:12}
+                Design.InterfaceLabel {Layout.fillWidth:true;text:entry.modelData.title;textFormat:Text.PlainText;wrapMode:Text.Wrap;maximumLineCount:2;elide:Text.ElideRight;font.pixelSize:Design.Theme.bodySize;color:Design.Theme.text}
+                Design.InterfaceLabel {Layout.fillWidth:true;text:[entry.projectName,root.position].filter(Boolean).join(" · ");textFormat:Text.PlainText;elide:Text.ElideRight;color:Design.Theme.secondary;font.pixelSize:Design.Theme.captionSize}
+                Design.InterfaceLabel {Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get(["待开始","排队中","正在启动","执行中","已完成","失败","已取消","结果待核对","已阻塞"][entry.modelData.state]||"")+" · "+entry.modelData.count+Design.UiText.get(" 项任务")+" · "+entry.updated.slice(5);color:Design.Theme.accent;font.pixelSize:Design.Theme.captionSize}
             }
             onClicked:root.selected(modelData.id)
         }

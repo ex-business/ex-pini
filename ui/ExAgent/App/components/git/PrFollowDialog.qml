@@ -44,7 +44,7 @@ Design.WorkbenchDialog {
             text: Design.UiText.get("检查失败或请求修改时，自动交给本会话的 Agent 分析。")
         }
         Design.InterfaceLabel {
-            Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: 12
+            Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: Design.Theme.captionSize
             color: Design.Theme.secondary
             text: Design.UiText.get("仅限当前只读会话，每个提交自动处理两轮。会使用模型额度，不会自动合并。")
         }

@@ -34,7 +34,7 @@ Flickable {
                     hoverEnabled: true
                     Accessible.name: Design.UiText.get(segment.currentFile ? "当前文件" : "浏览路径") + " " + text
                     onClicked: root.directoryRequested(segment.index, crumb)
-                    contentItem: Text { text: crumb.text; textFormat: Text.PlainText; color: segment.currentFile ? Design.Theme.text : Design.Theme.secondary; font.pixelSize: 12; font.weight: segment.currentFile ? Font.DemiBold : Font.Normal; verticalAlignment: Text.AlignVCenter }
+                    contentItem: Text { text: crumb.text; textFormat: Text.PlainText; color: segment.currentFile ? Design.Theme.text : Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize; font.weight: segment.currentFile ? Font.DemiBold : Font.Normal; verticalAlignment: Text.AlignVCenter }
                     background: Rectangle { radius: Design.Theme.controlRadius; color: crumb.enabled && (crumb.hovered || crumb.visualFocus) ? Design.Theme.hover : "transparent" }
                 }
             }

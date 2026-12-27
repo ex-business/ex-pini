@@ -223,7 +223,7 @@ Item {
                     Text {
                         anchors.centerIn: parent; width: parent.width-8; horizontalAlignment: Text.AlignHCenter
                         text: Design.UiText.get(layoutHost.titles[tab.key] || ""); elide: Text.ElideRight
-                        color: Design.Theme.text; font.pixelSize: 12
+                        color: Design.Theme.text; font.pixelSize: Design.Theme.captionSize
                     }
                     Rectangle {
                         anchors.bottom: parent.bottom

@@ -258,7 +258,7 @@ Control {
                 contentItem:ColumnLayout {spacing:8
                 RowLayout {
                     Layout.fillWidth:true
-                    Design.InterfaceLabel {Layout.fillWidth:true;text:Design.UiText.get("数字员工");color:Design.Theme.text;font.pixelSize:14;font.weight:Font.Medium}
+                    Design.InterfaceLabel {Layout.fillWidth:true;text:Design.UiText.get("数字员工");color:Design.Theme.text;font.pixelSize:Design.Theme.bodySize;font.weight:Font.Medium}
                     Design.DialogAction {
                         visible:root.compact && (!!root.employee.id || root.workMode === 3)
                         text:Design.UiText.get(root.workMode===3?"返回团队会话":"返回员工会话")
@@ -373,7 +373,7 @@ Control {
                         onClicked:root.membersOpen=true
                     },
                     Design.IconButton {visible:root.workMode!==3;iconName:"bell";tooltip:Design.UiText.get("员工通知");onClicked:root.workMode=2},
-                    Design.InterfaceLabel {visible:root.workMode!==3 && employeeFeed.unreadCount>0;text:employeeFeed.unreadCount;color:Design.Theme.accent;font.pixelSize:12},
+                    Design.InterfaceLabel {visible:root.workMode!==3 && employeeFeed.unreadCount>0;text:employeeFeed.unreadCount;color:Design.Theme.accent;font.pixelSize:Design.Theme.captionSize},
                     Design.IconButton {
                         visible: root.hasConversation
                         iconName: "folder"; tooltip: Design.UiText.get("查看工作区")
@@ -535,7 +535,7 @@ Control {
                                             onParticipateRequested:{const result=runtime.openParticipationNotice(modelData.id);if(!result.error)root.projectRequested(root.record.project)}
                                         }
                                     }
-                                    Design.InterfaceLabel {visible:!!root.details.document?.source || !!root.details.files?.length;text:Design.UiText.get("任务成果");color:Design.Theme.secondary;font.pixelSize:12}
+                                    Design.InterfaceLabel {visible:!!root.details.document?.source || !!root.details.files?.length;text:Design.UiText.get("任务成果");color:Design.Theme.secondary;font.pixelSize:Design.Theme.captionSize}
                                     DeliverableLink {visible:!!root.details.document?.source;Layout.fillWidth:true;text:root.details.document?.title || Design.UiText.get("阅读成果");onClicked:employeeReading.reading = true}
                                     Repeater {
                                         model:root.details.files || []

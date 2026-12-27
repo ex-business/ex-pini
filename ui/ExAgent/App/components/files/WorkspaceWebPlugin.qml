@@ -26,7 +26,7 @@ ColumnLayout {
         Design.DialogAction { text: Math.round(web.zoomFactor*100)+"%"; onClicked: web.zoomFactor=1 }
         Design.DialogAction { implicitWidth: 32; leftPadding: 6; rightPadding: 6; text: "+"; enabled: web.zoomFactor<3; onClicked: web.zoomFactor=Math.min(3,web.zoomFactor+0.1); Accessible.name: Design.UiText.get("放大") }
     }
-    Label { Layout.fillWidth: true; Layout.leftMargin: 12; Layout.bottomMargin: 8; text: Design.UiText.get(root.diagram ? "本地渲染 · 禁用网络与交互脚本" : "静态预览 · 禁用脚本、表单提交与网络"); color: Design.Theme.secondary; font.pixelSize: 11; wrapMode: Text.Wrap }
+    Label { Layout.fillWidth: true; Layout.leftMargin: 12; Layout.bottomMargin: 8; text: Design.UiText.get(root.diagram ? "本地渲染 · 禁用网络与交互脚本" : "静态预览 · 禁用脚本、表单提交与网络"); color: Design.Theme.secondary; font.pixelSize: Design.Theme.compactSize; wrapMode: Text.Wrap }
     RowLayout {
         visible: !root.sourceMode; Layout.fillWidth: true; Layout.leftMargin: 10; Layout.rightMargin: 10; Layout.bottomMargin: 8
         Design.DialogInput { id: search; placeholderText: Design.UiText.get("查找内容"); Layout.fillWidth: true; onAccepted: web.findText(text) }

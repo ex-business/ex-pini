@@ -73,27 +73,27 @@ Pane {
             Design.InterfaceLabel {
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 text: Design.UiText.get("团队协作")
-                font.pixelSize: 14; font.weight: Font.DemiBold
+                font.pixelSize: Design.Theme.sectionSize; font.weight: Font.DemiBold
                 color: Design.Theme.text; elide: Text.ElideRight
             }
             Design.InterfaceLabel {
                 visible: pane.items.length > 0
                 text: pane.accepted ? pane.delivery.phase : Design.UiText.format("已完成 %1 项", [pane.finished])
-                font.pixelSize: 12; color: pane.accepted ? Design.Theme.success : Design.Theme.secondary
+                font.pixelSize: Design.Theme.captionSize; color: pane.accepted ? Design.Theme.success : Design.Theme.secondary
             }
             Design.IconButton { iconName: "close"; tooltip: Design.UiText.get("收起协作栏"); onClicked: pane.closeRequested() }
         }
         Design.InterfaceLabel {
             Layout.fillWidth: true; Layout.minimumWidth: 0
-            visible: !pane.accepted
+            visible: !pane.accepted && !pane.shortPane
             text: pane.projectTitle + "  /  " + Design.UiText.format("需求 v%1",[pane.delivery.revision])
             textFormat: Text.PlainText; elide: Text.ElideRight
-            font.pixelSize: 12; color: Design.Theme.secondary
+            font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary
         }
         ScrollView {
             id: scroller
             Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 0
-            Layout.topMargin: pane.accepted ? 0 : 12
+            Layout.topMargin: pane.accepted || pane.shortPane ? 0 : 12
             contentWidth: availableWidth
             clip: true
             ColumnLayout {
@@ -101,14 +101,17 @@ Pane {
                 width: scroller.availableWidth
                 spacing: 0
                 RowLayout {
-                    visible: pane.accepted
+                    // 矮窗优先给当前任务留出空间，依赖图仍可按需展开。
+                    visible: pane.accepted || pane.shortPane
                     Layout.fillWidth: true; Layout.bottomMargin: 6
                     Design.InterfaceLabel {
                         Layout.fillWidth: true
                         Layout.minimumWidth: 0
-                        text: Design.UiText.format("需求 v%1", [pane.delivery.revision]) + "  ·  " +
-                              Design.UiText.format("已完成 %1 项", [pane.finished])
-                        elide: Text.ElideRight; color: Design.Theme.secondary; font.pixelSize: 12
+                        text: pane.accepted ? Design.UiText.format("需求 v%1", [pane.delivery.revision]) + "  ·  " +
+                              Design.UiText.format("已完成 %1 项", [pane.finished]) :
+                              pane.projectTitle + "  /  " + Design.UiText.format("需求 v%1",[pane.delivery.revision])
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight; color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize
                     }
                     Design.DialogAction {
                         id: graphToggle
@@ -120,21 +123,21 @@ Pane {
                 }
                 Design.CooperationMap {
                     Layout.fillWidth: true; Layout.minimumWidth: 0
-                    visible: pane.items.length > 1 && (!pane.accepted || graphToggle.checked)
+                    visible: pane.items.length > 1 && ((!pane.accepted && !pane.shortPane) || graphToggle.checked)
                     levels: pane.levels
                     currentTask: pane.focusEntry?.id || ""
                     onPicked: task => { pane.expandedBatch = pane.batch.id; pane.chosen = task }
                 }
                 Design.InterfaceLabel {
                     Layout.fillWidth: true; Layout.minimumWidth: 0
-                    Layout.topMargin: 8; Layout.bottomMargin: 14
-                    horizontalAlignment: Text.AlignHCenter
+                    Layout.topMargin: pane.shortPane ? 0 : 8; Layout.bottomMargin: pane.shortPane ? 6 : 14
+                    horizontalAlignment: pane.shortPane ? Text.AlignLeft : Text.AlignHCenter
                     visible: !pane.accepted
                     text: [pane.delivery.unresolved ? Design.UiText.get("待核对") :
                         pane.running ? Design.UiText.format("%1 项执行中",[pane.running]) : pane.delivery.phase,
                         pane.approvals ? Design.UiText.format("%1 项待审批",[pane.approvals]) : "",
-                        Design.UiText.format("共 %1 项任务",[pane.items.length])].filter(Boolean).join("  ·  ")
-                    wrapMode: Text.Wrap; color: Design.Theme.secondary; font.pixelSize: 13
+                        Design.UiText.format("已派发 %1 项",[pane.items.length])].filter(Boolean).join("  ·  ")
+                    wrapMode: Text.Wrap; color: Design.Theme.secondary; font.pixelSize: Design.Theme.bodySize
                 }
                 // 普通审批、终审和历史结论分开显示。只有真实等待中的令牌能进入处理会话。
                 Repeater {
@@ -176,7 +179,7 @@ Pane {
                                 }
                                 Design.InterfaceLabel {
                                     text: control.label
-                                    font.pixelSize: 12; color: control.ink
+                                    font.pixelSize: Design.Theme.captionSize; color: control.ink
                                 }
                             }
                             onClicked: pane.delivery.participationRequested(pane.batch.id,gate.modelData.id)
@@ -208,7 +211,7 @@ Pane {
                         radius: 7
                         color: historyToggle.hovered || historyToggle.visualFocus ? Design.Theme.hover : Design.Theme.surface
                     }
-                    font.pixelSize: 12
+                    font.pixelSize: Design.Theme.captionSize
                     text: pane.folded ? Design.UiText.format("展开前 %1 项任务", [pane.earlier]) : Design.UiText.get("只看最近六项")
                     onClicked: {
                         if (pane.folded) pane.expandedBatch = pane.batch.id
@@ -302,14 +305,14 @@ Pane {
                 spacing: 9
                 Design.InterfaceLabel {
                     Layout.fillWidth: true; Layout.minimumWidth: 0
-                    visible: !pane.inlineMode
+                    visible: !pane.inlineMode && pane.items.length > 1
                     text: pane.focusEntry?.caption || ""
                     textFormat: Text.PlainText; wrapMode: Text.Wrap
                     maximumLineCount: pane.shortPane ? 2 : 3; elide: Text.ElideRight
                     ToolTip.visible: captionHover.hovered && truncated
                     ToolTip.text: text.replace(/&/g,"&amp;").replace(/</g,"&lt;")
                     HoverHandler { id: captionHover }
-                    color: Design.Theme.text; font.pixelSize: 13; font.weight: Font.Medium
+                    color: Design.Theme.text; font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium
                 }
                 Design.InterfaceLabel {
                     Layout.fillWidth: true
@@ -317,7 +320,7 @@ Pane {
                     visible: !!text
                     textFormat: Text.PlainText; wrapMode: Text.Wrap
                     maximumLineCount: 2; elide: Text.ElideRight
-                    color: Design.Theme.secondary; font.pixelSize: 12
+                    color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize
                 }
                 Flow {
                     Layout.fillWidth: true; spacing: 4

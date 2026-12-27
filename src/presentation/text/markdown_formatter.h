@@ -11,7 +11,7 @@ class MarkdownFormatter final : public QObject {
 public:
     explicit MarkdownFormatter(QObject *parent = nullptr) : QObject(parent) {}
     QVariantList split(const QString &content) const;
-    QVariantMap prosePresentation(const QString &content, bool dark, int linePercent = 150) const;
+    QVariantMap prosePresentation(const QString &content, bool dark, int linePercent, const QFont &font) const;
     Q_INVOKABLE QString pythonPreview(const QString &command) const;
     Q_INVOKABLE QString shellPreview(const QString &command, bool dark) const;
     Q_INVOKABLE QVariantList format(const QString &content, bool dark = false) const;

@@ -92,12 +92,12 @@ Pane {
                 Design.InterfaceLabel {
                     Layout.fillWidth: true; elide: Text.ElideRight
                     text: Design.UiText.get("团队交付") + " · " + (card.source.label || "")
-                    color: Design.Theme.text; font.pixelSize: 13; font.weight: Font.Medium
+                    color: Design.Theme.text; font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium
                 }
                 Design.InterfaceLabel {
                     Layout.fillWidth: true; elide: Text.ElideRight; textFormat: Text.PlainText
                     text: card.source.note || ""
-                    color: Design.Theme.secondary; font.pixelSize: 12
+                    color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize
                 }
             }
             RowLayout {

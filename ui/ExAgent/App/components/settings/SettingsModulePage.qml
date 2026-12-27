@@ -36,7 +36,7 @@ ScrollView {
                             wrapMode: Text.Wrap
                             textFormat: Text.PlainText
                             text: Design.UiText.get(card.modelData.title)
-                            font.pixelSize: 13
+                            font.pixelSize: Design.Theme.bodySize
                             font.weight: Font.Medium
                             color: Design.Theme.text
                         }
@@ -44,7 +44,7 @@ ScrollView {
                             text: Design.UiText.get(card.modelData.detail)
                             Layout.fillWidth: true
                             wrapMode: Text.Wrap
-                            font.pixelSize: 12
+                            font.pixelSize: Design.Theme.captionSize
                             color: Design.Theme.secondary
                         }
                     }

@@ -38,7 +38,7 @@ ColumnLayout {
         delegate: Rectangle {
             required property int column
             implicitWidth: 180; implicitHeight: 30; color: Design.Theme.surface
-            Text { anchors.centerIn: parent; text: parent.column+1; color: Design.Theme.secondary; font.pixelSize: 11 }
+            Text { anchors.centerIn: parent; text: parent.column+1; color: Design.Theme.secondary; font.pixelSize: Design.Theme.compactSize }
         }
     }
     TableView {
@@ -54,7 +54,7 @@ ColumnLayout {
             implicitWidth: 180; implicitHeight: 36
             border.width: root.selectedRow===row && root.selectedColumn===column ? 1 : 0; border.color: Design.Theme.accent
             color: root.selectedRow===row && root.selectedColumn===column ? Design.Theme.hover : row%2 ? Design.Theme.surface : Design.Theme.background
-            Text { anchors.fill: parent; anchors.margins: 8; text: cell.display.replace(/\r?\n/g," ↵ "); textFormat: Text.PlainText; elide: Text.ElideRight; color: Design.Theme.text; font.pixelSize: 12 }
+            Text { anchors.fill: parent; anchors.margins: 8; text: cell.display.replace(/\r?\n/g," ↵ "); textFormat: Text.PlainText; elide: Text.ElideRight; color: Design.Theme.text; font.pixelSize: Design.Theme.captionSize }
             TapHandler { onTapped: { root.selectedRow=cell.row;root.selectedColumn=cell.column;root.selectedText=cell.display } }
             HoverHandler { cursorShape: Qt.PointingHandCursor }
         }

@@ -188,7 +188,7 @@ Control {
                         popupWidth: Math.max(width, Math.min(320, root.width - 32))
                         displayText: Design.UiText.get("流程") + " / " + currentText
                         captionColor: hovered || popup.visible ? Design.Theme.accent : Design.Theme.secondary
-                        font.pixelSize: 12
+                        font.pixelSize: Design.Theme.captionSize
                         background: Rectangle {
                             color: "transparent"
                             border.color: switcher.visualFocus ? Design.Theme.accent : "transparent"
@@ -297,7 +297,7 @@ Control {
                             width:Math.max(0, statusScroll.availableWidth-8);spacing:16
                             RowLayout {
                                 Layout.fillWidth:true
-                                Design.InterfaceLabel {Layout.fillWidth:true;text:Design.UiText.get("来源与投递");font.pixelSize:16;font.weight:Font.Medium;color:Design.Theme.text}
+                                Design.InterfaceLabel {Layout.fillWidth:true;text:Design.UiText.get("来源与投递");font.pixelSize:Design.Theme.pageTitleSize;font.weight:Font.Medium;color:Design.Theme.text}
                                 Design.DialogAction {quiet:true;text:Design.UiText.get("返回会话");onClicked:root.settingsPage=0}
                             }
                             Design.WorkflowTriggerSummary {

@@ -27,7 +27,7 @@ ScrollView {
                 leftPadding: Math.min(3, row.modelData.level) * 12
                 verticalAlignment: Text.AlignVCenter
                 color: row.modelData.level === 0 ? Design.Theme.text : Design.Theme.secondary
-                font.pixelSize: 13
+                font.pixelSize: Design.Theme.bodySize
             }
         }
     }

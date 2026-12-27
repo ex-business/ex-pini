@@ -66,7 +66,7 @@ Design.WorkbenchDialog {
             Layout.fillWidth: true
             Design.InterfaceLabel {
                 Layout.fillWidth: true; Layout.minimumWidth: 0; wrapMode: Text.Wrap
-                font.pixelSize: 12; color: Design.Theme.secondary
+                font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary
                 text: Design.UiText.get("只读新会话 · 确认后生成草稿，不自动发送")
             }
             Design.DialogAction {
@@ -77,7 +77,7 @@ Design.WorkbenchDialog {
         }
         Design.InterfaceLabel {
             visible: dialog.extracted
-            Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: 12
+            Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: Design.Theme.captionSize
             color: Design.Theme.secondary
             text: Design.UiText.get("仅摘录首条可用提问和最近可用回复，各最多 240 字，请核对。")
         }
@@ -127,7 +127,7 @@ Design.WorkbenchDialog {
             }
         }
         Design.InterfaceLabel {
-            Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: 12
+            Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: Design.Theme.captionSize
             textFormat: Text.PlainText; color: dialog.failure ? Design.Theme.danger : Design.Theme.secondary
             text: dialog.failure ? Design.UiText.error(dialog.failure) :
                 Design.UiText.get(dialog.choices.length ? "只交接以上文字，不携带历史、附件、工具记录或写入权限。" : "请先在账号与用量中添加可用账号。")

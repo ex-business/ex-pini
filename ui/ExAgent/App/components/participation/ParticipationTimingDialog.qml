@@ -16,7 +16,7 @@ Design.WorkbenchDialog {
     onOpened:{remind.text=String((request.attention?.remindSeconds||900)/60);escalate.text=String((request.attention?.escalateSeconds||3600)/60);failure=""}
     contentItem:ColumnLayout {
         spacing:12
-        Label {Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get("从请求创建时计时，提醒一次后升级负责人。超时不会自动通过，其他独立分支继续执行。");color:Design.Theme.secondary;font.pixelSize:13}
+        Label {Layout.fillWidth:true;wrapMode:Text.Wrap;text:Design.UiText.get("从请求创建时计时，提醒一次后升级负责人。超时不会自动通过，其他独立分支继续执行。");color:Design.Theme.secondary;font.pixelSize:Design.Theme.bodySize}
         Label {text:Design.UiText.get("提醒时间（分钟）");color:Design.Theme.text}
         Design.DialogInput {id:remind;Layout.fillWidth:true;inputMethodHints:Qt.ImhDigitsOnly;Accessible.name:Design.UiText.get("提醒时间（分钟）")}
         Label {text:Design.UiText.get("升级时间（分钟）");color:Design.Theme.text}

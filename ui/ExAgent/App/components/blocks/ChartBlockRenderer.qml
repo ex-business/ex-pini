@@ -34,10 +34,10 @@ Design.BlockRendererContent {
                     anchors.bottom: parent.top
                     text: (parent.modelData.label || "") + ": " + parent.modelData.value
                     color: Design.Theme.text
-                    font.pixelSize: 11
+                    font.pixelSize: Design.Theme.compactSize
                 }
             }
         }
     }
-    Text { visible: root.series.length > 0; x: 20; y: 204; text: "前 " + root.series.length + " 条消息 · " + (root.payloadData.unit || "数值"); color: Design.Theme.secondary; font.pixelSize: 12 }
+    Text { visible: root.series.length > 0; x: 20; y: 204; text: "前 " + root.series.length + " 条消息 · " + (root.payloadData.unit || "数值"); color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize }
 }

@@ -66,7 +66,7 @@ Pane {
                     Layout.fillWidth: true
                     text: Design.UiText.get("配置触发器请先选择已授权的数字员工。")
                     wrapMode: Text.Wrap
-                    font.pixelSize: 12
+                    font.pixelSize: Design.Theme.captionSize
                     color: Design.Theme.secondary
                 }
                 Design.WorkflowTriggerSummary {
@@ -90,7 +90,7 @@ Pane {
                     Layout.fillWidth: true
                     text: Design.UiText.get("运行固定版本；配置变更不扩大权限，不影响原回合。")
                     color: Design.Theme.secondary
-                    font.pixelSize: 12
+                    font.pixelSize: Design.Theme.captionSize
                     wrapMode: Text.Wrap
                 }
             }

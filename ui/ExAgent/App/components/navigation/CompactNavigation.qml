@@ -62,7 +62,7 @@ Rectangle {
                 anchors.left: parent.horizontalCenter; anchors.leftMargin: 8
                 anchors.verticalCenter: parent.verticalCenter
                 text: rail.unread > 99 ? "99+" : rail.unread
-                color: Design.Theme.railFocus; font.pixelSize: 11; font.weight: Font.Medium
+                color: Design.Theme.railFocus; font.pixelSize: Design.Theme.compactSize; font.weight: Font.Medium
             }
         }
         Design.IconButton {

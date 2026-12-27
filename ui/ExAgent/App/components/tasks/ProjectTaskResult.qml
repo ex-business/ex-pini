@@ -24,7 +24,7 @@ ColumnLayout {
     property var evidenceAllowed: null
     property string threadSession: ""
     property bool codeWindowAllowed: true
-    property int proseSize: 14
+    property int proseSize: Design.Theme.bodySize
     property bool inMessage: false
     property string selectedText: ""
     property int selectedBlock: -1
@@ -274,7 +274,7 @@ ColumnLayout {
     component Caption: Text {
         textFormat: Text.PlainText
         font.family: result.reviewTheme.font
-        font.pixelSize: 12
+        font.pixelSize: Design.Theme.captionSize
         color: result.reviewTheme.secondary
     }
     component Paragraph: TextEdit {
@@ -411,7 +411,7 @@ ColumnLayout {
                     Caption {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
                         text: preview.caption; elide: Text.ElideRight
-                        font.pixelSize: 14; font.weight: Font.Medium; color: result.reviewTheme.text
+                        font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium; color: result.reviewTheme.text
                     }
                     Caption {
                         visible: !!preview.photo.url && preview.width >= 540
@@ -469,7 +469,7 @@ ColumnLayout {
                     action + '</span><span style="color:' + ink.text + '">' + planView.safeText(detail) + '</span>'
                 return '<p style="white-space:pre-wrap;margin:0 0 9px ' + indent + 'px;text-indent:-' + indent +
                     'px;line-height:' + Math.round(size * 1.62) + 'px">' +
-                    '<span style="color:' + ink.secondary + ';font-size:12px">' + number + gap + '</span>' +
+                    '<span style="color:' + ink.secondary + ';font-size:' + Design.Theme.captionSize + 'px">' + number + gap + '</span>' +
                     (linked ? '<a style="text-decoration:none" href="shot-' + step.number + '">' + content + '</a>' : content) + '</p>'
             }).join("")
         }
@@ -626,7 +626,7 @@ ColumnLayout {
             Item { Layout.fillWidth: true }
             Caption {
                 visible: panel.report.score >= 0
-                text: panel.report.score; font.pixelSize: panel.width < 420 ? 22 : 28; font.weight: Font.DemiBold; color: panel.theme.text
+                text: panel.report.score; font.pixelSize: Design.Theme.displaySize; font.weight: Font.DemiBold; color: panel.theme.text
             }
             Caption { visible: panel.report.score >= 0; text: "/ 100" }
         }
@@ -784,7 +784,7 @@ ColumnLayout {
                     .replace(/>/g, "&gt;").replace(/\r?\n/g, "<br>")
                 const number = String(i + 1).padStart(2, "0")
                 return '<p style="margin:0 0 12px 32px;text-indent:-32px;line-height:' + Math.round(result.proseSize * 22 / 14) + 'px">' +
-                    '<span style="color:' + panel.theme.secondary + ';font-size:12px">' +
+                    '<span style="color:' + panel.theme.secondary + ';font-size:' + Design.Theme.captionSize + 'px">' +
                     number + '&nbsp;&nbsp;&nbsp;</span>' + safe + '</p>'
             }).join("") : ""
         }
@@ -822,13 +822,13 @@ ColumnLayout {
                         Layout.preferredWidth: field.stacked ? -1 : field.keyWidth
                         Layout.maximumWidth: field.stacked ? Infinity : field.keyWidth
                         text: field.numbered ? String(field.modelData.ordinal).padStart(2,"0") : field.modelData.label
-                        font.pixelSize: field.group ? result.proseSize : Math.max(12, result.proseSize - 1)
+                        font.pixelSize: field.group ? result.proseSize : Math.max(Design.Theme.captionSize, result.proseSize - 1)
                         font.weight: field.group ? Font.DemiBold : Font.Medium
                         color: field.group ? panel.theme.text : panel.theme.secondary
                     }
                     Paragraph {
                         text: field.modelData.value
-                        font.pixelSize: field.group ? 12 : result.proseSize
+                        font.pixelSize: field.group ? Design.Theme.captionSize : result.proseSize
                         color: field.group ? panel.theme.secondary : panel.theme.text
                     }
                 }

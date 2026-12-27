@@ -556,7 +556,7 @@ ListView {
             text: "加载更早的消息 · 还有 " + (transcript.controller.messages.totalCount - transcript.controller.messages.count) + " 条"
             flat: true
             onClicked: transcript.loadPreviousPage(true)
-            contentItem: Text { text: olderMessagesButton.text; color: Design.Theme.secondary; font.pixelSize: 12 }
+            contentItem: Text { text: olderMessagesButton.text; color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize }
             background: Rectangle { radius: Design.Theme.controlRadius; color: olderMessagesButton.hovered ? Design.Theme.hover : "transparent" }
         }
     }

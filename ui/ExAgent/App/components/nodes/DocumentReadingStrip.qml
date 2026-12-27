@@ -18,7 +18,7 @@ RowLayout {
     signal headingRequested(var entry)
     readonly property bool ready: visible && !!viewport && viewport.height > 0
         && !!results && results.length > 0 && results.every(item => !!item && item.layoutReady)
-    readonly property int proseSize: large ? 19 : 14
+    readonly property int proseSize: large ? Design.Theme.readingSize : Design.Theme.bodySize
     readonly property real range: viewport ? Math.max(0, viewport.contentHeight - viewport.height) : 0
     readonly property int percent: range ? Math.round(100 * Math.min(1, Math.max(0, viewport.contentY / range))) : 0
     property bool large: false
@@ -157,7 +157,7 @@ RowLayout {
             strip.jump(index)
             currentIndex = Qt.binding(() => strip.chapterIndex)
         }
-        font.pixelSize: 13
+        font.pixelSize: Design.Theme.bodySize
         font.family: Design.Theme.font
         captionColor: Design.Theme.text
         leftPadding: 8
@@ -180,7 +180,7 @@ RowLayout {
         visible: !chapters.count
         Layout.minimumWidth: 0
         text: Design.UiText.get("正文")
-        font.pixelSize: 13
+        font.pixelSize: Design.Theme.bodySize
         color: Design.Theme.secondary
         elide: Text.ElideRight
     }
@@ -201,7 +201,7 @@ RowLayout {
         visible: strip.width >= 342
         color: Design.Theme.secondary
         text: strip.percent + "%"
-        font.pixelSize: 12
+        font.pixelSize: Design.Theme.captionSize
         Layout.preferredWidth: 40
         horizontalAlignment: Text.AlignRight
         Accessible.name: Design.UiText.get("阅读位置") + " " + text

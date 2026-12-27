@@ -110,7 +110,7 @@ ColumnLayout {
                     Accessible.name: Design.UiText.get("查看阶段") + " · " + modelData.role
                     onClicked: pane.selectedStep = modelData.id
                     ToolTip.visible: hovered; ToolTip.text: modelData.role + " · " + Design.UiText.get(Presentation.taskState(modelData.state))
-                    contentItem: Text { id: caption; textFormat: Text.PlainText; text: stage.modelData.role + (stage.modelData.state === 4 ? "  ✓" : " · " + Design.UiText.get(Presentation.taskState(stage.modelData.state))); color: pane.step.id === stage.modelData.id ? Design.Theme.text : Design.Theme.secondary; font.pixelSize: 13; font.bold: pane.step.id === stage.modelData.id; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
+                    contentItem: Text { id: caption; textFormat: Text.PlainText; text: stage.modelData.role + (stage.modelData.state === 4 ? "  ✓" : " · " + Design.UiText.get(Presentation.taskState(stage.modelData.state))); color: pane.step.id === stage.modelData.id ? Design.Theme.text : Design.Theme.secondary; font.pixelSize: Design.Theme.bodySize; font.bold: pane.step.id === stage.modelData.id; verticalAlignment: Text.AlignVCenter; elide: Text.ElideRight }
                     background: Item { Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 2; color: pane.step.id === stage.modelData.id ? Design.Theme.accent : "transparent" } }
                 }
             }

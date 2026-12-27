@@ -9,5 +9,5 @@ Label {
           + (activeTasks > 0 ? " · "+Design.UiText.format("活动任务 %1", [activeTasks]) : "")
     textFormat: Text.PlainText
     color: runtimeState === 4 ? Design.Theme.danger : runtimeState === 2 ? Design.Theme.accent : Design.Theme.secondary
-    font.pixelSize: 12
+    font.pixelSize: Design.Theme.captionSize
 }

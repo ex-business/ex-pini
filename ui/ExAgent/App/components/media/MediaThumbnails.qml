@@ -22,7 +22,7 @@ ListView {
         border.width: strip.session.frameIndex === index ? 2 : 1
         border.color: strip.session.frameIndex === index ? Design.Theme.mediaTokens.accent : Design.Theme.mediaTokens.border
         Image { anchors.fill: parent; anchors.margins: 4; anchors.bottomMargin: 16; source: strip.session.sourceForFrame(tile.index); sourceSize: Qt.size(144, 96); asynchronous: true; cache: false; fillMode: Image.PreserveAspectFit }
-        Text { anchors.bottom: parent.bottom; anchors.bottomMargin: 3; anchors.horizontalCenter: parent.horizontalCenter; text: tile.index + 1; color: Design.Theme.mediaTokens.secondary; font.pixelSize: 10 }
+        Text { anchors.bottom: parent.bottom; anchors.bottomMargin: 3; anchors.horizontalCenter: parent.horizontalCenter; text: tile.index + 1; color: Design.Theme.mediaTokens.secondary; font.pixelSize: Design.Theme.badgeSize }
         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; Accessible.role: Accessible.Button; Accessible.name: "跳到第" + (tile.index + 1) + "张"; Accessible.onPressAction: strip.session.seek(tile.index); onClicked: strip.session.seek(tile.index) }
     }
     ScrollBar.horizontal: ScrollBar { policy: ScrollBar.AsNeeded }

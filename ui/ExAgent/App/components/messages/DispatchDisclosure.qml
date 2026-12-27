@@ -35,8 +35,8 @@ AbstractButton {
         Label {
             Layout.fillWidth: true; Layout.minimumWidth: 0
             text: root.summary; textFormat: Text.PlainText; elide: Text.ElideRight
-            font.pixelSize: 12; color: Design.Theme.secondary
+            font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary
         }
-        Label { text: root.actionLabel; font.pixelSize: 12; color: root.enabled && (root.hovered || root.visualFocus || root.expanded) ? Design.Theme.accent : Design.Theme.secondary }
+        Label { text: root.actionLabel; font.pixelSize: Design.Theme.captionSize; color: root.enabled && (root.hovered || root.visualFocus || root.expanded) ? Design.Theme.accent : Design.Theme.secondary }
     }
 }

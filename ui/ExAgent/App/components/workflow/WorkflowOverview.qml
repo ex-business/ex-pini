@@ -41,12 +41,15 @@ Pane {
     component Caption: Design.InterfaceLabel {
         Layout.fillWidth: true; Layout.minimumWidth: 0
         textFormat: Text.PlainText; wrapMode: Text.Wrap
-        color: Design.Theme.secondary; font.pixelSize: 12
+        color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize
     }
     contentItem: ColumnLayout {
         spacing: 12
         Design.ConversationHeaderTitle {
             promote: root.useWindowHeading
+            Layout.leftMargin: root.useWindowHeading ? 0 : root.compact ? 16 : 24
+            Layout.rightMargin: Layout.leftMargin
+            Layout.topMargin: root.useWindowHeading ? 0 : 8
             Layout.fillWidth: true
             subtitle: Design.UiText.get("流程") + "  /  " + Design.UiText.get("只读") + "  ·  v" + (root.record.revision || 0)
             title: (root.graph.name ? root.graph.name + " · " : "") + Design.UiText.get("流程总览")
@@ -124,14 +127,14 @@ Pane {
                         contentWidth: availableWidth
                         ColumnLayout {
                             width: detail.availableWidth; spacing: 12
-                            Caption { text: root.node?.name || ""; color: Design.Theme.text; font.pixelSize: 13; font.weight: Font.Medium }
+                            Caption { text: root.node?.name || ""; color: Design.Theme.text; font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium }
                             Caption { text: Design.UiText.get(["","数字员工","条件分支","并行","循环","人工审批","结束"][root.node?.kind || 0] || "节点") }
                             Caption {
                                 visible: root.node?.kind === 1
                                 text: root.employees.find(e => e.id === root.node?.employee)?.name || Design.UiText.get("未配置员工")
-                                color: Design.Theme.text; font.pixelSize: 13
+                                color: Design.Theme.text; font.pixelSize: Design.Theme.bodySize
                             }
-                            Caption { visible: !!text; text: root.node?.prompt || ""; font.pixelSize: 13; color: Design.Theme.text }
+                            Caption { visible: !!text; text: root.node?.prompt || ""; font.pixelSize: Design.Theme.bodySize; color: Design.Theme.text }
                             Caption { visible: root.node?.kind === 4; text: Design.UiText.get("循环上限") + " · " + root.node?.limit }
                             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
                             Caption { text: Design.UiText.get("连线与条件") }

@@ -35,7 +35,7 @@ ColumnLayout {
         textFormat:Text.PlainText
         wrapMode:Text.Wrap
         color:Design.Theme.secondary
-        font.pixelSize:12
+        font.pixelSize:Design.Theme.captionSize
         text:[root.team?.name,root.templateEntry?root.templateEntry.name+" · v"+root.route.version:"",root.templateEntry?.latest>root.route?.version?Design.UiText.get("有新版本"):""].filter(Boolean).join("  /  ")
     }
 }

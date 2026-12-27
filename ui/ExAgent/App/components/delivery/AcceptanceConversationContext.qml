@@ -70,7 +70,7 @@ ColumnLayout {
         Layout.fillWidth: true
         text: Design.UiText.get("文档与成果在消息中查看")
         color: Design.Theme.secondary
-        font.pixelSize: 12
+        font.pixelSize: Design.Theme.captionSize
         wrapMode: Text.Wrap
     }
     function prepareComment(item) {

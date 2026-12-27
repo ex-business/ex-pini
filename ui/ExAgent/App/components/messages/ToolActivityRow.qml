@@ -93,7 +93,7 @@ ColumnLayout {
                     elide: Text.ElideRight
                     text: ["已运行 Python 脚本", "正在运行 Python 脚本", "Python 脚本执行失败", "已取消 Python 脚本"][root.status] || "运行 Python 脚本"
                     color: root.status === 2 ? Design.Theme.danger : Design.Theme.secondary
-                    font.family: Design.Theme.font; font.pixelSize: 13
+                    font.family: Design.Theme.font; font.pixelSize: Design.Theme.bodySize
                 }
                 Text {
                     id: shellLabel
@@ -105,7 +105,7 @@ ColumnLayout {
                     elide: Text.ElideRight
                     color: root.resultColor
                     font.family: Design.Theme.monoFont
-                    font.pixelSize: 12
+                    font.pixelSize: Design.Theme.captionSize
                 }
                 Design.SelectableText {
                     id: commandLabel
@@ -122,7 +122,7 @@ ColumnLayout {
                     selectionManager: root.outerWheel ? root.outerWheel.selectionManager : null
                     color: Design.Theme.secondary
                     font.family: root.commandRow && !root.activity.readPath ? Design.Theme.monoFont : Design.Theme.font
-                    font.pixelSize: root.commandRow ? 12 : 13
+                    font.pixelSize: root.commandRow ? Design.Theme.captionSize : Design.Theme.bodySize
                     Loader {
                         anchors.fill: parent
                         active: root.status === 1 && root.commandRow

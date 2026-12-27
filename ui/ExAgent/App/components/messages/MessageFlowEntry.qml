@@ -58,7 +58,7 @@ ColumnLayout {
                 Design.InterfaceLabel {
                     Layout.fillWidth: true
                     text: root.summary; textFormat: Text.PlainText; elide: Text.ElideRight
-                    font.pixelSize: root.reply ? 14 : 13; font.weight: root.reply ? Font.DemiBold : Font.Normal
+                    font.pixelSize: Design.Theme.bodySize; font.weight: root.reply ? Font.DemiBold : Font.Normal
                     color: root.reply ? Design.Theme.text : Design.Theme.secondary
                 }
                 Design.Icon {
@@ -73,7 +73,7 @@ ColumnLayout {
         }
         Design.InterfaceLabel {
             text: Qt.formatDateTime(new Date(root.record.time), "hh:mm")
-            font.pixelSize: 12; color: Design.Theme.muted
+            font.pixelSize: Design.Theme.captionSize; color: Design.Theme.muted
         }
         Design.IconButton {
             visible: content.supported
@@ -97,7 +97,7 @@ ColumnLayout {
         Layout.fillWidth: true; Layout.leftMargin: 24
         text: Design.UiText.get("查看本次任务的完整指令与上下文")
         textFormat: Text.PlainText; elide: Text.ElideRight; maximumLineCount: 2; wrapMode: Text.Wrap
-        font.pixelSize: 13; color: Design.Theme.secondary
+        font.pixelSize: Design.Theme.bodySize; color: Design.Theme.secondary
     }
     Item {
         id: detailViewport

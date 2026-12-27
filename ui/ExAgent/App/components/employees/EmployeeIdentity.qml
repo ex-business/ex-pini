@@ -19,7 +19,7 @@ RowLayout {
         color: Design.Theme.selected
         Design.DefaultAvatar { anchors.fill: parent; identity: root.name; personal: root.user }
     }
-    Design.InterfaceLabel { visible: !root.user; text: "AI"; color: Design.Theme.accent; font.pixelSize: 12 }
+    Design.InterfaceLabel { visible: !root.user; text: "AI"; color: Design.Theme.accent; font.pixelSize: Design.Theme.captionSize }
     Design.InterfaceLabel {
         Layout.fillWidth: !root.inlineRole
         Layout.minimumWidth: 24
@@ -27,7 +27,7 @@ RowLayout {
         textFormat: Text.PlainText
         elide: Text.ElideRight
         color: Design.Theme.text
-        font.pixelSize: 13
+        font.pixelSize: Design.Theme.bodySize
         font.weight: Font.Medium
     }
     Design.InterfaceLabel {
@@ -37,7 +37,7 @@ RowLayout {
         textFormat: Text.PlainText
         elide: Text.ElideRight
         color: Design.Theme.secondary
-        font.pixelSize: 12
+        font.pixelSize: Design.Theme.captionSize
     }
     Item { visible: root.inlineRole; Layout.fillWidth: true }
 }

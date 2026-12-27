@@ -88,7 +88,7 @@ Item {
     Column {
         anchors.centerIn: parent; spacing: 8
         visible: !canvas.ready
-        Text { anchors.horizontalCenter: parent.horizontalCenter; text: canvas.failed ? "图片暂时无法读取" : canvas.session.frames.length ? "正在加载图片…" : "等待图片资源"; color: Design.Theme.secondary; font.pixelSize: 12 }
+        Text { anchors.horizontalCenter: parent.horizontalCenter; text: canvas.failed ? "图片暂时无法读取" : canvas.session.frames.length ? "正在加载图片…" : "等待图片资源"; color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize }
         Design.MediaButton { anchors.horizontalCenter: parent.horizontalCenter; visible: canvas.failed; text: "重新加载"; onClicked: canvas.retry() }
     }
     MouseArea {

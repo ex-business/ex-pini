@@ -24,7 +24,7 @@ Pane {
                 Design.InterfaceLabel {
                     visible:root.employees.length===0
                     text:Design.UiText.get("还没有数字员工")
-                    font.pixelSize:13;color:Design.Theme.secondary
+                    font.pixelSize:Design.Theme.bodySize;color:Design.Theme.secondary
                 }
                 Repeater {model:root.employees
                     delegate:ItemDelegate {
@@ -37,7 +37,7 @@ Pane {
                             spacing:8
                             // 右侧按工作内容展示，姓名与状态作为来源，左侧保留完整人员树。
                             Design.InterfaceLabel {
-                                Layout.fillWidth:true; font.pixelSize:13
+                                Layout.fillWidth:true; font.pixelSize:Design.Theme.bodySize
                                 text:entry.modelData.latestTitle || entry.modelData.name
                                 textFormat:Text.PlainText;elide:Text.ElideRight;color:Design.Theme.text
                                 ToolTip.visible: truncated && entry.hovered
@@ -47,7 +47,7 @@ Pane {
                                 Layout.fillWidth:true
                                 text:[entry.modelData.latestTitle ? entry.modelData.name : "",entry.modelData.active>0?Design.UiText.get("执行中")+" · "+entry.modelData.active:entry.modelData.latestTitle ? "" : Design.UiText.get("暂无工作记录")].filter(Boolean).join(" · ")
                                 textFormat:Text.PlainText;elide:Text.ElideRight
-                                font.pixelSize:12;color:Design.Theme.secondary
+                                font.pixelSize:Design.Theme.captionSize;color:Design.Theme.secondary
                             }
                         }
                         onClicked:root.selected(modelData.id)
@@ -56,13 +56,13 @@ Pane {
                 Design.InterfaceLabel {
                     Layout.topMargin:8
                     text:Design.UiText.get("关联项目")
-                    font.pixelSize:13;font.weight:Font.Medium;color:Design.Theme.text
+                    font.pixelSize:Design.Theme.bodySize;font.weight:Font.Medium;color:Design.Theme.text
                 }
                 Design.InterfaceLabel {
                     visible:!root.projects.length
                     Layout.fillWidth:true;wrapMode:Text.Wrap
                     text:Design.UiText.get("当前范围暂无可见关联项目")
-                    color:Design.Theme.secondary;font.pixelSize:12
+                    color:Design.Theme.secondary;font.pixelSize:Design.Theme.captionSize
                 }
                 // 仅显示当前项目目录可见的绑定。打开项目沿用工作台导航，不从绑定状态授予权限。
                 Repeater {

@@ -63,6 +63,8 @@ Flickable {
         width: view.width; height: view.height
         readonly property color stroke: Design.Theme.secondary
         readonly property color warning: Design.Theme.warning
+        readonly property string linkFont: Design.Theme.captionSize + "px " + Design.Theme.font
+        onLinkFontChanged: requestPaint()
         onStrokeChanged: requestPaint()
         onWarningChanged: requestPaint()
         onXChanged: requestPaint()
@@ -101,7 +103,7 @@ Flickable {
                     const tip = port + (reverseLink ? -6 : 6)
                     ctx.beginPath(); ctx.moveTo(tip,end-4); ctx.lineTo(port,end); ctx.lineTo(tip,end+4); ctx.stroke()
                     if (edge.label) {
-                        ctx.fillStyle = ctx.strokeStyle; ctx.font = "12px sans-serif"
+                        ctx.fillStyle = ctx.strokeStyle; ctx.font = lines.linkFont
                         // 文字沿轨道排列，不缩小字形，完整条件仍可在详情中读取。
                         ctx.save()
                         ctx.translate(rail, (start+end)/2)
@@ -136,7 +138,7 @@ Flickable {
                 ctx.lineTo(tx-7*dx-4*dy,ty-7*dy+4*dx)
                 ctx.stroke()
                 if (edge.label) {
-                    ctx.font = "12px sans-serif"
+                    ctx.font = lines.linkFont
                     ctx.fillText(edge.label.length > 14 ? edge.label.slice(0,13) + "…" : edge.label, mx+5, my-5)
                 }
             }
@@ -157,7 +159,15 @@ Flickable {
                 x: modelData.x - view.geometry.x
                 y: modelData.y - view.geometry.y
                 width: view.nodeWidth; height: view.nodeHeight
-                padding: 12
+                // 固定画布坐标不随用户字号移动。大字下优先展示标题和运行状态，其余信息可悬停查看。
+                readonly property bool condensed: !view.singleColumn && Design.Theme.bodySize > 15
+                padding: view.singleColumn ? 12 : 6
+                ToolTip.visible: hovered && (condensed || titleLabel.truncated || ownerLabel.truncated || detailLabel.truncated)
+                // 长提示词只预览开头，完整内容仍可从节点详情读取。
+                ToolTip.text: [titleLabel.text, ownerLabel.text,
+                    detailLabel.text.length > 180 ? detailLabel.text.slice(0, 180) + "…" : detailLabel.text].filter(Boolean).join("\n")
+                    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+                Accessible.description: [ownerLabel.text, detailLabel.text].filter(Boolean).join(" · ")
                 horizontalPadding: view.singleColumn ? 20 : 12
                 activeFocusOnTab: true
                 Accessible.name: modelData.name
@@ -174,26 +184,30 @@ Flickable {
                     spacing: 12
                     ColumnLayout {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
-                        spacing: 4
+                        spacing: view.singleColumn ? 4 : 2
                         Design.InterfaceLabel {
+                            id: titleLabel
                             Layout.fillWidth: true; text: tile.modelData.name; textFormat: Text.PlainText
-                            font.pixelSize: view.singleColumn ? 14 : 13; font.weight: Font.Medium; elide: Text.ElideRight; color: Design.Theme.text
+                            font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium; elide: Text.ElideRight; color: Design.Theme.text
                         }
                         Design.InterfaceLabel {
-                            Layout.fillWidth: true; textFormat: Text.PlainText; font.pixelSize: 12
+                            id: ownerLabel
+                            visible: !tile.condensed || !detailLabel.visible
+                            Layout.fillWidth: true; textFormat: Text.PlainText; font.pixelSize: Design.Theme.captionSize
                             text: tile.modelData.kind === 1 ? view.employees.find(e => e.id === tile.modelData.employee)?.name || Design.UiText.get("未配置员工")
                                 : Design.UiText.get(["","","条件分支","并行","循环","人工审批","结束"][tile.modelData.kind] || "节点")
                             color: Design.Theme.secondary; elide: Text.ElideRight
                         }
                         Design.InterfaceLabel {
-                            Layout.fillWidth: true; visible: !!text && !view.singleColumn; textFormat: Text.PlainText
-                            text: view.progress.length ? Design.UiText.get(tile.step?.status || "") : tile.modelData.prompt || ""; color: Graph.progressColor(tile.step, Design.Theme); elide: Text.ElideRight; font.pixelSize: 12
+                            id: detailLabel
+                            Layout.fillWidth: true; visible: !!text && !view.singleColumn && (!tile.condensed || !!view.progress.length); textFormat: Text.PlainText
+                            text: view.progress.length ? Design.UiText.get(tile.step?.status || "") : tile.modelData.prompt || ""; color: Graph.progressColor(tile.step, Design.Theme); elide: Text.ElideRight; font.pixelSize: Design.Theme.captionSize
                         }
                     }
                     Design.InterfaceLabel {
                         visible: view.singleColumn && !!text
                         text: Design.UiText.get(tile.step?.status || "")
-                        font.pixelSize: 13
+                        font.pixelSize: Design.Theme.bodySize
                         color: Graph.progressColor(tile.step, Design.Theme)
                     }
                 }

@@ -54,7 +54,7 @@ Item {
     component Filter: TextField {
         implicitHeight: 28
         placeholderText: Design.UiText.get("筛选当前目录…")
-        font.pixelSize: 12
+        font.pixelSize: Design.Theme.captionSize
         color: Design.Theme.text
         leftPadding: 28
         background: Rectangle {
@@ -92,7 +92,7 @@ Item {
                 id: title
                 text: row.text; textFormat: Text.PlainText
                 Layout.fillWidth: true; Layout.minimumWidth: 0
-                elide: Text.ElideMiddle; font.pixelSize: 13; color: Design.Theme.text
+                elide: Text.ElideMiddle; font.pixelSize: Design.Theme.bodySize; color: Design.Theme.text
             }
             RowLayout { id: trailing; spacing: 0; visible: children.length > 0 }
         }
@@ -118,7 +118,7 @@ Item {
                     Layout.fillWidth: true; Layout.minimumWidth: 0
                     text: shell.title; textFormat: Text.PlainText
                     elide: Text.ElideMiddle; color: Design.Theme.text
-                    font.pixelSize: 13; font.weight: Font.Medium
+                    font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium
                 }
             }
             RowLayout {
@@ -177,7 +177,7 @@ Item {
         Label {
             Layout.fillWidth: true; Layout.margins: 8
             visible: !!text; text: shell.errorText; textFormat: Text.PlainText
-            wrapMode: Text.Wrap; color: Design.Theme.warning; font.pixelSize: 12
+            wrapMode: Text.Wrap; color: Design.Theme.warning; font.pixelSize: Design.Theme.captionSize
         }
         Design.ConversationReadingArea.PaneSplit {
             id: split

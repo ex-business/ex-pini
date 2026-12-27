@@ -15,7 +15,7 @@ AbstractButton {
     Accessible.onPressAction: if (enabled) clicked()
     contentItem: Item {
         Design.Icon { anchors.centerIn: parent; visible: control.iconName.length > 0; name: control.iconName; width: 18; height: 18; color: control.inverted ? Design.Theme.mediaTokens.text : Design.Theme.text; opacity: control.enabled ? 1 : 0.4 }
-        Text { id: label; anchors.fill: parent; visible: !control.iconName.length; text: control.text; font.pixelSize: 12; color: control.inverted ? (control.enabled ? Design.Theme.mediaTokens.text : Design.Theme.mediaTokens.muted) : control.enabled ? Design.Theme.text : Design.Theme.muted; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
+        Text { id: label; anchors.fill: parent; visible: !control.iconName.length; text: control.text; font.pixelSize: Design.Theme.captionSize; color: control.inverted ? (control.enabled ? Design.Theme.mediaTokens.text : Design.Theme.mediaTokens.muted) : control.enabled ? Design.Theme.text : Design.Theme.muted; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter }
     }
     ToolTip.visible: hovered && iconName.length > 0
     ToolTip.text: text

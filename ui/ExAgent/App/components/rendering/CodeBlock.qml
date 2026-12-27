@@ -159,7 +159,7 @@ Rectangle {
         x: 15; y: 46
         text: "正在准备代码…"
         color: Design.Theme.muted
-        font.pixelSize: 12
+        font.pixelSize: Design.Theme.captionSize
     }
     Design.ChatSelectionPart {
         id: selectionPart
@@ -183,7 +183,7 @@ Rectangle {
             id: shellHeading
             visible: root.shell
             x: 10; y: 6; width: parent.width - 20 - (windowButton.visible ? 28 : 0); spacing: 8
-            Text { text: root.command ? "Shell" : "输出"; color: Design.Theme.secondary; font.pixelSize: 12 }
+            Text { text: root.command ? "Shell" : "输出"; color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize }
             Text {
                 width: parent.width
                 visible: root.command.length > 0
@@ -196,7 +196,7 @@ Rectangle {
                 id: shellCommandText
                 text: root.shell ? "$ " + MarkdownFormatter.shellPreview(fullCommand ? root.command : root.command.slice(0, 1024), Design.Theme.dark) : ""
                 textFormat: Text.StyledText
-                font.family: Design.Theme.monoFont; font.pixelSize: 12; color: Design.Theme.secondary
+                font.family: Design.Theme.monoFont; font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary
                 maximumLineCount: fullCommand ? 2147483647 : 2
                 wrapMode: Text.Wrap
                 elide: fullCommand ? Text.ElideNone : Text.ElideRight
@@ -214,9 +214,9 @@ Rectangle {
             anchors.rightMargin: windowButton.visible ? 40 : 8
             spacing: 6
             Design.Icon { name: "code"; implicitWidth: 15; implicitHeight: 15 }
-            Text { text: root.languageTitle; color: Design.Theme.secondary; font.pixelSize: 12 }
+            Text { text: root.languageTitle; color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize }
             Item { Layout.fillWidth: true }
-            Text { visible: lines.selectionLength > 0 || copyTimer.running; text: lines.selectionLength > 0 ? "已选 " + lines.selectionLength + " 字符" : "已复制"; color: Design.Theme.secondary; font.pixelSize: 11 }
+            Text { visible: lines.selectionLength > 0 || copyTimer.running; text: lines.selectionLength > 0 ? "已选 " + lines.selectionLength + " 字符" : "已复制"; color: Design.Theme.secondary; font.pixelSize: Design.Theme.compactSize }
             Design.IconButton {
                 iconName: "select"
                 tooltip: "全选代码"
@@ -370,7 +370,7 @@ Rectangle {
             anchors.centerIn: parent
             text: parent.visible ? root.firstVisibleLine + "–" + root.lastVisibleLine + " / " + lines.lineCount + " 行" : ""
             color: Design.Theme.secondary
-            font.pixelSize: 11
+            font.pixelSize: Design.Theme.compactSize
         }
     }
     Timer { id: rangeIdle; interval: 160 }

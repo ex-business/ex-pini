@@ -356,7 +356,7 @@ Control {
             Label {
                 anchors.fill: parent
                 text: root.title
-                font.pixelSize: 18
+                font.pixelSize: Design.Theme.pageTitleSize
                 color: Design.Theme.text
                 leftPadding: 24
                 topPadding: 24
@@ -567,10 +567,10 @@ Control {
                                         text: tile.modelData.name
                                         elide: Text.ElideRight
                                         color: Design.Theme.text
-                                        font.pixelSize: 13
+                                        font.pixelSize: Design.Theme.bodySize
                                         font.weight: Font.Medium
                                         lineHeightMode: Text.FixedHeight
-                                        lineHeight: 22
+                                        lineHeight: Design.Theme.bodyLineHeight
                                     }
                                 }
                                 Label {
@@ -582,7 +582,7 @@ Control {
                                             6: "流程结束"
                                         })[tile.modelData.kind] || "流程控制")
                                     color: Design.Theme.secondary
-                                    font.pixelSize: 12
+                                    font.pixelSize: Design.Theme.captionSize
                                 }
                             }
                             // 拖动只预览位置；释放时按稳定节点ID提交，不能依赖 modelData 对象可写回模型。
@@ -689,7 +689,7 @@ Control {
                         spacing: 12
                         Label {
                             text: Design.UiText.get("节点属性")
-                            font.pixelSize: 18
+                            font.pixelSize: Design.Theme.pageTitleSize
                             color: Design.Theme.text
                         }
                         Label {
@@ -729,7 +729,7 @@ Control {
                         Label {
                             visible: root.node.kind === 5
                             Layout.fillWidth: true
-                            font.pixelSize: 12
+                            font.pixelSize: Design.Theme.captionSize
                             wrapMode: Text.Wrap
                             color: Design.Theme.secondary
                             text: Design.UiText.get(root.node.purpose === 2 ? "仅用于低风险终点。核对只读证据与固定版本后自动验收，越权或复核耗尽则拒绝。" : root.node.purpose === 1
@@ -791,7 +791,7 @@ Control {
                             wrapMode: TextEdit.Wrap
                             selectByMouse: true
                             color: Design.Theme.text
-                            font.pixelSize: 13
+                            font.pixelSize: Design.Theme.bodySize
                             background: Rectangle {
                                 color: Design.Theme.surface
                                 radius: Design.Theme.controlRadius

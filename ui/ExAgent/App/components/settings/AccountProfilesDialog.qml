@@ -79,8 +79,8 @@ WorkbenchDialog {
                     background: Rectangle { radius: Design.Theme.controlRadius; color: root.selectedId === row.modelData.id ? root.palette.button : row.hovered ? root.palette.base : "transparent"; border.color: root.selectedId === row.modelData.id ? root.palette.highlight : root.palette.mid }
                     contentItem: Column {
                         leftPadding: 12; rightPadding: 12; topPadding: 8; spacing: 5
-                        Text { text: row.modelData.name + " · " + root.status(row.modelData.status); color: root.palette.text; font.pixelSize: 13; font.weight: Font.Medium; textFormat: Text.PlainText }
-                        Text { width: parent.width-24; elide: Text.ElideRight; color: Design.Theme.tokens.panelPlaceholderText; font.pixelSize: 11; textFormat: Text.PlainText
+                        Text { text: row.modelData.name + " · " + root.status(row.modelData.status); color: root.palette.text; font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium; textFormat: Text.PlainText }
+                        Text { width: parent.width-24; elide: Text.ElideRight; color: Design.Theme.tokens.panelPlaceholderText; font.pixelSize: Design.Theme.compactSize; textFormat: Text.PlainText
                             text: (row.modelData.plan || Design.UiText.get("套餐未知")) + " · " + Design.UiText.get("已上报 Token：") + row.modelData.tokens + " · " + Design.UiText.get("已上报运行：") + row.modelData.knownRuns }
                     }
                     Accessible.name: modelData.name + "，" + root.status(modelData.status)
@@ -102,7 +102,7 @@ WorkbenchDialog {
                 id: automatic; enabled:root.selected.kind!==7; text: Design.UiText.get("新一轮遇限额时自动选择已验证的候选账号"); Layout.fillWidth: true
 
             }
-            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Design.Theme.tokens.panelPlaceholderText; font.pixelSize: 12
+            Label { Layout.fillWidth: true; wrapMode: Text.Wrap; color: Design.Theme.tokens.panelPlaceholderText; font.pixelSize: Design.Theme.captionSize
                 text: Design.UiText.get("只选择同引擎、模型相容且已验证的账号；不重试已发送的消息。Token 为已收到的运行快照，不代表账单金额；未知套餐和缺失用量不会估算。") }
             Label { visible: root.profiles.coverage === 2; Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("统计容量已满：这里只显示已保留的上报记录，完整快照仍保存在对应聊天。") }
             Label { visible: !root.profiles.usageReady && !root.profiles.error; text: Design.UiText.get("正在加载用量记录…") }

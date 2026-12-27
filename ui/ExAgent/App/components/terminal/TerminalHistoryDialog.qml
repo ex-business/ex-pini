@@ -94,9 +94,9 @@ WorkbenchDialog {
             Layout.fillWidth: true; wrapMode: Text.Wrap
             text: root.readError || root.notice || Design.UiText.get("最近 20000 行回滚及当前屏幕；自动折行合并，最多 4 MiB")
             color: root.readError ? Design.Theme.terminalTokens.warning : root.historyMuted
-            font.pixelSize: 12
+            font.pixelSize: Design.Theme.captionSize
         }
-        Label { visible: root.clipped && !root.readError; text: Design.UiText.get("已达到读取上限，仅搜索本次加载的尾部内容"); color: root.historyMuted; font.pixelSize: 12 }
+        Label { visible: root.clipped && !root.readError; text: Design.UiText.get("已达到读取上限，仅搜索本次加载的尾部内容"); color: root.historyMuted; font.pixelSize: Design.Theme.captionSize }
         ScrollView {
             id: historyScroll
             Layout.fillWidth: true

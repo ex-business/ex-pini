@@ -65,7 +65,7 @@ FocusScope {
     Rectangle {
         anchors.horizontalCenter: parent.horizontalCenter; anchors.top: parent.top; anchors.topMargin: 70
         width: toast.implicitWidth + 28; height: 34; radius: 17; color: Design.Theme.mediaTokens.surface; visible: savedTimer.running
-        Text { id: toast; anchors.centerIn: parent; text: "原始图片已保存"; color: Design.Theme.mediaTokens.text; font.pixelSize: 12 }
+        Text { id: toast; anchors.centerIn: parent; text: "原始图片已保存"; color: Design.Theme.mediaTokens.text; font.pixelSize: Design.Theme.captionSize }
     }
     Timer { id: savedTimer; interval: 2200 }
     Connections { target: viewer.controller; function onMediaSaved(path: string) { if (viewer.visible) savedTimer.restart() } }

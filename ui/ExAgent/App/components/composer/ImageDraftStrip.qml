@@ -98,7 +98,7 @@ ColumnLayout {
                             Layout.minimumWidth: 0
                             textFormat: Text.PlainText
                             elide: Text.ElideMiddle
-                            font.pixelSize: 14
+                            font.pixelSize: Design.Theme.bodySize
                             color: Design.Theme.text
                             text: lightbox.entry?.name || Design.UiText.get("图片预览")
                         }
@@ -182,7 +182,7 @@ ColumnLayout {
             textFormat: Text.PlainText
             wrapMode: Text.Wrap
             color: root.busy ? Design.Theme.secondary : Design.Theme.warning
-            font.pixelSize: 12
+            font.pixelSize: Design.Theme.captionSize
             text: root.busy ? Design.UiText.get("正在读取图片…") : root.errorText
         }
         Design.DialogAction {

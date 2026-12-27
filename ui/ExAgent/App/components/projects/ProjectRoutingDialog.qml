@@ -91,7 +91,7 @@ Design.WorkbenchDialog {
     }
     component Note: Design.InterfaceLabel {
         Layout.fillWidth: true
-        font.pixelSize: 13
+        font.pixelSize: Design.Theme.bodySize
         color: Design.Theme.secondary
         wrapMode: Text.Wrap
         textFormat: Text.PlainText

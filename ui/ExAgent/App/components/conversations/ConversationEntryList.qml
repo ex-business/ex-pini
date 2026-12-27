@@ -17,7 +17,7 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: !!root.title
         text: root.title
-        font.pixelSize: 18
+        font.pixelSize: Design.Theme.pageTitleSize
         font.weight: Font.Medium
         color: Design.Theme.text
         wrapMode: Text.Wrap
@@ -25,7 +25,7 @@ ColumnLayout {
     Design.InterfaceLabel {
         Layout.fillWidth: true
         text: root.description
-        font.pixelSize: 13
+        font.pixelSize: Design.Theme.bodySize
         color: Design.Theme.secondary
         wrapMode: Text.Wrap
     }
@@ -78,13 +78,13 @@ ColumnLayout {
                         textFormat: Text.PlainText
                         elide: Text.ElideMiddle
                         color: Design.Theme.secondary
-                        font.pixelSize: 12
+                        font.pixelSize: Design.Theme.captionSize
                     }
                 }
                 Design.InterfaceLabel {
                     visible: entry.width >= 380
                     text: entry.actionLabel
-                    font.pixelSize: 12
+                    font.pixelSize: Design.Theme.captionSize
                     color: entry.hovered ? Design.Theme.accent : Design.Theme.secondary
                 }
                 Design.Icon { name: "right"; implicitWidth: 16; implicitHeight: 16; color: Design.Theme.secondary }

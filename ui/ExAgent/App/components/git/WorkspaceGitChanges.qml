@@ -144,7 +144,7 @@ FocusScope {
                         elide: Text.ElideMiddle
                         color: Design.Theme.text
                     }
-                    Label { Layout.rightMargin: 4; text: root.areaName(entry.modelData.area); color: Design.Theme.secondary; font.pixelSize: 12 }
+                    Label { Layout.rightMargin: 4; text: root.areaName(entry.modelData.area); color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize }
                     Design.IconButton {
                         readonly property bool staged: entry.modelData.area === GitChanges.Index
                         visible: actionBar.visible && git.branch.length > 0 && entry.modelData.area !== GitChanges.Conflict
@@ -220,7 +220,7 @@ FocusScope {
                 wrapMode: TextEdit.WrapAnywhere
                 font.family: Design.Theme.monoFont
                 font.bold: root.hunk >= 0 && root.hunks[root.hunk] === index
-                font.pixelSize: 12
+                font.pixelSize: Design.Theme.captionSize
                 color: modelData.startsWith("+++ ") || modelData.startsWith("--- ") || modelData.startsWith("diff ") || modelData.startsWith("index ") ? Design.Theme.secondary
                      : modelData.startsWith("+") ? Design.Theme.tokens.diffAdded
                      : modelData.startsWith("-") ? Design.Theme.danger

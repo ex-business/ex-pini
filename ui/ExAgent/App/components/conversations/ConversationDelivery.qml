@@ -160,14 +160,14 @@ ColumnLayout {
                     Layout.fillWidth: true
                     Design.InterfaceLabel {
                         Layout.fillWidth: true; text: Design.UiText.get("团队分工")
-                        font.pixelSize: 15; font.weight: Font.Medium; color: Design.Theme.text
+                        font.pixelSize: Design.Theme.sectionSize; font.weight: Font.Medium; color: Design.Theme.text
                     }
                     Design.IconButton { iconName: "close"; tooltip: Design.UiText.get("收起分工"); onClicked: root.expanded = false }
                 }
                 Design.InterfaceLabel {
                     Layout.fillWidth: true; text: root.summary; textFormat: Text.PlainText
                     wrapMode: Text.Wrap; elide: Text.ElideRight; maximumLineCount: 3
-                    color: Design.Theme.secondary; font.pixelSize: 13
+                    color: Design.Theme.secondary; font.pixelSize: Design.Theme.bodySize
                 }
                 ListView {
                     id: list
@@ -215,11 +215,11 @@ ColumnLayout {
                                     Layout.fillWidth: true; Layout.minimumWidth: 0
                                     text: line.gate ? line.title : [line.person,root.role(line.modelData)].filter(Boolean).join("    ") || line.title
                                     textFormat: Text.PlainText; elide: Text.ElideRight
-                                    font.pixelSize: 13; font.weight: Font.Medium; color: Design.Theme.text
+                                    font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium; color: Design.Theme.text
                                 }
                                 Design.InterfaceLabel {
                                     text: [line.stateText,line.usage].filter(Boolean).join(" · ")
-                                    font.pixelSize: 12
+                                    font.pixelSize: Design.Theme.captionSize
                                     color: line.gate || line.modelData.signal ? Design.Theme.accent : Design.Theme.secondary
                                 }
                             }
@@ -245,7 +245,7 @@ ColumnLayout {
                                     Layout.fillWidth: true; Layout.minimumWidth: 0
                                     text: line.gate ? "" : root.taskLabel(line.modelData)
                                     textFormat: Text.PlainText; elide: Text.ElideRight
-                                    font.pixelSize: 13; color: fileLink.enabled ? Design.Theme.accent : Design.Theme.secondary
+                                    font.pixelSize: Design.Theme.bodySize; color: fileLink.enabled ? Design.Theme.accent : Design.Theme.secondary
                                 }
                                 Design.Icon { visible: fileLink.enabled; name: "right" }
                             }
@@ -270,7 +270,7 @@ ColumnLayout {
                 Design.InterfaceLabel {
                     visible: root.expanded && root.usageVisible
                     Layout.fillWidth: true; Layout.minimumWidth: 0
-                    color: Design.Theme.secondary; font.pixelSize: 12; elide: Text.ElideRight
+                    color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize; elide: Text.ElideRight
                     text: {
                         const seconds = Math.round((Date.parse(root.batch.updatedAt)-Date.parse(root.batch.createdAt))/1000)
                         const time = !root.live && seconds >= 0 ? Design.UiText.format("耗时 %1 秒",[seconds]) : ""

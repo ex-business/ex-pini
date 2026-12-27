@@ -54,7 +54,7 @@ Item {
         anchors.fill:parent; anchors.margins:8; spacing:5
         RowLayout {
             visible:browser.available; Layout.fillWidth:true; spacing:5
-            Label { text:Design.UiText.get("浏览器配置"); color:Design.Theme.secondary; font.pixelSize:12 }
+            Label { text:Design.UiText.get("浏览器配置"); color:Design.Theme.secondary; font.pixelSize:Design.Theme.captionSize }
             Design.DialogSelect {
                 id: picker; Layout.fillWidth:true; Layout.minimumWidth:0
                 model:browser.profiles.map(row=>row.id==="default" ? Design.UiText.get("默认配置") : row.name)

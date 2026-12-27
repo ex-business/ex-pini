@@ -141,8 +141,8 @@ Design.ConversationReadingArea {
         RowLayout {
             Layout.fillWidth: true; Layout.maximumWidth: 900; Layout.alignment: Qt.AlignHCenter
             spacing: 16
-            Design.InterfaceLabel { text: Design.UiText.get("团队交付"); font.pixelSize: 16; color: Design.Theme.text; font.weight: Font.Medium }
-            Design.InterfaceLabel { text: Design.UiText.format("%1 份成果",[root.items.length]); font.pixelSize: 12; color: Design.Theme.secondary }
+            Design.InterfaceLabel { text: Design.UiText.get("团队交付"); font.pixelSize: Design.Theme.pageTitleSize; color: Design.Theme.text; font.weight: Font.Medium }
+            Design.InterfaceLabel { text: Design.UiText.format("%1 份成果",[root.items.length]); font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary }
             Item { Layout.fillWidth: true }
         }
         Design.InterfaceLabel {
@@ -153,7 +153,7 @@ Design.ConversationReadingArea {
         Design.InterfaceLabel {
             Layout.fillWidth: true; visible: !!root.launchedRun
             text: Design.UiText.format("补证已启动 · 批次 #%1",[root.launchedRun.slice(0,8)])
-            color: Design.Theme.accent; font.pixelSize: 13
+            color: Design.Theme.accent; font.pixelSize: Design.Theme.bodySize
         }
         Design.WorkbenchEmptyState {
             visible: !root.items.length
@@ -179,7 +179,7 @@ Design.ConversationReadingArea {
                     Layout.fillWidth: true
                     visible: !!text; topPadding: 16
                     text: row.modelData.heading || ""
-                    font.pixelSize: 14; font.weight: Font.Medium; color: Design.Theme.text
+                    font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium; color: Design.Theme.text
                 }
                 // 同一批次共用一个会话入口，避免每份文件都重复显示操作。
                 RowLayout {
@@ -192,13 +192,13 @@ Design.ConversationReadingArea {
                             topPadding: 8
                             text: String(row.modelData.versionName || "").replace(/\s+/g," ")
                             textFormat: Text.PlainText; elide: Text.ElideRight
-                            font.pixelSize: 14; font.weight: Font.Medium; color: Design.Theme.text
+                            font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium; color: Design.Theme.text
                         }
                         Design.InterfaceLabel {
                             Layout.fillWidth: true; Layout.minimumWidth: 0
                             text: row.modelData.origin || ""; visible: !!text
                             textFormat: Text.PlainText; wrapMode: Text.Wrap
-                            font.pixelSize: 12; color: Design.Theme.secondary
+                            font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary
                         }
                     }
                     Design.DialogAction {
@@ -236,13 +236,13 @@ Design.ConversationReadingArea {
                                 Layout.fillWidth: true; Layout.minimumWidth: 0
                                 text: String(row.modelData.title || "").replace(/\s+/g," ")
                                 textFormat: Text.PlainText; elide: Text.ElideRight
-                                font.pixelSize: 14; font.weight: Font.Medium; color: Design.Theme.text
+                                font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium; color: Design.Theme.text
                             }
                             Design.InterfaceLabel {
                                 Layout.fillWidth: true; Layout.minimumWidth: 0; visible: !!text
                                 text: [row.modelData.member,row.modelData.role].filter(Boolean).join("  ·  ")
                                 textFormat: Text.PlainText; elide: Text.ElideRight
-                                font.pixelSize: 12; color: Design.Theme.secondary
+                                font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary
                             }
                         }
                         Design.DialogAction {
@@ -255,7 +255,7 @@ Design.ConversationReadingArea {
                         Design.InterfaceLabel {
                             visible: item.width > 460 && !!row.modelData.updatedAt
                             text: visible ? Qt.formatDateTime(new Date(row.modelData.updatedAt),"MM-dd hh:mm") : ""
-                            font.pixelSize: 12; color: Design.Theme.secondary
+                            font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary
                         }
                         Design.Icon { name: "right" }
                     }

@@ -55,7 +55,7 @@ AbstractButton {
             text: root.compactCount && root.badgeCount > 0 ? String(root.badgeCount) : root.text
             elide: Text.ElideRight
             font.family: Design.Theme.font
-            font.pixelSize: 13
+            font.pixelSize: Design.Theme.bodySize
             font.weight: root.railStyle && root.checked ? Font.DemiBold : Font.Normal
             color: root.railStyle ? (root.checked || root.down ? Design.Theme.railSelectedText : Design.Theme.railText)
                   : root.compactCount && root.badgeCount > 0 ? root.badgeColor : root.checked ? Design.Theme.accent : root.outlined ? Design.Theme.secondary : Design.Theme.text
@@ -64,7 +64,7 @@ AbstractButton {
             visible: !root.compactCount && (!!root.shortcutLabel || root.badgeCount > 0)
             text: root.badgeCount > 0 ? root.badgeCount : root.shortcutLabel
             font.family: Design.Theme.font
-            font.pixelSize: 12
+            font.pixelSize: Design.Theme.captionSize
             // 未读数由入口指定语义色；快捷键提示仍使用次要文字色。
             color: root.railStyle && (root.checked || root.down) ? Design.Theme.railSelectedText : root.badgeCount > 0 ? root.badgeColor : root.railStyle ? Design.Theme.railSecondary : Design.Theme.secondary
         }

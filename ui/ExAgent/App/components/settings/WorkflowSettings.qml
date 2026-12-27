@@ -115,7 +115,7 @@ ScrollView {
     component Copy: Label {
         Layout.fillWidth: true
         textFormat: Text.PlainText; wrapMode: Text.Wrap
-        color: Design.Theme.secondary; font.pixelSize: 13
+        color: Design.Theme.secondary; font.pixelSize: Design.Theme.bodySize
     }
     ColumnLayout {
         id: column
@@ -153,14 +153,14 @@ ScrollView {
             GridLayout {
                 visible: root.editingTiming
                 Layout.fillWidth: true; columns: width < 380 ? 1 : 2; columnSpacing:12;rowSpacing:8
-                Label {text:Design.UiText.get("提醒时间（秒）");color:Design.Theme.text;font.pixelSize:13}
+                Label {text:Design.UiText.get("提醒时间（秒）");color:Design.Theme.text;font.pixelSize:Design.Theme.bodySize}
                 Design.DialogInput {
                     id: remind; Layout.fillWidth:true; Layout.maximumWidth:180
                     Accessible.name: Design.UiText.get("提醒时间（秒）")
                     validator:RegularExpressionValidator {regularExpression:/[1-9][0-9]{1,5}/}
                     onTextChanged:root.resetPreview()
                 }
-                Label {text:Design.UiText.get("升级时间（秒）");color:Design.Theme.text;font.pixelSize:13}
+                Label {text:Design.UiText.get("升级时间（秒）");color:Design.Theme.text;font.pixelSize:Design.Theme.bodySize}
                 Design.DialogInput {
                     id: escalate; Layout.fillWidth:true; Layout.maximumWidth:180
                     Accessible.name: Design.UiText.get("升级时间（秒）")

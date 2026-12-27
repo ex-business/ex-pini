@@ -55,8 +55,8 @@ ColumnLayout {
     })
     onVisibleChanged: if (visible) refresh()
     onQuoteChanged: requestId = ""
-    Design.InterfaceLabel { text: Design.UiText.get("文档批注"); color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium }
-    Design.InterfaceLabel { Layout.fillWidth: true; text: Design.UiText.get("批注关联当前文档版本，不直接替代流程审批。"); wrapMode: Text.Wrap; font.pixelSize: 12; color: Design.Theme.secondary }
+    Design.InterfaceLabel { text: Design.UiText.get("文档批注"); color: Design.Theme.text; font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium }
+    Design.InterfaceLabel { Layout.fillWidth: true; text: Design.UiText.get("批注关联当前文档版本，不直接替代流程审批。"); wrapMode: Text.Wrap; font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary }
     Repeater {
         model: root.snapshot.notes || []
         delegate: Pane {
@@ -71,20 +71,20 @@ ColumnLayout {
                 Design.InterfaceLabel {
                     Layout.fillWidth: true
                     text: Design.UiText.get("批注") + " · v" + card.modelData.revision
-                    color: Design.Theme.accent; font.pixelSize: 13; font.weight: Font.Medium
+                    color: Design.Theme.accent; font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium
                 }
                 Design.InterfaceLabel {
                     visible: !!card.modelData.quote; Layout.fillWidth: true
                     text: card.modelData.quote; textFormat: Text.PlainText; wrapMode: Text.Wrap
-                    color: Design.Theme.secondary; font.pixelSize: 13
+                    color: Design.Theme.secondary; font.pixelSize: Design.Theme.bodySize
                 }
                 Design.SelectableText {
                     Layout.fillWidth: true; text: card.modelData.text
-                    textFormat: TextEdit.PlainText; font.pixelSize: 13
+                    textFormat: TextEdit.PlainText; font.pixelSize: Design.Theme.bodySize
                 }
                 Design.InterfaceLabel {
                     text: Qt.formatDateTime(new Date(card.modelData.createdAt), "yyyy-MM-dd hh:mm")
-                    color: Design.Theme.muted; font.pixelSize: 12
+                    color: Design.Theme.muted; font.pixelSize: Design.Theme.captionSize
                 }
                 Design.DialogAction {
                     text: Design.UiText.get("引用批注到会话")
@@ -93,19 +93,19 @@ ColumnLayout {
                     onClicked: root.quoteNote(card.modelData)
                 }
                 Design.InterfaceLabel {
-                    Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: 12
+                    Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: Design.Theme.captionSize
                     color: Design.Theme.secondary
                     text: Design.UiText.get("仅追加到当前会话草稿，不发送、不批准。")
                 }
             }
         }
     }
-    Design.InterfaceLabel { visible: root.historical; text: Design.UiText.get("历史草稿只读，返回最新版后添加批注。"); color: Design.Theme.secondary; wrapMode: Text.Wrap; Layout.fillWidth: true; font.pixelSize: 12 }
+    Design.InterfaceLabel { visible: root.historical; text: Design.UiText.get("历史草稿只读，返回最新版后添加批注。"); color: Design.Theme.secondary; wrapMode: Text.Wrap; Layout.fillWidth: true; font.pixelSize: Design.Theme.captionSize }
     ColumnLayout {
         visible: !root.historical; Layout.fillWidth: true; spacing: 8
         RowLayout {
             visible: !!root.quote; Layout.fillWidth: true
-            Design.InterfaceLabel { Layout.fillWidth: true; text: root.quote; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: Design.Theme.secondary; font.pixelSize: 13 }
+            Design.InterfaceLabel { Layout.fillWidth: true; text: root.quote; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: Design.Theme.secondary; font.pixelSize: Design.Theme.bodySize }
             Design.IconButton { iconName: "close"; tooltip: Design.UiText.get("取消引用"); onClicked: root.quote = "" }
         }
         Design.DialogTextArea {
@@ -127,5 +127,5 @@ ColumnLayout {
             }
         }
     }
-    Design.InterfaceLabel { visible: !!text; Layout.fillWidth: true; text: Design.UiText.error(root.failure || root.snapshot.error || ""); wrapMode: Text.Wrap; color: Design.Theme.warning; font.pixelSize: 12 }
+    Design.InterfaceLabel { visible: !!text; Layout.fillWidth: true; text: Design.UiText.error(root.failure || root.snapshot.error || ""); wrapMode: Text.Wrap; color: Design.Theme.warning; font.pixelSize: Design.Theme.captionSize }
 }

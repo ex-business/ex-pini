@@ -35,18 +35,18 @@ ItemDelegate {
         Design.InterfaceLabel {
             visible: tile.compact
             text: String(tile.sequence).padStart(2,"0")
-            font.pixelSize: 12; color: Design.Theme.secondary
+            font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary
         }
         Design.InterfaceLabel {
             visible: tile.compact
             Layout.fillWidth: true; Layout.minimumWidth: 0
             text: tile.entry.title; textFormat: Text.PlainText; color: Design.Theme.text
-            font.pixelSize: 13; elide: Text.ElideRight
+            font.pixelSize: Design.Theme.bodySize; elide: Text.ElideRight
         }
         Design.InterfaceLabel {
             visible: tile.compact && tile.verified
             text: tile.entry.label
-            font.pixelSize: 12; color: Design.Theme.success
+            font.pixelSize: Design.Theme.captionSize; color: Design.Theme.success
         }
         Design.DefaultAvatar {
             Layout.preferredWidth: tile.compact ? 22 : 30
@@ -59,7 +59,7 @@ ItemDelegate {
             Layout.preferredWidth: 42
             text: tile.entry.person || Design.UiText.get("员工任务")
             textFormat: Text.PlainText; color: Design.Theme.secondary
-            font.pixelSize: 13; elide: Text.ElideRight
+            font.pixelSize: Design.Theme.bodySize; elide: Text.ElideRight
         }
 
         ColumnLayout {
@@ -74,26 +74,26 @@ ItemDelegate {
                     Layout.fillWidth: true; Layout.minimumWidth: 0
                     text: tile.entry.person || Design.UiText.get("员工任务")
                     textFormat: Text.PlainText; color: Design.Theme.text
-                    elide: Text.ElideRight; font.pixelSize: 14; font.weight: Font.DemiBold
+                    elide: Text.ElideRight; font.pixelSize: Design.Theme.bodySize; font.weight: Font.DemiBold
                 }
                 Design.InterfaceLabel {
                     visible: tile.updated && tile.availableWidth >= 236
                     text: Design.UiText.get("有更新")
-                    font.pixelSize: 12; color: Design.Theme.accent
+                    font.pixelSize: Design.Theme.captionSize; color: Design.Theme.accent
                 }
                 Rectangle { implicitWidth: 6; implicitHeight: 6; radius: 3; color: tile.entry.ink }
                 Design.InterfaceLabel {
                     id: status
                     Layout.maximumWidth: Math.max(66, tile.availableWidth * 0.46)
                     text: tile.entry.label; color: tile.entry.ink
-                    font.pixelSize: 13; font.weight: Font.Medium; elide: Text.ElideRight
+                    font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium; elide: Text.ElideRight
                 }
             }
             Design.InterfaceLabel {
                 id: title
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 text: tile.entry.title; textFormat: Text.PlainText; color: Design.Theme.secondary
-                font.pixelSize: 13; elide: Text.ElideRight
+                font.pixelSize: Design.Theme.bodySize; elide: Text.ElideRight
             }
         }
     }

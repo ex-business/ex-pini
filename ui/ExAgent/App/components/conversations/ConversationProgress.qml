@@ -18,7 +18,7 @@ RowLayout {
     Design.InterfaceLabel {
         visible: bar.width >= 500
         text: Design.UiText.get("团队进度")
-        font.pixelSize: 13
+        font.pixelSize: Design.Theme.bodySize
         font.weight: Font.Medium
         color: Design.Theme.accent
     }
@@ -27,7 +27,7 @@ RowLayout {
         Layout.minimumWidth: 0
         text: bar.summary
         textFormat: Text.PlainText
-        font.pixelSize: 13
+        font.pixelSize: Design.Theme.bodySize
         color: bar.attention ? Design.Theme.warning : Design.Theme.text
         wrapMode: Text.Wrap
         maximumLineCount: bar.width < 560 || bar.attention ? 3 : 2
@@ -39,7 +39,7 @@ RowLayout {
     Design.InterfaceLabel {
         visible: !!text
         text: bar.count
-        font.pixelSize: 12
+        font.pixelSize: Design.Theme.captionSize
         color: Design.Theme.secondary
     }
     Design.DialogAction {

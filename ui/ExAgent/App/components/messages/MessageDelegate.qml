@@ -117,7 +117,7 @@ Item {
             readonly property bool layoutReady: !userText.active || !!textArea.bubble?.layoutReady
             spacing: 8
             // 普通提问右对齐，派发原文仍在指令折叠区。人工参与标识始终独立保留。
-            Design.InterfaceLabel { Layout.alignment: Qt.AlignRight; visible: !!root.activity["human-participation"]; text: Design.UiText.get("人工参与"); color: Design.Theme.accent; font.pixelSize: 12 }
+            Design.InterfaceLabel { Layout.alignment: Qt.AlignRight; visible: !!root.activity["human-participation"]; text: Design.UiText.get("人工参与"); color: Design.Theme.accent; font.pixelSize: Design.Theme.captionSize }
             Design.DispatchDisclosure {
                 Layout.fillWidth: true
                 visible: root.dispatched
@@ -197,7 +197,7 @@ Item {
             textFormat: TextEdit.PlainText
             wrapMode: TextEdit.Wrap
             color: Design.Theme.secondary
-            font.pixelSize: 12
+            font.pixelSize: Design.Theme.captionSize
             messageId: root.messageId
             selectionManager: root.outerWheel?.selectionManager ?? null
             selectionView: root.outerWheel?.view ?? null
@@ -278,7 +278,7 @@ Item {
                 Design.InterfaceLabel {
                     text: root.speakerName
                     textFormat: Text.PlainText
-                    font.pixelSize: 14; font.weight: Font.Bold; color: Design.Theme.text
+                    font.pixelSize: Design.Theme.bodySize; font.weight: Font.Bold; color: Design.Theme.text
                     Layout.maximumWidth: Math.max(40, root.width * 0.5)
                     elide: Text.ElideRight
                 }
@@ -286,7 +286,7 @@ Item {
                     Layout.fillWidth: true; Layout.minimumWidth: 0
                     text: root.speakerPosition && root.speakerPosition !== root.speakerName ? root.speakerPosition : "AI"
                     textFormat: Text.PlainText
-                    font.pixelSize: 13; color: Design.Theme.secondary; elide: Text.ElideRight
+                    font.pixelSize: Design.Theme.bodySize; color: Design.Theme.secondary; elide: Text.ElideRight
                 }
             }
             RowLayout {
@@ -302,7 +302,7 @@ Item {
                     text: Design.UiText.get(root.delivery.decision === 1 ? "建议通过" : "建议返工")
                           + (root.delivery.score !== undefined ? " · " + root.delivery.score + "/100" : "")
                     color: root.delivery.decision === 1 ? Design.Theme.secondary : Design.Theme.warning
-                    font.pixelSize: 12
+                    font.pixelSize: Design.Theme.captionSize
                 }
                 Design.DialogAction {
                     quiet: true
@@ -323,7 +323,7 @@ Item {
                 visible: assistantLayout.preparingPlan
                 text: Design.UiText.get("正在整理配置方案…")
                 color: Design.Theme.secondary
-                font.pixelSize: 13
+                font.pixelSize: Design.Theme.bodySize
             }
             // 只解析已完成的独立外观块，流式片段、未知字段和普通代码保持原文。
             readonly property var wallpaperPlan: root.messageStatus === 0 && !root.controller.previewMode

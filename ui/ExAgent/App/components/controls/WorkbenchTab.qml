@@ -14,7 +14,7 @@ AbstractButton {
         id: caption
         text: root.text
         font.family: Design.Theme.font
-        font.pixelSize: 13
+        font.pixelSize: Design.Theme.bodySize
         color: root.checked || root.hovered ? Design.Theme.accent : Design.Theme.secondary
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter

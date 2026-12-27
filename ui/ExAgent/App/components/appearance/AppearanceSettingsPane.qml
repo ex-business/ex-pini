@@ -97,7 +97,7 @@ ScrollView {
         }
         Design.InterfaceLabel {
             text: Design.UiText.get("显示偏好")
-            font.pixelSize: 14
+            font.pixelSize: Design.Theme.sectionSize
             font.weight: Font.Medium
             color: Design.Theme.text
         }
@@ -126,7 +126,7 @@ ScrollView {
                 Layout.fillWidth: true
                 spacing: 4
                 Design.InterfaceLabel { text: Design.UiText.get("显示密度"); color: Design.Theme.text; font.weight: Font.Medium }
-                Design.InterfaceLabel { Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("仅调整公共控件高度，正文、源码和终端字号保持各自设置。"); color: Design.Theme.secondary; font.pixelSize: 12 }
+                Design.InterfaceLabel { Layout.fillWidth: true; wrapMode: Text.Wrap; text: Design.UiText.get("仅调整公共控件高度，正文、源码和终端字号保持各自设置。"); color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize }
             }
             Design.DialogSelect {
                 Layout.preferredWidth: Math.min(196, body.width * 0.5)
@@ -219,7 +219,7 @@ ScrollView {
                 readOnly: true
                 selectByMouse: true
                 wrapMode: TextEdit.WrapAnywhere
-                font.pixelSize: 12
+                font.pixelSize: Design.Theme.captionSize
                 color: Design.Theme.muted
             }
         }

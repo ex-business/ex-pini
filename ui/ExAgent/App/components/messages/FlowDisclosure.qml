@@ -28,11 +28,11 @@ Button {
         }
         Design.InterfaceLabel {
             Layout.fillWidth: true; text: bar.label; elide: Text.ElideRight
-            textFormat: Text.PlainText; font.pixelSize: bar.reading ? 12 : 13
+            textFormat: Text.PlainText; font.pixelSize: bar.reading ? Design.Theme.captionSize : Design.Theme.bodySize
             color: bar.reading ? Design.Theme.secondary : Design.Theme.text
         }
         Design.InterfaceLabel {
-            id: action; font.pixelSize: 12; color: Design.Theme.secondary
+            id: action; font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary
             text: Design.UiText.get(bar.expanded ? "收起" : "展开")
         }
     }

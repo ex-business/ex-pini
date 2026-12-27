@@ -78,7 +78,7 @@ Design.WorkbenchDialog {
             Layout.fillWidth: true
             Design.InterfaceLabel {
                 Layout.fillWidth: true; Layout.minimumWidth: 0
-                textFormat: Text.PlainText; elide: Text.ElideMiddle; font.pixelSize: 14; font.weight: Font.Medium
+                textFormat: Text.PlainText; elide: Text.ElideMiddle; font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium
                 text: (panel.channel.name || "") + "  ·  " + (panel.channel.identity || "")
             }
             Design.InterfaceLabel {
@@ -88,7 +88,7 @@ Design.WorkbenchDialog {
             }
         }
         Design.InterfaceLabel {
-            Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: 12; textFormat: Text.PlainText
+            Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: Design.Theme.captionSize; textFormat: Text.PlainText
             color: panel.failure ? Design.Theme.danger : Design.Theme.secondary
             text: panel.failure || Design.UiText.get(panel.revoked ? "仅保留历史记录，新消息与未发出的回复均已停止。" : "仅在 Pini 运行时处理。退出后需重新启动监听。")
         }
@@ -113,12 +113,12 @@ Design.WorkbenchDialog {
                         Design.InterfaceLabel {
                             Layout.fillWidth: true; Layout.minimumWidth: 0
                             text: entry.modelData.event; elide: Text.ElideMiddle; textFormat: Text.PlainText
-                            font.pixelSize: 14; font.weight: Font.Medium
+                            font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium
                         }
                         Design.InterfaceLabel {
                             text: Design.UiText.get(panel.revoked && entry.modelData.state === 0 ? "已停止派发" :
                                   ["排队中", "派发中", "执行中", "已完成", "执行失败", "待核对"][entry.modelData.state])
-                            color: Design.Theme.secondary; font.pixelSize: 12
+                            color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize
                         }
                     }
                     Design.InterfaceLabel {

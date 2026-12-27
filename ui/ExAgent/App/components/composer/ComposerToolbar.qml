@@ -97,7 +97,7 @@ RowLayout {
         visible: !planningAccess.applicable
         spacing: 4
         Design.Icon { name: "shield"; color: Design.Theme.warning; implicitWidth: 13; implicitHeight: 13 }
-        Text { text: root.agent.terminalAgent ? (root.agent.nativeAvailable ? Design.UiText.get("原生聊天") + " · " + Design.UiText.get(root.agent.nativeSettings.fullAccess ? "完全访问" : root.agent.nativeSettings.write ? "工作区写入" : "只读") : Design.UiText.get("终端续接")) : Design.UiText.get(!root.agent.account ? "本地" : root.agent.fullAccess ? "完全访问" : root.agent.workspaceWrite ? "工作区写入" : "只读"); color: Design.Theme.warning; font.pixelSize: 12 }
+        Text { text: root.agent.terminalAgent ? (root.agent.nativeAvailable ? Design.UiText.get("原生聊天") + " · " + Design.UiText.get(root.agent.nativeSettings.fullAccess ? "完全访问" : root.agent.nativeSettings.write ? "工作区写入" : "只读") : Design.UiText.get("终端续接")) : Design.UiText.get(!root.agent.account ? "本地" : root.agent.fullAccess ? "完全访问" : root.agent.workspaceWrite ? "工作区写入" : "只读"); color: Design.Theme.warning; font.pixelSize: Design.Theme.captionSize }
     }
     // 同项目内切换任职放在输入区。保留权限标记，避免模型或员工身份混淆。
     Button {
@@ -121,7 +121,7 @@ RowLayout {
             Text {
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 text: root.employeeName; textFormat: Text.PlainText; elide: Text.ElideRight
-                font.pixelSize: 12; color: Design.Theme.text
+                font.pixelSize: Design.Theme.captionSize; color: Design.Theme.text
             }
             Design.Icon { name: "down"; implicitWidth: 12; implicitHeight: 12; color: Design.Theme.secondary }
         }
@@ -139,7 +139,7 @@ RowLayout {
         background: Rectangle { radius: Design.Theme.controlRadius; color: engineButton.hovered ? Design.Theme.hover : "transparent" }
         contentItem: RowLayout {
             spacing: 5
-            Text { Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight; text: root.agent.terminalAgent || (root.agent.account ? (root.agent.model || (root.agent.account === 7 ? "ACP Agent" : root.agent.account === 6 ? "模型 API" : root.agent.account === 3 ? "OpenAI API" : "Codex")) : "本地聊天"); color: Design.Theme.text; font.pixelSize: 12 }
+            Text { Layout.fillWidth: true; Layout.minimumWidth: 0; elide: Text.ElideRight; text: root.agent.terminalAgent || (root.agent.account ? (root.agent.model || (root.agent.account === 7 ? "ACP Agent" : root.agent.account === 6 ? "模型 API" : root.agent.account === 3 ? "OpenAI API" : "Codex")) : "本地聊天"); color: Design.Theme.text; font.pixelSize: Design.Theme.captionSize }
 
             Design.Icon { name: "down"; implicitWidth: 12; implicitHeight: 12 }
         }

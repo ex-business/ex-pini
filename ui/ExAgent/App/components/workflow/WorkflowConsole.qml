@@ -124,12 +124,12 @@ Item {
         Layout.minimumWidth: 0
         textFormat: Text.PlainText
         color: Design.Theme.secondary
-        font.pixelSize: 13
+        font.pixelSize: Design.Theme.bodySize
         wrapMode: Text.Wrap
     }
     component Heading: Line {
         color: Design.Theme.text
-        font.pixelSize: 15
+        font.pixelSize: Design.Theme.sectionSize
         font.weight: Font.DemiBold
     }
     component Rule: Rectangle {
@@ -197,7 +197,7 @@ Item {
                         Heading {
                             text: panel.signedOff ? "交付已签收" : Graph.runLabel(panel.record)
                             color: overview.problem ? Design.Theme.danger : Design.Theme.text
-                            font.pixelSize: overview.width < 500 ? 18 : 21
+                            font.pixelSize: overview.width < 500 ? Design.Theme.pageTitleSize : Design.Theme.displaySize
                         }
                     }
                     Line {
@@ -229,7 +229,7 @@ Item {
                 Layout.bottomMargin: 10
                 Layout.fillWidth: true
                 spacing: 10
-                Heading { text: "团队进度"; font.pixelSize: 17 }
+                Heading { text: "团队进度"; font.pixelSize: Design.Theme.pageTitleSize }
                 Line {
                     visible: panel.roomy
                     Layout.fillWidth: false
@@ -256,11 +256,11 @@ Item {
                     anchors.leftMargin: 46
                     anchors.rightMargin: 36
                     spacing: 14
-                    Line { text: "流程节点"; font.pixelSize: 12 }
-                    Line { text: "负责人"; font.pixelSize: 12; Layout.fillWidth: false; Layout.preferredWidth: panel.peopleWidth }
+                    Line { text: "流程节点"; font.pixelSize: Design.Theme.captionSize }
+                    Line { text: "负责人"; font.pixelSize: Design.Theme.captionSize; Layout.fillWidth: false; Layout.preferredWidth: panel.peopleWidth }
                     Line {
                         text: panel.signedOff ? "最近完成" : "状态 / 时间"
-                        font.pixelSize: 12; horizontalAlignment: Text.AlignRight
+                        font.pixelSize: Design.Theme.captionSize; horizontalAlignment: Text.AlignRight
                         Layout.fillWidth: false; Layout.preferredWidth: panel.statusWidth
                     }
                 }
@@ -343,7 +343,7 @@ Item {
                             spacing: 3
                             Line {
                                 color: Design.Theme.text
-                                font.pixelSize: 14
+                                font.pixelSize: Design.Theme.sectionSize
                                 font.weight: Font.Medium
                                 text: node.row.title || ""
                             }
@@ -351,7 +351,7 @@ Item {
                             Line {
                                 readonly property string jobTitle: panel.taskById.get(node.row.task)?.title || ""
                                 visible: !!jobTitle && jobTitle !== node.row.title
-                                font.pixelSize: 12
+                                font.pixelSize: Design.Theme.captionSize
                                 text: (node.done ? "最近 · " : "") + jobTitle
                             }
                         }

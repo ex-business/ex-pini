@@ -52,7 +52,7 @@ Design.WorkbenchDialog {
                 Layout.minimumWidth: 0
                 text: [dialog.source.title,dialog.source.sourceLabel,dialog.source.pin ? Design.UiText.get("原交付") + " " + dialog.source.pin.slice(0,8) + " · " + Design.UiText.get("只读") : ""].filter(Boolean).join(" · ")
                 textFormat: Text.PlainText; wrapMode: Text.Wrap; maximumLineCount: 3; elide: Text.ElideRight
-                color: Design.Theme.text; font.pixelSize: 13
+                color: Design.Theme.text; font.pixelSize: Design.Theme.bodySize
             }
             Design.DialogAction {
                 visible: !!dialog.original.missing
@@ -77,7 +77,7 @@ Design.WorkbenchDialog {
             contentWidth: availableWidth
             TextArea {
                 readOnly: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
-                color: Design.Theme.text; font.pixelSize: 13
+                color: Design.Theme.text; font.pixelSize: Design.Theme.bodySize
                 text: {
                     if (!dialog.source.missing || !dialog.visible) return ""
                     const node = dialog.versions[version.currentIndex]?.graph.nodes.find(n => n.kind === 1)
@@ -95,7 +95,7 @@ Design.WorkbenchDialog {
             Accessible.name: placeholderText
         }
         Label {
-            Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: 12
+            Layout.fillWidth: true; wrapMode: Text.Wrap; font.pixelSize: Design.Theme.captionSize
             text: Design.UiText.get(dialog.source.missing ? "仅核对原交付版本。补验不会自动批准交付，可能消耗模型额度。" : "将运行所选版本并关联原任务，可能消耗模型额度。")
             color: Design.Theme.secondary
         }

@@ -52,7 +52,7 @@ Item {
             visible: !header.compact && (!header.format || header.detached)
             Layout.fillWidth: true; elide: Text.ElideRight
             text: header.format || header.block.title || Design.BlockRendererRegistry.labelFor(Number(header.block.rendererKind))
-            color: Design.Theme.secondary; font.pixelSize: 12
+            color: Design.Theme.secondary; font.pixelSize: Design.Theme.captionSize
             DragHandler { target: null; enabled: !header.detached; onActiveChanged: if (active) header.controller.blockViews.detach(header.windowBlock()) }
         }
         Design.IconButton {

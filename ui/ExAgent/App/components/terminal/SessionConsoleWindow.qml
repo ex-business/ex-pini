@@ -122,7 +122,7 @@ Window {
             SplitView.preferredWidth: prefs.historyWidth
             SplitView.minimumWidth: 150
             spacing: 7
-            Label { text: Design.UiText.get("终端管理"); font.pixelSize: 16; font.bold: true; color: Design.Theme.terminalTokens.text }
+            Label { text: Design.UiText.get("终端管理"); font.pixelSize: Design.Theme.pageTitleSize; font.bold: true; color: Design.Theme.terminalTokens.text }
             TerminalAction { darkChrome: true; glyph: "clock"; checkable: true;
                 text: "后台 Pi 自动休眠"
                 checked: consoleModel.hibernationEnabled
@@ -150,7 +150,7 @@ Window {
                 Layout.fillWidth: true
                 TerminalAction { darkChrome: true; glyph: "sidebar"; text: Design.UiText.get("终端管理"); checked: root.historyOpen; onClicked: root.historyOpen = !root.historyOpen }
                 Rectangle { implicitWidth: 1; implicitHeight: 16; color: Design.Theme.terminalTokens.border }
-                Label { text: "终端"; font.bold: true; font.pixelSize: 18; color: Design.Theme.terminalTokens.text; Layout.fillWidth: true }
+                Label { text: "终端"; font.bold: true; font.pixelSize: Design.Theme.pageTitleSize; color: Design.Theme.terminalTokens.text; Layout.fillWidth: true }
                 TerminalAction { darkChrome: true; glyph: "plus"; primary: true; text: Design.UiText.get("新终端"); onClicked: consoleModel.shell(root.workspace) }
             }
             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.terminalTokens.border }
@@ -263,12 +263,12 @@ Window {
                     readOnly: true; selectByMouse: true; textFormat: TextEdit.PlainText
                     // 快照沿用终端字体回退；保留原始行，不再次软换行。
                     font.family: { const installed = Qt.fontFamilies(); return ["MesloLGS NF", "FiraCode Nerd Font Mono", "Menlo"].find(name => installed.includes(name)) || "monospace" }
-                    font.pixelSize: 12; wrapMode: TextEdit.NoWrap
+                    font.pixelSize: Design.Theme.captionSize; wrapMode: TextEdit.NoWrap
                     onTextChanged: cursorPosition = length
                 }
             }
             Label {
-                Layout.fillWidth: true; elide: Text.ElideMiddle; color: Design.Theme.terminalTokens.secondary; font.pixelSize: 11
+                Layout.fillWidth: true; elide: Text.ElideMiddle; color: Design.Theme.terminalTokens.secondary; font.pixelSize: Design.Theme.compactSize
                 text: consoleModel.selected < 0 ? Design.UiText.get("新建工作区终端，或从聊天菜单选择“在终端继续”")
                     : (consoleModel.current.state === 1 ? "运行中 · PID " + consoleModel.current.pid
                     : consoleModel.current.state === SessionConsole.Sleeping ? "已休眠 · 已保存画面"

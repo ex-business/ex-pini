@@ -23,7 +23,7 @@ Item {
     Accessible.name: Design.UiText.get(running ? (stopping ? "正在停止" : "停止执行") : "发送消息")
     Accessible.onPressAction: if (enabled) triggered()
     Rectangle { anchors.fill: parent; radius: root.textual ? Design.Theme.controlRadius : width / 2; color: Design.Theme.accent }
-    Text {id:caption;anchors.centerIn:parent;visible:root.textual;text:Design.UiText.get(root.running?(root.stopping?"正在停止":"停止执行"):"发送");font.pixelSize:13;color:Design.Theme.accentForeground}
+    Text {id:caption;anchors.centerIn:parent;visible:root.textual;text:Design.UiText.get(root.running?(root.stopping?"正在停止":"停止执行"):"发送");font.pixelSize:Design.Theme.bodySize;color:Design.Theme.accentForeground}
     Design.Icon { x: 6; y: 6; width: 18; height: 18; name: "arrow"; visible: !root.running && !root.textual; color: Design.Theme.accentForeground }
     Design.Icon {
         anchors.centerIn: parent

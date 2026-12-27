@@ -1009,7 +1009,7 @@ Design.WorkbenchWindow {
                                     id: errorRow
                                     anchors.fill: parent
                                     anchors.margins: 8
-                                    Text { text: window.controller.errorMessage; wrapMode: Text.Wrap; Layout.fillWidth: true; color: Design.Theme.warning; font.pixelSize: 12 }
+                                    Text { text: window.controller.errorMessage; wrapMode: Text.Wrap; Layout.fillWidth: true; color: Design.Theme.warning; font.pixelSize: Design.Theme.captionSize }
                                     Design.IconButton { iconName: "close"; tooltip: "关闭提示"; onClicked: window.controller.clearError() }
                                 }
                             }

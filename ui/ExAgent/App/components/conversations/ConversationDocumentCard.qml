@@ -52,7 +52,7 @@ AbstractButton {
                 text: card.text
                 textFormat: Text.PlainText
                 color: !card.enabled ? Design.Theme.secondary : card.cover ? Design.Theme.coverInk : Design.Theme.text
-                font.pixelSize: card.cover ? (card.width >= 600 ? 24 : 19) : 14
+                font.pixelSize: card.cover ? Design.Theme.pageTitleSize : Design.Theme.bodySize
                 font.weight: card.cover ? Font.DemiBold : Font.Medium
                 elide: Text.ElideRight
             }
@@ -61,7 +61,7 @@ AbstractButton {
                 text: card.subtitle
                 textFormat: Text.PlainText
                 color: card.cover ? Design.Theme.coverInk : Design.Theme.secondary
-                font.pixelSize: card.cover ? 13 : 12
+                font.pixelSize: card.cover ? Design.Theme.bodySize : Design.Theme.captionSize
                 elide: Text.ElideRight
             }
             Rectangle {
@@ -75,7 +75,7 @@ AbstractButton {
                     anchors.centerIn: parent
                     text: Design.UiText.get("阅读") + "  →"
                     font.weight: Font.DemiBold
-                    font.pixelSize: 13
+                    font.pixelSize: Design.Theme.bodySize
                     color: Design.Theme.coverBase
                 }
             }

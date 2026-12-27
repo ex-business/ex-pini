@@ -45,7 +45,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Design.InterfaceLabel {
             Layout.fillWidth: true; Layout.minimumWidth: 0
-            font.pixelSize: 16; font.weight: Font.Medium; color: Design.Theme.text
+            font.pixelSize: Design.Theme.pageTitleSize; font.weight: Font.Medium; color: Design.Theme.text
             text: Design.UiText.get(panel.showing ? "流程运行" : "交付版本")
         }
         Design.DialogAction {
@@ -77,7 +77,7 @@ ColumnLayout {
     RowLayout {
         visible: panel.showing
         Layout.fillWidth: true
-        Design.InterfaceLabel { Layout.fillWidth: true; text: Design.UiText.get("执行进度"); font.pixelSize: 14; font.weight: Font.Medium; color: Design.Theme.text }
+        Design.InterfaceLabel { Layout.fillWidth: true; text: Design.UiText.get("执行进度"); font.pixelSize: Design.Theme.sectionSize; font.weight: Font.Medium; color: Design.Theme.text }
         Design.DialogAction { text: Design.UiText.get("查看流程图"); onClicked: panel.overviewRequested() }
     }
     ColumnLayout {
@@ -104,14 +104,14 @@ ColumnLayout {
                     spacing: 16
                     Rectangle {
                         implicitWidth: 20; implicitHeight: 20; radius: 10; color: Qt.alpha(step.statusColor, 0.1)
-                        Design.InterfaceLabel { anchors.centerIn: parent; text: step.modelData.state===4 ? "✓" : step.index+1; font.pixelSize: 12; color: step.statusColor }
+                        Design.InterfaceLabel { anchors.centerIn: parent; text: step.modelData.state===4 ? "✓" : step.index+1; font.pixelSize: Design.Theme.captionSize; color: step.statusColor }
                     }
                     GridLayout {
                         Layout.fillWidth: true; Layout.minimumWidth: 0; columns: step.stacked ? 1 : 2
-                        Design.InterfaceLabel { Layout.fillWidth:true; Layout.minimumWidth:0; Layout.preferredWidth:180; text:step.modelData.title; textFormat:Text.PlainText; elide:Text.ElideRight; font.pixelSize:13; font.weight:Font.Medium; color:Design.Theme.text }
-                        Design.InterfaceLabel { Layout.fillWidth:true; Layout.minimumWidth:0; Layout.preferredWidth:320; text:step.modelData.employee; textFormat:Text.PlainText; elide:Text.ElideRight; font.pixelSize:13; color:Design.Theme.secondary }
+                        Design.InterfaceLabel { Layout.fillWidth:true; Layout.minimumWidth:0; Layout.preferredWidth:180; text:step.modelData.title; textFormat:Text.PlainText; elide:Text.ElideRight; font.pixelSize:Design.Theme.bodySize; font.weight:Font.Medium; color:Design.Theme.text }
+                        Design.InterfaceLabel { Layout.fillWidth:true; Layout.minimumWidth:0; Layout.preferredWidth:320; text:step.modelData.employee; textFormat:Text.PlainText; elide:Text.ElideRight; font.pixelSize:Design.Theme.bodySize; color:Design.Theme.secondary }
                     }
-                    Design.InterfaceLabel { text: Design.UiText.get(step.modelData.status); font.pixelSize:12; color: step.statusColor }
+                    Design.InterfaceLabel { text: Design.UiText.get(step.modelData.status); font.pixelSize:Design.Theme.captionSize; color: step.statusColor }
                     Design.Icon { name: "right" }
                 }
             }
