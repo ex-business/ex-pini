@@ -123,6 +123,43 @@ QVariantMap TeamRuntime::projectEmployeeTask(const QString &member, const QStrin
     }
     return {{"task",row},{"document",document},{"files",files},{"conversation",conversation.toVariantMap()},{"conversationError",error},{"session",runtime_detail::executionSession(task, binding)}};
 }
+// 消息流只判断本次派发本身是否可读，不为每一条报告重复遍历其他版本和需求流程。
+// 授权结果只在本次调用内复用；正文、复制和打开会话仍由原详情入口实时核对。
+QStringList TeamRuntime::readableReportTasks(const QString &project, const QString &runId,
+                                              const QVariantMap &membersByTask) {
+    if (membersByTask.isEmpty() || project.isEmpty() || runId.isEmpty() ||
+        !m_host.chat.projects()->catalog.find(project) ||
+        runtime_detail::find(m_data,"graphRuns",runId)["project"] != project) return {};
+    m_directory.reload();
+    if (!m_directory.error().isEmpty()) return {};
+    const auto configuration = QJsonObject::fromVariantMap(m_directory.data());
+    const auto members = index(configuration,"members"), bindings = index(m_data,"bindings");
+    QHash<QPair<QString,QString>,bool> permissions;
+    QStringList readable;
+    for (const auto &value : m_data.value("tasks").toArray()) {
+        const auto task = value.toObject();
+        if (task["workflow"] != runId || task["project"] != project || task["state"] != 4 ||
+            task["run"].toString().isEmpty() || task["result"].toString().isEmpty()) continue;
+        const auto id = task["id"].toString();
+        const auto member = membersByTask.value(id).toString();
+        if (member.isEmpty() || !members.contains(member) ||
+            task["executionSnapshot"].toObject()["member"] != member) continue;
+        const auto bindingId = task["binding"].toString(), workspace = task["workspace"].toString();
+        const auto binding = bindings.value(bindingId);
+        if (binding.isEmpty() || binding["project"] != project) continue;
+        const auto key = qMakePair(bindingId,workspace);
+        if (!permissions.contains(key)) {
+            LocalAssignmentContext access;
+            QString reason;
+            const bool allowed = context(binding["assignment"].toString(),binding["grant"].toString(),
+                                         workspace,"artifact.read",&access,&reason);
+            permissions.insert(key,allowed && access.projectId == project);
+        }
+        if (permissions.value(key)) readable.append(id);
+    }
+    return readable;
+}
+
 QVariantList TeamRuntime::employeeDocumentVersions(const QString &member,const QString &taskId) {
     m_directory.reload();
     if(!m_directory.error().isEmpty())return {};

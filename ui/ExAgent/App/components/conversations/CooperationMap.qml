@@ -14,21 +14,21 @@ Item {
         const first = Math.max(0, Math.min(center - 1, levels.length - 3))
         const columns = levels.slice(first, first + 3)
         const points = []
-        let tallest = 0
         columns.forEach((level, column) => {
             const all = level.tasks
             const focus = all.findIndex(t => t.id === currentTask)
             const start = Math.max(0, Math.min(focus - 1, all.length - 4))
             const tasks = all.slice(start, start + 4)
-            tallest = Math.max(tallest, tasks.length)
             tasks.forEach((task, i) => points.push({
                 task, column, x: (column + 0.5) / columns.length,
                 y: (i + 0.5) / tasks.length
             }))
         })
-        return {points, tallest}
+        return {points}
     }
-    implicitHeight: Math.max(74, layout.tallest * 49 + 8)
+    // 选中任务只切换三层可见节点。按整批最宽的并行层预留高度，避免列表从指针下滑走。
+    readonly property int lanes: levels.reduce((n, level) => Math.max(n, Math.min(4, level.tasks.length)), 0)
+    implicitHeight: Math.max(74, lanes * 49 + 8)
     clip: true
     Canvas {
         id: ink
@@ -72,6 +72,7 @@ Item {
             width: 40; height: 40
             padding: 5
             Accessible.name: entry.caption
+            ToolTip.delay: 550
             ToolTip.visible: hovered
             ToolTip.text: entry.caption.replace(/&/g,"&amp;").replace(/</g,"&lt;")
             background: Rectangle {

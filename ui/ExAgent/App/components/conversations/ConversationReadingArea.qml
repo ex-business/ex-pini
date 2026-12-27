@@ -23,19 +23,27 @@ Item {
     readonly property bool canResize: width >= 1000
     readonly property bool documentOnly: reading && (expanded || !canResize)
     onReadingChanged: if (!reading) expanded = false
+    clip: readingMotion.enter.running
     data: [
         Item {
             id: body
             width: Math.max(0, area.width - (area.reading && !area.documentOnly ? area.dockWidth + readingGrip.width / 2 : 0))
             height: area.height
             enabled: !area.documentOnly
+            // 右栏进出时保持会话亮度稳定，正文按最终宽度一次排版。
             opacity: area.documentOnly ? 0 : 1
             clip: area.reading
         },
         Item {
             id: dock
-            // 只在进入阅读时过渡，不移动滚动层，文档重排与更新不会重播。
-            transform: Design.EntranceMotion { id: readingMotion; targetItem: dock; stationary: true; contentKey: area.readerKey }
+            // 阅读区首次打开从右侧淡入。仅合成位移和透明度，不逐帧改变正文宽度。
+            transform: Design.EntranceMotion {
+                id: readingMotion
+                targetItem: dock
+                horizontal: true
+                reader: true
+                contentKey: area.readerKey
+            }
             opacity: readingMotion.contentOpacity
             visible: area.reading
             x: area.documentOnly ? 0 : area.width - width

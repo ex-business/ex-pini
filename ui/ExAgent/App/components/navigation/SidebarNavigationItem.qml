@@ -27,7 +27,7 @@ AbstractButton {
         Design.HoverTint on color { id: tint; tracking: root.hovered && root.enabled }
         radius: root.railStyle ? 10 : root.outlined ? 6 : Design.Theme.controlRadius
         color: root.railStyle
-             ? (root.checked || root.down ? Design.Theme.railSelected : tint.highlighted ? Design.Theme.railHover : "transparent")
+             ? (root.checked || root.down ? Design.Theme.railSelected : tint.highlighted ? Design.Theme.railHover : Qt.alpha(Design.Theme.railHover, 0))
              : root.checked || root.down ? Design.Theme.selected : tint.highlighted ? Design.Theme.hover : root.outlined ? Qt.tint(Design.Theme.sidebar, Qt.alpha(Design.Theme.secondary, Design.Theme.dark ? 0.12 : 0.065)) : Qt.alpha(Design.Theme.hover, 0)
         border.color: root.visualFocus ? (root.railStyle ? Design.Theme.railFocus : Design.Theme.accent) : "transparent"
     }

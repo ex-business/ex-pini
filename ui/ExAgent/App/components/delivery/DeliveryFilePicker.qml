@@ -137,10 +137,17 @@ ColumnLayout {
                 browser.collapsed = next
             }
         }
-        listFooter: Label {
-            width: shell.list.width; visible: !shell.list.count; height: visible ? implicitHeight : 0
-            text: Design.UiText.get("没有匹配项，可清空筛选或进入其他目录。")
-            color: Design.Theme.secondary; wrapMode: Text.Wrap
+        listFooter: Item {
+            width: shell.list.width
+            // 空态高度由内层文本测量，列表切换时不再从自身可见性推算高度。
+            implicitHeight: shell.list.count ? 0 : emptyHint.implicitHeight
+            Label {
+                id: emptyHint
+                width: parent.width
+                visible: !shell.list.count
+                text: Design.UiText.get("没有匹配项，可清空筛选或进入其他目录。")
+                color: Design.Theme.secondary; wrapMode: Text.Wrap
+            }
         }
         preview: Item {
             anchors.fill: parent

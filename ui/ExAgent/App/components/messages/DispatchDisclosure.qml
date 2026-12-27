@@ -19,7 +19,7 @@ AbstractButton {
     horizontalPadding: 8
     background: Rectangle {
         Design.HoverTint on color {}
-        color: root.down ? Design.Theme.selected : root.hovered ? Design.Theme.hover : "transparent"
+        color: root.down ? Design.Theme.selected : root.hovered ? Design.Theme.hover : Qt.alpha(Design.Theme.hover, 0)
         radius: Design.Theme.controlRadius
         border.color: root.visualFocus ? Design.Theme.accent : "transparent"
     }

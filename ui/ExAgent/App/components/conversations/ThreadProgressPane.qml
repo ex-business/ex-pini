@@ -12,6 +12,27 @@ Pane {
     required property string projectTitle
     property var changedTasks: new Set()
     signal closeRequested()
+    readonly property Flickable viewport: scroller.contentItem as Flickable
+    property var bookmark: null
+    signal remember(var position)
+    // 窄窗打开成果会卸载协作栏。仅恢复同一批次仍可见的任务，不缓存正文或权限。
+    Component.onCompleted: {
+        const saved = bookmark
+        if (!saved || saved.batch !== batch.id || !items.some(t => t.id === saved.task)) return
+        if (chosen !== saved.task) return
+        expandedBatch = saved.history ? batch.id : ""
+        graphToggle.checked = saved.graph
+        Qt.callLater(() => {
+            if (observing && saved.batch === batch.id && chosen === saved.task)
+                viewport.contentY = Math.max(0, Math.min(saved.y, scroller.contentHeight - scroller.availableHeight))
+        })
+    }
+    function readResult() {
+        const id = focusEntry?.id
+        if (!id) return
+        remember({batch:batch.id, task:id, graph:graphToggle.checked, history:!folded, y:viewport.contentY})
+        delivery.inspect(id,true)
+    }
     readonly property var batch: delivery.batch
     // 只有存在排队或外部等待时才读取流程令牌，保留当前项目、本次派发对应的数字状态。
     property var waits: new Map()
@@ -37,8 +58,19 @@ Pane {
     property string expandedBatch: ""
     readonly property int earlier: accepted && items.length > 8 && !changedTasks.size &&
         (!batch.deliveryTask || items.slice(-6).some(t => t.id === batch.deliveryTask)) ? items.length - 6 : 0
-    readonly property bool folded: earlier > 0 && expandedBatch !== batch.id && !graphToggle.checked && items.indexOf(focusEntry) >= earlier
-    readonly property int offset: folded ? earlier : 0
+    readonly property bool folded: earlier > 0 && expandedBatch !== batch.id && items.indexOf(focusEntry) >= earlier
+    component Stage: Design.ThreadStage {
+        required property var modelData
+        required property int index
+        required property int number
+        Layout.fillWidth: true; Layout.minimumWidth: 0
+        Layout.topMargin: pane.accepted ? 2 : 4
+        sequence: pane.accepted ? number : 0
+        entry: modelData
+        current: pane.focusEntry?.id === entry.id
+        updated: pane.changedTasks.has(entry.id)
+        onClicked: pane.delivery.selectTask(entry.id)
+    }
     Connections {
         target: pane.delivery.runtime
         function onChanged() { if (pane.needsTokens && !refresh.running) refresh.start() }
@@ -47,7 +79,22 @@ Pane {
     readonly property var items: observing ? Progress.project(delivery, waits, Design.Theme,
         reason => Graph.waitLabel(reason), text => Design.UiText.get(text)) : []
     readonly property var levels: Progress.layers(items)
-    property string chosen: ""
+    readonly property string chosen: delivery.selectedTask || ""
+    // 从消息切入时将目标移到可视范围。直接点击可见行不强制居中，避免指针错位。
+    function showSelection() {
+        if (!observing || !chosen || !viewport || viewport.moving) return
+        const i = items.findIndex(t => t.id === chosen)
+        if (i < 0) return
+        const tile = i < earlier ? historyRows.itemAt(i) : recentRows.itemAt(i - earlier)
+        if (!tile) return
+        const y = tile.mapToItem(scrollContent,0,0).y
+        const low = y + tile.height - viewport.height
+        if (y < viewport.contentY || low > viewport.contentY)
+            viewport.contentY = Math.max(0, Math.min(y, Math.max(low, viewport.contentY)))
+    }
+    // 主动展开历史从第一项读起；只在任务身份变化时定位，不能在展开结束后又跳回末尾。
+    onChosenChanged: Qt.callLater(showSelection)
+    readonly property int focusNumber: accepted && focusEntry ? items.indexOf(focusEntry) + 1 : 0
     readonly property var focusEntry: items.find(t => t.id === chosen) ||
         items.find(t => t.approval) || items.find(t => t.id === batch.waitingTask) || items.find(t => t.running) ||
         items.find(t => t.blocker) || items.find(t => t.id === batch.deliveryTask) ||
@@ -61,7 +108,7 @@ Pane {
     readonly property bool accepted: batch.state === 4 && batch.deliveryOutcome === Graph.Accepted &&
         !delivery.gates.length && !batch.waitingReason && !delivery.attention && !delivery.failure &&
         finished > 0 && finished === items.length
-    readonly property bool inlineMode: folded && !shortPane && !reveal.checked && width >= 300
+    readonly property bool inlineMode: folded && !shortPane && width >= 300
     readonly property bool shortPane: height < 720
     padding: width >= 320 && !shortPane ? 20 : 13
     background: Rectangle { color: Design.Theme.background }
@@ -121,12 +168,20 @@ Pane {
                         text: Design.UiText.get(checked ? "收起依赖图" : "查看依赖图")
                     }
                 }
-                Design.CooperationMap {
-                    Layout.fillWidth: true; Layout.minimumWidth: 0
-                    visible: pane.items.length > 1 && ((!pane.accepted && !pane.shortPane) || graphToggle.checked)
-                    levels: pane.levels
-                    currentTask: pane.focusEntry?.id || ""
-                    onPicked: task => { pane.expandedBatch = pane.batch.id; pane.chosen = task }
+                // 查看依赖只改变图的可见性，不联动展开整批历史。
+                Design.RevealSection {
+                    contentKey: pane.batch.id || ""
+                    available: pane.items.length > 1
+                    expanded: (!pane.accepted && !pane.shortPane) || graphToggle.checked
+                    Design.CooperationMap {
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                        levels: pane.levels
+                        currentTask: pane.focusEntry?.id || ""
+                        onPicked: task => {
+                            if (pane.items.slice(0,pane.earlier).some(t => t.id === task)) pane.expandedBatch = pane.batch.id
+                            pane.delivery.selectTask(task)
+                        }
+                    }
                 }
                 Design.InterfaceLabel {
                     Layout.fillWidth: true; Layout.minimumWidth: 0
@@ -203,9 +258,10 @@ Pane {
                 }
                 Design.DialogAction {
                     id: historyToggle
-                    visible: pane.earlier > 0 && !graphToggle.checked
+                    visible: pane.earlier > 0
                     Layout.fillWidth: true; Layout.bottomMargin: 8
                     quiet: true
+                    transform: Translate {}
                     palette.windowText: Design.Theme.secondary
                     background: Rectangle {
                         radius: 7
@@ -216,24 +272,31 @@ Pane {
                     onClicked: {
                         if (pane.folded) pane.expandedBatch = pane.batch.id
                         else {
-                            if (pane.items.indexOf(pane.focusEntry) < pane.earlier) pane.chosen = ""
+                            if (pane.items.indexOf(pane.focusEntry) < pane.earlier) pane.delivery.selectedTask = ""
                             pane.expandedBatch = ""
                         }
                     }
                 }
-                Repeater {
-                    model: pane.folded ? pane.items.slice(pane.offset) : pane.items
-                    delegate: Design.ThreadStage {
-                        required property var modelData
-                        required property int index
+                // 最近六项保留原委托和键盘焦点。仅历史部分展开，收起完成才释放。
+                Design.RevealSection {
+                    id: previous
+                    contentKey: pane.batch.id || ""
+                    available: pane.earlier > 0
+                    expanded: !pane.folded
+                    ColumnLayout {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
-                        Layout.topMargin: pane.accepted ? 2 : 4
-                        sequence: pane.accepted ? pane.offset + index + 1 : 0
-                        entry: modelData
-                        current: pane.focusEntry?.id === entry.id
-                        updated: pane.changedTasks.has(entry.id)
-                        onClicked: pane.chosen = entry.id
+                        spacing: 0
+                        Repeater {
+                            id: historyRows
+                            model: previous.displayed ? pane.items.slice(0,pane.earlier) : []
+                            delegate: Stage { number: index + 1 }
+                        }
                     }
+                }
+                Repeater {
+                    id: recentRows
+                    model: pane.earlier ? pane.items.slice(pane.earlier) : pane.items
+                    delegate: Stage { number: pane.earlier + index + 1 }
                 }
                 // 短摘要下直接放置选中任务的操作，展开完整历史后再固定到底部。
                 ColumnLayout {
@@ -312,7 +375,9 @@ Pane {
                 Design.InterfaceLabel {
                     Layout.fillWidth: true; Layout.minimumWidth: 0
                     visible: !pane.inlineMode && pane.items.length > 1
-                    text: pane.focusEntry?.caption || ""
+                    // 同一员工多轮复审可能同名，显示与列表一致的批内序号。
+                    text: (pane.focusNumber ? String(pane.focusNumber).padStart(2,"0") + "  ·  " : "") +
+                        (pane.focusEntry?.caption || "")
                     textFormat: Text.PlainText; wrapMode: Text.Wrap
                     maximumLineCount: pane.shortPane ? 2 : 3; elide: Text.ElideRight
                     ToolTip.visible: captionHover.hovered && truncated
@@ -333,7 +398,7 @@ Pane {
                     Design.DialogAction {
                         visible: !!pane.focusEntry?.blocker
                         quiet: true; text: Design.UiText.get("定位占用任务")
-                        onClicked: if (pane.focusEntry?.blocker) pane.chosen = pane.focusEntry.blocker
+                        onClicked: if (pane.focusEntry?.blocker) pane.delivery.selectTask(pane.focusEntry.blocker)
                     }
                     Design.DialogAction {
                         quiet: true
@@ -343,7 +408,7 @@ Pane {
                     Design.DialogAction {
                         visible: pane.focusEntry?.task.report === 1 && pane.focusEntry?.task.hasRun === 1
                         quiet: true; palette.windowText: Design.Theme.accent; text: Design.UiText.get("查看成果")
-                        onClicked: if (pane.focusEntry) pane.delivery.inspect(pane.focusEntry.id,true)
+                        onClicked: pane.readResult()
                     }
                 }
             }

@@ -14,6 +14,31 @@ ColumnLayout {
     property bool shortViewport: false
     property Flickable selectionView: null
     property int openReports: 0
+    signal positionRequested(Item target)
+    // 列表和对话头各有独立视口，按任务标识和实际坐标定位，不按员工姓名或标题猜测。
+    function positionIn(view, target) {
+        if (!view || !target || !readable) return
+        view.cancelFlick()
+        const top = target.mapToItem(view.contentItem,0,0).y - 12
+        const end = view.originY + view.contentHeight - view.height
+        view.contentY = Math.max(view.originY, Math.min(end,top))
+    }
+    readonly property bool loadingReports: fill.running
+    property string pendingLocation: ""
+    function locate(task) {
+        pendingLocation = readable && reports.some(t => t.id === task) ? task : ""
+        positionTimer.restart()
+    }
+    Timer { id: positionTimer; interval: 0; onTriggered: feed.positionSelected() }
+    function positionSelected() {
+        if (!readable || !pendingLocation || delivery.selectedTask !== pendingLocation) return
+        const i = reports.findIndex(t => t.id === pendingLocation)
+        const rowItem = i < 0 ? null : reportRows.itemAt(i)
+        if (rowItem && rowItem.visible && rowItem.modelData.id === pendingLocation) {
+            pendingLocation = ""
+            positionRequested(rowItem)
+        }
+    }
     // 署名、摘要和附件以头像右侧为同一基线，极窄视口改用整行阅读。
     readonly property int avatarSize: shortViewport || width < 440 ? 26 : 28
     readonly property int gutter: width < 320 ? 0 : avatarSize + 12
@@ -22,7 +47,7 @@ ColumnLayout {
     readonly property var batch: delivery.batch
     readonly property bool terminal: !!batch.deliveryTask
     readonly property var candidates: delivery.rows.filter(t => t.report === 1 && t.hasRun === 1)
-        .sort((a,b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")))
+        .sort((a,b) => String(a.updatedAt || "").localeCompare(String(b.updatedAt || "")))
     readonly property bool readable: visible && delivery.observing &&
         delivery.controller.currentProjectId === delivery.projectId && !!delivery.batch.id
     property var reports: []
@@ -34,32 +59,79 @@ ColumnLayout {
     }
     Connections {
         target: feed.delivery
-        function onIdentityChanged() { supplementDialog.close(); feed.offset = 0; feed.reportIndex = 0 }
+        function onLocateReport(task) { feed.locate(task) }
+        function onIdentityChanged() { supplementDialog.close(); feed.resetReports() }
     }
-    property int offset: 0
-    property int reportIndex: 0
-    // 先校验权限再计数。每次最多查五条，未读满时可按页继续，不扫描整个批次。
+    ListModel { id: stream }
+    function resetReports() {
+        pendingLocation = ""
+        fill.stop()
+        stream.clear()
+        reports = []
+    }
+    // 用任务标识保留既有消息的选区、展开状态和滚动位置。撤权立即剔除，新消息分帧挂载。
     function refresh() {
-        if (!readable) { reports = []; return }
-        const result = []
-        for (const task of candidates.slice(offset,offset + Graph.reportWindow)) {
-            if (delivery.runtime.employeeDocumentVersions(task.member,task.id).some(v => v.id === task.id))
-                result.unshift(task)
-
+        if (!readable) { resetReports(); return }
+        const service = delivery.runtime
+        const ids = new Set()
+        if (typeof service.readableReportTasks === "function") {
+            const owners = {}
+            for (const task of candidates) owners[task.id] = task.member
+            for (const id of service.readableReportTasks(delivery.projectId,batch.id,owners)) ids.add(id)
+        } else {
+            // 桌面宿主可独立于窗口存活。旧宿主仍按原有版本入口逐项核验，绝不以报告标志代替授权。
+            for (const task of candidates) {
+                if (service.employeeDocumentVersions(task.member,task.id).some(v => v.id === task.id))
+                    ids.add(task.id)
+            }
         }
-        if (compact) result.reverse()
-        if (JSON.stringify(result) !== JSON.stringify(reports)) {
-            reportIndex = 0
-            reports = result
+        const result = candidates.filter(task => ids.has(task.id))
+        if (JSON.stringify(result) === JSON.stringify(reports)) return
+        reports = result
+        if (!ids.has(pendingLocation)) pendingLocation = ""
+        for (let i = stream.count - 1; i >= 0; --i)
+            if (!ids.has(stream.get(i).taskId)) stream.remove(i)
+        fill.cursor = 0
+        fill.restart()
+    }
+    Timer {
+        id: fill
+        interval: 16
+        repeat: true
+        property int cursor: 0
+        onTriggered: {
+            if (!feed.readable) { stop(); return }
+            // 每帧至多创建两条正文；新批次或更新打断时从当前授权序列重新对齐。
+            let budget = 2
+            while (cursor < feed.reports.length && budget > 0) {
+                const task = feed.reports[cursor]
+                const record = JSON.stringify(task)
+                if (cursor >= stream.count || stream.get(cursor).taskId !== task.id) {
+                    let previous = cursor + 1
+                    while (previous < stream.count && stream.get(previous).taskId !== task.id) ++previous
+                    if (previous < stream.count) stream.move(previous,cursor,1)
+                    else {
+                        stream.insert(cursor,{taskId:task.id, record:record})
+                        --budget
+                    }
+                }
+                if (stream.get(cursor).record !== record) stream.setProperty(cursor,"record",record)
+                ++cursor
+            }
+            if (cursor >= feed.reports.length) stop()
+            if (feed.pendingLocation) positionTimer.restart()
         }
     }
-    onCandidatesChanged: {
-        if (offset >= candidates.length) offset = 0
-        Qt.callLater(refresh)
+    readonly property string runKey: batch.id || ""
+    onRunKeyChanged: {
+        if (reports.length) resetReports()
+        recheck.restart()
     }
-    onOffsetChanged: { reportIndex = 0; refresh() }
-    onReadableChanged: if (!readable) reports = []; else Qt.callLater(refresh)
-    Component.onCompleted: refresh()
+    onCandidatesChanged: recheck.restart()
+    onReadableChanged: if (!readable) resetReports(); else recheck.restart()
+    // 使用随消息流一起销毁的计时器，避免跨项目切换后旧页面的延迟回调再次读取报告。
+    Timer { id: recheck; interval: 0; onTriggered: feed.refresh() }
+    Component.onCompleted: recheck.restart()
     Timer { interval: 2000; repeat: true; running: feed.readable && feed.candidates.length > 0; onTriggered: feed.refresh() }
     // 只取原文中的短段落，省略 Markdown 标题和代码，不能从“完成”推断验证通过。
     function excerpt(source) {
@@ -191,34 +263,15 @@ ColumnLayout {
         }
         Timer { id: summaryCopied; interval: 1400 }
     }
-    // 从目标下方直接定位历史，不必先滚到长报告底部逐页翻找。
-    Design.DialogSelect {
-        id: historyRange
-        visible: feed.readable && feed.candidates.length > Graph.reportWindow
-        Layout.fillWidth: true
-        Layout.minimumWidth: 0
-        model: Graph.reportRanges(feed.candidates.length, Design.UiText.get("最近更新"))
-        currentIndex: Math.floor(feed.offset / Graph.reportWindow)
-        onActivated: index => feed.offset = index * Graph.reportWindow
-        onModelChanged: Qt.callLater(() => {
-            historyRange.currentIndex = Qt.binding(() => Math.floor(feed.offset / Graph.reportWindow))
-        })
-    }
-    Design.DialogSelect {
-        visible: feed.compact && feed.readable && feed.reports.length > 1
-        Layout.fillWidth: true
-        Layout.minimumWidth: 0
-        model: feed.compact ? feed.reports.map((r,i) => (i + 1) + " · " + r.title) : []
-        currentIndex: feed.reportIndex
-        onActivated: index => feed.reportIndex = index
-    }
-    readonly property var displayed: !readable ? [] : compact ? reports.slice(reportIndex, reportIndex+1) : reports
     Repeater {
-        model: feed.displayed
+        id: reportRows
+        model: stream
         delegate: ColumnLayout {
             id: row
             required property int index
-            required property var modelData
+            required property string record
+            readonly property var modelData: JSON.parse(record)
+            onRecordChanged: if (allowed) Qt.callLater(reload)
             readonly property bool finalCheck: modelData.id === feed.batch.deliveryTask
             readonly property string role: feed.delivery.role(modelData)
             readonly property string employee: feed.delivery.name(modelData)
@@ -226,12 +279,15 @@ ColumnLayout {
             property var verification: ({})
             // 子批次结束后原任务本身不变，单独刷新原卡片的缺项，不重建消息流。
             readonly property string followups: JSON.stringify(feed.delivery.batch.supplements || [])
-            onFollowupsChanged: Qt.callLater(reload)
+            onFollowupsChanged: if (allowed) Qt.callLater(reload)
             property string quote: ""
             property string quoteDigest: ""
             property bool expandedQuote: false
-            readonly property string shownQuote: expandedQuote || quote.length <= 108 ? quote : quote.slice(0,108) + "…"
-            onQuoteChanged: expandedQuote = false
+            // 授权内容变化直接回到短摘要，不将新版正文带进上一版的收起动画。
+            onQuoteChanged: {
+                expandedQuote = false
+                if (travel && travel.running) travel.complete()
+            }
             // 宽栏把复制入口收在署名行，短消息不再为单个操作留出一整行。
             readonly property bool showCopyBelow: width < 520
             readonly property bool inlineArtifact: allowed && !finalCheck && !artifact.card
@@ -251,6 +307,7 @@ ColumnLayout {
                 verification = allowed ? (source.verification || {}) : ({})
                 quote = allowed ? feed.excerpt(receipt ? receipt.summary : (doc.source || "")) : ""
                 files = allowed ? (doc.outputs?.items?.length || 0) : 0
+                if (allowed && feed.pendingLocation === modelData.id) positionTimer.restart()
             }
             // 展开和复制都可能读到折叠区以外的文字，先核对当前权限与原文版本。
             function confirmQuote() {
@@ -273,7 +330,15 @@ ColumnLayout {
                 implicitHeight: feed.avatarSize; padding: 0
                 Accessible.role: Accessible.Button
                 Accessible.name: [Design.UiText.get("打开员工会话"), row.employee, row.modelData.title].join(" · ")
-                background: Rectangle { radius: Design.Theme.controlRadius; color: author.hovered || author.visualFocus ? Design.Theme.hover : "transparent" }
+                background: Rectangle {
+                    radius: Design.Theme.controlRadius
+                    color: Design.Theme.hover
+                    opacity: author.visualFocus || feed.delivery.selectedTask === row.modelData.id ? 1 : author.hovered ? 0.65 : 0
+                    Behavior on opacity {
+                        enabled: excerptBox.canAnimate
+                        NumberAnimation { duration: Design.Theme.pressDuration; easing.type: Easing.OutQuad }
+                    }
+                }
                 contentItem: RowLayout {
                     spacing: 12
                     Design.ThreadAvatar {
@@ -310,19 +375,49 @@ ColumnLayout {
                 }
                 onClicked: feed.delivery.inspect(row.modelData.id,false)
             }
-            Design.SelectableText {
+            Item {
+                id: excerptBox
                 Layout.leftMargin: feed.gutter; Layout.fillWidth: true; Layout.minimumWidth: 0
-                // 只对手动展开和收起做补间，轮询刷新不追逐正文高度。
-                Layout.preferredHeight: implicitHeight
-                Design.DisclosureHeight on Layout.preferredHeight { id: quoteMotion; manual: true; longDocument: true }
-                clip: quoteMotion.running
-                // 摘录来自员工正文，仅使用本地排版标记，正文不解释为 HTML。
                 visible: !!row.quote
-                textFormat: TextEdit.RichText
-                text: '<p style="margin:0;line-height:' + Design.Theme.bodyLineHeight + 'px">' + row.shownQuote.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;") + '</p>'
-                font.pixelSize: Design.Theme.bodySize; color: Design.Theme.text
-                fixedViewport: true
-                selectionView: feed.selectionView
+                // 同一份正文保留选择能力。收起到末帧再截断，避免全文提前消失、留出大片空白。
+                readonly property bool canAnimate: Design.Theme.motionEnabled && Design.InteractionMotion.allowed
+                property real progress: row.expandedQuote ? 1 : 0
+                readonly property bool showingFull: row.expandedQuote || progress > 0
+                readonly property string preview: row.quote.length > 108 ? row.quote.slice(0,108) + "…" : row.quote
+                function paragraph(value) {
+                    return '<p style="margin:0;line-height:' + Design.Theme.bodyLineHeight + 'px">' +
+                        value.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;") + '</p>'
+                }
+                implicitHeight: !showingFull || progress >= 1 ? quoteText.implicitHeight :
+                    Math.round(measure.implicitHeight * (1-progress) + quoteText.implicitHeight * progress)
+                clip: showingFull && progress < 1
+                Behavior on progress {
+                    enabled: excerptBox.canAnimate && row.allowed
+                    NumberAnimation {
+                        id: travel
+                        duration: Design.Theme.disclosureDuration
+                        easing.type: Easing.InOutQuad
+                    }
+                }
+                Design.MotionRegistration { running: travel.running }
+                onCanAnimateChanged: if (!canAnimate && travel.running) travel.complete()
+                // 宽度或字号改变后按当前行宽测量短摘要。测量项不进入选区或读屏树。
+                TextEdit {
+                    id: measure
+                    width: parent.width; visible: false; readOnly: true; Accessible.ignored: true
+                    textFormat: TextEdit.RichText; wrapMode: TextEdit.Wrap
+                    font: quoteText.font
+                    text: excerptBox.showingFull ? excerptBox.paragraph(excerptBox.preview) : ""
+                }
+                Design.SelectableText {
+                    id: quoteText
+                    width: parent.width
+                    textFormat: TextEdit.RichText
+                    text: excerptBox.paragraph(excerptBox.showingFull ? row.quote : excerptBox.preview)
+                    font.pixelSize: Design.Theme.bodySize; color: Design.Theme.text
+                    fixedViewport: true
+                    selectionView: feed.selectionView
+                }
             }
             // 普通成果和摘要操作同行，窄栏自动换行。卡片和终审入口仍按原规则显示。
             Flow {
@@ -334,32 +429,81 @@ ColumnLayout {
                 ItemDelegate {
                     id: openArtifact
                     visible: row.inlineArtifact
+                    highlighted: feed.delivery.selectedTask === row.modelData.id
+                    Accessible.selected: highlighted
+                    Accessible.description: row.files ? Design.UiText.format("交付文件 %1",[row.files]) : ""
+                    ToolTip.visible: hovered && row.files > 0
+                    ToolTip.text: Accessible.description
+                    ToolTip.delay: 500
                     horizontalPadding: 0; verticalPadding: 4
                     implicitHeight: Design.Theme.dialogButtonHeight
                     width: Math.min(implicitWidth, actions.width)
                     // 标题来自任务原文，按纯文本显示，保留 & 等字符。
-                    contentItem: Design.InterfaceLabel {
-                        text: feed.delivery.taskLabel(row.modelData)
-                        textFormat: Text.PlainText; elide: Text.ElideRight
-                        font.pixelSize: Design.Theme.bodySize; color: Design.Theme.accent
+                    hoverEnabled: true
+                    contentItem: RowLayout {
+                        spacing: 5
+                        Design.Icon {
+                            name: "file"; color: Design.Theme.accent
+                            implicitWidth: 14; implicitHeight: 14
+                        }
+                        Design.InterfaceLabel {
+                            Layout.fillWidth: true; Layout.minimumWidth: 0
+                            text: feed.delivery.taskLabel(row.modelData)
+                            textFormat: Text.PlainText; elide: Text.ElideRight
+                            font.pixelSize: Design.Theme.bodySize; color: Design.Theme.accent
+                        }
                     }
                     background: Rectangle {
                         radius: Design.Theme.controlRadius
-                        color: openArtifact.hovered ? Design.Theme.hover : "transparent"
+                        // 固定色相只调透明度，避免透明黑插值造成移入、移出时灰闪。
+                        color: Design.Theme.selected
+                        opacity: openArtifact.visualFocus || openArtifact.down ? 1 :
+                            openArtifact.highlighted ? 0.85 : openArtifact.hovered ? 0.45 : 0
+                        Behavior on opacity {
+                            enabled: excerptBox.canAnimate
+                            NumberAnimation { duration: Design.Theme.pressDuration; easing.type: Easing.OutQuad }
+                        }
                         border.color: openArtifact.visualFocus ? Design.Theme.accent : "transparent"
                     }
                     Accessible.name: Design.UiText.get("查看成果") + " · " + row.modelData.title
                     onClicked: feed.delivery.inspect(row.modelData.id,true)
                 }
-                Design.DialogAction {
+                ItemDelegate {
                     id: expand
                     visible: row.quote.length > 108
-                    quiet: true; leftPadding: 0
-                    palette.windowText: Design.Theme.secondary
-                    text: row.expandedQuote ? "收起摘要" : "展开摘要"
+                    horizontalPadding: 0; verticalPadding: 4
+                    implicitHeight: Design.Theme.dialogButtonHeight
+                    hoverEnabled: true
+                    Accessible.name: text
+                    // 图标和文字共用一条颜色曲线，悬停不改变按钮宽度或位置。
+                    property color ink: hovered || down || visualFocus ? Design.Theme.accent : Design.Theme.secondary
+                    Behavior on ink {
+                        enabled: excerptBox.canAnimate
+                        ColorAnimation { duration: Design.Theme.pressDuration; easing.type: Easing.OutQuad }
+                    }
+                    Accessible.expandable: true
+                    Accessible.expanded: row.expandedQuote
+                    contentItem: RowLayout {
+                        spacing: 4
+                        Design.InterfaceLabel {
+                            text: expand.text
+                            font.pixelSize: Design.Theme.bodySize
+                            color: expand.ink
+                        }
+                        Design.Icon {
+                            name: "right"; implicitWidth: 12; implicitHeight: 12
+                            color: expand.ink
+                            rotation: 90 + 180 * excerptBox.progress
+                        }
+                    }
+                    background: Rectangle {
+                        radius: Design.Theme.controlRadius
+                        color: "transparent"
+                        border.color: expand.visualFocus ? Design.Theme.accent : "transparent"
+                    }
+                    text: Design.UiText.get(row.expandedQuote ? "收起摘要" : "展开摘要")
                     onClicked: {
                         if (!row.expandedQuote && !row.confirmQuote()) return
-                        quoteMotion.arm()
                         row.expandedQuote = !row.expandedQuote
                     }
                 }
@@ -447,9 +591,9 @@ ColumnLayout {
             }
             ItemDelegate {
                 id: artifact
-                // 普通成果用行内入口，最后一份保留文件卡片。所有入口仍按原任务读取。
-                readonly property bool card: feed.delivery.selectedTask === row.modelData.id ||
-                    (!feed.terminal && (feed.compact || row.modelData.id === feed.reports[feed.reports.length-1]?.id))
+                // 选中只改变原入口的底色，不能把行内标题换成卡片，避免推移摘要与后续消息。
+                readonly property bool card: !feed.terminal &&
+                    (feed.compact || row.modelData.id === feed.reports[feed.reports.length-1]?.id)
                 Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.leftMargin: feed.gutter
                 Layout.maximumWidth: Math.max(0,feed.width - feed.gutter)
                 implicitHeight: 60; horizontalPadding: 12; verticalPadding: 4
@@ -505,15 +649,15 @@ ColumnLayout {
         }
     }
     Design.DialogAction {
-        // 终审报告撤权或不在当前页时，其他员工已授权的交付文件仍能逐项查看。
+        // 终审报告不可读时，其他员工已授权的交付文件仍能逐项查看。
         visible: feed.readable && feed.terminal && !feed.reports.some(t => t.id === feed.batch.deliveryTask)
         text: Design.UiText.get("交付文件索引")
         quiet: true
         onClicked: feed.delivery.filesRequested()
     }
-    // 终审报告在其他页或者不可读时，保留原有的人工参与路径。
+    // 终审报告不可读时，保留原有的人工参与路径。
     Decision {
-        attachedToReport: !feed.displayed.some(t => t.id === feed.batch.deliveryTask)
+        attachedToReport: !feed.reports.some(t => t.id === feed.batch.deliveryTask)
     }
     component Decision: ColumnLayout {
         id: gate
@@ -528,7 +672,7 @@ ColumnLayout {
         onIdentityChanged: { confirming = ""; failure = "" }
         onVisibleChanged: if (!visible) confirming = ""
         Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.leftMargin: feed.gutter
-        visible: attachedToReport && feed.readable && feed.offset === 0 && feed.delivery.gates.length > 0 &&
+        visible: attachedToReport && feed.readable && feed.delivery.gates.length > 0 &&
             !feed.delivery.attention && !feed.delivery.unresolved
         function decide() {
             const captured = identity
@@ -575,7 +719,7 @@ ColumnLayout {
     }
     Design.InterfaceLabel {
         Layout.fillWidth: true; Layout.leftMargin: feed.gutter
-        visible: feed.readable && !!feed.batch.autoDecision && !feed.offset
+        visible: feed.readable && !!feed.batch.autoDecision
         textFormat: Text.PlainText; wrapMode: Text.Wrap; font.pixelSize: Design.Theme.bodySize
         color: feed.batch.autoDecision === 4 ? Design.Theme.secondary : Design.Theme.warning
         text: feed.batch.autoDecision === 4 ? Design.UiText.get("只读验证通过，已自动验收") + " · " + (feed.batch.deliveryVersion || "").slice(0,8)
@@ -584,8 +728,7 @@ ColumnLayout {
     // 仅展示本批次人工节点的真实通过事件。查看记录不重复提交决定。
     ColumnLayout {
         id: confirmations
-        visible: feed.readable && feed.delivery.batch.approvedCount > 0 && feed.offset === 0
-            && (!feed.compact || feed.reportIndex === 0)
+        visible: feed.readable && feed.delivery.batch.approvedCount > 0
         Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.leftMargin: feed.gutter
         property bool opened: false
         readonly property string runId: feed.delivery.batch.id || ""

@@ -49,6 +49,8 @@ ColumnLayout {
     readonly property string draft: drafts[scope] || ""
     property bool chooserAvailable: false
     property bool chooserVisible: false
+    readonly property alias chooserAnchor: recipientButton
+    property Popup recipientMenu
     signal toggleChooser()
     signal requested()
     function focusEditor() { if (visible && writable) editor.forceActiveFocus() }
@@ -175,9 +177,12 @@ ColumnLayout {
                     onClicked: pictures.choose()
                 }
                 Design.DialogAction {
+                    id: recipientButton
                     visible: root.chooserAvailable && !root.naming
+                    Accessible.expandable: true
+                    Accessible.expanded: root.chooserVisible
                     quiet: true
-                    text: Design.UiText.get(root.chooserVisible ? "收起员工列表" : "选择接收人")
+                    text: Design.UiText.get("选择接收人")
                     onClicked: root.toggleChooser()
                 }
                 Design.DialogInput {

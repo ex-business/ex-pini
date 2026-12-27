@@ -27,7 +27,7 @@ AbstractButton {
         border.color: root.visualFocus ? (root.navigationButton ? Design.Theme.railFocus : Design.Theme.secondary) : "transparent"
         Design.HoverTint on color { id: tint; tracking: root.navigationButton && !root.rowHighlight && root.hovered }
         color: root.navigationButton
-             ? (root.down ? Design.Theme.railSelected : tint.highlighted ? Design.Theme.railHover : "transparent")
+             ? (root.down ? Design.Theme.railSelected : tint.highlighted ? Design.Theme.railHover : Qt.alpha(Design.Theme.railHover, 0))
              : root.down ? Design.Theme.selected : root.hovered ? Design.Theme.hover : Qt.alpha(Design.Theme.hover, 0)
     }
     contentItem: Item {

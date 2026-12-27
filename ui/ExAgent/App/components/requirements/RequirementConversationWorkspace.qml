@@ -41,6 +41,7 @@ Control {
     }
     onShowRelatedChanged: if (showRelated) Qt.callLater(offerCooperation)
     property bool progressMode: false
+    property var progressBookmark: null
     readonly property bool progressOpen: progressMode && conversationLayout.contextVisible
     function hideProgress() {
         if (progressMode) conversationLayout.closeContext()
@@ -98,6 +99,7 @@ Control {
         ? new Set(delivery.rows.filter(t => taskProgress(t) !== initialProgress.get(t.id)).map(t => t.id)) : new Set()
     signal decisionOpened(string session, string project, string requirement, bool browsing)
     function clearDelivery() {
+        progressBookmark = null
         hideProgress()
         employeeDocument = null
         if (delivery) delivery.expanded = false
@@ -251,7 +253,7 @@ Control {
                 id: readingArea
                 // 同一阅读区在看板、成果和文档之间复用时，只随页面身份过渡。
                 readerKey: delivery.expanded ? "board" : root.employeeDocument?.index ? "index"
-                         : root.employeeDocument ? "result" : root.readingDocument ? "requirement" : ""
+                         : root.employeeDocument ? "result/" + root.employeeDocument.task : root.readingDocument ? "requirement" : ""
                 readerWidth: 464
                 reading: root.readingDocument || !!root.employeeDocument || delivery.expanded
                 anchors.fill: parent
@@ -327,7 +329,11 @@ Control {
                                 })
                             }
                         }
-                        selectedTask: root.employeeDocument?.task || ""
+                        property string selectionBatch: batch.id || ""
+                        onSelectionBatchChanged: {
+                            selectedTask = ""
+                            root.progressBookmark = null
+                        }
                         // 没有历史对话时展示目标摘录，不生成假消息，也不重复已显示的对话。
                         goal: !root.hasConversation || root.controller.messages.totalCount === 0
                               ? root.version.description || "" : ""
@@ -339,6 +345,7 @@ Control {
                             root.readingDocument = false
                             delivery.expanded = false
                             root.employeeDocument = {member,task,digest,batch:delivery.batch.id,sourceLabel:delivery.sourceLabel}
+                            delivery.selectedTask = task
                         }
                         onFlowRequested: run => {
                             if (conversationLayout.compact) root.hideProgress()
@@ -428,28 +435,36 @@ Control {
                             ScrollView {
                                 id: view
                                 anchors.fill: parent
-                                anchors.bottomMargin: jump.visible ? jump.height + 4 : 0
+                                anchors.bottomMargin: jump.reserved ? jump.height + 4 : 0
                                 clip: true
                                 contentWidth: availableWidth
                                 contentHeight: reports.implicitHeight + 20
                                 // 保留从目标读起的初始位置。用户主动跳转后仅在末尾跟随，展开依据不抢滚动。
                                 readonly property Flickable area: contentItem as Flickable
                                 function jumpToLatest() {
-                                    if (reports.offset !== 0 || !visible || !area) return
+                                    if (!visible || !area) return
                                     area.cancelFlick()
                                     area.contentY = area.originY + Math.max(0, contentHeight - reader.height)
                                 }
+                                // 分帧插入报告时，只有用户明确选择贴尾才跟随。手动上滚立即停止。
+                                Connections {
+                                    target: view.area
+                                    function onMovementStarted() { jump.active = false }
+                                }
                                 Connections {
                                     target: reports
-                                    function onReportsChanged() {
-                                        if (jump.active && reports.offset === 0 && view.area?.atYEnd &&
-                                            Design.ChatPreferences.followMode === 1)
-                                            Qt.callLater(view.jumpToLatest)
+                                    function onLoadingReportsChanged() {
+                                        if (!reports.loadingReports && jump.active && Design.ChatPreferences.followMode === 1)
+                                            Qt.callLater(() => { if (jump.active) view.jumpToLatest() })
                                     }
                                 }
                                 Design.DeliveryReportFeed {
                                     id: reports
                                     selectionView: view.area
+                                    onPositionRequested: target => {
+                                        jump.active = false
+                                        positionIn(view.area, target)
+                                    }
                                     shortViewport: reader.height < 560
                                     y: shortViewport ? 4 : 12
                                     x: (view.availableWidth - width) / 2
@@ -460,14 +475,17 @@ Control {
                             Design.DialogAction {
                                 id: jump
                                 property bool active: false
+                                // 滚动边距在当前轮布局完成后再调整，避免显隐与可见高度互相触发。
+                                property bool reserved: false
+                                onVisibleChanged: settleMargin.restart()
+                                Timer { id: settleMargin; interval: 0; onTriggered: jump.reserved = jump.visible }
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.bottom: parent.bottom
-                                visible: !!view.area && reports.readable && reports.openReports === 0 && (reports.offset > 0 ||
-                                    view.contentHeight - reader.height - (view.area.contentY - view.area.originY) > 52)
+                                visible: !!view.area && reports.readable && reports.openReports === 0 &&
+                                    view.contentHeight - reader.height - (view.area.contentY - view.area.originY) > 52
                                 text: Design.UiText.get("最新成果") + "  ↓"
                                 onClicked: {
                                     active = true
-                                    reports.offset = 0
                                     Qt.callLater(view.jumpToLatest)
                                 }
                             }
@@ -548,6 +566,8 @@ Control {
                 anchors.fill: parent
                 active: root.progressOpen && !!root.deliverySummary.batch.id
                 sourceComponent: Design.ThreadProgressPane {
+                    bookmark: root.progressBookmark
+                    onRemember: position => root.progressBookmark = position
                     delivery: root.deliverySummary
                     projectTitle: root.projectTitle
                     changedTasks: root.changedTasks

@@ -17,18 +17,30 @@ ItemDelegate {
         entry.state === 4 && (entry.label === Design.UiText.get("已完成") || verified)
     padding: compact ? 8 : 12
     Accessible.name: (compact ? sequence + " · " : "") + entry.caption + (updated ? " · " + Design.UiText.get("有更新") : "")
-    ToolTip.visible: hovered && (compact || title.truncated || status.truncated || nameLabel.truncated)
+    Accessible.role: Accessible.Button
+    Accessible.selected: current
+    hoverEnabled: true
+    // 只有被截断的内容才需要补充提示，避免移入每一行都遮住相邻任务。
+    ToolTip.delay: 600
+    ToolTip.visible: hovered && !down && (compact ? compactTitle.truncated || compactPerson.truncated :
+        title.truncated || status.truncated || nameLabel.truncated)
     ToolTip.text: entry.caption.replace(/&/g,"&amp;").replace(/</g,"&lt;")
     background: Rectangle {
         radius: 8
-        color: tile.current ? Qt.tint(Design.Theme.background, Qt.alpha(Design.Theme.accent, 0.07)) :
-            tile.hovered ? Design.Theme.hover : "transparent"
-        Behavior on color {
-            enabled: Design.Theme.motionEnabled && Design.InteractionMotion.allowed
-            ColorAnimation { duration: 120; easing.type: Easing.OutCubic }
+        // 悬停与选中共用固定强调色。焦点描边独立显示，键盘用户始终可定位当前行。
+        color: "transparent"
+        border.color: tile.visualFocus ? Design.Theme.accent : "transparent"
+        Rectangle {
+            anchors.fill: parent
+            radius: parent.radius
+            color: Qt.alpha(Design.Theme.accent, 0.08)
+            border.color: tile.current ? Qt.alpha(Design.Theme.accent, 0.27) : "transparent"
+            opacity: tile.down || tile.current ? 1 : tile.hovered ? 0.45 : 0
+            Behavior on opacity {
+                enabled: Design.Theme.motionEnabled && Design.InteractionMotion.allowed
+                NumberAnimation { duration: Design.Theme.pressDuration; easing.type: Easing.OutQuad }
+            }
         }
-        border.color: tile.visualFocus ? Design.Theme.accent : tile.current ?
-            Qt.alpha(Design.Theme.accent,0.27) : "transparent"
     }
     contentItem: RowLayout {
         spacing: 8
@@ -38,6 +50,7 @@ ItemDelegate {
             font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary
         }
         Design.InterfaceLabel {
+            id: compactTitle
             visible: tile.compact
             Layout.fillWidth: true; Layout.minimumWidth: 0
             text: tile.entry.title; textFormat: Text.PlainText; color: Design.Theme.text
@@ -55,6 +68,7 @@ ItemDelegate {
             identity: tile.entry.person || tile.entry.id
         }
         Design.InterfaceLabel {
+            id: compactPerson
             visible: tile.compact
             Layout.preferredWidth: 42
             text: tile.entry.person || Design.UiText.get("员工任务")

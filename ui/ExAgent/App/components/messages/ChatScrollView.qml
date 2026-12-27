@@ -504,6 +504,18 @@ ListView {
             active: transcript.visible && transcript.count > 0 && !!transcript.reportFeed
                     && !transcript.controller.messages.hasOlder
             sourceComponent: transcript.reportFeed
+            Connections {
+                target: reports.item as Design.DeliveryReportFeed
+                function onPositionRequested(target) {
+                    const feed = reports.item as Design.DeliveryReportFeed
+                    if (!feed || !transcript.visible) return
+                    // 用户主动定位历史成果时停止自动贴尾，下一次主动回到底部可恢复跟随。
+                    if (transcript.jumpMessageId) transcript.cancelJump()
+                    transcript.followingEnd = false
+                    transcript.forceLayout()
+                    feed.positionIn(transcript,target)
+                }
+            }
             height: active && item ? (item as Item).implicitHeight + 20 : 0
         }
         ColumnLayout {

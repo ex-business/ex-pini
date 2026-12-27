@@ -27,7 +27,9 @@ ColumnLayout {
     property bool recipientsOpen: false
     // 授权失效时仍可收起名单阅读其他已授权的交付；必须重新选人，不能退回默认助手发送。
     readonly property bool deliveryStart: compactStart && !!startHistory
-    readonly property bool showChoices: choosing && (!foldRecipients || recipientsOpen || (needsSelection && !deliveryStart))
+    // 已有交付消息时使用就地弹层，打开名单不卸载历史、不重置滚动或草稿。
+    readonly property bool recipientPopup: deliveryStart && foldRecipients && teamSetupAvailable
+    readonly property bool showChoices: !recipientPopup && choosing && (!foldRecipients || recipientsOpen || (needsSelection && !deliveryStart))
 
     property bool inlinePeople: false
     readonly property bool inlineChooser: inlinePeople && inputReady && !!sessionId &&
@@ -378,8 +380,56 @@ ColumnLayout {
         id: start
         guide: root.guidePrompt
         compactEditor: root.deliveryStart
+        // 弹层绑定按钮坐标，不作为纵向布局的子项参与高度分配。
+        recipientMenu: Popup {
+            id: recipients
+            parent: start.chooserAnchor
+            // 弹层自身会在 Esc 或点外部时更新 visible，不能与触发按钮相互绑定。
+            readonly property bool requested: root.recipientPopup && root.recipientsOpen && root.choosing &&
+                start.visible && start.chooserAnchor.visible
+            onRequestedChanged: if (requested) open(); else close()
+            Component.onCompleted: if (requested) open()
+            focus: true
+            modal: false
+            dim: false
+            margins: 8
+            padding: 8
+            // 按输入区上边缘定位，带图片的草稿也不会被名单遮住。
+            function alignAboveEditor() {
+                if (parent) y = Math.round(start.mapToItem(parent,0,0).y - height - 6)
+            }
+            onAboutToShow: alignAboveEditor()
+            onHeightChanged: if (visible) alignAboveEditor()
+            implicitWidth: Math.min(people.distinguish ? 308 : 248, Math.max(1, root.width - 8))
+            implicitHeight: Math.min(Math.max(1,root.height - start.height + parent.height - 14),
+                             16 + Math.min(5,root.contexts.length) * (people.rowHeight + 2))
+            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
+            onAboutToHide: if (requested) root.recipientsOpen = false
+            enter: Transition {
+                NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Design.Theme.motionEnabled && Design.InteractionMotion.allowed ? 120 : 0; easing.type: Easing.OutCubic }
+            }
+            exit: Transition {
+                NumberAnimation { property: "opacity"; to: 0; duration: Design.Theme.motionEnabled && Design.InteractionMotion.allowed ? 80 : 0 }
+            }
+            background: Rectangle {
+                radius: 12
+                color: Design.Theme.background
+                border.color: Design.Theme.border
+            }
+            contentItem: Design.ConversationEntryList {
+                id: people
+                compact: true
+                Accessible.name: Design.UiText.get("选择接收人")
+                title: ""
+                description: ""
+                contexts: recipients.visible && root.choosing ? root.contexts : []
+                enabled: start.writable && root.recipientsOpen
+                // 只走原任职复核与会话打开路径，选择操作不发送草稿。
+                onChosen: binding => root.choosePerson(binding)
+            }
+        }
         chooserAvailable: root.foldRecipients && root.choosing && (!root.needsSelection || root.deliveryStart)
-        chooserVisible: root.showChoices
+        chooserVisible: root.recipientPopup ? recipients.visible : root.showChoices
         onToggleChooser: root.recipientsOpen = !root.recipientsOpen
         visible: root.teamSetupAvailable && !root.sessionId && !!root.identityKey
         Layout.fillWidth: true

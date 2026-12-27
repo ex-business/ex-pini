@@ -37,7 +37,14 @@ ColumnLayout {
     }
     property bool usageVisible: false
     required property string goal
-    required property string selectedTask
+    // 选中只用于本批次视图联动，打开成果仍走 inspect 的当前项目和文档校验。
+    property string selectedTask: ""
+    signal locateReport(string task)
+    function selectTask(task) {
+        if (!observing || controller.currentProjectId !== projectId || !rows.some(t => t.id === task)) return
+        selectedTask = task
+        locateReport(task)
+    }
     signal goalRequested()
     readonly property int reportCount: rows.filter(t => t.report === 1).length
     readonly property bool unresolved: batch.state === 7
