@@ -12,14 +12,15 @@ ItemDelegate {
     property bool updated: false
     // 序号表示本批列表顺序，用来区分同名任务。特殊状态与更新提示保留完整的两行布局。
     property int sequence: 0
+    readonly property bool verified: entry.label === Design.UiText.get("验收通过")
     readonly property bool compact: sequence > 0 && !updated && width >= 240 &&
-        entry.state === 4 && entry.label === Design.UiText.get("已完成")
+        entry.state === 4 && (entry.label === Design.UiText.get("已完成") || verified)
     padding: compact ? 8 : 12
     Accessible.name: (compact ? sequence + " · " : "") + entry.caption + (updated ? " · " + Design.UiText.get("有更新") : "")
     ToolTip.visible: hovered && (compact || title.truncated || status.truncated || nameLabel.truncated)
     ToolTip.text: entry.caption.replace(/&/g,"&amp;").replace(/</g,"&lt;")
     background: Rectangle {
-        radius: 12
+        radius: 8
         color: tile.current ? Qt.tint(Design.Theme.background, Qt.alpha(Design.Theme.accent, 0.07)) :
             tile.hovered ? Design.Theme.hover : "transparent"
         Behavior on color {
@@ -30,7 +31,7 @@ ItemDelegate {
             Qt.alpha(Design.Theme.accent,0.27) : "transparent"
     }
     contentItem: RowLayout {
-        spacing: 10
+        spacing: 8
         Design.InterfaceLabel {
             visible: tile.compact
             text: String(tile.sequence).padStart(2,"0")
@@ -40,25 +41,27 @@ ItemDelegate {
             visible: tile.compact
             Layout.fillWidth: true; Layout.minimumWidth: 0
             text: tile.entry.title; textFormat: Text.PlainText; color: Design.Theme.text
-            font.pixelSize: 14; elide: Text.ElideRight
+            font.pixelSize: 13; elide: Text.ElideRight
+        }
+        Design.InterfaceLabel {
+            visible: tile.compact && tile.verified
+            text: tile.entry.label
+            font.pixelSize: 12; color: Design.Theme.success
         }
         Design.DefaultAvatar {
-            Layout.preferredWidth: tile.compact ? 24 : 31
+            Layout.preferredWidth: tile.compact ? 22 : 30
             Layout.preferredHeight: Layout.preferredWidth
             Layout.alignment: tile.compact ? Qt.AlignVCenter : Qt.AlignTop
             identity: tile.entry.person || tile.entry.id
         }
         Design.InterfaceLabel {
             visible: tile.compact
-            Layout.preferredWidth: 52
+            Layout.preferredWidth: 42
             text: tile.entry.person || Design.UiText.get("员工任务")
             textFormat: Text.PlainText; color: Design.Theme.secondary
             font.pixelSize: 13; elide: Text.ElideRight
         }
-        Design.Icon {
-            visible: tile.compact
-            name: "right"; color: Design.Theme.secondary
-        }
+
         ColumnLayout {
             visible: !tile.compact
             Layout.fillWidth: true; Layout.minimumWidth: 0
@@ -71,7 +74,7 @@ ItemDelegate {
                     Layout.fillWidth: true; Layout.minimumWidth: 0
                     text: tile.entry.person || Design.UiText.get("员工任务")
                     textFormat: Text.PlainText; color: Design.Theme.text
-                    elide: Text.ElideRight; font.pixelSize: 15; font.weight: Font.DemiBold
+                    elide: Text.ElideRight; font.pixelSize: 14; font.weight: Font.DemiBold
                 }
                 Design.InterfaceLabel {
                     visible: tile.updated && tile.availableWidth >= 236
@@ -90,7 +93,7 @@ ItemDelegate {
                 id: title
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 text: tile.entry.title; textFormat: Text.PlainText; color: Design.Theme.secondary
-                font.pixelSize: 14; elide: Text.ElideRight
+                font.pixelSize: 13; elide: Text.ElideRight
             }
         }
     }

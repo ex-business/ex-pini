@@ -24,6 +24,7 @@ Design.BlockRendererContent {
         width: parent.width
         active: root.formatted
         sourceComponent: Design.ProjectTaskResult {
+            inMessage: true
             controller: root.controller
             identity: root.messageId + ":" + root.blockIndex
             evidenceMessage: root.messageId

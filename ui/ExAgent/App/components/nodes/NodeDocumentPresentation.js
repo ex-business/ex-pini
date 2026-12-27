@@ -21,8 +21,37 @@ function literalJson(source, limit = 65536) {
     }
     return output.join("");
 }
+// 默认正文 14px，消息与文档分别使用 24px、27px 行高。只改 Qt 已生成的标签样式，不改变文本、目录和表格偏移。
+function readingHtml(html, size, message, secondary) {
+    const line = Math.round(size * (message ? 24 : 27) / 14)
+    // 右对齐数字列带有 align 属性，必须与同排普通单元格采用相同行高。
+    // 文档开头的版本、节点等说明采用次级排版。只处理 Qt 生成的短字段行，正文及原文偏移不变。
+    if (!message && secondary) {
+        const stop = html.search(/<h[2-6] |<table /)
+        const head = stop < 0 ? html : html.slice(0, stop)
+        const rest = stop < 0 ? "" : html.slice(stop)
+        html = head.replace(/<p style="line-height:150%;[^"]*"><span style=" font-weight:700;">(需求版本|关联需求|节点|交付状态|设计版本|关联任务|交付版本)<\/span>( [^<\n]{1,150})<\/p>/g,
+            (_, label, value) => '<p style="margin:0 0 2px;line-height:' + (size + 8) +
+                'px"><span style="font-size:' + (size - 1) + 'px;color:' + secondary +
+                '"><span style="font-weight:600">' + label + '</span>' + value + '</span></p>') + rest
+    }
+    return html.replace(/(<(?:p|li)\b[^>]*style=")line-height:150%;/g, '$1line-height:' + line + 'px;')
+        .replace(/<h([1-6]) style="[^"]*">([\s\S]*?)<\/h\1>/g, (_, level, content) => {
+            const n = Number(level)
+            const extra = message ? [0, 2, 1, 0] : [0, 7, 2, 1]
+            const px = size + (extra[n] || 0)
+            // 保留标题内的链接与强调，去掉 Qt 相对字号，避免重新载入时再次放大。
+            const body = content.replace(/(<span style="[^"]*?)font-size:[^;"]+;/g, "$1")
+            return '<p style="margin:' + (n === 1 ? 0 : message ? 10 : 18) + 'px 0 8px;line-height:' +
+                Math.ceil(px * 1.52) + 'px"><span style="font-size:' + px + 'px;font-weight:600">' +
+                body + '</span></p>'
+        })
+}
+
+// M04 原始回执的专用深色代码面板。行号不进入正文，复制和引用不受装饰影响。
+const receiptInk = {background:"#19243a", text:"#dbe6fd", line:"#839abb", number:"#fed18e", string:"#9ce4d2"}
 // JSON 页只给键名和独立字面量着色。先转义所有来源文字，不将字段值解释为 HTML 或链接。
-function jsonPreview(source, size, theme) {
+function jsonPreview(source, size) {
     const raw = source.trim().replace(/^\x60{3}json\r?\n/,"").replace(/\r?\n\x60{3}$/,"")
     if (!raw || raw.length > 131072) return null
     try { JSON.parse(raw) } catch (_) { return null }
@@ -31,15 +60,15 @@ function jsonPreview(source, size, theme) {
     // 防止超长数组生成过多富文本段落。保留纯文本缩进和原文入口。
     if (lines.length > 2048 || formatted.length > 196608)
         return {rich:false, text:formatted}
-    const height = Math.round(size * 1.75)
+    const height = Math.round(size * 21 / 13)
     const paint = (s, color) => '<span style="color:' + color + '">' + s + '</span>'
     const text = lines.map(line => {
         const safe = line.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
         const parts = /^( *)(?:("(?:[^"\\]|\\.)*"): )?(.*)$/.exec(safe)
         if (!parts) return '<p style="white-space:pre-wrap">' + safe + '</p>'
-        const key = parts[2] ? paint(parts[2],theme.accent) + ": " : ""
+        const key = parts[2] ? paint(parts[2],receiptInk.text) + ": " : ""
         const value = /^(?:true|false|null|-?[0-9][0-9eE.+-]*),?$/.test(parts[3]) ?
-            paint(parts[3],theme.success) : parts[3]
+            paint(parts[3],receiptInk.number) : parts[3].startsWith('"') ? paint(parts[3],receiptInk.string) : parts[3]
         const indent = Math.round(Math.min(parts[1].length + 2, 10) * size * 0.6)
         const bottom = !key && parts[3].startsWith('"') ? 6 : 0
         return '<p style="white-space:pre-wrap;margin:0 0 ' + bottom + 'px ' + indent + 'px;text-indent:-' +

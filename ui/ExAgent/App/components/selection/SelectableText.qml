@@ -11,8 +11,13 @@ FocusScope {
     property alias wrapMode: editor.wrapMode
     property alias color: editor.color
     property alias font: editor.font
-    property alias selectionColor: editor.selectionColor
-    property alias selectedTextColor: editor.selectedTextColor
+    property color selectionColor: Design.Theme.tokens.panelHighlight
+    property color selectedTextColor: Design.Theme.tokens.panelHighlightedText
+    property bool hasTables: false
+    // 原生编辑器在跨格时把端点吸附到单元格。显示、引用和聊天模型都使用吸附后的矩形。
+    readonly property var cells: !hasTables || editor.selectionStart === editor.selectionEnd ? null :
+        TextSelectionRules.tableSelection(editor.textDocument, editor.selectionStart, editor.selectionEnd)
+    readonly property bool selectingCells: !!cells?.rows?.length
     readonly property int length: editor.length
     readonly property int selectionStart: editor.selectionStart
     readonly property int selectionEnd: editor.selectionEnd
@@ -44,7 +49,31 @@ FocusScope {
         if (editor.width <= 0 || editor.implicitHeight <= 0) return Qt.rect(0, 0, 0, 0)
         return editor.positionToRectangle(position)
     }
-    function selectedContent() { return editor.selectedText }
+    function selectedContent() {
+        if (!hasTables) return editor.selectedText
+        if (!selectingCells) {
+            // 正文连表格全选时，Qt 的框架分隔符不可直接引用。聊天跨块沿用模型的制表符。
+            return root.selectionText.substring(selectionStart, selectionEnd)
+                .replace(/\ufdd0/g, root.selectionManager ? "\t" : "\n").replace(/\ufdd1/g, "\n")
+        }
+        // 保持与 Qt 原生复制的表格纯文本一致，换行分隔各格，保留空格和空单元格。
+        const parts = []
+        const raw = root.selectionText
+        for (const row of cells.rows)
+            parts.push(raw.substring(row.x, row.y))
+        return "\n" + parts.join("\n").replace(/\ufdd0/g, "\n") + "\n"
+    }
+    // 表格末行以最高列收尾。分隔线和选区共用同一换行后的高度。
+    function rowBottom(ends, padding) {
+        let bottom = 0
+        for (const end of ends) {
+            if (end < 0 || end > editor.length) return 0
+            const rect = positionToRectangle(end)
+            if (rect.height <= 0) return 0
+            bottom = Math.max(bottom, rect.y + rect.height)
+        }
+        return bottom > 0 ? Math.round(bottom + padding) : 0
+    }
     function syncKeyboardSelection() {
         if (!selectionManager || projectingSelection) return
         // 原生键盘处理完成后再同步，不能把跨消息投影误当成新的局部选择。
@@ -63,6 +92,37 @@ FocusScope {
         if (editor.activeFocus && selectionLength > 0) SelectionCoordinator.activate(root)
         SelectionCoordinator.changed(root)
     }
+    // 只画一个不接管手势的底色。换宽、换字号后按实际列宽重算，避免按字符顺序串到邻列。
+    Loader {
+        active: root.selectingCells
+        sourceComponent: Rectangle {
+            id: band
+            radius: 3
+            color: Qt.alpha(Design.Theme.accent, Design.Theme.dark ? 0.28 : 0.15)
+            function measure() {
+                if (!root.selectingCells) return
+                root.ensureTextLayout()
+                updateBounds(TextSelectionRules.tableSelection(editor.textDocument, editor.selectionStart, editor.selectionEnd))
+            }
+            function updateBounds(area) {
+                if (!area?.rows) { height = 0; return }
+                const bottom = area.next >= 0 ? Math.round(root.positionToRectangle(area.next).y - area.padding)
+                                              : root.rowBottom(area.ends, area.padding)
+                x = Math.max(0, Math.round(area.left))
+                y = Math.max(0, Math.round(root.positionToRectangle(area.first).y - area.padding))
+                width = Math.max(0, Math.min(editor.width, Math.round(area.right)) - x)
+                height = Math.max(0, bottom - y)
+            }
+            Component.onCompleted: updateBounds(root.cells)
+            Connections {
+                target: root
+                function onCellsChanged() { band.updateBounds(root.cells) }
+                function onWidthChanged() { Qt.callLater(band.measure) }
+                function onImplicitHeightChanged() { Qt.callLater(band.measure) }
+                function onFontChanged() { Qt.callLater(band.measure) }
+            }
+        }
+    }
     TextEdit {
         id: editor
         // QTextDocument 导出的默认链接蓝按主题替换，仅影响显示，不改写原文。
@@ -78,8 +138,8 @@ FocusScope {
         focus: true
         wrapMode: TextEdit.Wrap
         color: Design.Theme.text
-        selectionColor: Design.Theme.tokens.panelHighlight
-        selectedTextColor: Design.Theme.tokens.panelHighlightedText
+        selectionColor: root.selectingCells ? "transparent" : root.selectionColor
+        selectedTextColor: root.selectingCells ? "transparent" : root.selectedTextColor
         font.family: Design.Theme.font
         font.pixelSize: 13
         Accessible.name: root.Accessible.name
@@ -142,7 +202,11 @@ FocusScope {
         rangeFor: (position, unit) => TextSelectionRules.range(root.selectionText, position, unit)
         projectRange: (start, end) => {
             root.projectingSelection = true
-            try { editor.select(start, end) }
+            try {
+                editor.select(start, end)
+                if (root.selectionManager && root.selectingCells)
+                    root.selectionManager.document.setTableRows(root.messageId, root.blockIndex, root.cells.rows)
+            }
             finally { root.projectingSelection = false }
         }
     }

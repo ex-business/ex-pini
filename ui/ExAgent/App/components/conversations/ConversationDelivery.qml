@@ -160,7 +160,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     Design.InterfaceLabel {
                         Layout.fillWidth: true; text: Design.UiText.get("团队分工")
-                        font.pixelSize: 16; font.weight: Font.Medium; color: Design.Theme.text
+                        font.pixelSize: 15; font.weight: Font.Medium; color: Design.Theme.text
                     }
                     Design.IconButton { iconName: "close"; tooltip: Design.UiText.get("收起分工"); onClicked: root.expanded = false }
                 }

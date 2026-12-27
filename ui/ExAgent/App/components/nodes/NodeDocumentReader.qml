@@ -134,7 +134,7 @@ Item {
             onCloseRequested: dialog.closeRequested()
             onRequested: item => dialog.chooseOutput(item)
             report: ColumnLayout {
-                anchors.fill:parent;spacing:12
+                anchors.fill:parent;spacing:8
         Design.DocumentReaderToolbar {
             Layout.fillWidth: true
             inlineHeader: dialog.inlineHeader
@@ -195,12 +195,14 @@ Item {
                 onWheel: event => { dialog.cancelNavigation(); event.accepted = false }
             }
             ColumnLayout {
-                id:documentBody;width:Math.min(body.availableWidth, dialog.preferReport ? 752 : 840);x:(body.availableWidth-width)/2;spacing:16
+                id:documentBody;width:Math.max(0, Math.min(body.availableWidth - (body.availableWidth >= 560 ? 48 : 0), dialog.preferReport ? 720 : 780));x:(body.availableWidth-width)/2;spacing:16
             Design.InterfaceLabel {
                 Layout.fillWidth: true
+                // 工具栏已有节点名，正文自带一级标题时不再重复占用一行。
                 visible: !dialog.inlineHeader && !prose.review && !!dialog.document.title && !!dialog.document.digest
+                         && (dialog.raw || !/^\s*#[ \t]+\S/.test(dialog.displaySource))
                 text: dialog.document.title || ""; textFormat: Text.PlainText
-                font.pixelSize: 18; font.weight: Font.Medium; wrapMode: Text.Wrap
+                font.pixelSize: 16; font.weight: Font.Medium; wrapMode: Text.Wrap
                 color: Design.Theme.text
             }
             Design.InterfaceLabel {

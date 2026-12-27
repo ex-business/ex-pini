@@ -2,6 +2,7 @@
 #include "presentation/chat/message_list_model.h"
 #include <QObject>
 #include <QPointer>
+#include <QPoint>
 #include <QHash>
 #include <QtQml/qqmlregistration.h>
 
@@ -22,6 +23,7 @@ public:
                             const QString &cursorId, int cursorBlock, int cursorOffset);
     Q_INVOKABLE QVariantMap anchorPosition() const;
     Q_INVOKABLE QVariantMap range(const QString &id, int block, int length) const;
+    Q_INVOKABLE void setTableRows(const QString &id, int block, const QList<QPoint> &rows);
     Q_INVOKABLE void clearSelection();
     Q_INVOKABLE QVariant selectedContent() const;
     Q_INVOKABLE void selectLoaded();
@@ -36,5 +38,7 @@ private:
     QPointer<QAbstractItemModel> m_model;
     QHash<QString, int> m_rows;
     Position m_anchor, m_cursor;
+    // 只保存当前块选中各行的 UTF-16 起止偏移。复制时仍由模型检查可见性并读取正文。
+    QList<QPoint> m_tableRows;
 };
 }

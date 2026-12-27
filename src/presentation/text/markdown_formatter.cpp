@@ -39,7 +39,7 @@ QVariantMap MarkdownFormatter::userPresentation(const QString &content, const QF
     html.replace(QRegularExpression("<body[^>]*>"), "<body>");
     html.replace(QRegularExpression("margin-(?:top|bottom):[^;]+;"), "margin-top:0px; margin-bottom:0px;");
     // 设计稿的行高是像素值。按用户偏好比例缩放，避免给 Noto 字体自身的行间留白重复加高。
-    const int height = qRound(26.0 * qBound(120, linePercent, 200) / 150);
+    const int height = qRound(24.0 * qBound(120, linePercent, 200) / 150);
     html.replace(QStringLiteral("<p style=\""), QStringLiteral("<p style=\"line-height:%1px; ").arg(height));
     return {{"html", html}, {"width", document.idealWidth()}};
 }
@@ -69,7 +69,7 @@ QVariantMap proseHtml(const QString &text, bool dark, int linePercent = 150, boo
             if (level > 0) {
                 format.clearProperty(QTextFormat::FontSizeAdjustment);
                 format.clearProperty(QTextFormat::FontPointSize);
-                format.setProperty(QTextFormat::FontPixelSize, level == 1 ? 18 : level == 2 ? 16 : 15);
+                format.setProperty(QTextFormat::FontPixelSize, level == 1 ? 16 : level == 2 ? 15 : 14);
             }
             if (format.fontFixedPitch() || format.font().styleHint() == QFont::TypeWriter
                 || format.font().families().join(' ').contains("mono", Qt::CaseInsensitive)) {
@@ -100,6 +100,19 @@ QVariantMap proseHtml(const QString &text, bool dark, int linePercent = 150, boo
                 table->setFormat(format);
                 for (int row = 0; row < table->rows(); ++row) for (int column = 0; column < table->columns(); ++column) {
                     auto cell = table->cellAt(row, column);
+                    // Qt 的 Markdown 导入只把列对齐写到数据行。表头沿用同列对齐，
+                    // 不按数值内容猜测，也不覆盖富文本中显式设置的表头方向。
+                    if (row == 0 && table->rows() > 1) {
+                        auto header = cell.firstCursorPosition();
+                        const auto alignment = table->cellAt(1, column).firstCursorPosition().blockFormat().alignment();
+                        if ((alignment & (Qt::AlignRight | Qt::AlignHCenter)) &&
+                            !header.blockFormat().hasProperty(QTextFormat::BlockAlignment) &&
+                            header.charFormat().fontWeight() >= QFont::Bold) {
+                            auto block = header.blockFormat();
+                            block.setAlignment(alignment);
+                            header.setBlockFormat(block);
+                        }
+                    }
                     auto cellFormat = cell.format().toTableCellFormat();
                     cellFormat.setBorder(0);
                     cellFormat.setBottomBorder(1);
@@ -116,9 +129,9 @@ QVariantMap proseHtml(const QString &text, bool dark, int linePercent = 150, boo
     html.replace(QRegularExpression("<body[^>]*>"), "<body>");
     html.replace(QRegularExpression("margin-top:[^;]+;"), "margin-top:0px;");
     html.replace(QRegularExpression("margin-bottom:[^;]+;"), message ? "margin-bottom:4px;" : "margin-bottom:8px;");
-    // M01 会话正文基准为 15/27。文档阅读器沿用原来的百分比，避免改变文件预览。
+    // 会话正文基准为 14/24。文档阅读器沿用原来的百分比，避免改变文件预览。
     const int spacing = qBound(120, linePercent, 200);
-    const auto lineHeight = message ? QString::number(qRound(27.0 * spacing / 150)) + "px"
+    const auto lineHeight = message ? QString::number(qRound(24.0 * spacing / 150)) + "px"
                                     : QString::number(spacing) + "%";
     html.replace(QRegularExpression("(<(?:p|li)[^>]*style=\")"), QStringLiteral("\\1line-height:%1; ").arg(lineHeight));
     // HTML 重载可能调整表格前后的段落位置；装饰线必须按实际展示文档重新取坐标。
@@ -132,7 +145,10 @@ QVariantMap proseHtml(const QString &text, bool dark, int linePercent = 150, boo
                     // 换行最深的列随视口变化。中间行直接取下一行起点，每行只需一次坐标查询。
                     for (int row = 1; row < table->rows(); ++row) {
                         const auto top = table->cellAt(row, 0).firstCursorPosition().position();
-                        rules.append(QVariantMap{{"next", top}, {"padding", cellPadding}});
+                        // 表头底色与首条横线共用实际排版坐标，不在文字里插入装饰字符。
+                        QVariantMap rule{{"next", top}, {"padding", cellPadding}};
+                        if (row == 1) rule.insert("header", table->cellAt(0, 0).firstPosition());
+                        rules.append(rule);
                     }
                     // 末行没有下一行可定位，显示层在当前宽度下取各列内容底部的最大值。
                     QVariantList ends;

@@ -200,7 +200,7 @@ Control {
             deliveryEnabled: !!delivery.batch.id
             projectLabel: deliveryEnabled ? root.projectTitle : ""
             boardOpen: delivery.expanded
-            indexOpen: !!root.employeeDocument?.index
+            indexOpen: !delivery.expanded && !!root.employeeDocument?.index
             // 终审期间仅开放已有的文件入口，签收后才可打开整批报告索引。
             indexReady: delivery.batch.state === 4 || (!!delivery.batch.deliveryTask &&
                         (!!delivery.gates.length || !!delivery.batch.deliveryOutcome))
@@ -212,7 +212,6 @@ Control {
                     root.employeeDocument = {index:true, files:false, batch:delivery.batch.id}
                 }
             }
-            readingOpen: readingArea.reading
             onBoardRequested: delivery.expanded = true
             progressOpen: root.progressOpen
             progressChanges: root.changedTasks.size
@@ -448,7 +447,7 @@ Control {
                                     shortViewport: reader.height < 560
                                     y: shortViewport ? 4 : 12
                                     x: (view.availableWidth - width) / 2
-                                    width: Math.max(0,Math.min(view.availableWidth - 12, Design.ChatPreferences.textWidth))
+                                    width: Math.max(0,Math.min(view.availableWidth - (view.availableWidth >= 600 ? 48 : 16), Design.ChatPreferences.textWidth))
                                     delivery: root.deliverySummary
                                 }
                             }
@@ -644,6 +643,11 @@ Control {
     Design.ContextMenu {
         id:requirementMenu
         Design.ContextMenuItem { visible: heading.projectIndexEnabled && heading.lineWidth < 760; text: Design.UiText.get("项目需求"); onTriggered: root.backRequested() }
+        Design.ContextMenuItem {
+            visible: heading.deliveryEnabled && heading.lineWidth < 600 && !heading.boardOpen
+            text: Design.UiText.get("任务看板")
+            onTriggered: heading.boardRequested()
+        }
         // 窗口收窄后“成果”仍指本批。只有明确选择全部项目成果才离开会话。
         Design.ContextMenuItem {
             visible: heading.deliveryEnabled && heading.lineWidth < 600 && heading.indexReady

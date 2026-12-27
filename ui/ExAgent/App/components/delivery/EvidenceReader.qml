@@ -53,7 +53,7 @@ Rectangle {
                     Layout.minimumWidth: 0; Layout.maximumWidth: Math.max(60,root.width-235)
                     text: root.groups.length === 1 ? root.groups[0].title : Design.UiText.get("验收依据")
                     textFormat: Text.PlainText; elide: Text.ElideRight
-                    font.pixelSize: 15; font.weight: Font.DemiBold; color: Design.Theme.text
+                    font.pixelSize: 14; font.weight: Font.DemiBold; color: Design.Theme.text
                 }
                 Rectangle {
                     visible: !root.narrow && root.total > 0

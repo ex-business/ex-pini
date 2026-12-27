@@ -15,9 +15,9 @@ ColumnLayout {
     property Flickable selectionView: null
     property int openReports: 0
     // 署名、摘要和附件以头像右侧为同一基线，极窄视口改用整行阅读。
-    readonly property int avatarSize: shortViewport || width < 440 ? 26 : 32
-    readonly property int gutter: width < 320 ? 0 : avatarSize + 10
-    spacing: shortViewport ? 10 : compact ? 14 : 20
+    readonly property int avatarSize: shortViewport || width < 440 ? 26 : 28
+    readonly property int gutter: width < 320 ? 0 : avatarSize + 12
+    spacing: shortViewport ? 12 : compact ? 16 : 26
     property bool compact: false
     readonly property var batch: delivery.batch
     readonly property bool terminal: !!batch.deliveryTask
@@ -97,7 +97,7 @@ ColumnLayout {
         id: goal
         visible: !!feed.delivery.goal
         Layout.alignment: Qt.AlignRight
-        Layout.maximumWidth: Math.min(540,feed.width * 0.86)
+        Layout.maximumWidth: Math.min(520,feed.width * 0.82)
         horizontalPadding: 16
         verticalPadding: feed.shortViewport ? 8 : 12
         Accessible.role: Accessible.Button
@@ -114,7 +114,7 @@ ColumnLayout {
             }
             maximumLineCount: 3; wrapMode: Text.Wrap; elide: Text.ElideRight
             textFormat: Text.PlainText; color: Design.Theme.messageInk
-            font.pixelSize: 15; lineHeightMode: Text.FixedHeight; lineHeight: 26
+            font.pixelSize: 14; lineHeightMode: Text.FixedHeight; lineHeight: 24
         }
         background: Rectangle {
             radius: Design.Theme.messageRadius
@@ -134,7 +134,7 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 4
             RowLayout {
-                Design.InterfaceLabel { text: "Pini"; font.pixelSize: 15; font.weight: Font.DemiBold; color: Design.Theme.text }
+                Design.InterfaceLabel { text: "Pini"; font.pixelSize: 14; font.weight: Font.DemiBold; color: Design.Theme.text }
                 Design.InterfaceLabel { text: Design.UiText.get("项目助手"); font.pixelSize: 13; color: Design.Theme.secondary }
             }
             Design.InterfaceLabel {
@@ -152,7 +152,7 @@ ColumnLayout {
                 }
                 color: Design.Theme.text
                 textFormat: Text.PlainText
-                font.pixelSize: 15
+                font.pixelSize: 14
                 wrapMode: Text.Wrap
             }
         }
@@ -216,7 +216,7 @@ ColumnLayout {
             readonly property bool inlineArtifact: allowed && !finalCheck && !artifact.card
             property int files: 0
             property bool allowed: false
-            spacing: feed.shortViewport ? 4 : 7
+            spacing: feed.shortViewport ? 4 : 6
             Layout.fillWidth: true
             // 只保存授权后的短摘录；切离项目或撤权时不得保留上一位员工的正文。
             function reload() {
@@ -241,13 +241,7 @@ ColumnLayout {
             Component.onCompleted: reload()
             // 文档失效时隐藏该条汇报，不泄露员工及文档内容。
             visible: allowed
-            Rectangle {
-                visible: row.index > 0 && !feed.shortViewport
-                Layout.fillWidth: true
-                Layout.bottomMargin: 6
-                implicitHeight: 1
-                color: Design.Theme.divider
-            }
+            // 让头像、署名和缩进区分连续汇报，避免分隔线与正文表格混在一起。
             ItemDelegate {
                 id: author
                 readonly property bool inlineModel: width >= 440 && !!row.modelData.actualModel &&
@@ -260,7 +254,7 @@ ColumnLayout {
                 Accessible.name: [Design.UiText.get("打开员工会话"), row.employee, row.modelData.title].join(" · ")
                 background: Rectangle { radius: Design.Theme.controlRadius; color: author.hovered || author.visualFocus ? Design.Theme.hover : "transparent" }
                 contentItem: RowLayout {
-                    spacing: 10
+                    spacing: 12
                     Design.ThreadAvatar {
                         implicitWidth: feed.avatarSize; implicitHeight: feed.avatarSize
                         employee: row.employee
@@ -268,14 +262,14 @@ ColumnLayout {
                         verified: row.modelData.state === 4 && !!row.modelData.treeState
                     }
                     Design.InterfaceLabel {
-                        text: row.employee; font.pixelSize: 15; font.weight: Font.Bold
+                        text: row.employee; font.pixelSize: 14; font.weight: Font.DemiBold
                         Layout.maximumWidth: Math.max(48,feed.width*0.28)
                         textFormat: Text.PlainText; elide: Text.ElideRight; color: Design.Theme.text
                     }
                     Design.InterfaceLabel {
                         Layout.fillWidth: true; Layout.minimumWidth: 0
                         Layout.leftMargin: 2
-                        text: row.role !== row.employee ? row.role : ""; font.pixelSize: 13; color: Design.Theme.secondary
+                        text: row.role !== row.employee ? row.role : ""; font.pixelSize: 12; color: Design.Theme.secondary
                         textFormat: Text.PlainText; elide: Text.ElideRight
                     }
                     Design.InterfaceLabel {
@@ -300,8 +294,8 @@ ColumnLayout {
                 // 摘录来自员工正文，仅使用本地排版标记，正文不解释为 HTML。
                 visible: !!row.quote
                 textFormat: TextEdit.RichText
-                text: '<p style="margin:0;line-height:27px">' + row.shownQuote.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;") + '</p>'
-                font.pixelSize: 15; color: Design.Theme.text
+                text: '<p style="margin:0;line-height:24px">' + row.shownQuote.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;") + '</p>'
+                font.pixelSize: 14; color: Design.Theme.text
                 fixedViewport: true
                 selectionView: feed.selectionView
             }
@@ -310,7 +304,7 @@ ColumnLayout {
                 id: actions
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 Layout.leftMargin: feed.gutter
-                spacing: 8
+                spacing: 16
                 visible: row.inlineArtifact || row.quote.length > 108 || (row.showCopyBelow && !!row.quote)
                 ItemDelegate {
                     id: openArtifact
@@ -336,7 +330,7 @@ ColumnLayout {
                     id: expand
                     visible: row.quote.length > 108
                     quiet: true; leftPadding: 0
-                    palette.windowText: Design.Theme.accent
+                    palette.windowText: Design.Theme.secondary
                     text: row.expandedQuote ? "收起摘要" : "展开摘要"
                     onClicked: {
                         if (row.expandedQuote) row.expandedQuote = false
@@ -438,7 +432,7 @@ ColumnLayout {
                 Accessible.role: Accessible.Button
                 Accessible.name: Design.UiText.get("查看成果") + " · " + row.modelData.title
                 contentItem: RowLayout {
-                    spacing: 10
+                    spacing: 12
                     Design.Icon { name: "file"; color: artifact.highlighted ? Design.Theme.accent : Design.Theme.secondary }
                     Design.InterfaceLabel {
                         Layout.fillWidth: true; Layout.minimumWidth: 0

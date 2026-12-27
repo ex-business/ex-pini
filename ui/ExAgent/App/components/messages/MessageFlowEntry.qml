@@ -58,7 +58,7 @@ ColumnLayout {
                 Design.InterfaceLabel {
                     Layout.fillWidth: true
                     text: root.summary; textFormat: Text.PlainText; elide: Text.ElideRight
-                    font.pixelSize: root.reply ? 15 : 13; font.weight: root.reply ? Font.DemiBold : Font.Normal
+                    font.pixelSize: root.reply ? 14 : 13; font.weight: root.reply ? Font.DemiBold : Font.Normal
                     color: root.reply ? Design.Theme.text : Design.Theme.secondary
                 }
                 Design.Icon {

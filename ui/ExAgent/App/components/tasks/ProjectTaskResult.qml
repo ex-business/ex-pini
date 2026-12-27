@@ -24,7 +24,8 @@ ColumnLayout {
     property var evidenceAllowed: null
     property string threadSession: ""
     property bool codeWindowAllowed: true
-    property int proseSize: 13
+    property int proseSize: 14
+    property bool inMessage: false
     property string selectedText: ""
     property int selectedBlock: -1
     // 同一文档宽度变化时模型会暂留旧结果，定位必须等待本轮输入完成。
@@ -197,16 +198,48 @@ ColumnLayout {
         visible: active
         sourceComponent: Rectangle {
             id: json
-            readonly property int size: Math.max(13, result.proseSize - 1)
-            readonly property var formatted: Presentation.jsonPreview(result.source, size, result.reviewTheme)
+            readonly property int size: Math.max(13, result.proseSize - 2)
+            readonly property var formatted: Presentation.jsonPreview(result.source, size)
             readonly property bool styled: !result.originalJson && !!formatted?.rich
-            radius: 10; color: result.reviewTheme.sidebar
+            readonly property var ink: Presentation.receiptInk
+            readonly property int gutter: styled && width >= 380 && lineNumbers.count ? 48 : 14
+            radius: 11; color: ink.background
+            // 依照实际段落起点绘制行号。窄栏和超过 256 行的长回执优先保留正文空间，避免大量委托。
+            Repeater {
+                id: lineNumbers
+                model: {
+                    if (!json.styled || json.width < 380) return []
+                    if (!styledJson.text || !styledJson.length) return []
+                    const text = styledJson.getText(0, styledJson.length)
+                    const offsets = [0]
+                    for (let i = 0; i < text.length; ++i) {
+                        if (text[i] === "\n" || text[i] === "\u2029") offsets.push(i+1)
+                        if (offsets.length > 256) return []
+                    }
+                    return offsets
+                }
+                delegate: Caption {
+                    required property int index
+                    required property int modelData
+                    x: 6; width: 28
+                    text: String(index + 1)
+                    horizontalAlignment: Text.AlignRight
+                    font.family: result.reviewTheme.monoFont
+                    color: json.ink.line
+                    y: {
+                        if (!styledJson.width || !styledJson.implicitHeight) return 0
+                        const rect = styledJson.positionToRectangle(modelData)
+                        return styledJson.y + Math.round(rect.y + (rect.height - implicitHeight) / 2)
+                    }
+                }
+            }
             implicitHeight: (styled ? styledJson.implicitHeight : plainJson.implicitHeight) + 24
             // 原文用固定纯文本控件，切换过程中也不让外部内容进入富文本解释器。
             Paragraph {
                 id: styledJson
                 visible: json.styled
-                x: 14; y: 12; width: Math.max(0, parent.width - 28)
+                color: json.ink.text
+                x: json.gutter; y: 12; width: Math.max(0, parent.width - json.gutter - 14)
                 textFormat: TextEdit.RichText
                 text: json.styled ? json.formatted.text : ""
                 font.family: result.reviewTheme.monoFont; font.pixelSize: json.size
@@ -214,7 +247,8 @@ ColumnLayout {
             Paragraph {
                 id: plainJson
                 visible: !json.styled
-                x: 14; y: 12; width: Math.max(0, parent.width - 28)
+                color: json.ink.text
+                x: json.gutter; y: 12; width: Math.max(0, parent.width - json.gutter - 14)
                 text: json.styled ? "" : result.originalJson || !json.formatted ? result.source : json.formatted.text
                 font.family: result.reviewTheme.monoFont; font.pixelSize: json.size
             }
@@ -253,7 +287,7 @@ ColumnLayout {
         wrapMode: TextEdit.Wrap
         color: result.reviewTheme.text
         font.family: result.reviewTheme.font
-        // 评审正文、证据与 JSON 都跟随当前文档字号，保留消息流的紧凑默认值。
+        // 消息和文档共用正文基准，放大阅读时证据与 JSON 同步调整。
         font.pixelSize: result.proseSize
         selectionColor: result.reviewTheme.accent
         selectedTextColor: result.reviewTheme.accentForeground
@@ -579,7 +613,7 @@ ColumnLayout {
             Layout.fillWidth: true
             spacing: 8
             Rectangle { implicitWidth: 4; implicitHeight: 18; radius: 2; color: panel.statusColor }
-            Caption { text: panel.report.heading; color: panel.theme.text; font.pixelSize: result.proseSize + 2; font.weight: Font.DemiBold }
+            Caption { text: panel.report.heading; color: panel.theme.text; font.pixelSize: result.proseSize + 3; font.weight: Font.DemiBold }
             Rectangle {
                 visible: panel.report.decision > 0
                 color: Qt.alpha(panel.statusColor,0.10); radius: 5
@@ -592,7 +626,7 @@ ColumnLayout {
             Item { Layout.fillWidth: true }
             Caption {
                 visible: panel.report.score >= 0
-                text: panel.report.score; font.pixelSize: 24; font.weight: Font.DemiBold; color: panel.theme.text
+                text: panel.report.score; font.pixelSize: panel.width < 420 ? 22 : 28; font.weight: Font.DemiBold; color: panel.theme.text
             }
             Caption { visible: panel.report.score >= 0; text: "/ 100" }
         }
@@ -847,6 +881,8 @@ ColumnLayout {
                     proseSize: result.proseSize
                     block: slot.blockData; messageId: result.identity; blockIndex: slot.index
                     suppliedPresentation: slot.blockData
+                    // 只在任务展示中应用阅读字号，不改工作区文件预览或模型里的原文。
+                    displayHtml: Presentation.readingHtml(slot.blockData.html || "", result.proseSize, result.inMessage, Design.Theme.secondary)
                     preparation: Design.ProsePreparation { slot: paragraph; source: "" }
                     onSelectionChanged: text => result.updateSelection(slot.index, text)
                     // 结果不提供文件系统根目录，链接不能借此打开任意本机路径。

@@ -55,7 +55,7 @@ AbstractButton {
             text: root.compactCount && root.badgeCount > 0 ? String(root.badgeCount) : root.text
             elide: Text.ElideRight
             font.family: Design.Theme.font
-            font.pixelSize: root.railStyle ? 14 : 13
+            font.pixelSize: 13
             font.weight: root.railStyle && root.checked ? Font.DemiBold : Font.Normal
             color: root.railStyle ? (root.checked || root.down ? Design.Theme.railSelectedText : Design.Theme.railText)
                   : root.compactCount && root.badgeCount > 0 ? root.badgeColor : root.checked ? Design.Theme.accent : root.outlined ? Design.Theme.secondary : Design.Theme.text

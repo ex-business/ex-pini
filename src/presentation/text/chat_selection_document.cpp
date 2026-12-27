@@ -68,6 +68,7 @@ void ChatSelectionDocument::select(const QString &anchorId, int anchorBlock, int
     if (anchor.blockKey.isEmpty() || cursor.blockKey.isEmpty()) return;
     if (m_anchor.id == anchor.id && m_anchor.block == anchor.block && m_anchor.offset == anchor.offset &&
         m_cursor.id == cursor.id && m_cursor.block == cursor.block && m_cursor.offset == cursor.offset) return;
+    m_tableRows.clear();
     m_anchor = anchor; m_cursor = cursor;
     emit selectionChanged();
 }
@@ -85,8 +86,15 @@ QVariantMap ChatSelectionDocument::range(const QString &id, int block, int lengt
     return {{"start", first.id == id && first.block == block ? qBound(0, first.offset, length) : 0},
             {"end", last.id == id && last.block == block ? qBound(0, last.offset, length) : length}};
 }
+void ChatSelectionDocument::setTableRows(const QString &id, int block, const QList<QPoint> &rows)
+{
+    // 只有同一消息同一块内的矩形选区可以覆盖线性范围。跨消息拖选仍走原有顺序。
+    if (id == m_anchor.id && id == m_cursor.id && block == m_anchor.block && block == m_cursor.block)
+        m_tableRows = rows;
+}
 void ChatSelectionDocument::clearSelection()
 {
+    m_tableRows.clear();
     m_anchor = {}; m_cursor = {};
     emit selectionChanged();
 }
@@ -102,6 +110,18 @@ QVariant ChatSelectionDocument::selectedContent() const
         const auto blocks = selection(m_model, row, false);
         for (int block = 0; block < blocks.size(); ++block) {
             const auto &text = blocks[block];
+            if (!m_tableRows.isEmpty() && first.block == block && first.id == id) {
+                // 与原生表格复制一致，单元格按行展开。委托复用或原文变化时不复制失效范围。
+                QStringList values;
+                for (const auto &line : m_tableRows) {
+                    const int from = line.x(), to = line.y();
+                    if (from <= 0 || from > to || to >= text.size() || text[from - 1] != QChar(0xfdd0) ||
+                        (text[to] != QChar(0xfdd0) && text[to] != QChar(0xfdd1))) return QString{};
+                    values.append(text.mid(from, to - from));
+                }
+                pieces.append("\n" + values.join('\n').replace(QChar(0xfdd0), '\n') + "\n");
+                continue;
+            }
             const auto span = range(id, block, int(text.size()));
             const auto value = text.mid(span.value("start").toInt(), span.value("end").toInt() - span.value("start").toInt());
             if (!value.isEmpty()) pieces.append(value);

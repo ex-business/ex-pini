@@ -4,6 +4,8 @@
 #include <QStyleHints>
 #include <QAbstractTextDocumentLayout>
 #include <QTextDocument>
+#include <QTextBlock>
+#include <QTextTable>
 #ifdef Q_OS_MACOS
 #include "platform/macos/word_boundaries.h"
 #endif
@@ -14,6 +16,42 @@ bool TextSelectionRules::containsText(QQuickTextDocument *document, qreal x, qre
     if (!document || !document->textDocument()) return false;
     // 使用当前富文本排版精确命中，行尾留白和段落间距不能沿用最近字符的选择光标。
     return document->textDocument()->documentLayout()->hitTest(QPointF(x, y), Qt::ExactHit) >= 0;
+}
+// Qt 的表格选区是矩形，但 Quick 默认按连续字符绘制。使用同一排版文档恢复矩形，
+// 不用行号、字符数或等宽假设推断列宽。单格内保留原生逐字选择。
+QVariantMap TextSelectionRules::tableSelection(QQuickTextDocument *document, int start, int end) const
+{
+    auto *doc = document ? document->textDocument() : nullptr;
+    if (!doc || start < 0 || start >= end || end >= doc->characterCount()) return {};
+    QTextCursor cursor(doc);
+    cursor.setPosition(start);
+    cursor.setPosition(end, QTextCursor::KeepAnchor);
+    auto *table = cursor.currentTable();
+    if (!table || !cursor.hasComplexSelection()) return {};
+    int top, height, left, width;
+    cursor.selectedTableCells(&top, &height, &left, &width);
+    if (top < 0 || left < 0 || height <= 0 || width <= 0 ||
+        top + height > table->rows() || left + width > table->columns()) return {};
+
+    QList<QPoint> rows;
+    for (int i = top; i < top + height; ++i)
+        rows.append(QPoint(table->cellAt(i, left).firstPosition(), table->cellAt(i, left + width - 1).lastPosition()));
+    const auto rect = [&](int column) {
+        return doc->documentLayout()->blockBoundingRect(table->cellAt(top, column).firstCursorPosition().block());
+    };
+    // 列边界取单元格的实际文本框。行边界交给显示层按同一份表格分隔线坐标计算。
+    const int after = top + height;
+    const auto padding = table->format().cellPadding();
+    QVariantList ends;
+    if (after == table->rows()) {
+        for (int column = 0; column < table->columns(); ++column)
+            ends.append(table->cellAt(after - 1, column).lastPosition());
+    }
+    return {{"rows", QVariant::fromValue(rows)}, {"left", rect(left).left() - padding},
+            {"right", rect(left + width - 1).right() + padding}, {"padding", padding},
+            {"first", table->cellAt(top, 0).firstPosition()},
+            {"next", after < table->rows() ? table->cellAt(after, 0).firstPosition() : -1},
+            {"ends", ends}};
 }
 int TextSelectionRules::doubleClickInterval() const { return QGuiApplication::styleHints()->mouseDoubleClickInterval(); }
 int TextSelectionRules::dragDistance() const { return QGuiApplication::styleHints()->startDragDistance(); }

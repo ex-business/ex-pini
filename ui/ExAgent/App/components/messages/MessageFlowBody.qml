@@ -110,6 +110,7 @@ ColumnLayout {
                 Component {
                     id: markdownPlugin
                     Design.ProjectTaskResult {
+                        inMessage: true
                         proseSize: 14
                         controller: root.controller
                         threadSession: root.threadSession

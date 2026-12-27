@@ -159,7 +159,7 @@ Pane {
                 Layout.fillWidth: true; Layout.fillHeight: true; contentWidth: availableWidth; clip: true
                 ColumnLayout {
                     id: documentBody
-                    width: Math.min(body.availableWidth, 752); x: (body.availableWidth-width)/2; spacing: 18
+                    width: Math.max(0, Math.min(body.availableWidth - (body.availableWidth >= 560 ? 48 : 0), 720)); x: (body.availableWidth-width)/2; spacing: 18
                     Design.InterfaceLabel {
                         Layout.fillWidth: true
                         // 一句话交付以需求原句作标题。正文已有完整原句时无需在上方再排印一次。
@@ -168,7 +168,7 @@ Pane {
                         textFormat: Text.PlainText
                         wrapMode: Text.Wrap
                         color: Design.Theme.text
-                        font.pixelSize: 22
+                        font.pixelSize: reading.proseSize + 7
                         font.weight: Font.DemiBold
                     }
                     Design.InterfaceLabel { id: descriptionHeading; text: Design.UiText.get("需求说明"); color: Design.Theme.text; font.pixelSize: reading.proseSize + 2; font.weight: Font.DemiBold; activeFocusOnTab: true }

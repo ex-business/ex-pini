@@ -21,10 +21,12 @@ Item {
     // 文档阅读器单独调整字号，消息列表仍使用 SelectableText 的原字号。
     property int proseSize: 13
     readonly property var activePresentation: suppliedPresentation || preparation?.value || ({})
+    property string displayHtml: root.activePresentation.html || ""
     readonly property bool layoutReady: !!suppliedPresentation || preparation?.state === RichTextPreparation.Ready || preparation?.state === RichTextPreparation.Failed
     signal linkActivated(string link)
     signal selectionChanged(string text)
-    readonly property string selectedText: prose.selectionText.substring(prose.selectionStart, prose.selectionEnd)
+    readonly property string selectedText: prose.hasTables ? prose.selectedContent()
+        : prose.selectionText.substring(prose.selectionStart, prose.selectionEnd)
     onSelectedTextChanged: selectionChanged(selectedText)
     function clearSelection() { prose.clearSelection() }
     function prepareSourceLayout() { prose.ensureTextLayout() }
@@ -71,6 +73,7 @@ Item {
     }
     Design.SelectableText {
         id: prose
+        hasTables: !!root.activePresentation.tableRules?.length
         font.pixelSize: root.proseSize
         fixedViewport: root.fixedViewport
         visible: root.hasPresentation
@@ -79,7 +82,7 @@ Item {
         blockIndex: root.blockIndex
         selectionManager: root.selectionManager
         selectionView: root.selectionView
-        text: root.activePresentation.html || ""
+        text: root.displayHtml
         textFormat: TextEdit.RichText
         Accessible.name: "助手消息"
         Loader {

@@ -78,7 +78,7 @@ Item {
             color: root.flat ? Design.Theme.text : Design.Theme.messageInk
             selectedTextColor: Design.Theme.tokens.panelHighlightedText
             font.family: Design.Theme.font
-            font.pixelSize: root.flat ? 13 : 15
+            font.pixelSize: root.flat ? 13 : 14
             Accessible.name: Design.UiText.get(root.instruction ? "执行指令" : "用户消息")
             onLinkActivated: (link) => root.linkActivated(link)
         }

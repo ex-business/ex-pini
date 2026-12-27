@@ -48,7 +48,7 @@ Design.WindowHeadingRow {
         ToolTip.visible: titleHover.hovered && (truncated || text !== root.title)
         ToolTip.delay: 450
         ToolTip.text: root.title.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
-        font.pixelSize: 16; font.weight: Font.DemiBold; color: Design.Theme.text
+        font.pixelSize: 15; font.weight: Font.DemiBold; color: Design.Theme.text
     }
     Loader {
         id: path

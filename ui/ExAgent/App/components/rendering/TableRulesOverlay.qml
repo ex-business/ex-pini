@@ -21,17 +21,18 @@ Repeater {
             if (rule.next !== undefined) {
                 if (rule.next < 0 || rule.next > length) continue
                 const next = surface.positionToRectangle(rule.next)
-                if (next.height > 0) positions.push(Math.round(next.y - rule.padding))
+                if (next.height <= 0) continue
+                const y = Math.round(next.y - rule.padding)
+                let start = y
+                if (rule.header !== undefined && rule.header >= 0 && rule.header < rule.next) {
+                    const rect = surface.positionToRectangle(rule.header)
+                    if (rect.height > 0) start = Math.max(0, Math.round(rect.y - rule.padding))
+                }
+                positions.push({line: y, headerHeight: Math.max(0, y - start)})
                 continue
             }
-            let bottom = 0
-            for (const end of rule.ends || []) {
-                if (end < 0 || end > length) { bottom = 0; break }
-                const rect = surface.positionToRectangle(end)
-                if (rect.height <= 0) { bottom = 0; break }
-                bottom = Math.max(bottom, rect.y + rect.height)
-            }
-            if (bottom > 0) positions.push(Math.round(bottom + rule.padding))
+            const bottom = surface.rowBottom(rule.ends || [], rule.padding)
+            if (bottom > 0) positions.push({line: bottom, headerHeight: 0})
         }
         model = positions
     }
@@ -49,10 +50,20 @@ Repeater {
         function onVisibleChanged() { overlay.schedule() }
     }
     delegate: Rectangle {
-        required property real modelData
-        y: modelData
+        id: divider
+        required property var modelData
+        y: modelData.line
         width: overlay.surface.width
         height: 1
         color: Design.Theme.border
+        // 表头色块置于正文之后，不盖住文字和选区。
+        z: -1
+        Rectangle {
+            width: parent.width
+            height: divider.modelData.headerHeight
+            y: -height
+            visible: height > 0
+            color: Qt.alpha(Design.Theme.accent, Design.Theme.dark ? 0.095 : 0.052)
+        }
     }
 }

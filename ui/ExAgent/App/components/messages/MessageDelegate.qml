@@ -278,7 +278,7 @@ Item {
                 Design.InterfaceLabel {
                     text: root.speakerName
                     textFormat: Text.PlainText
-                    font.pixelSize: 15; font.weight: Font.Bold; color: Design.Theme.text
+                    font.pixelSize: 14; font.weight: Font.Bold; color: Design.Theme.text
                     Layout.maximumWidth: Math.max(40, root.width * 0.5)
                     elide: Text.ElideRight
                 }

@@ -16,6 +16,7 @@ public:
     explicit TextSelectionRules(QObject *parent = nullptr) : QObject(parent) {}
     Q_INVOKABLE QVariantMap range(const QString &text, int position, int unit, bool code = false) const;
     Q_INVOKABLE bool containsText(QQuickTextDocument *document, qreal x, qreal y) const;
+    Q_INVOKABLE QVariantMap tableSelection(QQuickTextDocument *document, int start, int end) const;
     int doubleClickInterval() const;
     int dragDistance() const;
 };

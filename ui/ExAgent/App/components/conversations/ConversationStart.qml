@@ -162,7 +162,7 @@ ColumnLayout {
                     textFormat: TextEdit.PlainText
                     color: Design.Theme.text
                     placeholderTextColor: Design.Theme.secondary
-                    font.pixelSize: 15
+                    font.pixelSize: 14
                 }
             }
             RowLayout {

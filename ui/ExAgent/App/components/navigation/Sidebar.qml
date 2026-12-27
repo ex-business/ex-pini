@@ -379,7 +379,7 @@ Rectangle {
                 text: "Pini Agent"
                 color: Design.Theme.railText
                 font.family: Design.Theme.font
-                font.pixelSize: 20
+                font.pixelSize: 18
                 font.letterSpacing: -0.6
                 font.weight: Font.DemiBold
                 minimumPixelSize: 14

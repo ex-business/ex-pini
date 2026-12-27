@@ -18,7 +18,7 @@ RowLayout {
     signal headingRequested(var entry)
     readonly property bool ready: visible && !!viewport && viewport.height > 0
         && !!results && results.length > 0 && results.every(item => !!item && item.layoutReady)
-    readonly property int proseSize: large ? 19 : 16
+    readonly property int proseSize: large ? 19 : 14
     readonly property real range: viewport ? Math.max(0, viewport.contentHeight - viewport.height) : 0
     readonly property int percent: range ? Math.round(100 * Math.min(1, Math.max(0, viewport.contentY / range))) : 0
     property bool large: false
@@ -54,7 +54,6 @@ RowLayout {
         const atEnd = range > 1 && viewport.contentY >= range - 1
         selected = atEnd ? entries.length - 1 :
             entries.findIndex(entry => (entry.section || 0) === mark.section && entry.name === name)
-        if (selected >= 0) chapters.positionViewAtIndex(selected, ListView.Contain)
     }
     function reset() {
         if (!initialized) return
@@ -130,102 +129,73 @@ RowLayout {
     }
     Timer { id: capture; interval: 72; onTriggered: strip.remember() }
 
-    // 一次展示整数个章节。过长标题在自己的格内省略，不在视口边缘截掉相邻章节。
-    readonly property bool overflow: entries.length > Math.max(1, Math.floor((width - 194) / 124))
+    // 只展示当前章节，完整标题列表按需展开。原目录锚点和阅读位置仍由正文维护。
+    readonly property int chapterIndex: entries.length ? Math.max(0, Math.min(selected, entries.length - 1)) : -1
+    function jump(index) {
+        if (index >= 0 && index < entries.length) headingRequested(entries[index])
+    }
     Design.IconButton {
-        visible: strip.overflow
-        enabled: !chapters.atXBeginning
+        visible: strip.entries.length > 1 && strip.width >= 410
+        enabled: strip.chapterIndex > 0
         rotation: 180
         implicitWidth: 24
         iconName: "right"
-        tooltip: Design.UiText.get("上一组章节")
-        onClicked: chapters.shiftPage(-1)
+        tooltip: Design.UiText.get("上一章")
+        onClicked: strip.jump(strip.chapterIndex - 1)
     }
-    ListView {
+    Design.DialogSelect {
         id: chapters
         Layout.fillWidth: true
         Layout.minimumWidth: 0
+        Layout.maximumWidth: 360
         Layout.preferredHeight: Design.Theme.dialogButtonHeight
-        orientation: ListView.Horizontal
-        boundsBehavior: Flickable.StopAtBounds
-        clip: true
-        model: strip.entries
-        spacing: 4
-        reuseItems: true
-        snapMode: ListView.SnapToItem
-        readonly property int capacity: Math.max(1, Math.min(count, Math.floor((width + spacing) / 124)))
-        readonly property real cellWidth: Math.max(1, (width + spacing) / capacity - spacing)
-        function shiftPage(by) {
-            const first = Math.round((contentX - originX) / (cellWidth + spacing))
-            positionViewAtIndex(Math.max(0, Math.min(count - capacity, first + by * capacity)), ListView.Beginning)
+        visible: count > 0
+        model: strip.entries.map((entry, i) => String(i + 1).padStart(2, "0") + "    " + entry.title)
+        currentIndex: strip.chapterIndex
+        onModelChanged: Qt.callLater(() => { currentIndex = Qt.binding(() => strip.chapterIndex) })
+        onActivated: index => {
+            strip.jump(index)
+            currentIndex = Qt.binding(() => strip.chapterIndex)
         }
-        function alignCurrent() {
-            if (count && width > 0) {
-                forceLayout()
-                positionViewAtIndex(Math.min(Math.max(strip.selected, 0), Math.max(0, count - capacity)), ListView.Beginning)
-            }
-        }
-        onWidthChanged: Qt.callLater(alignCurrent)
-        onCountChanged: Qt.callLater(alignCurrent)
-        WheelHandler {
-            // 鼠标竖向滚轮只在目录实际溢出时平移，触控板仍沿用 ListView 的横向滚动。
-            target: null
-            acceptedDevices: PointerDevice.Mouse
-            enabled: chapters.contentWidth > chapters.width
-            onWheel: event => {
-                const shift = event.pixelDelta.y || event.angleDelta.y
-                if (shift) chapters.shiftPage(shift < 0 ? 1 : -1)
-            }
-        }
-        delegate: Button {
-            id: tab
-            required property int index
-            required property var modelData
-            readonly property bool chosen: strip.selected === index
-            width: chapters.cellWidth
-            height: chapters.height
-            text: modelData.title
-            Accessible.name: text
-            Accessible.selected: chosen
-            enabled: strip.ready
-            ToolTip.visible: hovered && label.truncated
-            ToolTip.text: text.replace(/&/g,"&amp;").replace(/</g,"&lt;")
-            onClicked: strip.headingRequested(modelData)
-            background: Rectangle {
-                radius: Design.Theme.controlRadius
-                color: tab.hovered ? Design.Theme.hover : "transparent"
-                border.color: tab.visualFocus ? Design.Theme.accent : "transparent"
-                Rectangle {
-                    anchors.bottom: parent.bottom
-                    height: 2; width: parent.width
-                    visible: tab.chosen
-                    color: Design.Theme.accent
-                }
-            }
-            contentItem: Design.InterfaceLabel {
-                id: label
-                font.pixelSize: 13
-                font.weight: tab.chosen ? Font.DemiBold : Font.Normal
-                textFormat: Text.PlainText
-                text: String(tab.index + 1).padStart(2, "0") + "  " + tab.text
-                color: tab.chosen ? Design.Theme.accent : Design.Theme.secondary
-                elide: Text.ElideRight
-            }
-        }
-        Design.InterfaceLabel {
-            anchors.fill: parent
-            visible: !chapters.count
-            text: Design.UiText.get("正文")
-            color: Design.Theme.secondary
+        font.pixelSize: 13
+        font.family: Design.Theme.font
+        captionColor: Design.Theme.text
+        leftPadding: 8
+        popupWidth: Math.max(width, Math.min(360, strip.width - 40))
+        background: Rectangle {
+            radius: 7
+            color: chapters.hovered || chapters.down ? Design.Theme.hover : "transparent"
+            border.color: chapters.visualFocus ? Design.Theme.accent : "transparent"
         }
     }
     Design.IconButton {
-        visible: strip.overflow
-        enabled: !chapters.atXEnd
+        visible: strip.entries.length > 1 && strip.width >= 410
+        enabled: strip.chapterIndex + 1 < strip.entries.length
         implicitWidth: 24
         iconName: "right"
-        tooltip: Design.UiText.get("下一组章节")
-        onClicked: chapters.shiftPage(1)
+        tooltip: Design.UiText.get("下一章")
+        onClicked: strip.jump(strip.chapterIndex + 1)
+    }
+    Design.InterfaceLabel {
+        visible: !chapters.count
+        Layout.minimumWidth: 0
+        text: Design.UiText.get("正文")
+        font.pixelSize: 13
+        color: Design.Theme.secondary
+        elide: Text.ElideRight
+    }
+    Item { Layout.fillWidth: true; Layout.preferredWidth: 0; Layout.minimumWidth: 0 }
+    Rectangle {
+        visible: strip.width >= 540 && strip.range > 0
+        Layout.preferredWidth: 64
+        implicitHeight: 3
+        radius: 1.5
+        color: Design.Theme.border
+        Rectangle {
+            width: parent.width * strip.percent / 100
+            height: parent.height; radius: parent.radius
+            color: Design.Theme.accent
+        }
     }
     Design.InterfaceLabel {
         visible: strip.width >= 342

@@ -33,6 +33,12 @@ Pane {
     }
     onNeedsTokensChanged: Qt.callLater(updateTokens)
     onBatchChanged: Qt.callLater(updateTokens)
+    // 仅已完整签收的历史记录折叠早期项。核对、审批、异常和更新不被摘要遮住。
+    property string expandedBatch: ""
+    readonly property int earlier: accepted && items.length > 8 && !changedTasks.size &&
+        (!batch.deliveryTask || items.slice(-6).some(t => t.id === batch.deliveryTask)) ? items.length - 6 : 0
+    readonly property bool folded: earlier > 0 && expandedBatch !== batch.id && !graphToggle.checked && items.indexOf(focusEntry) >= earlier
+    readonly property int offset: folded ? earlier : 0
     Connections {
         target: pane.delivery.runtime
         function onChanged() { if (pane.needsTokens && !refresh.running) refresh.start() }
@@ -55,6 +61,7 @@ Pane {
     readonly property bool accepted: batch.state === 4 && batch.deliveryOutcome === Graph.Accepted &&
         !delivery.gates.length && !batch.waitingReason && !delivery.attention && !delivery.failure &&
         finished > 0 && finished === items.length
+    readonly property bool inlineMode: folded && !shortPane && !reveal.checked && width >= 300
     readonly property bool shortPane: height < 720
     padding: width >= 320 && !shortPane ? 20 : 13
     background: Rectangle { color: Design.Theme.background }
@@ -66,18 +73,19 @@ Pane {
             Design.InterfaceLabel {
                 Layout.fillWidth: true; Layout.minimumWidth: 0
                 text: Design.UiText.get("团队协作")
-                font.pixelSize: 16; font.weight: Font.Medium
+                font.pixelSize: 14; font.weight: Font.DemiBold
                 color: Design.Theme.text; elide: Text.ElideRight
             }
             Design.InterfaceLabel {
                 visible: pane.items.length > 0
-                text: Design.UiText.format("已完成 %1 项", [pane.finished])
-                font.pixelSize: 13; color: Design.Theme.secondary
+                text: pane.accepted ? pane.delivery.phase : Design.UiText.format("已完成 %1 项", [pane.finished])
+                font.pixelSize: 12; color: pane.accepted ? Design.Theme.success : Design.Theme.secondary
             }
             Design.IconButton { iconName: "close"; tooltip: Design.UiText.get("收起协作栏"); onClicked: pane.closeRequested() }
         }
         Design.InterfaceLabel {
             Layout.fillWidth: true; Layout.minimumWidth: 0
+            visible: !pane.accepted
             text: pane.projectTitle + "  /  " + Design.UiText.format("需求 v%1",[pane.delivery.revision])
             textFormat: Text.PlainText; elide: Text.ElideRight
             font.pixelSize: 12; color: Design.Theme.secondary
@@ -85,7 +93,7 @@ Pane {
         ScrollView {
             id: scroller
             Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumHeight: 0
-            Layout.topMargin: 12
+            Layout.topMargin: pane.accepted ? 0 : 12
             contentWidth: availableWidth
             clip: true
             ColumnLayout {
@@ -97,8 +105,10 @@ Pane {
                     Layout.fillWidth: true; Layout.bottomMargin: 6
                     Design.InterfaceLabel {
                         Layout.fillWidth: true
-                        text: pane.delivery.phase
-                        color: Design.Theme.success; font.pixelSize: 13; font.weight: Font.Medium
+                        Layout.minimumWidth: 0
+                        text: Design.UiText.format("需求 v%1", [pane.delivery.revision]) + "  ·  " +
+                              Design.UiText.format("已完成 %1 项", [pane.finished])
+                        elide: Text.ElideRight; color: Design.Theme.secondary; font.pixelSize: 12
                     }
                     Design.DialogAction {
                         id: graphToggle
@@ -113,7 +123,7 @@ Pane {
                     visible: pane.items.length > 1 && (!pane.accepted || graphToggle.checked)
                     levels: pane.levels
                     currentTask: pane.focusEntry?.id || ""
-                    onPicked: task => pane.chosen = task
+                    onPicked: task => { pane.expandedBatch = pane.batch.id; pane.chosen = task }
                 }
                 Design.InterfaceLabel {
                     Layout.fillWidth: true; Layout.minimumWidth: 0
@@ -188,24 +198,51 @@ Pane {
                     text: Design.UiText.get("核对执行")
                     onClicked: pane.delivery.handleAttention()
                 }
+                Design.DialogAction {
+                    id: historyToggle
+                    visible: pane.earlier > 0 && !graphToggle.checked
+                    Layout.fillWidth: true; Layout.bottomMargin: 8
+                    quiet: true
+                    palette.windowText: Design.Theme.secondary
+                    background: Rectangle {
+                        radius: 7
+                        color: historyToggle.hovered || historyToggle.visualFocus ? Design.Theme.hover : Design.Theme.surface
+                    }
+                    font.pixelSize: 12
+                    text: pane.folded ? Design.UiText.format("展开前 %1 项任务", [pane.earlier]) : Design.UiText.get("只看最近六项")
+                    onClicked: {
+                        if (pane.folded) pane.expandedBatch = pane.batch.id
+                        else {
+                            if (pane.items.indexOf(pane.focusEntry) < pane.earlier) pane.chosen = ""
+                            pane.expandedBatch = ""
+                        }
+                    }
+                }
                 Repeater {
-                    model: pane.items
+                    model: pane.folded ? pane.items.slice(pane.offset) : pane.items
                     delegate: Design.ThreadStage {
                         required property var modelData
                         required property int index
                         Layout.fillWidth: true; Layout.minimumWidth: 0
                         Layout.topMargin: pane.accepted ? 2 : 4
-                        sequence: pane.accepted ? index + 1 : 0
+                        sequence: pane.accepted ? pane.offset + index + 1 : 0
                         entry: modelData
                         current: pane.focusEntry?.id === entry.id
                         updated: pane.changedTasks.has(entry.id)
                         onClicked: pane.chosen = entry.id
                     }
                 }
+                // 短摘要下直接放置选中任务的操作，展开完整历史后再固定到底部。
+                ColumnLayout {
+                    id: inlineActions
+                    Layout.fillWidth: true; Layout.minimumWidth: 0
+                    visible: pane.inlineMode
+                }
                 Design.DialogAction {
                     id: reveal
                     visible: !!pane.batch.deliveryTask
-                    Layout.topMargin: 12
+                    Layout.topMargin: pane.inlineMode ? 4 : 12
+                    leftPadding: 4
                     quiet: true; checkable: true
                     text: Design.UiText.get(checked ? "收起验收依据" : "查看验收依据")
                 }
@@ -220,7 +257,7 @@ Pane {
                         selectionView: scroller.contentItem as Flickable
                     }
                 }
-                Rectangle { Layout.topMargin: pane.shortPane ? 14 : 22; Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.divider }
+                Rectangle { Layout.topMargin: 12; Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.divider }
                 Flow {
                     Layout.fillWidth: true; Layout.topMargin: 8
                     spacing: 4
@@ -253,24 +290,26 @@ Pane {
                 contentKey: pane.focusEntry?.id || ""
             }
             opacity: taskMotion.contentOpacity
-            parent: pane.height >= 400 ? frameHost : scrollContent
+            parent: pane.inlineMode ? inlineActions : pane.height >= 400 ? frameHost : scrollContent
             visible: !!pane.focusEntry
             Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.topMargin: 4
-            padding: pane.shortPane ? 8 : 14
+            padding: pane.inlineMode ? 4 : pane.shortPane ? 8 : 14
             background: Rectangle {
-                radius: 12; color: Design.Theme.background; border.color: Design.Theme.border
+                visible: !pane.inlineMode
+                radius: 10; color: Design.Theme.surface; border.color: Design.Theme.divider
             }
             contentItem: ColumnLayout {
                 spacing: 9
                 Design.InterfaceLabel {
                     Layout.fillWidth: true; Layout.minimumWidth: 0
+                    visible: !pane.inlineMode
                     text: pane.focusEntry?.caption || ""
                     textFormat: Text.PlainText; wrapMode: Text.Wrap
                     maximumLineCount: pane.shortPane ? 2 : 3; elide: Text.ElideRight
                     ToolTip.visible: captionHover.hovered && truncated
                     ToolTip.text: text.replace(/&/g,"&amp;").replace(/</g,"&lt;")
                     HoverHandler { id: captionHover }
-                    color: Design.Theme.text; font.pixelSize: 14; font.weight: Font.Medium
+                    color: Design.Theme.text; font.pixelSize: 13; font.weight: Font.Medium
                 }
                 Design.InterfaceLabel {
                     Layout.fillWidth: true
@@ -294,7 +333,7 @@ Pane {
                     }
                     Design.DialogAction {
                         visible: pane.focusEntry?.task.report === 1 && pane.focusEntry?.task.hasRun === 1
-                        quiet: true; text: Design.UiText.get("查看成果")
+                        quiet: true; palette.windowText: Design.Theme.accent; text: Design.UiText.get("查看成果")
                         onClicked: if (pane.focusEntry) pane.delivery.inspect(pane.focusEntry.id,true)
                     }
                 }

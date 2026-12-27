@@ -59,7 +59,7 @@ Design.DialogAction {
                     clip: true
                     Design.ProjectTaskResult {
                         id: prose
-                        width: Math.min(body.availableWidth, 800)
+                        width: Math.max(0, Math.min(body.availableWidth - (body.availableWidth >= 560 ? 48 : 0), 720))
                         x: (body.availableWidth - width) / 2
                         controller: readerAction.controller
                         identity: readerAction.identity
