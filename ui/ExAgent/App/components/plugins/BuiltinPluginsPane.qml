@@ -109,18 +109,25 @@ ColumnLayout {
             spacing: 8
             RowLayout {
                 Layout.fillWidth: true
-                Design.InterfaceLabel { Layout.fillWidth: true; text: "Pini Avatar"; font.weight: Font.Medium }
+                // 助手的操作独立排列，标题和说明沿用其他内置插件的文字层级。
+                Design.InterfaceLabel {
+                    Layout.fillWidth: true
+                    text: "Pini Avatar"
+                    font.pixelSize: Design.Theme.sectionSize
+                    font.weight: Font.DemiBold
+                }
                 Design.PluginRuntimeStatus { runtimeState: pane.avatar.state }
             }
             Design.InterfaceLabel {
                 Layout.fillWidth: true
                 text: Design.UiText.get(pane.avatarInfo)
+                font.pixelSize: Design.Theme.captionSize
                 color: Design.Theme.secondary
                 wrapMode: Text.Wrap
             }
             Flow {
                 Layout.fillWidth: true
-                spacing: 6
+                spacing: 8
                 Design.DialogAction {
                     text: previewGuide.label("功能预览", "Preview")
                     Accessible.name: text + " · Pini Avatar"
