@@ -15,7 +15,9 @@ Rectangle {
     readonly property int inset: narrow ? 12 : 22
     readonly property int previewSize: 6
     readonly property int total: groups.reduce((sum,g) => sum + g.items.length,0)
-    readonly property color tone: groups.some(g => g.attention) ? Design.Theme.warning : Design.Theme.accent
+    // 报告与依据共用中性纸面，切换报告时不随验收结果改变整张卡片的底色。
+    transform: Design.EntranceMotion { id: reveal; targetItem: root; stationary: true }
+    opacity: reveal.contentOpacity
     // 宿主轮询会刷新对象，相同内容不能把用户正在阅读的长列表重新折叠。
     readonly property string contentKey: JSON.stringify([version,groups])
     onContentKeyChanged: { full = false; copied.stop() }
@@ -43,25 +45,27 @@ Rectangle {
         spacing: 0
         Rectangle {
             Layout.fillWidth: true; implicitHeight: 50
-            color: Qt.tint(Design.Theme.background,Qt.alpha(root.tone,0.045))
+            color: Design.Theme.sidebar
             radius: 11
             RowLayout {
                 anchors.fill: parent; anchors.leftMargin: root.inset; anchors.rightMargin: 8
                 spacing: 6
-                Design.Icon { visible: !root.narrow; name: "file"; color: root.tone }
+                Design.Icon { visible: !root.narrow; name: "file"; color: Design.Theme.secondary }
                 Design.InterfaceLabel {
                     Layout.minimumWidth: 0; Layout.maximumWidth: Math.max(60,root.width-235)
                     text: root.groups.length === 1 ? root.groups[0].title : Design.UiText.get("验收依据")
                     textFormat: Text.PlainText; elide: Text.ElideRight
-                    font.pixelSize: Design.Theme.bodySize; font.weight: Font.DemiBold; color: Design.Theme.text
+                    font.pixelSize: Design.Theme.bodySize; font.weight: Font.DemiBold
+                    // 只有一组时不再渲染分组标题，缺项提示随标题保留。
+                    color: root.groups.length === 1 && root.groups[0].attention ? Design.Theme.warning : Design.Theme.text
                 }
                 Rectangle {
                     visible: !root.narrow && root.total > 0
-                    color: Qt.alpha(root.tone,0.10); radius: 10
-                    implicitHeight: 20; implicitWidth: count.implicitWidth + 14
+                    color: "transparent"
+                    implicitHeight: count.implicitHeight; implicitWidth: count.implicitWidth + 4
                     Design.InterfaceLabel {
                         id: count; anchors.centerIn: parent
-                        text: root.total; font.pixelSize: Design.Theme.captionSize; font.weight: Font.DemiBold; color: root.tone
+                        text: root.total; font.pixelSize: Design.Theme.captionSize; font.weight: Font.DemiBold; color: Design.Theme.secondary
                     }
                 }
                 Item { Layout.fillWidth: true }
@@ -92,12 +96,13 @@ Rectangle {
             text: (root.version ? '<p style="margin:0 0 12px 0;font-size:' + Design.Theme.captionSize + 'px;color:' + Design.Theme.secondary + '">' +
                 root.escaped(Design.UiText.get("原交付版本") + "  " + root.version) + '</p>' : "") + root.groups.map(group => {
                 const items = root.full ? group.items : group.items.slice(0,root.previewSize)
-                const tone = group.attention ? Design.Theme.warning : Design.Theme.accent
-                const heading = root.groups.length === 1 ? '' : '<p style="margin:8px 0 10px 0;font-weight:600;color:' + tone + '">' +
+                const tone = group.attention ? Design.Theme.warning : Design.Theme.text
+                const heading = root.groups.length === 1 ? '' : '<p style="margin:16px 0 8px 0;font-weight:600;color:' + tone + '">' +
                     root.escaped(group.title) + ' &nbsp; ' + group.items.length + '</p>'
+                const indent = Math.round(Design.Theme.captionSize * 1.85)
                 return heading + items.map((entry,i) => {
                     const index = String(i+1).padStart(2,"0")
-                    return '<p style="margin:0 0 12px 32px;text-indent:-32px;line-height:' + Design.Theme.bodyLineHeight + 'px"><span style="color:' +
+                    return '<p style="margin:0 0 10px ' + indent + 'px;text-indent:-' + indent + 'px;line-height:' + Design.Theme.bodyLineHeight + 'px"><span style="color:' +
                         Design.Theme.secondary + ';font-family:monospace;font-size:' + Design.Theme.captionSize + 'px">' + index + '&nbsp;&nbsp;</span>' + root.escaped(entry).replace(/^(AC[0-9]+|P[0-9]+-[0-9]+)(?=[：:｜ ])/,"<b>$1</b>") + '</p>'
                 }).join("")
             }).join("")

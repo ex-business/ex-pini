@@ -46,7 +46,7 @@ ItemDelegate {
         Design.InterfaceLabel {
             visible: tile.compact && tile.verified
             text: tile.entry.label
-            font.pixelSize: Design.Theme.captionSize; color: Design.Theme.success
+            font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary
         }
         Design.DefaultAvatar {
             Layout.preferredWidth: tile.compact ? 22 : 30

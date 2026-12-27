@@ -97,12 +97,10 @@ function progressColor(step, theme) {
     if (step.failed) return theme.danger
     if (step.attention) return theme.warning
     if (step.running) return theme.accent
-    if (step.state === 4) return theme.success
     return theme.secondary
 }
 function outcomeColor(run, theme) {
     if (run.deliveryOutcome === Deferred) return theme.warning
-    if (run.deliveryOutcome === Accepted) return theme.success
     return theme.secondary
 }
 function runDetail(run,translate) {

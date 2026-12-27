@@ -80,11 +80,9 @@ Flickable {
         x: view.contentX; y: view.contentY
         width: view.width; height: view.height
         readonly property color stroke: Design.Theme.secondary
-        readonly property color warning: Design.Theme.warning
         readonly property string linkFont: Design.Theme.captionSize + "px " + Design.Theme.font
         onLinkFontChanged: requestPaint()
         onStrokeChanged: requestPaint()
-        onWarningChanged: requestPaint()
         onXChanged: requestPaint()
         onYChanged: requestPaint()
         Connections {
@@ -112,7 +110,7 @@ Flickable {
                     const port = ax + (reverseLink ? 0 : w)
                     const rail = port + (reverseLink ? -1 : 1) * bounds.tracks[i]
                     const start = ay + h/2, end = by + h/2
-                    ctx.strokeStyle = reverseLink ? warning : stroke
+                    ctx.strokeStyle = stroke
                     ctx.lineWidth = 1.2
                     ctx.setLineDash(reverseLink ? [5,4] : [])
                     ctx.beginPath(); ctx.moveTo(port,start); ctx.lineTo(rail,start)
@@ -142,7 +140,7 @@ Flickable {
                 const sx = ax + w * (1+dx)/2, sy = ay + h * (1+dy)/2 + portOffset
                 const tx = bx + w * (1-dx)/2, ty = by + h * (1-dy)/2 - portOffset
                 const mx = (sx+tx)/2, my = (sy+ty)/2
-                ctx.strokeStyle = reverse ? warning : stroke
+                ctx.strokeStyle = stroke
                 ctx.fillStyle = ctx.strokeStyle
                 ctx.lineWidth = 1.3 / Math.max(0.6, view.zoom)
                 ctx.setLineDash(reverse ? [5,4] : [])
@@ -197,8 +195,10 @@ Flickable {
                 onVisualFocusChanged: if (visualFocus) view.reveal(modelData.id)
                 background: Rectangle {
                     radius: Design.Theme.controlRadius
-                    color: tile.modelData.id === view.selected ? Design.Theme.selected : view.singleColumn ? Design.Theme.background : Design.Theme.sidebar
-                    border.color: tile.hovered || tile.visualFocus || tile.modelData.id === view.selected ? Design.Theme.accent : Design.Theme.border
+                    // 连线用虚实区分方向，主题色只标出选中节点和键盘焦点。
+                    color: tile.modelData.id === view.selected ? Qt.tint(Design.Theme.background, Qt.alpha(Design.Theme.accent, 0.05))
+                         : tile.hovered ? Design.Theme.hover : Design.Theme.background
+                    border.color: tile.visualFocus || tile.modelData.id === view.selected ? Design.Theme.accent : Design.Theme.border
                 }
                 contentItem: RowLayout {
                     spacing: 12

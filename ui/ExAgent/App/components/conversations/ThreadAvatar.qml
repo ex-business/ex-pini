@@ -11,7 +11,7 @@ Rectangle {
     implicitHeight: 26
     radius: width / 2
     readonly property color ink: waiting ? Design.Theme.warning : verified
-        ? (Design.Theme.success) : Design.Theme.accent
+        ? Design.Theme.secondary : Design.Theme.accent
     color: Qt.tint(Design.Theme.sidebar, Qt.alpha(ink, Design.Theme.dark ? 0.22 : 0.12))
     // 消息、侧栏和依赖图共享同一头像。状态由独立描边呈现，不改变人员身份。
     border.width: waiting || verified ? 1 : 0

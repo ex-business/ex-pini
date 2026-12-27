@@ -79,7 +79,7 @@ ColumnLayout {
                 Design.InterfaceLabel {
                     visible: root.remaining.length > 0
                     text: Design.UiText.get(root.issueTitle) + "  " + root.remaining.length
-                    color: Design.Theme.warning; font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium
+                    color: Design.Theme.text; font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium
                 }
                 Design.InterfaceLabel {
                     visible: root.checked.length > 0

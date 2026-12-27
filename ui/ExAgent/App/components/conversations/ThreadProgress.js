@@ -43,7 +43,6 @@ function project(delivery, waits, theme, waitLabel, tr) {
     const byId = new Map(rows.map(t => [t.id, t]))
     const live = batch.state === 1
     const queue = ["排队中", "等待前置任务", "员工会话占用", "实例并发已满", "等待会话就绪", "准备独立目录", "工作区占用", "等待执行名额"]
-    const good = theme.success
     return rows.map(t => {
         const token = waits.get(t.id)
         const reason = live ? token?.wait || (batch.waitingTask === t.id ? batch.waitingReason : 0) : 0
@@ -56,7 +55,7 @@ function project(delivery, waits, theme, waitLabel, tr) {
         let label = delivery.status(t)
         const failed = t.state === 5 || t.treeState === 3
         let ink = failed ? theme.danger : t.signal || t.state === 7 || t.state === 8 ? theme.warning :
-            running ? theme.accent : t.state === 4 ? good : theme.secondary
+            running ? theme.accent : theme.secondary
         if (!live && (inflight || t.state === 1)) {
             label = tr(batch.state === 6 ? "正在停止" : batch.state === 2 ? "已暂停" : "待核对")
         } else if (approval || reason) {

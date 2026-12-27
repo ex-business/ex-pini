@@ -154,33 +154,17 @@ Item {
                 id: overview
                 Layout.fillWidth: true
                 visible: !panel.approvalVisible || !!panel.record.detail || panel.record.state !== 1
-                readonly property bool illustrated: panel.signedOff && width >= 660
                 readonly property bool problem: [5,7].includes(panel.record.state)
                 readonly property int inset: width < 500 ? 14 : 22
                 implicitHeight: summary.implicitHeight + 2 * inset
                 radius: 14
-                readonly property color ink: problem ? Design.Theme.danger : Design.Theme.accent
-                gradient: Gradient {
-                    orientation: Gradient.Horizontal
-                    GradientStop { position: 0; color: Qt.tint(Design.Theme.background, Qt.alpha(overview.ink, Design.Theme.dark ? 0.14 : 0.055)) }
-                    GradientStop { position: 1; color: Qt.tint(Design.Theme.background, Qt.alpha(overview.ink, Design.Theme.dark ? 0.21 : 0.115)) }
-                }
-                border.color: Qt.alpha(problem ? Design.Theme.danger : Design.Theme.accent, 0.13)
-                Design.BrandRibbon {
-                    visible: overview.illustrated
-                    anchors.right: parent.right
-                    anchors.rightMargin: 12
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: Math.min(320, parent.width * 0.35)
-                    height: parent.height - 8
-                    onCover: true
-                    subtle: true
-                }
+                // 状态由标题和图标表达，避免整块底色遮盖任务和验收入口。
+                color: Design.Theme.sidebar
+                border.color: Design.Theme.divider
                 ColumnLayout {
                     id: summary
                     anchors.fill: parent
                     anchors.margins: overview.inset
-                    anchors.rightMargin: overview.illustrated ? overview.width * 0.36 : overview.inset
                     spacing: 8
                     RowLayout {
                         spacing: 10
@@ -318,7 +302,7 @@ Item {
                             Layout.preferredWidth: 24
                             Layout.preferredHeight: 24
                             radius: 12
-                            color: node.done ? Qt.tint(Design.Theme.surface,Qt.alpha(Design.Theme.success,0.12)) : Design.Theme.surface
+                            color: node.done ? Design.Theme.sidebar : Design.Theme.surface
                             border.color: node.done ? "transparent" : node.row.failed ? Design.Theme.danger : node.row.running ? Design.Theme.accent : Design.Theme.border
                             Design.Icon {
                                 visible: node.done
@@ -326,7 +310,7 @@ Item {
                                 width: 15
                                 height: 15
                                 name: "check"
-                                color: Design.Theme.success
+                                color: Design.Theme.secondary
                             }
                             Rectangle {
                                 visible: !node.done && (node.row.failed || node.row.running)

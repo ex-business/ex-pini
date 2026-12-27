@@ -6,7 +6,7 @@ Image {
     id: root
     required property string identity
     property bool personal: false
-    // 同一名字在不同岗位、消息和列表中保留轮廓与主色。个人头像仍走原资源。
+    // 同一名字在不同岗位、消息和列表中保留轮廓。个人头像仍走原资源。
     function variantFor(name) {
         const key = name.trim()
         if (!key || key === "Pini Agent") return 0
@@ -17,14 +17,9 @@ Image {
 
     // 只把有限的本地样式编码为矢量图，避免把员工输入拼进 SVG，复用 Qt 图片缓存。
     function art(index, darkMode) {
-        const palette = [
-            ["#416CFA","#DFE9FF","#243864"], ["#B67724","#FFF1CE","#543F24"],
-            ["#8161DF","#EEE6FF","#433563"], ["#BF547A","#FFE5EE","#593244"],
-            ["#2289AD","#DBF4FF","#20465A"], ["#349270","#D9F8E8","#214D41"],
-            ["#DC7348","#FFE8D9","#5D382D"], ["#139889","#D5F6F1","#1B4B49"],
-            ["#5163D7","#E5E7FF","#333967"], ["#3580DC","#D9ECFF","#204263"],
-            ["#A356C9","#F4DEFF","#51315D"], ["#84842B","#F0F3C7","#454821"]
-        ][index]
+        // 用轮廓与表情辨识员工，避免把随机的红绿头像误读为任务状态。
+        const palette = root.identity.trim() === "Pini Agent" ? ["#416CFA","#DFE9FF","#243864"]
+            : index < 6 ? ["#657E9D","#E5ECF5","#30405A"] : ["#8496B2","#EAF0F7","#35435A"]
         const trim = [
             "M11 30 Q7 1 23 16 L32 24 L41 16 Q57 1 53 30Z",
             "M16 24 C8 6 18 4 24 13 L30 23 L34 23 L41 13 C49 4 55 8 48 24Z",

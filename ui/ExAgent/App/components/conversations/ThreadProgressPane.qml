@@ -79,7 +79,7 @@ Pane {
             Design.InterfaceLabel {
                 visible: pane.items.length > 0
                 text: pane.accepted ? pane.delivery.phase : Design.UiText.format("已完成 %1 项", [pane.finished])
-                font.pixelSize: Design.Theme.captionSize; color: pane.accepted ? Design.Theme.success : Design.Theme.secondary
+                font.pixelSize: Design.Theme.captionSize; color: Design.Theme.secondary
             }
             Design.IconButton { iconName: "close"; tooltip: Design.UiText.get("收起协作栏"); onClicked: pane.closeRequested() }
         }
