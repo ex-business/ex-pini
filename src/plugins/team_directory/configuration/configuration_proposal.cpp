@@ -1,4 +1,6 @@
+#include "plugins/team_directory/orchestration/delivery/web_capabilities.h"
 #include "runtime/workflow/delivery_plan.h"
+#include "plugins/team_directory/orchestration/requirements/project_requirement.h"
 #include "plugins/team_directory/conversation/dialogue.h"
 #include "configuration_defaults.h"
 #include "plugins/team_directory/skills/skill_catalog.h"
@@ -13,9 +15,29 @@
 #include <QFileInfo>
 #include <QRegularExpression>
 #include <QScopeGuard>
+#include <algorithm>
 namespace exagent::teams {
 using namespace runtime_detail;
 namespace {
+// 图片仅用于定位原始需求。当前消息仍须属于最后一轮，澄清和绑定回合不能挤掉来源图片。
+struct IntakeSource {
+  QString image;
+  QString turn;
+};
+IntakeSource intakeSource(ChatController &chat, const QString &session, const QString &message) {
+  IntakeSource source;
+  if (chat.currentSessionId() != session || !chat.currentProposalTurn(session, message)) return source;
+  const auto &messages = chat.messages()->messages();
+  for (auto it = messages.crbegin(); it != messages.crend(); ++it) {
+    if (it->role != MessageRole::User) continue;
+    if (source.turn.isEmpty()) source.turn = it->id;
+    if (!it->attachments.isEmpty()) {
+      if (it->status == MessageStatus::Complete) source.image = it->id;
+      break;
+    }
+  }
+  return source;
+}
 bool fields(const QJsonObject &o, const QStringList &keys) {
   if (o.size() != keys.size())
     return false;
@@ -263,7 +285,9 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
   }
   // 意图已落盘但尚未写入需求时，后续用户回合仍能撤销；已写入的只允许对账。
   const bool reconcileOnly = !receipt.isEmpty() && digest(current) == receipt["after"].toString();
-  if (!applied && (control || (!runIntent.isUndefined() && !reconcileOnly)) &&
+  // 需求讨论中改口后，上一轮推荐不能继续写入绑定；已落盘的旧回执仍可核对。
+  const bool bindingSuggestion = routeIntent && identity["kind"].toInt() != int(ConfigurationConversationKind::Workflow);
+  if (!applied && (control || ((bindingSuggestion || !runIntent.isUndefined()) && !reconcileOnly)) &&
       !m_host.chat.currentProposalTurn(session, message)) {
     *error = QStringLiteral("方案预览已失效，请重新预览后确认。");
     return {};
@@ -331,12 +355,28 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
     plan["rows"] = receipt["rows"];
     if (receipt["state"] == 1) {
       plan["state"] = int(proposal::State::Applied);
+      if (bindingSuggestion && receipt.contains("draftContinuation")) {
+        const auto draft = receipt["draftContinuation"].toObject();
+        plan["continuationState"] = draft["state"];
+        if (draft["state"] == int(proposal::DraftContinuation::Prepared) &&
+            receipt["result"] == target && digest(current) == receipt["after"].toString()) {
+          const auto source = intakeSource(m_host.chat, session, message);
+          if (draft["turn"] == source.turn && draft["image"] == source.image)
+            plan["canResumeDraft"] = true;
+        }
+      }
       return plan;
     }
     // 目标已写但回执未完成时仅补记结果；目标另有变化时拒绝重放旧方案。
     if (digest(current) == receipt["after"].toString()) {
-      if (!runIntent.isUndefined()) {
-        auto rows = receipt["rows"].toArray();
+      // 本机确认的网页交付不要求模型写入 intent，恢复时也必须明确提示核对，不能重派。
+      const auto recorded = receipt["rows"].toArray();
+      const bool requestedLaunch = std::any_of(recorded.cbegin(), recorded.cend(), [](const QJsonValue &row) {
+        const auto field = row.toObject()["field"].toString();
+        return field == QStringLiteral("本地交付") || field == QStringLiteral("确认后启动");
+      });
+      if (requestedLaunch) {
+        auto rows = recorded;
         difference(rows, QStringLiteral("恢复核对"), QString{},
                    QStringLiteral(
                        "需求已保存，请在运行历史核对派发状态，未自动重放。"));
@@ -392,6 +432,22 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
     for (int i = -1; i <= 3; ++i)
       difference(rows, labels[i + 1], label(current, i), label(after, i));
     plan["name"] = QStringLiteral("项目团队与流程");
+    // 绑定只保存引用。展示实际岗位缺口，不能因保存成功就承诺可启动。
+    if (bindingSuggestion && !payload["routes"].toArray().isEmpty()) {
+      QString issue;
+      resolveRoute(ctx.projectId, after, routes::Default, &issue);
+      if (!issue.isEmpty()) plan["defaultRouteIssue"] = issue;
+      // 只在首次补齐默认流程时提供续接，常规换队或升级版本仍只修改绑定。
+      if (current["routes"].toArray().isEmpty()) {
+        const auto source = intakeSource(m_host.chat, session, message);
+        if (!source.image.isEmpty()) {
+          plan["imageSource"] = source.image;
+          plan["intakeTurn"] = source.turn;
+          // 非本轮附图时不默认沿用旧主题。用户仍可明确选择按最新讨论继续，不再要求重传图片。
+          plan["draftAfterBinding"] = source.turn == source.image ? 1 : 2;
+        }
+      }
+    }
   } else if (kind == 5) {
     if (current["revision"] != revision) {
       *error=QStringLiteral("员工配置版本已变化，请重新预览。"); return {};
@@ -661,7 +717,61 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
       difference(rows, QString::fromLatin1(key), current[key], payload[key]);
     difference(rows, QStringLiteral("需求状态"), current["state"], 0);
     plan["name"] = payload["name"];
-    if (!runIntent.isUndefined()) {
+    if (kind == 3 && !runIntent.isUndefined()) {
+      for (const auto &entry : m_data["graphRuns"].toArray()) {
+        const auto run = entry.toObject();
+        if (run["project"] == ctx.projectId && run["graph"].toObject()["requirementId"] == owner &&
+            (run["state"] == 1 || run["state"] == 2 || run["state"] == 7)) {
+          *error = QStringLiteral("执行范围已变化，请重新预览。");
+          return {};
+        }
+      }
+    }
+    // 按实际选中的模板核对，专项意图回退到默认网页流程也必须逐批确认。
+    bool browserRoute = false;
+    const int proposed = runIntent.isUndefined() ? int(routes::Default) : runIntent.toInt(-1);
+    // 原规划会话选择仅存稿后，显式提出启动仍按新需求版本单独确认，不复用首版目录。
+    const bool promotedPlan = kind == 3 && identity["originOwner"] == ctx.projectId && !runIntent.isUndefined();
+    if ((kind == 4 || promotedPlan) && configuration::planner(identity) &&
+        proposed >= routes::Default && proposed <= routes::Feature) {
+      const auto source = intakeSource(m_host.chat, session, message);
+      if (!source.image.isEmpty() || !runIntent.isUndefined()) {
+        QString issue;
+        const auto store = runIntent.isUndefined() ? routes::load(&issue) : library;
+        const auto config = routes::config(store, ctx.projectId);
+        const auto ref = routes::selectedRoute(config, proposed);
+        if (!ref.isEmpty()) {
+          const auto graph = routes::version(store, ref["id"].toString(), ref["version"].toInt())["graph"].toObject();
+          for (const auto &node : graph["nodes"].toArray())
+            if (node.toObject()["deliveryMode"] == int(deliveryPlan::Mode::Browser)) browserRoute = true;
+        }
+        if (browserRoute && promotedPlan && current["state"] != int(orchestration::RequirementState::Draft)) {
+          // 已确认版本可能已创建批次。禁止把历史目录附加到新交付，也不能自动重放未知结果。
+          *error = QStringLiteral("请先核对该版本的运行记录。重新交付须先保存不含旧交付目录的新草稿，再确认启动。");
+          return {};
+        }
+        if (browserRoute && ref["intent"] != int(routes::Default)) {
+          issue = QStringLiteral("本地网页交付只支持项目默认流程。请先核对默认流程，或仅保存草稿。");
+        } else if (browserRoute && source.turn.isEmpty()) {
+          issue = QStringLiteral("请回到项目规划会话，重新预览本批交付。");
+        } else if (browserRoute) {
+          // 同时冻结原图和当前提案的用户消息，防止切换会话、清除附件后旧预览仍可启动。
+          auto route = resolveRoute(ctx.projectId, config, routes::Default, &issue);
+          const auto workspace = routes::browserWorkspace(route["graph"].toObject());
+          const auto folder = "delivery-" + routes::runKey(ctx.projectId, target, revision + 1);
+          const auto option = webOption(payload, folder, workspace, route["graph"].toObject(), target, issue);
+          if (issue.isEmpty()) {
+            route["goal"] = option["goal"];
+            route["directoryRevision"] = QJsonObject::fromVariantMap(m_directory.data())["revision"];
+            plan["browserOption"] = QJsonObject{{"route", route}, {"workspace", workspace}, {"boundary", option["boundary"]},
+                                                {"image", source.image}, {"turn", source.turn}, {"criteria", option["criteria"]}};
+          }
+        } else if (issue.isEmpty() && config["routes"].toArray().isEmpty())
+          issue = QStringLiteral("请先为项目绑定默认流程。");
+        if (!issue.isEmpty()) plan["defaultRouteIssue"] = issue;
+      }
+    }
+    if (!browserRoute && !runIntent.isUndefined()) {
       const int intent = runIntent.toInt(-1);
       // 已授权的需求会话可提出同团队启动请求，执行仍须桌面用户确认并核对完整路由。
       const auto config = routes::config(library, ctx.projectId);
@@ -670,41 +780,45 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
         *error = QStringLiteral("仅本机项目规划会话可以提议启动绑定流程。");
         return {};
       }
-      if (kind == 3) {
-        for (const auto &entry : m_data["graphRuns"].toArray()) {
-          const auto run = entry.toObject();
-          if (run["project"] == ctx.projectId && run["graph"].toObject()["requirementId"] == owner &&
-              (run["state"] == 1 || run["state"] == 2 || run["state"] == 7)) {
-            *error = QStringLiteral("执行范围已变化，请重新预览。");
-            return {};
-          }
-        }
-      }
       auto route = resolveRoute(ctx.projectId, config, intent, error);
       if (!error->isEmpty())
         return {};
-      auto goal = payload["name"].toString() + "\n" +
-                  payload["description"].toString() + "\n验收标准：" +
-                  payload["acceptance"].toString();
-      if (goal.size() > 4096) {
-        *error = QStringLiteral("运行目标超过4096字符，请先拆分需求。");
-        return {};
+      // 任职会话仍保留原保存权限，但网页批授权只由本机规划会话或已保存需求发起。
+      const auto nodes = route["graph"].toObject()["nodes"].toArray();
+      if (std::any_of(nodes.cbegin(), nodes.cend(), [](const auto &value) {
+            return value.toObject()["deliveryMode"] == int(deliveryPlan::Mode::Browser);
+          })) {
+        plan["defaultRouteIssue"] = QStringLiteral("请先保存草稿，再从需求的“按流程执行”确认本批交接与离线取证。");
+      } else {
+        auto goal = payload["name"].toString() + "\n" +
+                    payload["description"].toString() + "\n验收标准：" +
+                    payload["acceptance"].toString();
+        if (goal.size() > 4096) {
+          *error = QStringLiteral("运行目标超过4096字符，请先拆分需求。");
+          return {};
+        }
+        route["goal"] = goal;
+        route["directoryRevision"] =
+            QJsonObject::fromVariantMap(m_directory.data())["revision"];
+        plan["route"] = route;
+        difference(rows, QStringLiteral("确认后启动"), QString{},
+                   route["name"].toString() + " · v" +
+                       QString::number(route["version"].toInt()));
+        difference(rows, QStringLiteral("执行员工"), QString{},
+                   route["assignments"]);
+        difference(rows, QStringLiteral("节点与指令"), QString{}, route["steps"]);
+        plan["runIntent"] = intent;
       }
-      route["goal"] = goal;
-      route["directoryRevision"] =
-          QJsonObject::fromVariantMap(m_directory.data())["revision"];
-      plan["route"] = route;
-      difference(rows, QStringLiteral("确认后启动"), QString{},
-                 route["name"].toString() + " · v" +
-                     QString::number(route["version"].toInt()));
-      difference(rows, QStringLiteral("执行员工"), QString{},
-                 route["assignments"]);
-      difference(rows, QStringLiteral("节点与指令"), QString{}, route["steps"]);
-      plan["runIntent"] = intent;
     }
   }
+  // 已存草稿可以原文启动，预览真实状态差异。禁止让普通“保存”入口制造内容相同的空修订。
+  if (rows.isEmpty() && plan.contains("browserOption")) {
+    plan["launchOnly"] = 1;
+    difference(rows, QStringLiteral("需求状态"), int(orchestration::RequirementState::Draft),
+               int(orchestration::RequirementState::Confirmed));
+  }
   if (rows.isEmpty()) {
-    *error = QStringLiteral("方案没有实际变更，无需应用。");
+    *error = plan.value("defaultRouteIssue").toString(QStringLiteral("方案没有实际变更，无需应用。"));
     return {};
   }
   // 展示名称与底层键值分离；数字枚举和 UUID 保留在 raw
@@ -800,13 +914,39 @@ QVariantMap TeamRuntime::previewConfigurationProposal(const QString &session,
                   {"nodeContext",plan["nodeContext"].toArray().toVariantList()},
                   {"rows", plan["rows"].toArray().toVariantList()},
                   {"result", plan["result"].toString()}};
-  if (plan["state"] != 1) {
+  if (plan.contains("browserOption")) {
+    const auto option = plan["browserOption"].toObject();
+    const auto route = option["route"].toObject();
+    out["browserSummary"] = route["name"].toString() + " · v" + QString::number(route["version"].toInt()) +
+        "\n" + route["assignments"].toString() + "\n" + option["boundary"].toString() +
+        "\n" + delivery::web::capabilitySummary();
+    out["browserSteps"] = route["steps"].toString();
+    out["launchOnly"] = plan.value("launchOnly").toInt();
+    if (option["criteria"] != plan["payload"].toObject()["acceptance"])
+      out["browserSummary"] = out["browserSummary"].toString() +
+          QStringLiteral("\n启动时补充以下验收编号，原文保留。仅存草稿不补号。\n") + option["criteria"].toString();
+  }
+  if (plan.contains("draftAfterBinding"))
+    out["draftAfterBinding"] = plan["draftAfterBinding"].toInt();
+  if (plan.contains("defaultRouteIssue"))
+    out["defaultRouteIssue"] = plan["defaultRouteIssue"].toString();
+  if (plan.contains("continuationState")) {
+    out["continuationState"] = plan["continuationState"].toInt();
+    out["canResumeDraft"] = plan["canResumeDraft"].toBool();
+  }
+  if (plan["state"] != 1 || plan["canResumeDraft"].toBool()) {
     // 确认句柄只在本进程内有效，绑定来源消息、配置快照及短有效期，不向模型暴露写接口。
     QString token;
     for (auto it = m_configurationPreviews.begin();
          it != m_configurationPreviews.end(); ++it)
       if (it.value()["source"] == plan["source"] &&
           it.value()["before"] == plan["before"] &&
+          it.value().value("browserOption") == plan.value("browserOption") &&
+          it.value().value("draftAfterBinding") == plan.value("draftAfterBinding") &&
+          it.value().value("imageSource") == plan.value("imageSource") &&
+          it.value().value("intakeTurn") == plan.value("intakeTurn") &&
+          it.value().value("canResumeDraft") == plan.value("canResumeDraft") &&
+          it.value().value("receipt") == plan.value("receipt") &&
           it.value().value("route") == plan.value("route") &&
           it.value().value("nodeContext")==plan.value("nodeContext") &&
           it.value()["rows"] == plan["rows"] &&
@@ -860,8 +1000,13 @@ QVariantMap TeamRuntime::applyReviewedProposal(const QString &token, const QVari
       (plan["state"] != 1 && plan["reconcile"] != 1 &&
        plan["before"] != saved["before"]))
     return fail(QStringLiteral("预览后配置已变化，请重新查看差异。"));
+  const bool resumeDraft = review.value("resumeDraft").toInt() == 1;
+  if (resumeDraft && (review.size() != 1 || plan["kind"] != 7 ||
+                      !saved.value("canResumeDraft").toBool() || !plan.value("canResumeDraft").toBool() ||
+                      saved.value("receipt") != plan.value("receipt")))
+    return fail(QStringLiteral("续接范围已变化，请核对原会话和绑定。未重发。"));
   // 其他入口已完成确认时只消费旧令牌，避免重写回执或再次升级会话。
-  if (plan["state"] == int(proposal::State::Applied)) {
+  if (!resumeDraft && plan["state"] == int(proposal::State::Applied)) {
     m_configurationPreviews.remove(token);
     return {{"state", int(proposal::State::Applied)}, {"result", plan["result"].toString()},
             {"kind", plan["kind"].toInt()}};
@@ -874,6 +1019,20 @@ QVariantMap TeamRuntime::applyReviewedProposal(const QString &token, const QVari
   if (plan["kind"] == 5 && plan["reconcile"] != 1
       && plan["after"].toObject()["skills"] != saved["after"].toObject()["skills"])
     return fail(QStringLiteral("预览后技能内容已变化，请重新查看差异。"));
+  // 是否继续由本机确认框决定。模型负载、CLI 预览和重复回执均不能触发新回合。
+  const bool draftAfterBinding = plan["kind"] == 7 && review.value("draftAfterBinding").toInt() == 1;
+  if (draftAfterBinding && (!saved.contains("draftAfterBinding") ||
+                            saved.value("draftAfterBinding") != plan.value("draftAfterBinding") ||
+                            saved.value("imageSource") != plan.value("imageSource") ||
+                            saved.value("intakeTurn") != plan.value("intakeTurn") ||
+                            plan.value("reconcile") == 1))
+    return fail(QStringLiteral("方案预览已失效，请重新预览后确认。"));
+  const bool browser = review.value("localWeb").toInt() == 1;
+  if (!browser && plan.value("launchOnly") == 1)
+    return fail(QStringLiteral("需求草稿未变化。启动本地交付需要单独确认。"));
+  if (browser && (!plan.contains("browserOption") || saved.value("browserOption") != plan.value("browserOption") ||
+                  plan.value("reconcile") == 1 || m_host.chat.currentProjectId() != plan["project"].toString()))
+    return fail(QStringLiteral("执行范围已变化，请重新预览。"));
   const auto key = plan["source"].toString();
   if (!QDir().mkpath(QFileInfo(proposal::receiptPath(key)).absolutePath()))
     return fail(QStringLiteral("方案记录目录不可写。"));
@@ -881,11 +1040,97 @@ QVariantMap TeamRuntime::applyReviewedProposal(const QString &token, const QVari
   if (!lock.tryLock(0))
     return fail(QStringLiteral("方案正在应用，请稍后核对结果。"));
   auto receipt = plan["receipt"].toObject();
+  // 绑定方案计算和加锁之间，另一入口可能已落盘。不能回写较早的续接状态。
+  if (plan["kind"] == 7) {
+    const auto locked = proposal::readReceipt(key, &error);
+    if (!error.isEmpty()) return fail(error);
+    if (locked != receipt)
+      return fail(QStringLiteral("绑定记录已更新，请重新核对。未重复执行。"));
+  }
   const auto kind = plan["kind"].toInt();
   const auto target = plan["target"].toString();
+  // 绑定与续接共享方案锁。恢复仅允许明确未发且原图、用户回合、项目绑定均未变化的记录。
+  auto continueDraft = [&]() -> QString {
+    auto draft = receipt.value("draftContinuation").toObject();
+    auto &chat = m_host.chat;
+    const auto session = plan["session"].toString();
+    const auto source = intakeSource(chat, session, plan["message"].toString());
+    const auto binding = routes::config(routes::load(&error), target);
+    if (!error.isEmpty() || receipt["state"] != int(proposal::State::Applied) ||
+        receipt["result"] != target || digest(binding) != receipt["after"].toString() ||
+        draft["state"] != int(proposal::DraftContinuation::Prepared) ||
+        source.image.isEmpty() || source.turn.isEmpty() ||
+        draft["image"] != source.image || draft["turn"] != source.turn ||
+        chat.currentProjectId() != target || chat.previewMode())
+      return QStringLiteral("绑定已保存。原会话、附图或绑定已变化，未续接，请按最新需求继续。");
+    if (!chat.draft().isEmpty() || !chat.designSelection().isEmpty() || chat.designCaptureBusy() ||
+        chat.agent()->activeSession(session) || chat.agent()->authenticating() ||
+        !chat.agent()->approval().isEmpty() || !chat.agent()->followUps().isEmpty())
+      return QStringLiteral("绑定已保存，草稿整理尚未发送。请先处理当前输入、审批或排队消息，再从绑定回执继续。");
+    // 调用提交前先写入待核对。中断或未收到回合号均不可据此猜测发送失败。
+    draft["state"] = int(proposal::DraftContinuation::Checking);
+    receipt["draftContinuation"] = draft;
+    if (!proposal::writeReceipt(key, receipt, &error))
+      return QStringLiteral("绑定已保存，续接未发送。") + error;
+    const auto next = QStringLiteral("项目绑定已确认。以本轮最终讨论的目标为准，按最新绑定直接给出需求草稿和逐条验收标准，"
+                                     "仅当该目标引用图片时沿用图片分析，保留画面中的具体数值与状态，不补造规则。只输出草稿预览，不加 intent、不启动。");
+    const auto run = chat.agent()->submitIndependent(session, next, AgentController::InputOrigin::IntakeContinuation);
+    if (run.isEmpty())
+      return QStringLiteral("绑定已保存，续接结果待核对。请先查看原会话和运行记录，未自动重发。");
+    draft["state"] = int(proposal::DraftContinuation::Submitted);
+    draft["run"] = run;
+    receipt["draftContinuation"] = draft;
+    if (!proposal::writeReceipt(key, receipt, &error))
+      return QStringLiteral("绑定已保存，续接已提交但回执保存失败。请核对原会话，勿重发。");
+    emit changed();
+    return {};
+  };
+  if (resumeDraft) {
+    m_configurationPreviews.remove(token);
+    const auto issue = continueDraft();
+    if (!issue.isEmpty()) return fail(issue);
+    return {{"state", int(proposal::State::Applied)}, {"result", target}, {"kind", kind}};
+  }
   if (plan["state"] != 1 && plan["reconcile"] != 1) {
     // 预览冻结的 after 含版本时间；不能在确认时重新生成另一份发布快照。
     plan["after"] = saved["after"];
+    if (browser) {
+      // 只有桌面明确选择交付后才把目录边界写入需求。回执与实际保存的版本须完全一致。
+      const auto option = plan["browserOption"].toObject();
+      auto content = plan["payload"].toObject();
+      content["description"] = content["description"].toString() + "\n" + option["boundary"].toString();
+      content["acceptance"] = option["criteria"];
+      plan["payload"] = content;
+      content["revision"] = plan["revision"].toInt() + 1;
+      content["state"] = int(orchestration::RequirementState::Confirmed);
+      plan["after"] = content;
+      plan["route"] = option["route"];
+      plan["runIntent"] = int(routes::Default);
+      auto rows = plan["rows"].toArray();
+      // 本地交付可改变草稿未变化的字段，回执仍须反映实际入账的正文和状态。
+      for (const auto &key : {"description", "acceptance"}) {
+        bool found = false;
+        for (qsizetype i = 0; i < rows.size(); ++i) {
+          auto row = rows[i].toObject();
+          if (row["field"] != key) continue;
+          row["after"] = content[key];
+          row["rawafter"] = content[key];
+          rows[i] = row;
+          found = true;
+          break;
+        }
+        if (!found) difference(rows, QString::fromLatin1(key), plan["before"].toObject()[key], content[key]);
+      }
+      for (qsizetype i = rows.size(); i > 0; --i)
+        if (rows.at(i-1).toObject()["field"] == QStringLiteral("需求状态")) rows.removeAt(i-1);
+      const auto previous = plan["before"].toObject();
+      rows.append(QJsonObject{{"field",QStringLiteral("需求状态")},
+                               {"before",previous.isEmpty() ? QStringLiteral("—") : QStringLiteral("草稿")},
+                               {"after",QStringLiteral("已确认")},{"enumLabels",1},
+                               {"rawbefore",shown(previous["state"])},{"rawafter",shown(content["state"])}});
+      difference(rows, QStringLiteral("本地交付"), QString{}, plan["route"].toObject()["name"]);
+      plan["rows"] = rows;
+    }
     // 回执、保存和崩溃对账必须使用同一份最终快照。继承选择只能来自本机确认窗口。
     if (kind == 2 && !plan.value("draftOnly").toBool()) {
       auto after = plan["after"].toObject();
@@ -931,6 +1176,11 @@ QVariantMap TeamRuntime::applyReviewedProposal(const QString &token, const QVari
                {"name", plan["name"]},
                {"at", now()},
                {"rows", plan["rows"]}};
+    // 先记录用户选择，再写绑定。崩溃对账仅补回执，明确未发的续接需在原卡片重新确认。
+    if (draftAfterBinding)
+      receipt["draftContinuation"] = QJsonObject{{"state", int(proposal::DraftContinuation::Prepared)},
+                                                  {"turn", plan.value("intakeTurn")},
+                                                  {"image", plan.value("imageSource")}};
     if (!proposal::writeReceipt(key, receipt, &error))
       return fail(error);
     bool ok = false;
@@ -970,7 +1220,7 @@ QVariantMap TeamRuntime::applyReviewedProposal(const QString &token, const QVari
       record["id"] = target;
       record["project"] = plan["project"];
       record["revision"] = plan["revision"];
-      record["state"] = 0;
+      record["state"] = plan["after"].toObject()["state"];
       ok = !saveRequirement(record.toVariantMap()).isEmpty();
     }
     if (!ok)
@@ -986,7 +1236,7 @@ QVariantMap TeamRuntime::applyReviewedProposal(const QString &token, const QVari
   if ((kind == 3 || kind == 4) && plan.value("route").isObject() && plan.value("reconcile") != 1) {
     const auto project = plan["project"].toString();
     const auto intent = plan["runIntent"].toInt();
-    auto actual = requirementRoute(project, target, intent);
+    auto actual = buildRequirementRoute(project, target, intent, false);
     auto expected = plan["route"].toObject();
     auto graph = expected["graph"].toObject();
     graph["requirementId"] = target;
@@ -995,7 +1245,15 @@ QVariantMap TeamRuntime::applyReviewedProposal(const QString &token, const QVari
     auto stamp = actual.take("stamp").toString();
     if (QJsonObject::fromVariantMap(actual) != expected)
       launchError = QStringLiteral("执行配置变化，请从需求重新预览。");
-    else
+    else if (browser) {
+      // 与正式网页入口共用入账、权限复核、隔离取证及重复批次保护，禁止降级到无取证的普通派发。
+      const auto workspace = plan["browserOption"].toObject()["workspace"].toString();
+      if (stamp.isEmpty() || workspace.isEmpty() || routes::browserWorkspace(graph) != workspace)
+        launchError = QStringLiteral("执行范围已变化，请重新预览。");
+      else if (launchResolvedGraph(project, expected["version"].toInt(), expected["goal"].toString(),
+                   graph, expected["team"].toString(), routes::runKey(project, target, plan["revision"].toInt() + 1), {}, false, workspace).isEmpty())
+        launchError = m_error.isEmpty() ? QStringLiteral("未能启动本地交付，请核对批次记录。") : m_error;
+    } else
       launchError = runRequirementRoute(project, target, intent, stamp);
     auto rows = receipt["rows"].toArray();
     difference(rows, QStringLiteral("启动结果"), QString{},
@@ -1007,6 +1265,10 @@ QVariantMap TeamRuntime::applyReviewedProposal(const QString &token, const QVari
     return fail(error);
   m_configurationPreviews.remove(token);
   emit changed();
+  if (draftAfterBinding) {
+    const auto issue = continueDraft();
+    if (!issue.isEmpty()) return fail(issue);
+  }
   if (!launchError.isEmpty())
     return fail(QStringLiteral("需求已保存，流程未启动。") + launchError);
   return {{"state", int(proposal::State::Applied)},

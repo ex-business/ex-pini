@@ -112,7 +112,8 @@ public:
     bool submit(const QString &text, const QString &cwd, const QVariantMap &reviewNote = {});
     bool submitImages(const QString &session, const QString &text, const QString &cwd, const QVariantList &images);
     QString submitWorker(const QString &session, const QString &text);
-    enum class InputOrigin { Background = 0, InteractiveControl = 1 };
+    // 2 仅标识本机绑定确认后的只读续接，仍沿用后台输入的权限。
+    enum class InputOrigin { Background = 0, InteractiveControl = 1, IntakeContinuation = 2 };
     QString submitIndependent(const QString &session, const QString &text, InputOrigin origin = InputOrigin::Background);
     QJsonObject remoteAgentAccess(const QString &session,int action,const QJsonObject &params,QString *error);
     QString botExecutionKind(const QString &session) const;

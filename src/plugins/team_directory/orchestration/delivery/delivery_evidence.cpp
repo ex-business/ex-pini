@@ -1,4 +1,5 @@
 #include "delivery_evidence.h"
+#include "runtime/workflow/web_delivery_limits.h"
 #include "plugins/team_directory/orchestration/requirements/requirement_flow.h"
 #include "plugins/team_directory/runtime_helpers.h"
 #include <QJsonDocument>
@@ -165,6 +166,11 @@ bool validSupplementPath(const QString &path) {
         R"(\A(?:[a-zA-Z0-9_-]+/)*evidence/[a-zA-Z0-9_-]+\.(?:txt|md|json|png|jpg|pdf)\z)"));
     return path.size() <= 200 && allowed.match(path).hasMatch();
 }
+// 硬失败重试使用独立文件名，保留首轮现场。只接受宿主派生的本组原名或唯一重试名。
+static QString capturePrefix(const QString &base,int group,const QJsonObject &proof) {
+    const auto prefix=base+"-"+QString::number(group);
+    return proof["record"]==prefix+"-r1.json" ? prefix+"-r1" : prefix;
+}
 // 仅投影取证时已落账的步骤，不改变验收判定。组号、步号从 1 开始，双零只列定位信息。
 QVariantMap planImages(const QString &directory, const QJsonObject &proof, const QJsonObject &plan,
                        const QJsonObject &developer, int group, int step) {
@@ -209,23 +215,33 @@ QVariantMap planImages(const QString &directory, const QJsonObject &proof, const
         if (actions.isEmpty() || actions.size() > 40 || (grouped &&
             (row["codes"] != scene["codes"] || row["expected"] != scene["expected"] ||
              row["actions"] != actions))) continue;
-        const auto prefix = grouped ? base + "-" + QString::number(n + 1) : base;
+        const auto prefix = grouped ? capturePrefix(base,n+1,row["proof"].toObject()) : base;
         const auto record = readRecord(grouped ? row["proof"].toObject() : proof, prefix + ".json");
         const auto steps = record["steps"].toArray(), shots = record["shots"].toArray();
         if (record["entry"] != entry || record["assets"] != assets || record["offline"] != true ||
-            steps.size() != actions.size() + 1 || shots.size() < 2 || shots.size() > 22) continue;
+            steps.size() < 2 || steps.size() > actions.size() + 1 || shots.size() < 2 || shots.size() > 22) continue;
+        // 失败组只允许查看逐条对应的成功前缀。失败现场不冒充计划中的截图，也不改变验收结论。
+        const auto last = steps.last().toObject();
+        const bool stopped = last["observed"].toString().startsWith(QStringLiteral("失败 "));
+        if (stopped) {
+            if (record["issues"].toArray().isEmpty() ||
+                last["skipped"].toInt(-1) != actions.size() + 1 - steps.size()) continue;
+        } else if (steps.size() != actions.size() + 1) continue;
+        const bool diagnostic = stopped && last.contains("failureShot");
+        if (diagnostic && (last["failureShot"].toInt(-1) != shots.size() - 1 ||
+                           shots.last().toObject()["label"] != QStringLiteral("操作失败现场"))) continue;
 
         // 首张是初始画面。自动对局还可能额外抓图，无法逐一吻合时不按标题或相邻序号猜图。
         QMap<int, int> positions;
         bool exact = true;
-        for (int i = 0; i < actions.size(); ++i) {
+        for (int i = 0; i + 1 < steps.size(); ++i) {
             const auto actual = steps.at(i + 1).toObject()["action"].toString();
             const auto action = actions.at(i).toArray();
             if (action.isEmpty() || QJsonDocument::fromJson(actual.toUtf8()).array() != action) {
                 exact = false;
                 break;
             }
-            if (action.first() != "snap") continue;
+            if ((stopped && i + 2 == steps.size()) || action.first() != "snap") continue;
             const int ordinal = positions.size() + 1;
             const auto shot = shots.at(ordinal).toObject();
             if (shot["label"] != action.at(1).toString().left(45) ||
@@ -236,7 +252,7 @@ QVariantMap planImages(const QString &directory, const QJsonObject &proof, const
             }
             positions.insert(i + 1, ordinal);
         }
-        if (!exact || positions.size() + 1 != shots.size()) continue;
+        if (!exact || positions.size() + 1 + int(diagnostic) != shots.size()) continue;
         if (listing) {
             for (auto i = positions.cbegin(); i != positions.cend(); ++i)
                 links.insert(QString::number(n + 1) + "/" + QString::number(i.key()), i.value());
@@ -263,14 +279,23 @@ QVariantMap planImages(const QString &directory, const QJsonObject &proof, const
 
 // 只读核对授权范围内的本地实拍和操作记录，不执行网页提供的命令或访问外部地址。
 bool browserProofMatches(const QString &directory, const QJsonObject &proof, const QJsonObject &files, const QSet<QString> &entries, ProofUse use, QString *failure) {
-    // 旧证明仍按原范围核对。新索引只能引用同一交付的原始记录及至多一轮同版前置证明。
+    // 旧证明仍按原范围核对。新索引只能引用同一交付的原始记录及有界的同版前置证明。每一轮都要独立通过，旧失败证据不能抵扣。
     static const QRegularExpression grouped(QStringLiteral(R"(^delivery-[0-9a-f-]{36}/evidence/[0-9a-f-]{36}-[0-9a-f]{8}-index\.json$)"));
     if (grouped.match(proof["record"].toString()).hasMatch()) {
         auto current=proof;
         QString developer, folder;
         QSet<QString> required;
-        for(int round=0;round<2;++round) {
+        QSet<QString> indices;
+        for(int round=0;round<=deliveryPlan::webSupplementLimit;++round) {
             const auto path=current["record"].toString();
+            if (!grouped.match(path).hasMatch() || indices.contains(path)) return false;
+            // 先由已冻结的入口限定首轮及每个 previous 的目录，再读取索引，不能信任索引自报的入口。
+            const auto scope=path.section('/',0,0);
+            const auto expected=scope+"/index.html";
+            if ((round && folder!=scope) || !files.contains(expected) ||
+                (!entries.isEmpty() && !entries.contains(expected)) ||
+                !current["screenshot"].toString().startsWith(scope+"/evidence/")) return false;
+            indices.insert(path);
             auto digest=current["recordHash"].toString();
             QByteArray bytes;
             qint64 remaining=browserRecordBytes;
@@ -293,7 +318,7 @@ bool browserProofMatches(const QString &directory, const QJsonObject &proof, con
             for(int n=0;n<scenes.size();++n) {
                 const auto row=scenes.at(n).toObject();
                 const auto child=row["proof"].toObject();
-                const auto prefix=base+"-"+QString::number(n+1);
+                const auto prefix=capturePrefix(base,n+1,child);
                 const auto actions=row["actions"].toArray();
                 const int estimate=row["estimateMs"].toInt();
                 if (child["record"]!=prefix+".json" || child["screenshot"]!=prefix+".png" ||
@@ -364,11 +389,12 @@ bool browserProofMatches(const QString &directory, const QJsonObject &proof, con
     const bool hostRecord = use == ProofUse::HostAcceptance ||
         (use == ProofUse::General && record.contains("traceFile") && record.contains("shots") &&
          log.startsWith("delivery-"));
-    if (hostRecord) {
+    // 保存断点也必须验证全组截图与轨迹。诊断记录允许有问题，但不能充当终验通过依据。
+    if (hostRecord || use==ProofUse::Capture) {
         const auto shots = record["shots"].toArray();
         const auto prefix = log.chopped(5);
         if (record["offline"] != true || !record["issues"].isArray() ||
-            !record["issues"].toArray().isEmpty() || assets != files || shots.isEmpty() ||
+            (hostRecord && !record["issues"].toArray().isEmpty()) || assets != files || shots.isEmpty() ||
             shots.size() > 22 || shot != prefix + ".png" || shots.first().toObject()["file"] != shot ||
             shots.first().toObject()["hash"] != imageHash) return false;
         // 从已核对的主记录派生文件名，不接受记录提供的任意路径或 host 占位摘要。
@@ -393,10 +419,23 @@ bool browserProofMatches(const QString &directory, const QJsonObject &proof, con
         const auto observed = step.toObject()["observed"].toString().trimmed();
         if (action.isEmpty() || observed.isEmpty() || action == observed) return false;
         if (hostRecord) {
-            if (observed.startsWith(QStringLiteral("失败 "))) return false;
+            const auto row = step.toObject();
+            if (observed.startsWith(QStringLiteral("失败 ")) || row.contains("skipped") ||
+                row.contains("failureShot")) return false;
             const auto args = QJsonDocument::fromJson(action.toUtf8()).array();
             if (args.isEmpty()) continue;
             const auto op = args.first().toString();
+            // 新动作的观察窗口及累计耗时必须来自同一步，不接受缺少实测时间或超时成功的记录。
+            if (op == "waitReady") {
+                if (args.size() != 3 || args.at(1).toString().isEmpty() || args.at(1).toString().size() > 160)
+                    return false;
+                const int budget = args.at(2).toInt(-1);
+                const int windows = row["windows"].toInt();
+                const int elapsed = row["elapsedMs"].toInt(-1);
+                if (budget < 100 || budget > 12000 || windows < 1 || windows > (budget + 2999) / 3000 ||
+                    elapsed < (windows - 1) * 3000 || elapsed > budget)
+                    return false;
+            }
             if (op == "click" || op == "doubleClick" || op == "holdKey" || op == "drag" || op == "key" || op == "play") interacted = true;
         }
     }

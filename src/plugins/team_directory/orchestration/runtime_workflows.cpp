@@ -1,6 +1,7 @@
 #include "plugins/team_directory/runtime_helpers.h"
 #include "plugins/team_directory/team_runtime.h"
 #include "runtime/workflow/graph_execution.h"
+#include "runtime/workflow/graph_history.h"
 #include "runtime/workflow/plan_contract.h"
 #include "workflow_control.h"
 #include "plugins/team_directory/orchestration/requirements/requirement_flow.h"
@@ -73,8 +74,9 @@ bool TeamRuntime::workflowAction(const QString &workflow, int operation) {
             *error = QStringLiteral("批次已结束，无需暂停或取消。");
             return false;
         }
-        if (saved.isEmpty() && controls.size() >= 256) {
-            *error = QStringLiteral("批次控制记录最多256项，请先导出历史。");
+        if (saved.isEmpty() && controls.size() >= 256 &&
+            orchestration::activeRecordCount(root, "workflowControls", "id") >= 256) {
+            *error = QStringLiteral("活动批次控制记录最多256项，请先核对尚未收尾的批次。");
             return false;
         }
         saved = {{"id", workflow}, {"state", next}, {"detail", QString{}}, {"updatedAt", now()}};

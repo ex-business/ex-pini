@@ -4,6 +4,8 @@ namespace exagent::teams::routes {
 enum Intent { Default = 0, Bug = 1, Review = 2, Feature = 3 };
 QString runKey(const QString &project, const QString &requirement,
                int revision);
+QJsonObject selectedRoute(const QJsonObject &config, int intent);
+QString browserWorkspace(const QJsonObject &graph);
 QJsonObject load(QString *error);
 QJsonObject config(const QJsonObject &store, const QString &project);
 QJsonObject version(const QJsonObject &store, const QString &id, int number);

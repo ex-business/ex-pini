@@ -6,6 +6,19 @@
 #include <QHash>
 
 namespace exagent::teams::delivery {
+// 同一报告只能选择原批复验或独立补验之一。暂停与未知派发仍占用该报告。
+inline bool evidenceBusy(const QJsonObject &root,const QJsonValue &run,const QJsonValue &task) {
+    using orchestration::GraphRunState;
+    if (run.toString().isEmpty() || task.toString().isEmpty()) return false;
+    for (const auto &entry:root["graphRuns"].toArray()) {
+        const auto child=entry.toObject();
+        const auto source=child["evidenceSource"].toObject();
+        if (source["run"]==run && source["task"]==task && child["state"]!=int(GraphRunState::Complete) &&
+            child["state"]!=int(GraphRunState::Failed) && child["state"]!=int(GraphRunState::Cancelled)) return true;
+    }
+    return false;
+}
+
 // 多角色复验需逐条保留已验项和原缺项，不能用整轮回执替代。
 inline constexpr int graphItemLimit = 64;
 bool verifier(const QJsonObject &graph, const QString &id);

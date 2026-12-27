@@ -223,8 +223,8 @@ ColumnLayout {
             }
         }
         Design.DialogAction {
-            visible: root.showConsole && root.record.state === 7
-            text: "核对执行"
+            visible: root.showConsole && (root.record.state === 7 || !!root.record.replanTask)
+            text: root.record.replanTask ? "核对新方案" : "核对执行"
             primary: true
             onClicked: recovery.begin(root.selectedRun)
         }
@@ -312,7 +312,7 @@ ColumnLayout {
             onClicked: root.operate(1)
         }
         Design.DialogAction {
-            visible: root.record.state === 2
+            visible: root.record.state === 2 && !root.record.replanTask
             text: Design.UiText.get("恢复")
             onClicked: root.operate(2)
         }
@@ -457,6 +457,11 @@ ColumnLayout {
         record: root.record
         rows: root.progressRows
         filesAllowed: !root.fixedRun
+        evidenceEnabled: !!evidenceDialog.waitingTask
+        onEvidenceRequested: (run,task) => {
+            if (run === root.selectedRun && task && task === evidenceDialog.waitingTask)
+                evidenceDialog.begin()
+        }
         members: root.controller.directory?.data?.members || []
         requirements: root.runtime?.data?.requirements || []
         onInspect: (run, task, page) => {
@@ -642,6 +647,14 @@ ColumnLayout {
                 Layout.fillHeight: true
             }
         }
+    }
+    Design.EvidenceRecheckDialog {
+        id: evidenceDialog
+        runtime: root.runtime
+        projectId: root.visible && root.controller.currentProjectId === root.projectId ? root.projectId : ""
+        batchId: root.selectedRun
+        waitingTask: root.showConsole && root.record.id === root.selectedRun && !root.fixedRun &&
+            dashboard.evidenceWait?.supplement?.busy !== 1 && !root.record.sourceLock && root.runtime.writable && supported && !!projectId ? dashboard.evidenceTask : ""
     }
     Design.GraphRecoveryDialog {
         id: recovery

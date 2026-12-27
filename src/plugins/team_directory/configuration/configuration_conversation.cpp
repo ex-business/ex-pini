@@ -630,7 +630,7 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
                              "和员工，单独确认任职授权。");
     if (setup && configuration::planner(identity))
       prompt += orchestrator::skill() +
-          QStringLiteral("若用户要求绑定、切换项目团队或升级流程，改用 "
+          QStringLiteral("绑定、切换项目团队或升级流程的提案改用 "
                          "kind=7，revision=projectContext.binding.revision。"
                          "payload 为完整 "
                          "{\"team\":已有团队ID,\"routes\":[{\"id\":模板ID,"
@@ -643,14 +643,16 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
           "仅在用户明确要求创建并执行需求时，给需求 payload 增加 intent "
           "数字（默认0、修复1、审查2、新功能3），用户须另行确认启动。");
   }
+  if (configuration::planner(identity) && (kind == 3 || kind == 4))
+    prompt += orchestrator::intake();
   if (kind == 4)
     prompt += QStringLiteral(
         "\n根据用户意图选一种方案。创建需求用上面的 kind=4；建队或调整员工改用 "
         "kind=1，"
         "revision 使用 team.revision，payload 为 "
         "{\"operations\":[{\"collection\":\"teams\",\"record\":{完整记录}}]}。"
-        "缺少员工时使用团队方案补齐职位、职级和成员，不能创建授权。没有 team "
-        "时只讨论需求。team.create 为 true 时取合适队名，首条新增 teams，字段 "
+        "用户要求组建团队时才提议补齐职位、职级和成员，不能创建授权。没有 team "
+        "时不能编辑团队，选择已有团队看 projectContext。team.create 为 true 时取合适队名，首条新增 teams，字段 "
         "id=team.teamId、name、organizationId=local。"
         "否则仅调整 team.records 中的团队，编辑沿用原 "
         "ID。每位新员工都需职位、职级、成员三条关联记录，"
@@ -781,8 +783,7 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
     snapshot["briefings"] = briefings;
     snapshot["routeCount"] = (planner || sameTeam) ? config["routes"].toArray().size() : 0;
     snapshot["routeIssues"] = catalog["routeIssues"].toArray().size();
-    extra = dialogue::guidance(snapshot, (configuration::planner(identity) || sameTeam)
-                                  && !config["routes"].toArray().isEmpty());
+    extra = dialogue::guidance(snapshot, (planner || sameTeam) && !config["routes"].toArray().isEmpty(), planner);
   }
   // 保留用户输入和结构化契约，额外上下文不能挤占本轮有效输入。
   if (prompt.size() + extra.size() <= context::PromptLimit) prompt += extra;

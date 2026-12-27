@@ -37,7 +37,7 @@ QJsonObject snapshot(const QJsonObject &root, const QString &project, const QStr
     return {{"revision",revision},{"runs",runs}};
 }
 
-QString guidance(const QJsonObject &context, bool launch) {
+QString guidance(const QJsonObject &context, bool launch, bool planner) {
     QString text = QStringLiteral("\n本需求当前版本执行状态（1运行、2暂停、4完成、5失败、6取消、7结果待核对）：%1。"
         "问进度直接据此答复。已交付后要求整体重做，沿用仍适用的目标和验收要求，"
         "清除旧轮仅复核等冲突限制，保留原成果，使用新目录；小改只处理指定范围。"
@@ -55,12 +55,13 @@ QString guidance(const QJsonObject &context, bool launch) {
         "receiptCount 和 manifestCount 仅代表带回执摘要和文件清单的任务数，不证明同版验收通过。只问进度不生成操作卡。没有可见记录时说明证据不足，不猜测执行者、进度或已签收。"
         "遇到待核对、缺证、暂停和审批时保留原批次，不能自行改版、重发、扩权或代签。"
         "只有 runs 中的图批次可提出 kind=8，不用它控制需求流程。");
-    if (context["routeCount"].toInt() == 0)
+    if (!planner && context["routeCount"].toInt() == 0)
         text += QStringLiteral("当前没有可用的绑定路由，请核对项目绑定，不能自行选择其他模板。");
     else if (context["routeIssues"].toInt() > 0)
         text += QStringLiteral("部分路由预检有问题，先核对本次意图对应的绑定与岗位。");
     if (launch) text += QStringLiteral("执行时输出 kind=3 的完整新版需求，payload 加数字 intent（默认0、修复1、审查2、新功能3），"
         "名称、说明和验收标准合计不超过4000字。用户在卡片确认后才保存并启动。");
+    else if (planner) text += QStringLiteral("当前不能启动，按项目需求入口引导绑定；仅编写需求时可提供不含 intent 的草稿。");
     else text += QStringLiteral("当前不能直接启动，请仅提议草稿并说明需要核对项目绑定。");
     if (!context["runs"].toArray().isEmpty())
         text += QStringLiteral("若要暂停、恢复、取消当前批次，改用唯一 pini-config 块，"

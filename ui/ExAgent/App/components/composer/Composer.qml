@@ -58,6 +58,7 @@ ColumnLayout {
             return "当前连接只支持文字，请选择支持图片的会话"
         return ""
     }
+    readonly property bool hasPendingImages: images.hasImages || images.busy || !!images.errorText
     readonly property string imageHint: !images.hasImages ? ""
         : imageRestriction || (editor.text.trim().startsWith("/") ? "本地命令不能携带图片，请先移除图片" : "")
     function chooseImage() {

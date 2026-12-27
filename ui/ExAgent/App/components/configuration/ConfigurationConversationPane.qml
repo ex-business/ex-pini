@@ -18,14 +18,14 @@ Design.ScopedConversationPane {
     loadContexts: () => runtime.configurationConversationContexts(kind, ownerId, projectId)
     openContext: binding => runtime.openConfigurationConversation(kind, ownerId, binding)
     emptyConversationTitle: kind===4?Design.UiText.get("和 AI 团队一起，把目标变成成果"):kind===2?Design.UiText.get("希望 AI 怎样协作？"):kind===1?Design.UiText.get("和团队聊聊分工"):""
-    emptyConversationDescription: kind===4?Design.UiText.get("描述你的目标。团队会通过交流整理需求、形成文档，并提出可审核的实施计划。") : ""
+    emptyConversationDescription: kind===4?Design.UiText.get("发一张参考图或描述目标。先分析需求，再推荐团队和流程，由你确认。") : ""
     openOnContextSelection: kind === 2 || kind === 1 || kind === 3 || kind === 4
     showPeople: true
     inlinePeople: true
     rememberContextSelection: true
     compactContextSelection: true
     speakerName: selectedContext?.employeeName || ""
-    composerHint: kind === 4 ? Design.UiText.get("描述你想完成的目标，或让我帮你组建团队、配置员工…")
+    composerHint: kind === 4 ? Design.UiText.get(setup ? "粘贴参考图或描述目标，我来分析并推荐团队和流程…" : "描述你想完成的目标…")
                 : kind === 2 ? Design.UiText.get(setup ? "描述流程步骤，按 Enter 发送，确认后保存草稿…" : "描述你希望怎样协作…")
                 : kind === 3 ? Design.UiText.get("继续讨论需求和计划…") : ""
     contextLabel: Design.UiText.get("主会话执行上下文")

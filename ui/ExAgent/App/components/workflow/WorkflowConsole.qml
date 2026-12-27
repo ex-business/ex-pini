@@ -28,6 +28,8 @@ Item {
     signal proposeEdit()
     readonly property var experience: record.experienceRecords || []
     signal inspect(string run, string task, int page)
+    signal evidenceRequested(string run, string task)
+    property bool evidenceEnabled: false
     readonly property var view: record.executionOverview || ({})
     readonly property var advice: view.recommendation || ({})
     readonly property var usage: record.resources || ({})
@@ -59,6 +61,11 @@ Item {
                (measured.length < usage.runs ? "（部分）" : "") : "未知"
     }
     readonly property var waiting: tasks.filter(t => t.engineWait)
+    // 只处理可唯一定位的等待项。并行分支的缺项和报告不能合并到同一个提交按钮。
+    readonly property var evidenceWaits: record.state === 1 ?
+        (record.tokens || []).filter(t => t.wait === 1 && t.state === 1 && !!t.task) : []
+    readonly property var evidenceWait: evidenceWaits.length === 1 ? evidenceWaits[0] : null
+    readonly property string evidenceTask: evidenceWait?.task || ""
     readonly property var latest: record.deliveryTask || ""
     // 保留图内员工节点顺序，时间来自同一任务的末轮记录，不将并行显示顺序当作实际依赖。
     readonly property var steps: rows.filter((r,i) => record.graph?.nodes?.[i]?.kind === 1)
@@ -193,7 +200,38 @@ Item {
                     Line {
                         visible: !panel.signedOff && !!text
                         color: Design.Theme.text
-                        text: [panel.record.detail || panel.advice.reason, panel.current.map(r => r.queueHint || r.title + " · " + r.employee).join("、")].filter(Boolean).join("\n")
+                        text: [panel.record.detail || panel.advice.reason, panel.current.filter(r => r.id !== panel.evidenceWait?.node)
+                            .map(r => r.queueHint || r.title + " · " + r.employee).join("、")].filter(Boolean).join("\n")
+                    }
+                    Line {
+                        visible: !!panel.evidenceTask
+                        text: {
+                            if (!panel.evidenceTask) return ""
+                            const item = panel.work.find(w => w.task === panel.evidenceTask)
+                            const receipt = panel.view.coverage?.report
+                            const progress = panel.evidenceWait.supplement
+                            return [item?.member ? Design.UiText.get("复验人") + " " + panel.person(item.member) : "",
+                                    receipt?.task === panel.evidenceTask && receipt.missingCount ?
+                                        Design.UiText.format("待补验 %1 项", [receipt.missingCount]) : "",
+                                    progress?.limit ? Design.UiText.format("自动补验 %1/%2",[progress.used,progress.limit]) : ""]
+                                    .filter(Boolean).join("    ·    ")
+                        }
+                    }
+                    Flow {
+                        Layout.fillWidth: true; Layout.minimumWidth: 0
+                        visible: !!panel.evidenceTask
+                        spacing: 8
+                        Design.DialogAction {
+                            visible: panel.filesAllowed && panel.evidenceEnabled
+                            primary: true
+                            text: Design.UiText.get("提交证据")
+                            onClicked: panel.evidenceRequested(panel.batch,panel.evidenceTask)
+                        }
+                        Design.DialogAction {
+                            quiet: true; palette.windowText: Design.Theme.accent
+                            text: Design.UiText.get("查看缺项")
+                            onClicked: panel.inspect(panel.batch,panel.evidenceTask,0)
+                        }
                     }
                     Line {
                         visible: !panel.signedOff && !!panel.advice.actor && (panel.expanded || [2,5,7].includes(panel.record.state))

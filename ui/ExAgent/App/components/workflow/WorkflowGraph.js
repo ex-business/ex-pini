@@ -104,11 +104,14 @@ function outcomeColor(run, theme) {
     return theme.secondary
 }
 function runDetail(run,translate) {
+    // 保留原验收状态及版本，存储位置只作为次要说明。
+    const details = run.archiveState === 1 ? [translate("已归档")] : []
     if (run.deliveryGate && run.deliveryVersion)
-        return translate("原交付") + " " + run.deliveryVersion.slice(0,8)
-    if (run.state !== 4 || !run.deliveryOutcome) return ""
-    return [translate("运行已结束"),run.deliveryDecision === 3 ? translate("验证证据不足") :
-        run.deliveryDecision === 2 ? translate("需要返工") : ""].filter(Boolean).join(" · ")
+        details.push(translate("原交付") + " " + run.deliveryVersion.slice(0,8))
+    else if (run.state === 4 && run.deliveryOutcome)
+        details.push(translate("运行已结束"),run.deliveryDecision === 3 ? translate("验证证据不足") :
+            run.deliveryDecision === 2 ? translate("需要返工") : "")
+    return details.filter(Boolean).join(" · ")
 }
 // 先保留需要处理的运行，再按冻结版本展示已验收批次。其他历史保持原有时间顺序。
 function runPriority(run) {

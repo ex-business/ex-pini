@@ -6,6 +6,6 @@ enum class Proposal { Control = 8 };
 enum class Action { Pause = 1, Resume = 2, Cancel = 3 };
 QString continuity(const ChatSession &session);
 QJsonObject snapshot(const QJsonObject &root, const QString &project, const QString &requirement, int revision, bool planner, const QString &team);
-QString guidance(const QJsonObject &context, bool launch);
+QString guidance(const QJsonObject &context, bool launch, bool planner);
 QString actionLabel(int operation);
 }

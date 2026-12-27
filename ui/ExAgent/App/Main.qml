@@ -383,7 +383,7 @@ Design.WorkbenchWindow {
         id: agentHistory; backend: consoleWindow.historyBackend; workspace: window.controller.workspacePath
         onHistoryChatRequested: source => { if(window.controller.importTerminalConversation(source))window.revealConversation() }
     }
-    Design.TeamWorkspaceDialog { id: teamWorkspace; controller: window.controller; onRuntimeRequested: teamRun.open(); onClosed: teamWorkbench.refresh() }
+    Design.TeamWorkspaceDialog { id: teamWorkspace; controller: window.controller; onRuntimeRequested: teamRun.open(); onClosed: { teamWorkbench.refresh(); requirementWorkspace.intakeCatalogChanged() } }
     Design.TeamRunDialog { id: teamRun; controller: window.controller; configuration: teamWorkspace.configuration; onSessionOpened: { window.teamMode=false; window.revealConversation() } }
     Design.AgentCenterMenu {
         id: agentCenterMenu; controller: window.controller
@@ -837,6 +837,7 @@ Design.WorkbenchWindow {
             onRequirementRequested: id => window.showRequirementConversation(requirementWorkspace.projectId, id)
             // 缺少员工时原地配置，关闭后仍由需求会话按原项目刷新授权。
             onTeamRequested: teamWorkspace.begin("")
+            onTemplatesRequested: window.showWorkflowLibrary()
             // 审批会话已由插件打开，同步切换后只补返回来源，不能再次选择会话。
             onDecisionOpened: (session,project,requirement,browsing) => {
                 if (session === window.controller.currentSessionId)
@@ -1075,8 +1076,8 @@ Design.WorkbenchWindow {
                                     transform: Design.EntranceMotion { targetItem: projectWorkbench }
                                     onStartRequested: draft => sidebar.createProject(project => {
                                         // 新建成功才交接，取消或失败保留原文，绝不自动发给模型。
-                                        requirementWorkspace.keepProjectDraft(project, draft)
-                                        projectWorkbench.clearStart(draft)
+                                        if (requirementWorkspace.keepProjectDraft(project, draft))
+                                            projectWorkbench.clearStart(draft)
                                     })
                                     onProjectRequested: project => window.enterProject(project, "")
                                     anchors.fill: parent

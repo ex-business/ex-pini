@@ -1,4 +1,6 @@
 #include "graph_delivery.h"
+#include "local_web.h"
+#include <QFileInfo>
 #include "evidence_items.h"
 #include <QDateTime>
 #include "delivery_evidence.h"
@@ -116,10 +118,27 @@ void captureFiles(const QJsonObject &root, QJsonObject &task, const QString &cwd
             if (path.section('/', -1).compare("index.html", Qt::CaseInsensitive) == 0)
                 webEntries.insert(path);
     }
+    // 新网页批次在首次读取前核对工作区和合并后的路径，失败回执也不得冻结其他批次或证据目录的摘要。
+    const auto policy=batch["localWeb"].toObject();
+    if (policy.contains("supplementLimit")) {
+        const auto dir=web::folder(batch)+"/";
+        if (policy["workspace"]!=task["workspace"] || policy["root"]!=QFileInfo(cwd).canonicalFilePath())
+            return;
+        for (const auto &path : std::as_const(paths))
+            if (!web::implementationPath(dir,path)) return;
+    }
     const auto files = fileManifest(cwd, paths);
     // 静态站点明确申报浏览器验收后，通过结论必须与本版入口、实拍和动作日志对应。
     if (data["decision"] == int(VerificationDecision::Passed) && (!webEntries.isEmpty() || data.contains("browser"))) {
         const auto proof = data["browser"].toObject();
+        // 浏览器记录来自员工回执，不得先读其他批次的证据再凭入口不符拒绝。
+        if (policy.contains("supplementLimit")) {
+            const auto dir=web::folder(batch);
+            const auto prefix=dir+"/evidence/";
+            if (!files.contains(dir+"/index.html") ||
+                !proof["record"].toString().startsWith(prefix) ||
+                !proof["screenshot"].toString().startsWith(prefix)) return;
+        }
         if (!browserProofMatches(cwd,proof,files,webEntries)) return;
     }
     if (!files.isEmpty())

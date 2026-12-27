@@ -118,10 +118,16 @@ ColumnLayout {
             onClicked: root.expanded = !root.expanded
         }
         Design.DialogAction {
+            visible: root.waitingHere && root.delivery.canResumeEvidence && !root.historical
+            quiet: true; palette.windowText: Design.Theme.accent; leftPadding: 0
+            text: Design.UiText.get("提交证据")
+            onClicked: root.delivery.requestEvidence(root.task.id)
+        }
+        Design.DialogAction {
             visible: root.canSupplement
             enabled: visible && !root.pending && root.delivery.runtime.writable
             quiet: true; palette.windowText: Design.Theme.accent; leftPadding: 0
-            text: Design.UiText.get(root.pending ? "补验进行中" : "仅补验缺项")
+            text: Design.UiText.get(root.pending ? "补验进行中" : root.waitingHere ? "另开补证流程" : "仅补验缺项")
             onClicked: root.supplement()
         }
     }

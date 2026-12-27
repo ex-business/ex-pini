@@ -122,8 +122,12 @@ class TeamRuntime final : public QObject {
     QString reviseLocalWeb(const QJsonObject &request);
     QJsonObject startLocalWeb(const QJsonObject &request, QString *error);
     Q_INVOKABLE QString runRequirementRoute(const QString &project,const QString &requirement,int intent,const QString &stamp);
+    Q_INVOKABLE QString runLocalWebRoute(const QString &project,const QString &requirement,int intent,const QString &stamp);
     bool pendingDeliveryInput(const QString &request) const;
-    bool recheckDelivery(const QString &id, const QString &task, const QString &path, bool reconcileOnly = false);
+    bool recheckDelivery(const QString &id, const QString &task, const QString &path, bool reconcileOnly = false,
+                         const QVariantMap &review = {});
+    Q_INVOKABLE QVariantMap previewEvidenceRecheck(const QVariantMap &request);
+    Q_INVOKABLE bool submitEvidenceRecheck(const QVariantMap &request);
     Q_INVOKABLE QString startEvidenceGraph(const QString &project, int version, const QString &goal, const QString &run, const QString &task, bool focused = false);
     Q_INVOKABLE QString startWorkflowGraph(const QString &project, int version, const QString &goal);
     Q_INVOKABLE QVariantMap graphRecovery(const QString &id, const QString &task = {});
@@ -177,6 +181,7 @@ class TeamRuntime final : public QObject {
     QVariantList conversationContexts(const QString &member, const QString &project, const QString &onlyBinding);
     QJsonObject capabilityContext(const QString &project,const QString &workspace,const QString &team,bool local);
     QJsonObject resolveRoute(const QString &project,const QJsonObject &config,int intent,QString *error);
+    QVariantMap buildRequirementRoute(const QString &project,const QString &requirement,int intent,bool previewWeb);
     QString launchResolvedGraph(const QString &project,int version,const QString &goal,const QJsonObject &graph,const QString &team,const QString &key,const QJsonObject &source = {},bool focused = false,const QString &webWorkspace = {});
     friend class orchestration::TriggerRouter;
     QObject *m_triggers = nullptr;
@@ -212,9 +217,12 @@ class TeamRuntime final : public QObject {
     QVariantMap openParticipationRequest(const QString &task,const QString &request);
     QVariantMap participationDetails(const QJsonObject &request);
     bool participationReadable(const QJsonObject &request,QString *error);
+    bool applyRecoveredDispatch(const QString &id, int decision, const QString &stamp, const QString &target, bool automatic);
     QVariantMap recoveryPreview(const QJsonObject &root, const QString &id, const QString &target);
     bool reopenDelivery(QJsonObject &root, QJsonObject run, const QString &approval, QString *error, const QJsonObject &revision = {});
     bool prepareRecheck(const QJsonObject &root, QJsonObject &run, const QString &task, const QString &path, QString *error);
+    QVariantMap prepareEvidenceReview(const QJsonObject &root, QJsonObject &run, const QVariantMap &request, QString *error);
+    QJsonObject evidenceProgress(const QJsonObject &run, const QJsonObject &task) const;
     bool checkVerifier(const QJsonObject &binding, QString *error);
     bool checkDeliverySource(const QJsonObject &root, const QJsonObject &task, const QString &workspace, QString *error);
     bool confirmDelivery(const QJsonObject &root, QJsonObject &run, const QJsonObject &token, bool approved, QString *error);
@@ -244,6 +252,8 @@ class TeamRuntime final : public QObject {
     QJsonObject resolveNodeSkills(const QJsonObject &catalog, const QJsonObject &binding,
         const LocalAssignmentContext &ctx, const QString &key, const QJsonObject &plan,
         const QString &prompt, int reserve, QString *error);
+    QJsonObject webOption(const QJsonObject &payload, const QString &folder, const QString &workspace,
+                          QJsonObject graph, const QString &requirement, QString &issue) const;
     static QString deliveryPrompt(const QString &, const QJsonObject &, bool, bool, bool);
     QJsonObject experienceCandidate(const QJsonObject &link, const QJsonObject &task);
     QString recommendExperience(const QJsonObject &task, int budget, QString *reference);
@@ -276,6 +286,7 @@ class TeamRuntime final : public QObject {
     QHash<QString, QStringList> m_handoffScopes;
     QSet<QString> m_pendingToolApprovals;
     QHash<QString, EndpointLease> m_leases;
+    QHash<QString, qint64> m_reconcileAfter; // 只读核对未能启动时短暂退避，不占恢复额度。
     QHash<QString, QString> m_inputs;
     QSet<QString> m_treeJobs;
     QHash<QString,QJsonObject> m_treeResults;

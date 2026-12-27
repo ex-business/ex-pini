@@ -57,10 +57,12 @@ ColumnLayout {
     // 有历史或已选任职时尊重原选择，新讨论默认使用本机助手。
     readonly property var setupContext: contexts.find(c => c.setup === 1)
     readonly property bool setup: !(compactStart && needsSelection) && !!setupContext && (!bindingId || bindingId === setupContext.binding)
+    // 切项目时任职列表会先清空再更新，不能沿用上一项目的模型提示或收件人。
+    readonly property string setupHint: setup && setupContext?.model ? setupContext.model + " · " + Design.UiText.get("中等推理") : ""
     readonly property bool choosing: (!compactStart || !setup || needsSelection) && showPeople && !sessionId && contexts.length > 0 && (!setup || contexts.length > 1)
     property bool planningModes: false
     function prepareAccess() {
-        if (!setup || !planningModes || !visible || !controller.projects.writable || start.importing) return
+        if (!setup || !setupContext?.binding || !planningModes || !visible || !controller.projects.writable || start.importing) return
         const key = identityKey
         // 首次点击权限才打开本项目助手，已有草稿或消息时保留临时文字待用户合入。
         choosePerson(setupContext.binding)
@@ -109,12 +111,32 @@ ColumnLayout {
         const key = identityKey
         const text = start.draft
         // 点击发送才创建首个模型会话。并发恢复到有历史或已有草稿的会话时只允许手动合入。
-        const recipient = feedbackBinding || setupContext.binding
+        const recipient = feedbackBinding || setupContext?.binding
+        if (!recipient) return
         feedbackBinding = ""
         choosePerson(recipient)
         if (!visible || identityKey !== key || bindingId !== recipient || !sessionId || controller.currentSessionId !== sessionId ||
                 controller.draft || controller.messages.totalCount || !inputReady || !controller.agent.account) return
-        if (start.draft === text && transferDraft(key, sessionId, false)) composer.send()
+        const target = sessionId
+        const withImages = start.hasImages
+        if (start.draft !== text || !transferDraft(key, target, false)) return
+        if (!withImages) {
+            composer.send()
+            return
+        }
+        // 首次建会话时，宿主已切换，编辑器的附件归属还要等桌面通知。不能在旧输入框上降级为纯文字发送。
+        const revision = ChatImageDrafts.revision
+        Qt.callLater(() => {
+            if (!root.visible || root.identityKey !== key || root.bindingId !== recipient ||
+                    root.sessionId !== target || root.planner.currentSessionId !== target ||
+                    root.planner.agent.busy || root.planner.messages.totalCount || !root.inputReady ||
+                    !composer.enabled || root.planner.draft !== text || revision !== ChatImageDrafts.revision) return
+            if (composer.imageOwner !== "session:" + target || !composer.hasPendingImages || composer.input.text !== text) {
+                root.failure = Design.UiText.get("图片已保留在输入框，请确认后发送。")
+                return
+            }
+            composer.send()
+        })
     }
     readonly property var selectedContext: contexts.find(c => c.binding === bindingId)
     // 只允许显式选中的任职开始新会话，项目浏览和权限轮询都不得创建空会话。
@@ -155,6 +177,27 @@ ColumnLayout {
     property string readonlyDescription: Design.UiText.get("只读会话 · 执行任务和更改配置需另行确认")
     property string composerHint: ""
     property Component introduction: null
+    property Component planningGuide: null
+    property var recoverPromotion: null
+    // 仅在项目助手空闲且没有其他待发送内容时，才允许点击引导直接发起只读追问。
+    // 桌面注入的是运行时代理，不能强转为宿主进程中的 ChatController。
+    readonly property var planner: controller
+    readonly property bool canAskPlanner: !!planner && !!planningGuide && setup && visible && composer.visible &&
+        composer.enabled && planner.projects.writable && !planner.agent.busy && !planner.agent.stopping &&
+        !planner.agent.approval.token && !composer.participationBlocked && !composer.participation.request &&
+        !planner.designCaptureBusy && !planner.designSelection.selector && !planner.previewMode &&
+        !planner.draft && !composer.input.text && !composer.hasPendingImages && !start.hasInput && !start.importing
+    function askPlanner(session, prompt) {
+        if (!canAskPlanner || !session || session !== sessionId || session !== planner.currentSessionId) return
+        // 有工作区写入授权时只填入草稿，由用户再次审阅和发送。
+        if (runtime.planningAccess(session).mode !== 0) {
+            appendDraftReference(prompt)
+            return
+        }
+        planner.draft = prompt
+        if (session === planner.currentSessionId && session === sessionId && planner.draft === prompt &&
+                !planner.agent.busy && !composer.hasPendingImages) composer.send()
+    }
     property Component conversationDetail: null
     signal detailSubmitted()
     property Component reportFeed: null
@@ -203,6 +246,9 @@ ColumnLayout {
 
     function refresh() {
         const next=identityKey && typeof loadContexts === "function" ? loadContexts() : []
+        // 正式需求接管原会话时，刷新可能先于会话升级通知。先校验新归属，再按撤权逻辑清理。
+        if (sessionId && recoverPromotion && !next.some(c => c.binding === bindingId && c.session === sessionId)
+                && recoverPromotion()) return
         // 无授权变化时保留选择器模型，周期复核不能打断正在打开的下拉列表。
         if(JSON.stringify(contexts)!==JSON.stringify(next))contexts=next
         // 多项目任职不擅自选择上下文；仅有一个时可直接恢复长期会话。
@@ -441,7 +487,7 @@ ColumnLayout {
         writable: root.controller.projects.writable
         title: history.active || root.deliveryStart ? "" : root.emptyConversationTitle || root.heading
         hint: root.composerHint || Design.UiText.get("描述你想完成的目标…")
-        note: root.feedbackBinding ? Design.UiText.get("意见仅用于讨论，不会批准流程") : root.setup ? root.setupContext.model + " · " + Design.UiText.get("中等推理")
+        note: root.feedbackBinding ? Design.UiText.get("意见仅用于讨论，不会批准流程") : root.setup ? root.setupHint
             : root.choosing ? Design.UiText.get("选择接收人后，在会话中确认发送。")
             : Design.UiText.get("临时草稿仅在本窗口保留，暂未发送。")
         action: root.feedbackBinding || root.setup ? Design.UiText.get("发送") : root.choosing ? "" : Design.UiText.get("配置项目团队")
@@ -568,10 +614,20 @@ ColumnLayout {
         font.pixelSize: Design.Theme.captionSize
         wrapMode: Text.Wrap
     }
-    Design.InterfaceLabel {
-        visible: root.setup && !!root.sessionId && root.controller.currentSessionId === root.sessionId
+    Loader {
+        id: guide
+        Layout.fillWidth: true
+        Layout.maximumWidth: Design.ChatPreferences.textWidth
         Layout.alignment: Qt.AlignHCenter
-        text: root.setup ? root.setupContext.model + " · " + Design.UiText.get("中等推理") : ""
+        active: root.visible && !!root.planningGuide && root.setup && root.inputReady &&
+                transcript.ownsSession && !!root.planner && root.planner.messages.totalCount > 0
+        visible: active
+        sourceComponent: root.planningGuide
+    }
+    Design.InterfaceLabel {
+        visible: !guide.active && root.setup && !!root.sessionId && root.controller.currentSessionId === root.sessionId
+        Layout.alignment: Qt.AlignHCenter
+        text: root.setupHint
         font.pixelSize: Design.Theme.captionSize
         color: Design.Theme.secondary
     }

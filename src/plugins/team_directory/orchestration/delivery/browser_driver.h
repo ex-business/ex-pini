@@ -6,7 +6,9 @@ inline constexpr char browserDriver[] = R"PINI(
 'use strict';
 const fs=require('node:fs'), path=require('node:path'), crypto=require('node:crypto');
 const {spawn}=require('node:child_process'), {pathToFileURL}=require('node:url');
-const {root,folder,files,actions,chrome,prefix,manifest,rows}=JSON.parse(fs.readFileSync(0,'utf8'));
+const {root,folder,files,actions,chrome,prefix,manifest,rows,budgetMs}=JSON.parse(fs.readFileSync(0,'utf8'));
+if(!Number.isInteger(budgetMs)||budgetMs<=0||budgetMs>115000)throw Error('场景预算无效');
+const sceneEnd=performance.now()+budgetMs;
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
 const wait=n=>new Promise(r=>setTimeout(r,n));
 const entry=folder+'/index.html', url=pathToFileURL(path.join(root,entry)).href;
@@ -37,10 +39,18 @@ const proc=spawn(chrome,['--headless=new','--no-first-run','--no-default-browser
 let seq=0,sessionId,mainTarget,buffer='',closed=false;
 const pending=new Map(),issues=[],steps=[],shots=[],trace=[],resources=new Set();
 function issue(msg){if(issues.length<12)issues.push(String(msg).slice(0,140))}
-function call(method,params={},session=sessionId){
+function call(method,params={},session=sessionId,until=sceneEnd){
   return new Promise((resolve,reject)=>{
     const id=++seq;
-    pending.set(id,{resolve,reject});
+    // 卡住的命令只能结束本组。操作结果不确定时也不能重发输入，迟到回执按原序号丢弃。
+    const remaining=method==='Browser.close'?1200:Math.min(steps.length?8000:budgetMs,until-performance.now());
+    if(remaining<=0)return reject(Error('场景或操作等待超时'));
+    const timer=setTimeout(()=>{
+      pending.delete(id);
+      reject(Error('浏览器命令超时 '+method));
+    },Math.ceil(remaining));
+    timer.unref();
+    pending.set(id,{resolve,reject,timer});
     proc.stdio[3].write(JSON.stringify({id,method,params,sessionId:session||undefined})+'\0');
   });
 }
@@ -52,7 +62,8 @@ proc.stdio[4].on('data',chunk=>{
   while((end=buffer.indexOf('\0'))>=0){
     const msg=JSON.parse(buffer.slice(0,end)); buffer=buffer.slice(end+1);
     const job=pending.get(msg.id);
-    if(job){pending.delete(msg.id);msg.error?job.reject(Error(msg.error.message)):job.resolve(msg.result);continue}
+    if(job){clearTimeout(job.timer);pending.delete(msg.id);msg.error?job.reject(Error(msg.error.message)):job.resolve(msg.result);continue}
+    if(msg.id)continue;
     const p=msg.params;
     // 导航前开启请求拦截。只允许清单中的本地文件及页面内嵌资源，不把外部地址写入记录。
     if(msg.method==='Fetch.requestPaused'){
@@ -84,38 +95,107 @@ proc.stdio[4].on('data',chunk=>{
     if(msg.method==='Page.javascriptDialogOpening')call('Page.handleJavaScriptDialog',{accept:false}).catch(()=>{});
   }
 });
-async function read(expression){
-  const frameId=(await call('Page.getFrameTree')).frameTree.frame.id;
-  const {executionContextId:contextId}=await call('Page.createIsolatedWorld',{frameId,worldName:'pini-observe'});
-  const x=await call('Runtime.evaluate',{contextId,expression,returnByValue:true,timeout:1200});
+async function read(expression,until=sceneEnd){
+  const frameId=(await call('Page.getFrameTree',{},sessionId,until)).frameTree.frame.id;
+  const {executionContextId:contextId}=await call('Page.createIsolatedWorld',{frameId,worldName:'pini-observe'},sessionId,until);
+  const x=await call('Runtime.evaluate',{contextId,expression,returnByValue:true,timeout:1200},sessionId,until);
   if(x.exceptionDetails)throw Error('只读页面检查失败');
   return x.result.value;
 }
 async function observe(){
   return read('JSON.stringify([innerWidth,innerHeight,document.documentElement.scrollWidth,document.documentElement.scrollHeight,document.activeElement?.id,document.body.innerText.slice(0,230),document.querySelector("[data-status]")?.getAttribute("data-status")?.slice(0,130)])');
 }
-// 仅在隔离世界查询目标，选择器按字符串传入；等待失败后停止后续动作，防止误操作。
-async function waitFor(s,ms){
+// 每个窗口只读取同一目标，不重做触发操作。首窗过后必须仍在总预算内，严格等待最多一个窗口。
+async function waitFor(s,ms,step){
   if(typeof s!=='string'||!s||s.length>160)throw Error('选择器无效');
-  const deadline=performance.now()+ms;
-  do{
-    if(await read('((e)=>{if(!e||e.matches(":disabled"))return false;const r=e.getBoundingClientRect();const hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return r.width>0&&r.height>0&&e.contains(hit)})(document.querySelector('+JSON.stringify(s)+'))'))return;
-    await wait(80);
-  }while(performance.now()<deadline);
-  throw Error('等待目标可操作超时');
+  const start=performance.now(),deadline=Math.min(sceneEnd,start+ms);
+  const check=probeTarget(s,null);
+  step.windows=0;
+  try{
+    while(performance.now()<deadline){
+      const end=Math.min(start+(++step.windows)*3000,deadline);
+      while(performance.now()<end){
+        const ready=await read(check,deadline),at=performance.now();
+        if(ready?.hit&&!ready.disabled&&at<=deadline){step.elapsedMs=Math.ceil(at-start);return}
+        await wait(Math.min(80,end-performance.now()));
+      }
+    }
+    throw Error('等待目标可操作超时');
+  }finally{step.elapsedMs??=Math.ceil(performance.now()-start)}
 }
-async function point(s){
+// 在隔离世界只读检查目标。屏外坐标也会收到协议应答，必须另验落点，不能把应答当作命中。
+function locate(e,at){
+  if(!e)return null;
+  const r=e.getBoundingClientRect();
+  if(!r.width||!r.height||!e.checkVisibility({opacityProperty:true,visibilityProperty:true}))return null;
+  const [x,y]=at||[r.x+r.width/2,r.y+r.height/2];
+  const hit=e.contains(document.elementFromPoint(x,y));
+  const point={x,y,hit,disabled:e.matches(':disabled')};
+  if(hit||at)return point;
+  // 从内向外寻找实际可滚动区域。外框裁剪时仍允许滚动内层列表，不通过脚本滚动隐藏内容。
+  const delta=(pos,start,len,mode,page)=>{
+    if(mode==='hidden'||mode==='clip'||(!page&&mode==='visible'))return 0;
+    return pos<start||pos>=start+len?pos-start-len/2:0;
+  };
+  for(let a=e.parentElement;a;a=a.parentElement){
+    const b=a.getBoundingClientRect(),style=getComputedStyle(a),page=a===document.scrollingElement;
+    const left=page?0:b.left+a.clientLeft,top=page?0:b.top+a.clientTop;
+    const w=page?innerWidth:a.clientWidth,h=page?innerHeight:a.clientHeight;
+    const dx=a.scrollWidth>w?delta(x,left,w,style.overflowX,page):0;
+    const dy=a.scrollHeight>h?delta(y,top,h,style.overflowY,page):0;
+    if(!dx&&!dy)continue;
+    const x0=Math.max(0,left),y0=Math.max(0,top);
+    const width=Math.min(innerWidth,left+w)-x0,height=Math.min(innerHeight,top+h)-y0;
+    if(width<=0||height<=0)continue;
+    // 滚轮可能被无关子列表接收。仅选属于当前滚动区的落点，找不到则保留缺证。
+    for(const [fx,fy] of [[.5,.5],[.15,.5],[.85,.5],[.5,.15],[.5,.85]]){
+      const cx=x0+width*fx,cy=y0+height*fy;
+      let child=document.elementFromPoint(cx,cy);
+      if(!a.contains(child))continue;
+      for(;child!==a;child=child.parentElement){
+        const css=getComputedStyle(child);
+        if((dx&&child.scrollWidth>child.clientWidth&&/^(auto|scroll)$/.test(css.overflowX))||
+           (dy&&child.scrollHeight>child.clientHeight&&/^(auto|scroll)$/.test(css.overflowY)))break;
+      }
+      if(child!==a)continue;
+      point.wheel={x:cx,y:cy,deltaX:dx,deltaY:dy};
+      return point;
+    }
+    break;
+  }
+  return point;
+}
+function probeTarget(s,at){
+  return '('+locate+')(document.querySelector('+JSON.stringify(s)+'),'+JSON.stringify(at)+')';
+}
+async function point(s,at=null,step=null,activate=true){
   if(typeof s!=='string'||!s||s.length>160)throw Error('选择器无效');
-  const p=await read('((e)=>{if(!e)return null;const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2,r.width,r.height]})(document.querySelector('+JSON.stringify(s)+'))');
-  if(!p||!p[2]||!p[3])throw Error('目标不可见 '+s);
-  return p;
+  const check=probeTarget(s,at);
+  let p=await read(check);
+  if(activate&&p?.disabled)throw Error('目标已禁用 '+s);
+  if(p?.wheel){
+    // 每个目标至多发一次原生滚轮，随后只读检查。应用拦截或目标仍不可见时不猜坐标、不补发。
+    await call('Input.dispatchMouseEvent',{type:'mouseWheel',...p.wheel});
+    if(step)step.scrolls=(step.scrolls||0)+1;
+    for(let i=0;i<4;i++){
+      await wait(50);
+      p=await read(check);
+      if(p?.hit)break;
+    }
+  }
+  if(!p?.hit)throw Error('目标不可见、被遮挡或已移位 '+s);
+  if(activate&&p.disabled)throw Error('目标已禁用 '+s);
+  return [p.x,p.y];
 }
 const mouse=(type,[x,y],down=false,count=1)=>call('Input.dispatchMouseEvent',{type,x,y,
  button:type==='mouseMoved'&&!down?'none':'left',buttons:down?1:0,clickCount:type==='mouseMoved'?0:count});
-async function pointer(op,s,to){
-  const p=await point(s);await mouse('mouseMoved',p);
+async function pointer(op,s,to,step){
+  const p=await point(s,null,step,op!=='move');await mouse('mouseMoved',p);
   if(op==='move')return;
-  const q=to?await point(to):p;
+  const q=to?await point(to,null,step,false):p;
+  // 悬停或滚动终点可能挪走起点。按下前只复核原坐标，不追着新位置重放输入。
+  await point(s,p);
+  if(step)step.pressAt=p;
   await mouse('mousePressed',p,true);
   if(to)for(let i=1;i<=10;i++){
     await mouse('mouseMoved',[p[0]+(q[0]-p[0])*i/10,p[1]+(q[1]-p[1])*i/10],true);await wait(18);
@@ -123,6 +203,7 @@ async function pointer(op,s,to){
   await mouse('mouseReleased',q);
   if(op==='doubleClick'){
     await wait(55);
+    await point(s,p);
     await mouse('mousePressed',p,true,2);
     await mouse('mouseReleased',p,false,2);
   }
@@ -243,13 +324,19 @@ async function main(){
   steps.push({action:'离线打开入口',observed:await observe()});
   for(const a of actions){
     const [op,x,y]=a;
+    const step={action:JSON.stringify(a)};
     let failure='';
     try{
-      if(op==='click'||op==='doubleClick'||op==='move'||op==='drag')await pointer(op,x,op==='drag'?y:null);
+      if(performance.now()>=sceneEnd)throw Error('场景预算已耗尽');
+      if(op==='click'||op==='doubleClick'||op==='move'||op==='drag')await pointer(op,x,op==='drag'?y:null,step);
       else if(op==='holdKey'&&Number.isInteger(y)&&y>=200&&y<=1500)await key(x,y);
-      else if(op==='waitFor'&&Number.isInteger(y)&&y>=100&&y<=3000)await waitFor(x,y);
+      else if((op==='waitFor'||op==='waitReady')&&Number.isInteger(y)&&y>=100&&y<=(op==='waitReady'?12000:3000))await waitFor(x,y,step);
       else if(op==='key')await key(x);
-      else if(op==='size'&&Number.isInteger(x)&&Number.isInteger(y)&&x>=640&&x<=2048&&y>=480&&y<=1200)await size(x,y);
+      // 桌面浏览器改变 CSS 视口，仅能证明窄屏布局，不代表手机硬件或触摸实测。
+      else if(op==='size'&&Number.isInteger(x)&&Number.isInteger(y)&&x>=320&&x<=2048&&y>=480&&y<=1200){
+        await size(x,y);
+        if(!await read('innerWidth==='+x+'&&innerHeight==='+y))throw Error('实际视口尺寸不符');
+      }
       else if(op==='reload'){await call('Page.reload');await wait(750)}
       else if(op==='wait'&&Number.isInteger(x)&&x>=0&&x<=2000)await wait(x);
       else if(op==='snap'){
@@ -258,9 +345,21 @@ async function main(){
       }
       else if(op==='play'&&Number.isInteger(x)&&x>0&&x<=80&&trace.length+x<=150)await play(x,y);
       else throw Error('未知操作或超出上限');
+      await wait(165);
+      step.observed=await observe();
     }catch(e){failure=e.message.slice(0,120);issue(failure)}
-    await wait(165);
-    steps.push({action:JSON.stringify(a),observed:(failure?'失败 '+failure+' ':'')+await observe()});
+    if(failure){
+      // 封存已执行前缀及未执行数量，故障现场只读。不把尚未执行的动作记作通过。
+      step.skipped=actions.length-steps.length;
+      step.observed='失败 '+failure;
+      if(!failure.startsWith('浏览器命令超时')&&performance.now()<sceneEnd){
+        try{
+          step.observed+=' '+await observe();
+          if(shots.length<22){reservedShots=0;await snap('操作失败现场');step.failureShot=shots.length-1}
+        }catch(e){issue('现场记录不完整 '+e.message)}
+      }
+    }
+    steps.push(step);
     if(failure)break;
   }
   checkFiles();

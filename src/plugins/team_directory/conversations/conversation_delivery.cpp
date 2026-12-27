@@ -1,5 +1,6 @@
 #include "plugins/team_directory/runtime_helpers.h"
 #include "plugins/team_directory/orchestration/delivery/graph_delivery.h"
+#include "plugins/team_directory/orchestration/delivery/delivery_cycle.h"
 #include "plugins/team_directory/projects/project_routes.h"
 #include "runtime/workflow/graph_execution.h"
 #include "domain/project/project_catalog.h"
@@ -50,6 +51,9 @@ QVariantMap TeamRuntime::conversationDelivery(const QString &project,
             {"task",t["id"]},
             {"stamp",tree["order"]}});
     }
+    const auto proposal=delivery::pendingProposal(run);
+    if (!proposal.isEmpty() && allowed.contains(proposal["task"].toString()))
+        summary["replanTask"]=proposal["task"];
     summary["trees"] = trees;
     summary["id"] = id;
     for (auto key : {"state", "createdAt", "updatedAt", "detail"})
@@ -77,6 +81,8 @@ QVariantMap TeamRuntime::conversationDelivery(const QString &project,
         if (run["state"] == 1 && token.contains("wait") && allowed.contains(token["task"].toString())) {
             summary["waitingTask"] = token["task"];
             summary["waitingReason"] = token["wait"];
+            if (token["wait"] == int(delivery::WaitReason::Evidence))
+                summary["supplement"] = evidenceProgress(run, find(m_data, "tasks", token["task"].toString()));
         }
         if (run["state"] == int(orchestration::GraphRunState::Running) &&
             token["state"] == int(orchestration::GraphTokenState::Approval)) {

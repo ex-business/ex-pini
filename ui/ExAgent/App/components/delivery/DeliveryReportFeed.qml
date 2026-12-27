@@ -15,23 +15,60 @@ ColumnLayout {
     property Flickable selectionView: null
     property int openReports: 0
     signal positionRequested(Item target)
+    signal readingStarted()
     // 列表和对话头各有独立视口，按任务标识和实际坐标定位，不按员工姓名或标题猜测。
     function positionIn(view, target) {
         if (!view || !target || !readable) return
         view.cancelFlick()
         const top = target.mapToItem(view.contentItem,0,0).y - 12
         const end = view.originY + view.contentHeight - view.height
-        view.contentY = Math.max(view.originY, Math.min(end,top))
+        scrollTo(view, Math.max(view.originY, Math.min(end,top)))
+    }
+    function stopPositioning() {
+        reportScroll.stop()
+        pendingLocation = ""
+    }
+    function scrollTo(view, dest) {
+        reportScroll.stop()
+        const delta = dest - view.contentY
+        if (!Design.Theme.motionEnabled || !Design.InteractionMotion.allowed || Math.abs(delta) < 3) {
+            view.contentY = dest
+            return
+        }
+        // 长跳转只呈现目标附近的短距离过渡，连续点击时从当前位置接续。
+        const span = Math.min(view.height * 0.65, 360)
+        reportScroll.target = view
+        reportScroll.from = dest - Math.max(-span, Math.min(span,delta))
+        reportScroll.to = dest
+        reportScroll.start()
+    }
+    NumberAnimation {
+        id: reportScroll
+        property: "contentY"
+        duration: Design.Theme.disclosureDuration
+        easing.type: Easing.OutCubic
+    }
+    Design.MotionRegistration { running: reportScroll.running }
+    Connections {
+        target: feed.selectionView || (reportScroll.target as Flickable)
+        function onMovementStarted() { feed.stopPositioning() }
     }
     readonly property bool loadingReports: fill.running
     property string pendingLocation: ""
     function locate(task) {
-        pendingLocation = readable && reports.some(t => t.id === task) ? task : ""
+        reportScroll.stop()
+        pendingLocation = readable && (reports.some(t => t.id === task) ||
+            (liveRow.visible && liveRow.task?.id === task)) ? task : ""
         positionTimer.restart()
     }
     Timer { id: positionTimer; interval: 0; onTriggered: feed.positionSelected() }
     function positionSelected() {
         if (!readable || !pendingLocation || delivery.selectedTask !== pendingLocation) return
+        if (liveRow.visible && liveRow.task?.id === pendingLocation) {
+            pendingLocation = ""
+            positionRequested(liveRow)
+            return
+        }
         const i = reports.findIndex(t => t.id === pendingLocation)
         const rowItem = i < 0 ? null : reportRows.itemAt(i)
         if (rowItem && rowItem.visible && rowItem.modelData.id === pendingLocation) {
@@ -63,7 +100,9 @@ ColumnLayout {
         function onIdentityChanged() { supplementDialog.close(); feed.resetReports() }
     }
     ListModel { id: stream }
+    // 新任务更新时保持手动阅读位置，切换批次不能延续上一批的滚动。
     function resetReports() {
+        reportScroll.stop()
         pendingLocation = ""
         fill.stop()
         stream.clear()
@@ -169,6 +208,8 @@ ColumnLayout {
             if (/^(```|~~~)/.test(s)) { code = !code; continue }
             if (code || !s || /^(#|\||【|!\[|[-*] |>|<)/.test(s)) continue
             if (!first) first = s
+            // 文档的版本和节点经常位于正文之前，优先摘录业务段落；纯元数据仍保留首行。
+            if (/^\*\*(需求版本|设计版本|文档版本|当前节点|交付状态|关联需求|所属项目|任务编号|原任务|关联评审|整改范围)[:：]?\*\*(?:\s|[:：]|$)/.test(s)) continue
             if (!/^(我会|我将|我先|接下来|I will|I'll)/.test(s)) { first = s; break }
         }
         // 摘录按纯文本展示，链接只保留标题。阅读器、复制及文件校验仍使用原文。
@@ -198,7 +239,22 @@ ColumnLayout {
                 const originalGoal = feed.delivery.goal.trim()
                 // 一句话交付的后续目录说明仍在需求原文里，气泡只展示本次用户目标。
                 const boundary = "\n本次交付根目录限定为 delivery-" + feed.batch.id + "/，保留所有旧文件。"
-                const goalText = originalGoal.endsWith(boundary) ? originalGoal.slice(0, -boundary.length) : originalGoal
+                // 自定义验收标准会把默认约束追加到目录后。只折叠宿主生成的完整尾注。
+                const policy = "\n按项目绑定流程逐项独立评审、隔离浏览器真实操作、复验本批成果，最终由用户签收。禁止故障模拟、员工取证脚本、单元测试、提交和发布。"
+                const suffix = boundary + policy
+                let goalText = originalGoal.endsWith(suffix) ? originalGoal.slice(0, -suffix.length) :
+                    originalGoal.endsWith(boundary) ? originalGoal.slice(0, -boundary.length) : originalGoal
+                // 新旧正文均保留在详情里，仅在当前批次的目录和完整编号指令同时匹配时折叠。
+                const prefix = boundary + "仅本地离线交付，禁止故障模拟、员工取证脚本、单元测试、提交和发布。\n本批拆分、协作、取证和验收只用以下编号："
+                const end = "。code 必须逐字选用其中一项，不使用模板示例、章节序号或其他编号。"
+                const pos = originalGoal.lastIndexOf(prefix)
+                if (pos > 0 && originalGoal.endsWith(end)) {
+                    const codes = originalGoal.slice(pos + prefix.length, -end.length)
+                    if (codes.split("、").every(code => /^[A-Z]{1,12}[0-9]+([-–][0-9]+)*$/.test(code))) {
+                        goalText = originalGoal.slice(0, pos)
+                        if (goalText.endsWith(policy)) goalText = goalText.slice(0, -policy.length)
+                    }
+                }
                 return goalText.length > 512 ? goalText.slice(0,512) + "…" : goalText
             }
             maximumLineCount: 3; wrapMode: Text.Wrap; elide: Text.ElideRight
@@ -211,48 +267,6 @@ ColumnLayout {
             border.color: goal.visualFocus ? Design.Theme.accent : "transparent"
         }
         onClicked: feed.delivery.goalRequested()
-    }
-    // 当前执行来自宿主的实时摘要，不创建员工消息，也不把待核对标记为完成。
-    RowLayout {
-        Layout.fillWidth: true
-        Layout.topMargin: feed.shortViewport ? 4 : 14
-        visible: feed.readable && !feed.delivery.reportCount && !!feed.delivery.focusTask && !feed.compact
-        spacing: 12
-        Design.BrandMark { navigationMark: true; Layout.preferredWidth: 40; Layout.preferredHeight: 40 }
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 4
-            RowLayout {
-                Design.InterfaceLabel { text: "Pini"; font.pixelSize: Design.Theme.bodySize; font.weight: Font.DemiBold; color: Design.Theme.text }
-                Design.InterfaceLabel { text: Design.UiText.get("项目助手"); font.pixelSize: Design.Theme.bodySize; color: Design.Theme.secondary }
-            }
-            Design.InterfaceLabel {
-                Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                text: {
-                    const d = feed.delivery
-                    const task = d.focusTask
-                    if (!d.unresolved || !task) return d.summary
-                    // 多任务时焦点只代表用户正在查看的条目。待核对的派发仅由宿主决定。
-                    if (d.rows.length !== 1 || task.state !== 7)
-                        return Design.UiText.get("本批次需要核对。请先查看原执行与回执。")
-                    return Design.UiText.format("%1 的「%2」需要核对。请先查看原会话，确认是否已执行。",
-                        [d.name(task) || Design.UiText.get("员工"), d.taskLabel(task)])
-                }
-                color: Design.Theme.text
-                textFormat: Text.PlainText
-                font.pixelSize: Design.Theme.bodySize
-                wrapMode: Text.Wrap
-            }
-        }
-        Design.DialogAction {
-            quiet: true
-            visible: feed.width >= 480 && !!feed.delivery.focusTask?.hasRun &&
-                (!feed.delivery.unresolved || (feed.delivery.rows.length === 1 && feed.delivery.focusTask.state === 7))
-            text: Design.UiText.get("查看会话")
-            palette.windowText: Design.Theme.accent
-            onClicked: if (feed.delivery.focusTask) feed.delivery.inspect(feed.delivery.focusTask.id, false)
-        }
     }
     RowLayout {
         Layout.fillWidth: true; Layout.minimumWidth: 0
@@ -457,6 +471,7 @@ ColumnLayout {
                 visible: row.inlineArtifact || row.quote.length > 108 || (row.showCopyBelow && !!row.quote)
                 ItemDelegate {
                     id: openArtifact
+                    Accessible.role: Accessible.Button
                     visible: row.inlineArtifact
                     highlighted: feed.delivery.selectedTask === row.modelData.id
                     Accessible.selected: highlighted
@@ -499,6 +514,7 @@ ColumnLayout {
                 }
                 ItemDelegate {
                     id: expand
+                    Accessible.role: Accessible.Button
                     visible: row.quote.length > 108
                     horizontalPadding: 0; verticalPadding: 4
                     implicitHeight: Design.Theme.dialogButtonHeight
@@ -533,6 +549,7 @@ ColumnLayout {
                     text: Design.UiText.get(row.expandedQuote ? "收起摘要" : "展开摘要")
                     onClicked: {
                         if (!row.expandedQuote && !row.confirmQuote()) return
+                        feed.readingStarted()
                         row.expandedQuote = !row.expandedQuote
                     }
                 }
@@ -621,7 +638,8 @@ ColumnLayout {
             ItemDelegate {
                 id: artifact
                 // 选中只改变原入口的底色，不能把行内标题换成卡片，避免推移摘要与后续消息。
-                readonly property bool card: !feed.terminal &&
+                // 运行时保持行内入口高度稳定，新增消息不能把正在阅读的封面替换成小链接。
+                readonly property bool card: !feed.terminal && !feed.delivery.live &&
                     (feed.compact || row.modelData.id === feed.reports[feed.reports.length-1]?.id)
                 Layout.fillWidth: true; Layout.minimumWidth: 0; Layout.leftMargin: feed.gutter
                 Layout.maximumWidth: Math.max(0,feed.width - feed.gutter)
@@ -675,6 +693,59 @@ ColumnLayout {
                         sourceLabel:d.sourceLabel, missing:row.verification.missing || row.receipt.missing, pin:row.verification.version || ""})
                 }
             }
+        }
+    }
+    // 当前执行来自宿主的实时摘要，不创建员工消息，也不把待核对标记为完成。
+    RowLayout {
+        id: liveRow
+        Layout.fillWidth: true
+        Layout.topMargin: feed.shortViewport ? 4 : 14
+        // 宿主取证和节点交接期间可能没有运行中的员工。只说明流程状态，不预判验收结果。
+        readonly property bool betweenSteps: feed.batch.state === 1 && !feed.delivery.gates.length &&
+            !feed.delivery.focusTask && feed.delivery.rows.length > 0 &&
+            feed.delivery.rows.every(t => t.state === 4)
+        visible: feed.readable && !feed.compact && (betweenSteps ||
+            (!!feed.delivery.focusTask && (feed.delivery.live || !feed.delivery.reportCount)))
+        // 查看并行任务时跟随所选任务，历史报告的选择不替换运行中的状态。
+        readonly property var task: feed.delivery.attention || feed.delivery.rows.find(t => t.id === feed.delivery.selectedTask &&
+            [1,2,3].includes(t.state)) || feed.delivery.focusTask
+        spacing: 12
+        Design.BrandMark { navigationMark: true; Layout.preferredWidth: 40; Layout.preferredHeight: 40 }
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 4
+            RowLayout {
+                Design.InterfaceLabel { text: "Pini"; font.pixelSize: Design.Theme.bodySize; font.weight: Font.DemiBold; color: Design.Theme.text }
+                Design.InterfaceLabel { text: Design.UiText.get("项目助手"); font.pixelSize: Design.Theme.bodySize; color: Design.Theme.secondary }
+            }
+            Design.InterfaceLabel {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                text: {
+                    const d = feed.delivery
+                    const task = liveRow.task
+                    if (liveRow.betweenSteps && !d.batch.waitingReason) return Design.UiText.get("流程进行中，等待下一步")
+                    if (!task || d.batch.waitingReason) return d.summary
+                    if (!d.unresolved) return [d.name(task), d.taskLabel(task), d.status(task)].filter(Boolean).join(" · ")
+                    // 多任务时焦点只代表用户正在查看的条目。待核对的派发仅由宿主决定。
+                    if (d.rows.length !== 1 || task.state !== 7)
+                        return Design.UiText.get("本批次需要核对。请先查看原执行与回执。")
+                    return Design.UiText.format("%1 的「%2」需要核对。请先查看原会话，确认是否已执行。",
+                        [d.name(task) || Design.UiText.get("员工"), d.taskLabel(task)])
+                }
+                color: Design.Theme.text
+                textFormat: Text.PlainText
+                font.pixelSize: Design.Theme.bodySize
+                wrapMode: Text.Wrap
+            }
+        }
+        Design.DialogAction {
+            quiet: true
+            visible: feed.width >= 480 && !!liveRow.task?.hasRun &&
+                (!feed.delivery.unresolved || (feed.delivery.rows.length === 1 && feed.delivery.focusTask.state === 7))
+            text: Design.UiText.get("查看会话")
+            palette.windowText: Design.Theme.accent
+            onClicked: if (liveRow.task) feed.delivery.inspect(liveRow.task.id, false)
         }
     }
     Design.DialogAction {

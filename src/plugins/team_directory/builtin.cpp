@@ -72,16 +72,16 @@ void install_team_directory(control::Host &host) {
             *error = runtime->error().isEmpty() ? QStringLiteral("无法补验当前交付。") : runtime->error();
         return QJsonObject{{"ok",error->isEmpty()}};
     });
-    host.addTyped("teams.graph-recovery", "读取待核对派发及确认凭据。mode 0 不可继续，1 可重试，2 可沿用成功回执。",
+    host.addTyped("teams.graph-recovery", "读取待核对派发及确认凭据。mode 0 不可继续，1 可重试，2 可沿用成功回执，4 需确认新方案。",
                   {{"id","string"}}, [runtime](const QJsonObject &p, QString *error) {
         const auto result = runtime->graphRecovery(p["id"].toString());
         *error = result.value("error").toString();
         return QJsonObject::fromVariantMap(result);
     });
-    host.addTyped("teams.graph-recover", "核对原执行后确认。1 仅重试当前任务，2 沿用已核实结果，3 终止本批。",
+    host.addTyped("teams.graph-recover", "核对原执行后确认。1 仅重试当前任务，2 沿用已核实结果，3 终止本批，4 确认新方案后重新整改。",
                   {{"id","string"},{"decision","integer"},{"stamp","string"},{"confirm","boolean"}},
                   [runtime](const QJsonObject &p, QString *error) {
-        if (p["confirm"] != true || !ipc::integer(p["decision"],1,3))
+        if (p["confirm"] != true || !ipc::integer(p["decision"],1,4))
             *error = QStringLiteral("请先确认核对决定。");
         else if (!runtime->resolveGraphRecovery(p["id"].toString(),p["decision"].toInt(),p["stamp"].toString()))
             *error = runtime->error().isEmpty() ? QStringLiteral("执行状态已变化，请重新核对。") : runtime->error();

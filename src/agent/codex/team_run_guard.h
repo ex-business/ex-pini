@@ -25,6 +25,8 @@ enum Phase {
   Stopped,
   NotStarted
 };
+// 在发出 turn/start 前持久化边界。旧回执缺少该字段时不能凭进程消失推断未发送。
+enum class SendState { BeforeTurn = 1, MayHaveSent = 2 };
 enum Cause { None = 0, Timeout, Disconnected, Limited, Unavailable };
 inline QString path(const QString &run) {
   const QUuid id(run);
@@ -91,6 +93,16 @@ inline QJsonObject receiptFor(const QString &run, const QString &session, const 
       receipt["session"] != session || receipt["dispatch"] != dispatch) return {};
   return record;
 }
+inline bool unsent(const QJsonObject &record) {
+  const auto phase=record["phase"].toInt();
+  const auto receipt=record["receipt"].toObject();
+  if (record.isEmpty() || !receipt["turnId"].toString().isEmpty()) return false;
+  if (phase==NotStarted) return record["pid"].toInteger(-1)==0;
+  if (receipt["sendState"]!=int(SendState::BeforeTurn) || !absent(record["pid"].toInteger())) return false;
+  // 活跃握手还可能被同一执行器接续，只有原派发器也退出才能释放。
+  return phase==Failed || phase==Unknown ||
+      ((phase==Waiting || phase==Preparing) && absent(record["worker"].toInteger()));
+}
 inline QString blocker(const QString &run, QVariantMap *preview = nullptr) {
   QFile file(path(run));
   if (file.fileName().isEmpty() ||
@@ -133,9 +145,12 @@ inline QString blocker(const QString &run, QVariantMap *preview = nullptr) {
 // 仅向正在运行的令牌投影等待原因，不向会话暴露进程号和内部凭据。
 inline QString waitLabel(const QString &run) {
   QVariantMap view;
-  blocker(run, &view);
+  const auto blocked = blocker(run, &view);
   const auto info = view.value("engine").toMap();
   const auto next = info.value("next").toLongLong();
+  // 握手期间尚未派发模型回合。仅用于展示，不改变恢复和重发判定。
+  if (info.value("phase").toInt() == Preparing && !blocked.isEmpty())
+    return info.value("retries").toInt() > 0 ? QStringLiteral("正在重连") : QStringLiteral("正在连接");
   if (next <= QDateTime::currentMSecsSinceEpoch())
     return {};
   const auto cause = info.value("cause").toInt();

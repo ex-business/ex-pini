@@ -10,10 +10,24 @@ inline bool browserPreflight(const QJsonObject &node) {
          node["prompt"].toString().section('\n',0,0).trimmed() == QStringLiteral("PINI_BROWSER_PREFLIGHT=1");
 }
 int reservePrompt(const QJsonObject &graph, const QString &id);
+// 预览和正式派发都要给可能发生的返工及上游引用留出空间。
+inline QString promptLimitIssue(const QJsonObject &graph, const QJsonObject &node, const QString &prompt) {
+  if (prompt.size() + reservePrompt(graph,node["id"].toString()) <= 8192) return {};
+  return QStringLiteral("目标与节点“%1”的合成任务超过8192字符，请缩短目标或节点说明。")
+      .arg(node["name"].toString());
+}
 QJsonObject collectionSource(const QJsonObject &root, const QJsonObject &run,
                              const QString &node, const QJsonArray &chain);
 QString cyclePrompt(const QJsonObject &root, const QJsonObject &run,
                     const QJsonObject &token);
+// 建议需人工确认，原责任节点仍须重新交付并通过独立审核。
+enum class ProposalState : int { Pending = 1, Accepted = 2 };
+inline QJsonObject pendingProposal(const QJsonObject &run) {
+  const auto rows=run["history"].toArray();
+  if (run["state"]!=int(orchestration::GraphRunState::Paused) || rows.isEmpty()) return {};
+  const auto last=rows.last().toObject();
+  return last["proposal"]==int(ProposalState::Pending) ? last : QJsonObject{};
+}
 // 缺证、环境故障和人工输入均等待新信号，不计入开发返工次数。
 enum class WaitReason : int { None = 0, Evidence = 1, Environment = 2, Input = 3 };
 struct NextCheck {

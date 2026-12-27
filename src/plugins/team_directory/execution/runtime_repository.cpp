@@ -5,6 +5,7 @@
 #include "plugins/team_directory/orchestration/flow_recovery.h"
 #include "plugins/team_directory/employees/employee_configuration_store.h"
 #include "runtime/workflow/graph_execution.h"
+#include "runtime/workflow/graph_history.h"
 #include "runtime/workflow/plan_contract.h"
 #include "plugins/team_directory/orchestration/requirements/project_task.h"
 #include "plugins/team_directory/orchestration/requirements/project_requirement.h"
@@ -12,6 +13,7 @@
 #include "plugins/team_directory/orchestration/participation/human_participation.h"
 #include "runtime/workflow/replan_contract.h"
 #include "plugins/team_directory/orchestration/workflow_control.h"
+#include <QCryptographicHash>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -80,7 +82,9 @@ bool valid(const QJsonObject &root) {
     // 新版读取旧账本；任务归属写入后显式升级格式，旧程序拒绝读取而非丢弃新字段。
     if (root.contains("projectTasks") && root["version"] != 2 && root["version"] != 3 && root["version"] != 4 && root["version"] != 5) return false;
     for (const auto &collection : {"bindings", "tasks", "messages"}) {
-        if (!root[collection].isArray() || root[collection].toArray().size() > 2048)
+        if (!root[collection].isArray() ||
+            (root[collection].toArray().size() > 2048 && (QLatin1StringView(collection) != "tasks" ||
+             orchestration::activeRecordCount(root, "tasks", "workflow") > 2048)))
             return false;
         QSet<QString> ids;
         for (const auto &value : root[collection].toArray()) {
@@ -340,6 +344,161 @@ bool valid(const QJsonObject &root) {
     return orchestration::validGraphRuns(root) && orchestration::validRequirementFlows(root) && orchestration::validRequirements(root) && orchestration::validReplanning(root) && orchestration::validWorkflowControls(root) && orchestration::validProjectTasks(root);
 }
 } // namespace
+namespace {
+// 历史项独立保存，主账本只保留原有顺序及引用。限制单份、总字节与文件数，避免不可信索引造成无界读取。
+constexpr qint64 MaxArchiveBytes = 64 * 1024 * 1024;
+constexpr int MaxArchives = 512;
+QString archivePath(const QString &directory, const QString &digest) {
+    return QDir(directory).filePath("history-" + digest + ".json");
+}
+QString historyDigest(const QByteArray &bytes) {
+    return QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+}
+bool openHistory(QFile &file, QByteArray &stamp) {
+    const QFileInfo info(file.fileName());
+    if (info.isSymLink() || !info.isFile() || !file.open(QIODevice::ReadOnly)) return false;
+    bool stable = false;
+    stamp = fileStamp(file, file.fileName(), &stable);
+    return stable && file.size() > 0 && file.size() <= MaxBytes;
+}
+} // namespace
+
+bool RuntimeRepository::unchanged() const {
+    // 即使主账本没变，也不能让缓存掩盖历史文件丢失、权限撤销或原地改写。
+    for (const auto &entry : std::as_const(m_archives)) {
+        QFile file(archivePath(m_directory, entry.digest));
+        QByteArray stamp;
+        if (!openHistory(file, stamp) || stamp.isEmpty() || stamp != entry.stamp) return false;
+    }
+    return true;
+}
+
+bool RuntimeRepository::restore(QJsonObject &root) const {
+    if (!root.value("tasks").isArray()) return false;
+    auto runs = root.value("graphRuns").toArray();
+    auto tasks = root.value("tasks").toArray();
+    QHash<QString,Archive> restored;
+    qint64 total = 0;
+    static const QRegularExpression hash(QStringLiteral(R"(\A[a-f0-9]{64}\z)"));
+    if (runs.size() > MaxArchives + orchestration::ActiveGraphLimit) return false;
+    for (qsizetype i = 0; i < runs.size(); ++i) {
+        const auto ref = runs.at(i).toObject();
+        if (!ref.contains("archive")) continue;
+        const auto id = ref["id"].toString(), digest = ref["archive"].toString();
+        if (ref.size() != 2 || QUuid(id).isNull() || !hash.match(digest).hasMatch() ||
+            restored.contains(id) || restored.size() >= MaxArchives) return false;
+        QFile file(archivePath(m_directory, digest));
+        QByteArray stamp;
+        if (!openHistory(file, stamp) || (total += file.size()) > MaxArchiveBytes) return false;
+        auto entry = m_archives.value(id);
+        if (stamp.isEmpty() || entry.stamp != stamp || entry.digest != digest) {
+            const auto bytes = file.read(MaxBytes + 1);
+            bool stable = false;
+            if (file.error() != QFileDevice::NoError || bytes.size() > MaxBytes || fileStamp(file, file.fileName(), &stable) != stamp ||
+                !stable || historyDigest(bytes) != digest) return false;
+            const auto body = QJsonDocument::fromJson(bytes).object();
+            if (body.size() != 2 || body["run"].toObject()["id"] != id || !body["tasks"].isArray()) return false;
+            entry = Archive{digest, stamp, bytes.size(), body["run"].toObject(), body["tasks"].toArray()};
+        }
+        runs[i] = entry.run;
+        restored.insert(id, entry);
+    }
+    // 归档饱和时可能有已经结束但尚未移出的历史，活动上限按还原后的真实状态校验。
+    if (restored.isEmpty() && runs.size() > orchestration::ActiveGraphLimit) return false;
+    if (!restored.isEmpty()) {
+        // 依赖要求先有上游，不能按批次拼接重排。逐位置核对，禁止漏项、混版及对归档注入新任务。
+        QHash<QString,qsizetype> offsets;
+        for (qsizetype i = 0; i < tasks.size(); ++i) {
+            const auto ref = tasks.at(i).toObject();
+            const auto id = ref["workflow"].toString();
+            const auto entry = restored.constFind(id);
+            if (entry == restored.cend()) continue;
+            auto &offset = offsets[id];
+            if (ref.size() != 2 || offset >= entry->tasks.size()) return false;
+            const auto task = entry->tasks.at(offset++).toObject();
+            if (task["workflow"] != id || task["id"] != ref["id"]) return false;
+            tasks[i] = task;
+        }
+        root["graphRuns"] = runs;
+        root["tasks"] = tasks;
+        const auto closed = orchestration::closedGraphIds(root);
+        for (auto it = restored.cbegin(); it != restored.cend(); ++it)
+            if (!closed.contains(it.key()) || offsets.value(it.key()) != it->tasks.size()) return false;
+    }
+    if (!valid(root)) return false;
+    m_archives = std::move(restored);
+    return true;
+}
+
+bool RuntimeRepository::archive(QJsonObject &root, QString *error) const {
+    const auto closed = orchestration::closedGraphIds(root);
+    if (closed.isEmpty()) return true;
+    auto runs = root.value("graphRuns").toArray();
+    auto tasks = root.value("tasks").toArray();
+    QHash<QString,QJsonArray> grouped;
+    for (qsizetype i = 0; i < tasks.size(); ++i) {
+        const auto task = tasks.at(i).toObject();
+        const auto id = task["workflow"].toString();
+        if (!closed.contains(id)) continue;
+        grouped[id].append(task);
+    }
+    auto fail = [error](const QString &message) {
+        if (error) *error = message;
+        return false;
+    };
+    // 先为已落盘的索引预留空间，不用新归档挤出旧记录。仅替换实际落盘成功的批次。
+    qint64 total = 0;
+    for (const auto &archive : std::as_const(m_archives)) total += archive.size;
+    qsizetype available = MaxArchives - m_archives.size();
+    QSet<QString> indexed;
+    for (qsizetype i = 0; i < runs.size(); ++i) {
+        const auto run = runs.at(i).toObject();
+        const auto id = run["id"].toString();
+        if (!closed.contains(id)) continue;
+        const auto rows = grouped.value(id);
+        const auto stored = m_archives.constFind(id);
+        QString digest;
+        if (stored != m_archives.cend() && stored->run == run && stored->tasks == rows) {
+            digest = stored->digest;
+        } else {
+            const auto bytes = QJsonDocument(QJsonObject{{"run",run},{"tasks",rows}}).toJson(QJsonDocument::Compact);
+            // 收尾优先。归档空间不足时完整保留在主账本，不以归档失败为由丢掉终态或重派。
+            const auto extra = bytes.size() - (stored == m_archives.cend() ? 0 : stored->size);
+            if (bytes.size() > MaxBytes || total + extra > MaxArchiveBytes ||
+                (available == 0 && stored == m_archives.cend())) continue;
+            if (stored == m_archives.cend()) --available;
+            total += extra;
+            digest = historyDigest(bytes);
+            // 先写不可变内容，最后原子替换主账本。中途退出仍可用旧账本，重试只认相同内容。
+            const auto path = archivePath(m_directory, digest);
+            const QFileInfo info(path);
+            if (info.isSymLink()) return fail(QStringLiteral("流程归档不能使用符号链接。"));
+            if (info.exists()) {
+                QFile prior(path);
+                QByteArray stamp;
+                if (!openHistory(prior, stamp) || prior.read(MaxBytes + 1) != bytes || prior.error() != QFileDevice::NoError)
+                    return fail(QStringLiteral("已有流程归档内容不一致，未覆盖原文件。"));
+            } else {
+                QSaveFile file(path);
+                file.setDirectWriteFallback(false);
+                if (!file.open(QIODevice::WriteOnly) || !file.setPermissions(QFile::ReadOwner | QFile::WriteOwner) ||
+                    file.write(bytes) != bytes.size() || !file.commit())
+                    return fail(QStringLiteral("流程归档写入失败，未替换原账本。"));
+            }
+        }
+        indexed.insert(id);
+        runs[i] = QJsonObject{{"id",id},{"archive",digest}};
+    }
+    for (qsizetype i = 0; i < tasks.size(); ++i) {
+        const auto task = tasks.at(i).toObject();
+        if (indexed.contains(task["workflow"].toString()))
+            tasks[i] = QJsonObject{{"id",task["id"]},{"workflow",task["workflow"]}};
+    }
+    root["graphRuns"] = runs;
+    root["tasks"] = tasks;
+    return true;
+}
+
 RuntimeRepository::RuntimeRepository(QString directory) : m_directory(std::move(directory)) {}
 QJsonObject RuntimeRepository::read(QString *error) const {
     if (error)
@@ -354,12 +513,16 @@ QJsonObject RuntimeRepository::read(QString *error) const {
     const auto path = QDir(m_directory).filePath("runtime.json");
     if (QFileInfo(path).isSymLink())
         return fail(QStringLiteral("运行账本不能使用符号链接。"));
-    if (!QFileInfo::exists(path))
+    if (!QFileInfo::exists(path)) {
+        m_archives.clear();
+        m_cached = {};
+        m_stamp.clear();
         return {{"version", 1},
                 {"revision", 0},
                 {"bindings", QJsonArray{}},
                 {"tasks", QJsonArray{}},
                 {"messages", QJsonArray{}}};
+    }
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
         return fail(QStringLiteral("运行账本不可读取。"));
@@ -368,7 +531,7 @@ QJsonObject RuntimeRepository::read(QString *error) const {
     if(!stable)return fail(QStringLiteral("运行账本文件已变化，请重新读取。"));
     // 每次仍打开文件并检查文件身份、纳秒修改/变更时间及权限；原子替换或同大小写入均失效。
     // Windows等没有此处可靠文件身份实现的平台保持完整读取，不按低精度时间猜测。
-    if(!stamp.isEmpty() && stamp==m_stamp && !m_cached.isEmpty()) {
+    if(!stamp.isEmpty() && stamp==m_stamp && !m_cached.isEmpty() && unchanged()) {
         const auto after=fileStamp(file,path,&stable);
         if(!stable || after!=stamp)return fail(QStringLiteral("运行账本读取期间已变化，请重新读取。"));
         return m_cached;
@@ -376,12 +539,14 @@ QJsonObject RuntimeRepository::read(QString *error) const {
     const auto bytes = file.read(MaxBytes + 1);
     QJsonParseError parse;
     const auto doc = QJsonDocument::fromJson(bytes, &parse);
+    auto root = doc.object();
     if (bytes.size() > MaxBytes || file.error() != QFileDevice::NoError ||
-        parse.error != QJsonParseError::NoError || !doc.isObject() || !valid(doc.object()))
+        parse.error != QJsonParseError::NoError || !doc.isObject())
         return fail(QStringLiteral("运行账本损坏，已暂停自动派发，保留原文件。"));
+    if (!restore(root)) return fail(QStringLiteral("运行账本或归档校验失败，已暂停自动派发，保留原文件。"));
     const auto after=fileStamp(file,path,&stable);
     if(!stable || after!=stamp)return fail(QStringLiteral("运行账本读取期间已变化，请重新读取。"));
-    m_stamp=stamp;m_cached=doc.object();
+    m_stamp=stamp;m_cached=root;
     return m_cached;
 }
 bool RuntimeRepository::update(const std::function<bool(QJsonObject &, QString *)> &change, QString *error) {
@@ -399,14 +564,29 @@ bool RuntimeRepository::update(const std::function<bool(QJsonObject &, QString *
     if (!lock.tryLock(0))
         return fail(QStringLiteral("运行账本正在更新，请稍后重试。"));
     auto root = read(error);
+    const auto count = root.value("graphRuns").toArray().size();
     if (root.isEmpty() || !change(root, error))
         return false;
+    // 仅对新增流程做准入控制。提前为所有在途批次预留归档项和至少一个主账本的收尾空间。
+    if (root.value("graphRuns").toArray().size() > count) {
+        qint64 used = 0;
+        for (const auto &entry : std::as_const(m_archives)) used += entry.size;
+        if (count >= MaxArchives || used >= MaxArchiveBytes - MaxBytes)
+            return fail(QStringLiteral("历史归档容量不足，已保留在途批次的收尾空间，未启动新流程。"));
+    }
     if (root["revision"].toInt() >= 1000000000)
         return fail(QStringLiteral("运行账本修订已达上限。"));
     root["revision"] = root["revision"].toInt() + 1;
-    const auto bytes = QJsonDocument(root).toJson(QJsonDocument::Compact);
-    if (!valid(root) || bytes.size() > MaxBytes)
-        return fail(QStringLiteral("运行账本格式无效或超过容量，请先导出历史。"));
+    if (!valid(root)) return fail(QStringLiteral("运行账本格式无效或超过活动记录容量。"));
+    // 未接近容量的旧账本保持原格式。归档后每次只序列化活动记录和引用，历史详情仍可按原 ID 读取。
+    const bool partition = !m_archives.isEmpty() || root.value("graphRuns").toArray().size() >= orchestration::ActiveGraphLimit ||
+                           root.value("tasks").toArray().size() >= 2048 || root.value("workflowControls").toArray().size() >= 256;
+    auto bytes = partition ? QByteArray{} : QJsonDocument(root).toJson(QJsonDocument::Compact);
+    if (partition || bytes.size() > MaxBytes * 7 / 8) {
+        if (!archive(root, error)) return false;
+        bytes = QJsonDocument(root).toJson(QJsonDocument::Compact);
+    }
+    if (bytes.size() > MaxBytes) return fail(QStringLiteral("活动运行账本超过4 MiB，已保留原账本及历史。"));
     QSaveFile file(QDir(m_directory).filePath("runtime.json"));
     file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly) || !file.setPermissions(QFile::ReadOwner | QFile::WriteOwner) ||

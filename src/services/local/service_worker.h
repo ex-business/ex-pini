@@ -22,6 +22,7 @@ private:
     struct Event { QString method; QJsonObject payload; qint64 sequence; };
     void connectSocket();
     void reconnect();
+    void stopDetachedAgent(const QString &reason);
     void request(const QString &id, const QString &method, const QJsonObject &params);
     void tick();
     bool publish(const QString &method, const QString &taskId, Task &task, const QJsonObject &data);
@@ -29,7 +30,10 @@ private:
     bool resume(qint64 after);
     QString m_socketName, m_token, m_epoch, m_hello;
     QPointer<ipc::RpcChannel> m_channel;
-    QTimer m_retry, m_tick;
+    QTimer m_retry, m_tick, m_agentDeadline;
+#ifdef Q_OS_UNIX
+    qint64 m_agentOwner = 0;
+#endif
     QHash<QString, Task> m_tasks;
     QList<Event> m_history;
     // 重放会回退发送游标，最高已发送序号只在真正进入通信队列后推进。

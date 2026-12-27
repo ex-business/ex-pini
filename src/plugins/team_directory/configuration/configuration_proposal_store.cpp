@@ -25,8 +25,26 @@ QJsonObject readReceipt(const QString &key, QString *error) {
   QJsonParseError parse;
   const auto doc = QJsonDocument::fromJson(file.readAll(), &parse);
   const auto r = doc.object();
+  // 历史八字段回执没有续接授权。新增字段只接受完整的来源和数字状态，未知值一律拒绝重放。
+  const bool hasDraft = r.contains("draftContinuation");
+  const auto draft = r["draftContinuation"].toObject();
+  const auto state = draft["state"];
+  const bool submitted = state == int(DraftContinuation::Submitted);
+  const auto validId = [](const QJsonValue &value) {
+    return value.isString() && !value.toString().trimmed().isEmpty() &&
+           value.toString().size() <= 128 && !value.toString().contains(QChar::Null);
+  };
+  if (hasDraft && (draft.size() != (submitted ? 4 : 3) ||
+                   !validId(draft["turn"]) || !validId(draft["image"]) ||
+                   (submitted && !validId(draft["run"])) ||
+                   (state != int(DraftContinuation::Prepared) &&
+                    (r["state"] != int(State::Applied) ||
+                     (state != int(DraftContinuation::Checking) && !submitted))))) {
+    *error = QStringLiteral("草稿续接记录损坏，请核对原会话。未重发。");
+    return {};
+  }
   if (parse.error != QJsonParseError::NoError || !doc.isObject() ||
-      r.size() != 8 || r["source"] != key ||
+      r.size() != (hasDraft ? 9 : 8) || r["source"] != key ||
       (r["state"] != 0 && r["state"] != 1) ||
       r["before"].toString().size() != 64 ||
       r["after"].toString().size() != 64 || !r["result"].isString() ||

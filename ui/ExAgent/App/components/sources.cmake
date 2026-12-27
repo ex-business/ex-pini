@@ -132,6 +132,7 @@ pini_components(delivery
     DeliveryFilePicker.qml
     DeliveryReportFeed.qml
     EvidenceReceipt.js
+    EvidenceRecheckDialog.qml
     EvidenceRunDialog.qml
     FinalDeliveryMessage.qml
     ParallelDelivery.qml

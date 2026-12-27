@@ -67,6 +67,7 @@ Design.WorkbenchDialog {
         if(viewport)viewport.contentY=viewport.originY
     }
     function preview(){
+        batchAuthorization.checked=false
         plan=runtime.requirementRoute(target,demand,intent.currentIndex-1)
         feedback=plan.error||""
         failed=!!feedback
@@ -78,10 +79,28 @@ Design.WorkbenchDialog {
     }
     function apply(){
         if(target!==projectId || demand!==requirementId)return
+        if (mode===2 && plan.localWeb && !batchAuthorization.checked) return
         const error=mode===0?runtime.bindProjectRoutes(target,dataView.binding.revision,{team:team,routes:selected})
             :mode===1?runtime.shareWorkflow(target,sourceIndex.currentIndex,templateName.text,dataView.revision,roles)
+            :plan.localWeb?runtime.runLocalWebRoute(target,demand,intent.currentIndex-1,plan.stamp)
             :runtime.runRequirementRoute(target,demand,intent.currentIndex-1,plan.stamp)
-        if(error){feedback=error;failed=true;return}
+        if(error){
+            if (mode===2 && plan.localWeb) preview()
+            feedback=error
+            failed=true
+            return
+        }
+        // 启动接口的空字符串也可能来自断连。按本次确认版核实回执，不跳转到其他批次。
+        if (mode === 2 && plan.localWeb) {
+            const delivered = runtime.conversationDelivery(target, demand, plan.graph.requirementVersion)
+            if (!delivered?.id || "delivery-" + delivered.id !== plan.localWeb.directory) {
+                feedback = Design.UiText.get("未收到本批启动回执，请核对运行历史，勿重复启动。")
+                failed = true
+                plan = ({})
+                batchAuthorization.checked = false
+                return
+            }
+        }
         // 执行已落盘，立即返回原会话，不要求再查找运行历史。
         if (mode === 2) { close(); executionStarted(); return }
         const message=["绑定已保存，已有执行批次保持原版本。","已发布到本机流程库。请在项目绑定中选择版本。"][mode]
@@ -218,11 +237,27 @@ Design.WorkbenchDialog {
                             if(root.appendSuggestion(advice+"\n"+root.plan.issues))root.close()
                         }
                     }
+                    Note {
+                        visible: !!root.plan.localWeb
+                        text: root.plan.localWeb ? Design.UiText.get("本批工作区") + "  " + root.plan.localWeb.workspace
+                              + "\n" + root.plan.localWeb.capabilities : ""
+                    }
                     Note {text:root.plan.goal||""}
                     Note {text:root.plan.steps||""}
                     Note {visible:!!root.plan.stamp;text:Design.UiText.get("确认后将派发任务并使用模型额度。人工审批仅等待对应分支。")}
                 }
             }
+        }
+        Note {
+            visible: root.mode===2 && !!root.plan.localWeb
+            text: root.plan.localWeb?.scope || ""
+            color: Design.Theme.text
+        }
+        CheckBox {
+            id: batchAuthorization
+            visible: root.mode===2 && !!root.plan.localWeb
+            text: Design.UiText.get("仅授权本批交接与离线取证")
+            font.pixelSize: Design.Theme.bodySize
         }
         Note {visible:!!root.feedback;text:Design.UiText.get(root.feedback);color:root.failed?Design.Theme.text:Design.Theme.accent}
         RowLayout {
@@ -231,8 +266,8 @@ Design.WorkbenchDialog {
             Design.DialogAction {text:Design.UiText.get("关闭");onClicked:root.close()}
             Design.DialogAction {
                 primary:true
-                enabled:root.runtime.writable && !root.dataView.error && (root.mode===0|| (root.mode===1?!!root.graph.nodes:!!root.plan.stamp))
-                text:Design.UiText.get(["确认绑定","确认发布","确认并启动"][root.mode])
+                enabled:root.runtime.writable && !root.dataView.error && (root.mode===0|| (root.mode===1?!!root.graph.nodes:!!root.plan.stamp && (!root.plan.localWeb || batchAuthorization.checked)))
+                text:Design.UiText.get(root.mode===2 && root.plan.localWeb ? "确认本批本地交付" : ["确认绑定","确认发布","确认并启动"][root.mode])
                 onClicked:root.apply()
             }
         }

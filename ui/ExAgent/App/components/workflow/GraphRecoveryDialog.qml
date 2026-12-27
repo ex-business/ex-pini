@@ -9,12 +9,13 @@ Design.WorkbenchDialog {
     id: panel
     required property var runtime
     signal inspectRequested(string task, string binding)
-    enum Decision { Unavailable = 0, RetryTask = 1, ContinueResult = 2, StopBatch = 3 }
+    enum Decision { Unavailable = 0, RetryTask = 1, ContinueResult = 2, StopBatch = 3, ApprovePlan = 4 }
     property var preview: ({})
     property int confirming: GraphRecoveryDialog.Unavailable
     property string failure: ""
     readonly property bool stopping: confirming === GraphRecoveryDialog.StopBatch
     readonly property bool retrying: confirming === GraphRecoveryDialog.RetryTask
+    readonly property bool proposing: preview.mode === GraphRecoveryDialog.ApprovePlan
     readonly property bool continuing: preview.mode === GraphRecoveryDialog.ContinueResult
     readonly property string issue: failure || preview.error || preview.reason || ""
 
@@ -40,7 +41,7 @@ Design.WorkbenchDialog {
     modal: true
     preferredHeight: 330
     width: Math.min(500, parent ? parent.width - 32 : 500)
-    title: stopping ? "确认终止" : retrying ? "确认重试" : "核对执行"
+    title: stopping ? "确认终止" : retrying ? "确认重试" : proposing ? "核对新方案" : "核对执行"
     contentItem: ScrollView {
         id: body
         contentWidth: availableWidth
@@ -93,6 +94,8 @@ Design.WorkbenchDialog {
                 text: panel.stopping ? Design.UiText.get("终止后不再派发后续任务，已完成的成果将保留。") :
                       panel.retrying ? Design.UiText.get("请先确认原执行已停止，并核对已写文件和外部操作。重试可能重复执行，无法确认时请暂缓。") :
                       panel.issue ? Design.UiText.error(panel.issue) :
+                      panel.proposing ? Design.UiText.format("两轮整改后仍未通过。采用新方案后，将返回「%1」整改，再由原审核岗位复审。", [panel.preview.destination]) :
+                      panel.preview.unsent ? Design.UiText.get("已核实原回合未发送。可在原批次重试，已完成的任务将保留。") :
                       Design.UiText.get(panel.continuing ? "已收到成功回执，继续时将沿用原结果。" :
                                             "回执不确定，请先核对原执行。已完成的任务不会重跑。")
             }
@@ -100,6 +103,7 @@ Design.WorkbenchDialog {
                 visible: !!panel.confirming
                 Layout.fillWidth: true
                 text: Design.UiText.get(panel.stopping ? "已经发生的外部操作无法撤回。" :
+                      panel.proposing ? "确认只适用于当前方案，原权限、验收标准和最终签收保持不变。" :
                       panel.preview.remaining > 1 ? "仅重排当前任务，其他待核对项处理后才继续执行。" :
                                                    "确认后仅重试当前任务，保留原执行记录。")
                 color: Design.Theme.secondary
@@ -107,7 +111,7 @@ Design.WorkbenchDialog {
             }
             Design.DialogAction {
                 visible: !panel.confirming && !!panel.preview.task
-                text: Design.UiText.get("查看原执行")
+                text: Design.UiText.get(panel.proposing ? "查看方案全文" : "查看原执行")
                 quiet: true
                 leftPadding: 0
                 palette.windowText: Design.Theme.accent
@@ -139,12 +143,13 @@ Design.WorkbenchDialog {
         Design.DialogAction {
             visible: panel.stopping || (!panel.issue && !!panel.preview.mode)
             text: Design.UiText.get(panel.stopping ? "确认终止" : panel.retrying ? "确认重试" :
+                                     panel.proposing ? (panel.confirming ? "确认并整改" : "采用方案") :
                                      panel.continuing ? "沿用结果继续" : "重试此任务")
             primary: true
             destructive: panel.stopping
             onClicked: {
                 if (!panel.confirming && !panel.continuing)
-                    panel.confirming = GraphRecoveryDialog.RetryTask
+                    panel.confirming = panel.preview.mode
                 else
                     panel.apply(panel.confirming || panel.preview.mode)
             }

@@ -81,35 +81,85 @@ Pane {
     readonly property var levels: Progress.layers(items)
     readonly property string chosen: delivery.selectedTask || ""
     // 从消息切入时将目标移到可视范围。直接点击可见行不强制居中，避免指针错位。
+    // 手动浏览协作栏时暂停自动跟随，点击最新成果恢复。显式任务选择始终优先。
+    property bool browsingHistory: false
+    readonly property string locationKey: chosen ||
+        (delivery.live && !browsingHistory ? focusEntry?.id || "" : "")
     property string pendingChoice: ""
     function showSelection() {
-        if (!observing || !chosen || pendingChoice !== chosen || !viewport || viewport.moving ||
+        if (!observing || !locationKey || pendingChoice !== locationKey || !viewport || viewport.moving ||
             (previous.available && previous.fraction !== (previous.expanded ? 1 : 0)) ||
             (diagramSection.available && diagramSection.fraction !== (diagramSection.expanded ? 1 : 0))) return
-        const i = items.findIndex(t => t.id === chosen)
+        const i = items.findIndex(t => t.id === locationKey)
         if (i < 0) return
         const tile = i < earlier ? historyRows.itemAt(i) : recentRows.itemAt(i - earlier)
         if (!tile) return
         pendingChoice = ""
         const y = tile.mapToItem(scrollContent,0,0).y
-        const low = y + tile.height - viewport.height
-        if (y < viewport.contentY || low > viewport.contentY)
-            viewport.contentY = Math.max(0, Math.min(y, Math.max(low, viewport.contentY)))
+        // 自动跟随时将相邻的并行项一同露出。空间不足时以当前任务为准。
+        let bottom = y + tile.height
+        if (!chosen && !earlier) {
+            for (let j = i + 1; j < items.length && items[j].state >= 1 && items[j].state <= 3; ++j) {
+                const next = recentRows.itemAt(j)
+                if (!next) break
+                const edge = next.mapToItem(scrollContent,0,0).y + next.height
+                if (edge - y > viewport.height) break
+                bottom = edge
+            }
+        }
+        const low = bottom - viewport.height
+        if (y < viewport.contentY || low > viewport.contentY) {
+            const dest = Math.max(0, Math.min(y, Math.max(low, viewport.contentY)))
+            if (!Design.Theme.motionEnabled || !Design.InteractionMotion.allowed) viewport.contentY = dest
+            else {
+                revealTask.from = viewport.contentY
+                revealTask.to = dest
+                revealTask.start()
+            }
+        }
     }
     // 主动展开历史从第一项读起；只在任务身份变化时定位，不能在展开结束后又跳回末尾。
-    onChosenChanged: {
-        pendingChoice = chosen
-        if (chosen) locateTimer.restart()
+    function scheduleLocation() {
+        revealTask.stop()
+        pendingChoice = locationKey
+        if (pendingChoice) locateTimer.restart()
     }
+    onLocationKeyChanged: scheduleLocation()
+    readonly property int stageCount: items.length
+    onStageCountChanged: if (!chosen && locationKey) scheduleLocation()
+    onBatchIdChanged: browsingHistory = false
+    readonly property string batchId: batch.id || ""
+    Connections {
+        target: pane.delivery
+        function onFollowLatestRequested() {
+            pane.browsingHistory = false
+            pane.scheduleLocation()
+        }
+    }
+    NumberAnimation {
+        id: revealTask
+        target: pane.viewport
+        property: "contentY"
+        duration: Design.Theme.disclosureDuration
+        easing.type: Easing.OutCubic
+    }
+    Design.MotionRegistration { running: revealTask.running }
     // 等滚动和展开结束再对最新选择补定位一次；手动继续浏览时不反复拉回。
     Timer { id: locateTimer; interval: 16; onTriggered: pane.showSelection() }
     Connections {
         target: pane.viewport
+        function onMovementStarted() {
+            revealTask.stop()
+            pane.pendingChoice = ""
+            pane.browsingHistory = true
+        }
         function onMovementEnded() { if (pane.pendingChoice) locateTimer.restart() }
     }
     readonly property int focusNumber: accepted && focusEntry ? items.indexOf(focusEntry) + 1 : 0
     readonly property var focusEntry: items.find(t => t.id === chosen) ||
         items.find(t => t.approval) || items.find(t => t.id === batch.waitingTask) || items.find(t => t.running) ||
+        // 握手时没有 running 标记，优先与消息流当前任务对齐，避免错误选中排队的下游。
+        items.find(t => t.id === delivery.focusTask?.id) ||
         items.find(t => t.blocker) || items.find(t => t.id === batch.deliveryTask) ||
         items[items.length - 1] || null
     readonly property var humanGates: delivery.gates.filter(g => g.purpose !== 2)
@@ -203,8 +253,10 @@ Pane {
                     Layout.topMargin: pane.shortPane ? 0 : 8; Layout.bottomMargin: pane.shortPane ? 6 : 14
                     horizontalAlignment: pane.shortPane ? Text.AlignLeft : Text.AlignHCenter
                     visible: !pane.accepted
-                    text: [pane.delivery.unresolved ? Design.UiText.get("待核对") :
-                        pane.running ? Design.UiText.format("%1 项执行中",[pane.running]) : pane.delivery.phase,
+                    text: [pane.delivery.batch.replanTask ? Design.UiText.get("新方案待确认") :
+                        pane.delivery.unresolved ? Design.UiText.get("待核对") :
+                        pane.running ? Design.UiText.format("%1 项执行中",[pane.running]) :
+                        (pane.delivery.focusTask?.engineWait || pane.delivery.phase),
                         pane.approvals ? Design.UiText.format("%1 项待审批",[pane.approvals]) : "",
                         Design.UiText.format("已派发 %1 项",[pane.items.length])].filter(Boolean).join("  ·  ")
                     wrapMode: Text.Wrap; color: Design.Theme.secondary; font.pixelSize: Design.Theme.bodySize
@@ -264,11 +316,12 @@ Pane {
                     textFormat: Text.PlainText; color: Design.Theme.warning; wrapMode: Text.Wrap
                 }
                 Design.DialogAction {
-                    visible: pane.delivery.unresolved
+                    visible: pane.delivery.unresolved || (pane.delivery.canResumeEvidence && !pane.delivery.gates.length)
                     Layout.bottomMargin: 10
                     Layout.alignment: Qt.AlignHCenter
                     primary: true
-                    text: Design.UiText.get("核对执行")
+                    text: Design.UiText.get(pane.delivery.batch.replanTask ? "核对新方案" :
+                                            pane.delivery.unresolved ? "核对执行" : "提交证据")
                     onClicked: pane.delivery.handleAttention()
                 }
                 Design.DialogAction {

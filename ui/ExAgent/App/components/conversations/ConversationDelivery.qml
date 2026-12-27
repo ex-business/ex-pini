@@ -22,12 +22,27 @@ ColumnLayout {
     property bool showingProgress: false
     signal progressRequested()
     signal filesRequested()
-    readonly property int actionCount: unresolved ? 1 : gates.length +
+    readonly property bool waitingEvidence: batch.state === 1 && batch.waitingReason === 1 && !!batch.waitingTask
+    readonly property bool canResumeEvidence: waitingEvidence && (observing || followThread) &&
+        controller.currentProjectId === projectId && evidenceDialog.supported && runtime.writable &&
+        !batch.sourceLock && batch.latestRevision === revision &&
+        !(batch.supplements || []).some(s => s.sourceTask === batch.waitingTask && [1,2,7].includes(s.state))
+    readonly property int actionCount: unresolved ? 1 : gates.length + (waitingEvidence ? 1 : 0) +
         rows.filter(t => t.signal === 1 || t.state === 7 || t.treeState === 3).length
+    function requestEvidence(task) {
+        // 旧消息不得把用户的确认转交给刚到达的另一份报告。
+        if (!task || task !== batch.waitingTask || !canResumeEvidence) {
+            failure = Design.UiText.get("当前任务或权限已变化，请刷新后核对原报告。")
+            return
+        }
+        failure = ""
+        evidenceDialog.begin()
+    }
     function handleAttention() {
         if (unresolved) recovery.begin(batch.id)
         else if (gates.length === 1) participationRequested(batch.id,gates[0].id)
         else if (gates.length) { if (!showingProgress) progressRequested() }
+        else if (canResumeEvidence) requestEvidence(batch.waitingTask)
         else if (batch.waitingReason === 3 && attention) {
             // 进入原询问并保留参与标签，避免将补充信息发到普通任务会话。
             const opened = runtime.openParticipationNotice(attention.id)
@@ -40,6 +55,7 @@ ColumnLayout {
     // 选中只用于本批次视图联动，打开成果仍走 inspect 的当前项目和文档校验。
     property string selectedTask: ""
     signal locateReport(string task)
+    signal followLatestRequested()
     function selectTask(task) {
         if (!observing || controller.currentProjectId !== projectId || !rows.some(t => t.id === task)) return
         selectedTask = task
@@ -47,13 +63,17 @@ ColumnLayout {
     }
     signal goalRequested()
     readonly property int reportCount: rows.filter(t => t.report === 1).length
-    readonly property bool unresolved: batch.state === 7
-    readonly property string phase: Design.UiText.get(batch.waitingReason === 3 ? "等你补充信息" :
+    readonly property bool unresolved: batch.state === 7 || !!batch.replanTask
+    readonly property string phase: Design.UiText.get(batch.replanTask ? "新方案待确认" : batch.waitingReason === 3 ? "等你补充信息" :
         batch.waitingReason === 2 ? "等待环境恢复" : batch.waitingReason === 1 ? "等待新证据" :
         gates.length && batch.deliveryDecision === 1 ? "技术验收通过 · 等你确认" :
         !unresolved && gates.length && !batch.deliveryGate ? "待审批" :
         Graph.runLabel(batch))
-    readonly property string summary: batch.waitingReason ? batch.detail : unresolved ? Design.UiText.get("请核对原执行后继续。") : gates.length ? Graph.runDetail(batch,Design.UiText.get) || gates[0].name :
+    readonly property string summary: waitingEvidence ?
+        [attention ? name(attention) : "", batch.supplement?.limit ?
+            Design.UiText.format("自动补验 %1/%2",[batch.supplement.used,batch.supplement.limit]) : "",
+         batch.detail].filter(Boolean).join(" · ") :
+        batch.waitingReason || batch.replanTask ? batch.detail : unresolved ? Design.UiText.get("请核对原执行后继续。") : gates.length ? Graph.runDetail(batch,Design.UiText.get) || gates[0].name :
         batch.state === 4 ? Design.UiText.format("团队已完成 %1 项任务，整理了 %2 份成果。",[rows.length,reportCount]) :
         focusTask ? [name(focusTask),focusTask.title,status(focusTask)].filter(Boolean).join(" · ") :
         batch.detail || Design.UiText.format("%1 份成果 · %2 项任务",[reportCount,rows.length])
@@ -62,7 +82,8 @@ ColumnLayout {
     readonly property var rows: batch.tasks || []
     readonly property var gates: batch.gates || []
     readonly property var attention: rows.find(t => t.id === batch.waitingTask) || rows.find(t => t.signal === 1) || rows.find(t => t.treeState === 3 || t.state === 7 || t.state === 5 || t.state === 8)
-    readonly property var active: attention || rows.find(t => [2,3].includes(t.state)) || rows.find(t => t.state === 1)
+    readonly property var active: attention || rows.find(t => t.state === 3 && t.hasRun === 1 && !t.engineWait) ||
+        rows.find(t => [2,3].includes(t.state)) || rows.find(t => t.state === 1)
     readonly property var focusTask: gates.length ? null : active
     readonly property bool live: [1,2,7].includes(batch.state)
     signal conversationRequested(string session, string task, var anchor)
@@ -87,6 +108,7 @@ ColumnLayout {
     }
     function status(row) {
         if (row.treeState === 3) return Design.UiText.get("汇总冲突")
+        if (row.state === 3 && row.signal !== 1 && row.engineWait) return row.engineWait
         const alert = ({1:"等待工具审批",2:"重复操作",3:"重复循环",4:"长时间无响应"})[row.signal]
         return Design.UiText.get(alert || ["待确认","排队中","启动中","执行中","已完成","失败","已取消","待核对","受阻"][row.state] || "待核对")
     }
@@ -132,6 +154,13 @@ ColumnLayout {
     Timer { id: update; interval: 150; onTriggered: root.refresh() }
     Timer { running: (root.observing || root.followThread) && root.live; interval: 2500; repeat: true; onTriggered: root.refresh() }
 
+    Design.EvidenceRecheckDialog {
+        id: evidenceDialog
+        runtime: root.runtime
+        projectId: (root.observing || root.followThread) && root.controller.currentProjectId === root.projectId ? root.projectId : ""
+        batchId: root.batch.id || ""
+        waitingTask: root.canResumeEvidence ? root.batch.waitingTask : ""
+    }
     Design.GraphRecoveryDialog {
         id: recovery
         runtime: root.runtime
@@ -148,8 +177,8 @@ ColumnLayout {
         summary: [root.focusTask && root.phase === root.status(root.focusTask) && !root.batch.waitingReason && !root.batch.deliveryVersion ? "" : root.phase, root.batch.deliveryVersion ? Graph.runDetail(root.batch,Design.UiText.get) :
             root.gates.length || root.focusTask || root.batch.state !== 4 ? root.summary : ""].filter(Boolean).join(" · ")
         // 图中只统计实际派发，未走到的分支不能算作未完成任务。
-        count: root.rows.length ? Design.UiText.format("已完成 %1 项",[root.rows.filter(t => t.state === 4).length]) : ""
-        action: root.unresolved ? Design.UiText.get("核对执行") : root.gates.length ? Design.UiText.get("在会话中处理") : root.batch.waitingReason === 3 ? Design.UiText.get("回答问题") : root.attention ? Design.UiText.get("查看任务") : ""
+        count: !root.waitingEvidence && root.rows.length ? Design.UiText.format("已完成 %1 项",[root.rows.filter(t => t.state === 4).length]) : ""
+        action: root.batch.replanTask ? Design.UiText.get("核对新方案") : root.unresolved ? Design.UiText.get("核对执行") : root.gates.length ? Design.UiText.get("在会话中处理") : root.canResumeEvidence ? Design.UiText.get("提交证据") : root.batch.waitingReason === 3 ? Design.UiText.get("回答问题") : root.attention ? Design.UiText.get("查看任务") : ""
         onActionRequested: root.handleAttention()
         onToggleRequested: root.expanded = !root.expanded
     }

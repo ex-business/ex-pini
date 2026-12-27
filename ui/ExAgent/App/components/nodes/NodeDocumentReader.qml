@@ -35,6 +35,11 @@ Item {
     property var noteDrafts: ({})
     property string editedKey: ""
     // 批注草稿按任务及原始内容指纹保存，版本号仅用于显示，不能用于判定归属。
+    function hasPendingNotes() {
+        // 当前版本以输入框为准，缓存中同键的旧草稿可能已经提交。
+        return !!comment.text || !!quote.text || Object.keys(noteDrafts).some(key =>
+            key !== editedKey && (!!noteDrafts[key].text || !!noteDrafts[key].quote))
+    }
     function restoreNote() {
         if (!comment || !quote || editedKey === documentKey) return
         if (editedKey) noteDrafts[editedKey] = {text: comment.text, quote: quote.text, request: noteRequestId}

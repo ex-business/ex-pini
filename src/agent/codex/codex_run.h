@@ -43,6 +43,8 @@ private:
     // 只计入实际发生的重连退避，不改变握手及任务超时预算。
     QElapsedTimer m_backoff;
     QElapsedTimer m_handshake;
+    QElapsedTimer m_opened, m_queued;
+    void startConnection();
     qint64 m_backoffMs = 0;
     bool guarded() const;
     bool journal(guard::Phase phase);

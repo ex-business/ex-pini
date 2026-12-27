@@ -26,6 +26,13 @@ QVariantMap planImages(const QString &directory, const QJsonObject &proof, const
                        const QJsonObject &developer, int group, int step);
 bool validSupplementPath(const QString &path);
 QString supplementalDigest(const QString &directory, const QString &path, QString *excerpt = nullptr);
+// 头行只保留来源和摘要。兼容旧无换行格式时，摘录也必须由相同文件重新生成。
+inline QString evidenceNote(const QString &path, const QString &hash, const QString &excerpt, bool legacy = false) {
+    auto note=path+" SHA256 "+hash;
+    if (!excerpt.isEmpty())
+        note+=(legacy?QStringLiteral(" "):QStringLiteral("\n"))+QStringLiteral("记录摘录（最多480字）：")+excerpt;
+    return note;
+}
 bool validEvidence(const QJsonValue &records);
 QString verifyDelivery(const QJsonObject &root, QJsonObject &task, const QString &directory, bool capture);
 }

@@ -28,6 +28,12 @@ Pane {
         color: root.deliveryBatch ? Design.Theme.background : Design.Theme.sidebar
         Rectangle { width: 1; height: parent.height; color: Design.Theme.border }
     }
+    // 切换到无文档的任务会卸载整个阅读器，保留各版本的未提交批注并提示用户。
+    function canLeaveForProgress() {
+        if (!reader.hasPendingNotes()) return true
+        fileError = Design.UiText.get("有未提交的批注，请先处理后再切换到任务进度。")
+        return false
+    }
     function accessCurrent() {
         // 文件预览会隐藏正文，但不能停止检查原版本。索引从当前验收请求复核全部来源。
         return listing || reader.accessCurrent()

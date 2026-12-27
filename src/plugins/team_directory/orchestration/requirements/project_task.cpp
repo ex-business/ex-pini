@@ -1,4 +1,5 @@
 #include "project_task.h"
+#include "runtime/workflow/graph_history.h"
 #include "requirement_flow.h"
 #include "plugins/team_directory/team_runtime.h"
 #include "plugins/team_directory/runtime_helpers.h"
@@ -12,10 +13,45 @@ bool canonical(const QJsonValue &value) {
     return value.isString() && !QUuid(value.toString()).isNull() &&
            QUuid(value.toString()).toString(QUuid::WithoutBraces) == value.toString();
 }
+constexpr int projectTaskLimit = 256;
+// 仅豁免与已完整收尾流程一一对应的项目任务。手工整理、混合工作流及待核对任务仍占活动额度。
+qsizetype projectTaskCount(const QJsonObject &root, bool reserve) {
+    const auto rows = root["projectTasks"].toArray();
+    const auto runs = root["graphRuns"].toArray();
+    if (rows.size() + (reserve ? runs.size() : 0) < projectTaskLimit)
+        return rows.size() + (reserve ? runs.size() : 0);
+    const auto closed = closedGraphIds(root);
+    QSet<QString> pending;
+    if (reserve) {
+        for (const auto &value : runs) {
+            const auto id = value.toObject()["id"].toString();
+            if (!closed.contains(id)) pending.insert(id);
+        }
+    }
+    qsizetype count = rows.size();
+    for (const auto &value : rows) {
+        const auto row = value.toObject();
+        const auto id = row["id"].toString();
+        const auto workflows = row["workflows"].toArray();
+        if (workflows.size() != 1 || workflows.first() != id) continue;
+        if (closed.contains(id)) --count;
+        pending.remove(id);
+    }
+    return count + pending.size();
+}
+}
+QString graphCapacityIssue(const QJsonObject &root) {
+    // 预览和正式启动共用两项独立配额。首个任务尚未入账的在途图也要预占项目任务名额。
+    if (activeGraphCount(root) >= ActiveGraphLimit)
+        return QStringLiteral("活动流程已达64项，请先核对或结束未完成批次。");
+    if (projectTaskCount(root, true) >= projectTaskLimit)
+        return QStringLiteral("活动项目任务已达上限，请先核对在途流程或整理项目任务，未启动新批次。");
+    return {};
 }
 bool validProjectTasks(const QJsonObject &root) {
     if (!root.contains("projectTasks")) return true;
-    if (!root["projectTasks"].isArray() || root["projectTasks"].toArray().size() > 256) return false;
+    if (!root["projectTasks"].isArray() || (root["projectTasks"].toArray().size() > projectTaskLimit &&
+        projectTaskCount(root, false) > projectTaskLimit)) return false;
     QMap<QString, QPair<QString, QString>> scopes;
     for (const auto &value : root["tasks"].toArray()) {
         const auto task = value.toObject();

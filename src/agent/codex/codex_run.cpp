@@ -72,6 +72,7 @@ bool Run::journal(guard::Phase phase)
     // 事件通知可能晚于桌面断线。只存定位和账号指纹，不持久化输入、输出或认证材料。
     const QJsonObject receipt{{"session",m_spec["conversationId"]},{"dispatch",m_spec["teamDispatch"]},
         {"threadId",m_thread},{"turnId",m_turn},{"identity",m_spec["identity"]},
+        {"sendState",int((m_dispatched || phase==guard::Sent) ? guard::SendState::MayHaveSent : guard::SendState::BeforeTurn)},
         {"account",m_spec["account"]},{"profileId",m_spec["profileId"]}};
     if (guard::save(m_spec["runId"].toString(),m_pid,phase,m_cause,m_startRetries,m_nextCheck,receipt)) return true;
     qWarning()<<"无法保存团队进程记录"<<m_spec["runId"];
@@ -86,6 +87,7 @@ bool Run::reconnect(guard::Cause cause, qint64 delay)
     // 超过等待窗口时保留服务端期限交人工核对，不能提早重发。所有握手共用一次机会。
     if (m_startRetries || delay>60000) return false;
     m_waiting=true;
+    m_opened.invalidate();
     m_handshake.invalidate();
     m_backoff.start();
     ++m_startRetries;
@@ -103,9 +105,11 @@ bool Run::reconnect(guard::Cause cause, qint64 delay)
         }
         QTimer::singleShot(int(delay),Qt::PreciseTimer,this,[this] {
             if (m_done || m_stopping || m_dispatched) return;
-            m_backoffMs = m_backoff.elapsed();
+            m_backoffMs += m_backoff.elapsed();
             m_backoff.invalidate();
             m_waiting=false;
+            // 退避只解释上一轮。账号或授权在重连时变化，不能沿用上轮的暂时性故障触发自动重发。
+            m_cause=guard::None;
             m_nextCheck=0;
             m_pid=0;
             start();
@@ -147,6 +151,8 @@ void Run::report(int status)
 }
 void Run::start()
 {
+    // 首次启动异步排队。若同轮已经取消，不能回写运行中状态或占用派发号。
+    if (m_done || m_stopping) return;
     // 在启动子进程前独占原运行号。重复 IPC 或旧宿主迟到请求均不得覆盖已有记录。
     if (guarded() && !m_startRetries) {
         const auto path=guard::path(m_spec["runId"].toString());
@@ -159,20 +165,61 @@ void Run::start()
         }
         claim.close();
         m_claimed=true;
+        // 子进程就绪前仍由原执行器独占。即使在错峰等待中掉线，也要能核对“未发送”来自哪个派发。
+        const QJsonObject before{{"session",m_spec["conversationId"]},{"dispatch",m_spec["teamDispatch"]},
+                                 {"sendState",int(guard::SendState::BeforeTurn)}};
         if (!guard::save(m_spec["runId"].toString(),QCoreApplication::applicationPid(),
-                         guard::Preparing,guard::None,0,0)) {
+                         guard::Preparing,guard::None,0,0,before)) {
             finish(int(State::Interrupted),QStringLiteral("无法登记执行器，未启动员工进程。"));
             return;
         }
     }
-    m_deadline.start(30000);
     report(activity::Working);
+    startConnection();
+}
+void Run::startConnection()
+{
+    if (m_done || m_stopping || m_waiting || m_dispatched || m_opened.isValid()) return;
+    // 仅同一引擎、同一账号的冻结 Astra 任务错开建连，不交换线程、输入或授权。
+    // 首次并发最多错开一个短间隔。只有多路都在重连时才等前一路握手结束，实际模型回合仍并行。
+    if (guarded() && m_spec.value("model")=="gpt-6.3-astra" && parent()) {
+        constexpr int spacingMs=500;
+        int waitMs=0;
+        bool recovering=false;
+        for (const auto *peer : parent()->findChildren<Run *>(QString(),Qt::FindDirectChildrenOnly)) {
+            if (peer==this || peer->m_done || peer->m_dispatched || !peer->m_opened.isValid() ||
+                !peer->guarded() || peer->m_spec["model"]!=m_spec.value("model") ||
+                peer->m_spec["account"]!=m_spec.value("account") ||
+                peer->m_spec["profileId"]!=m_spec.value("profileId") ||
+                peer->m_spec["accountHome"]!=m_spec.value("accountHome")) continue;
+            recovering |= m_startRetries>0 && peer->m_startRetries>0;
+            const auto elapsed=peer->m_opened.elapsed();
+            if (elapsed<spacingMs) waitMs=qMax(waitMs,spacingMs-int(elapsed));
+        }
+        if (!m_queued.isValid() && (recovering || waitMs>0)) m_queued.start();
+        if (m_queued.isValid()) {
+            // 宿主原任务时限和取消信号在等待中仍生效。未开新子进程前沿用原独占记录。
+            const auto elapsed=m_queued.elapsed();
+            if (recovering || (waitMs>0 && elapsed<spacingMs)) {
+                const int interval=recovering ? 250 : qMin(waitMs,spacingMs-int(elapsed));
+                QTimer::singleShot(interval,Qt::PreciseTimer,this,&Run::startConnection);
+                return;
+            }
+            m_backoffMs+=elapsed;
+            m_queued.invalidate();
+            qInfo()<<"团队握手错峰结束，运行、重连次数及等待毫秒"<<m_spec["runId"]<<m_startRetries<<elapsed;
+        }
+    }
+    m_opened.start();
+    m_deadline.start(30000);
     m_connection.start(Account(m_spec["account"].toInt()), m_spec["cwd"].toString(),m_spec["accountHome"].toString(),m_spec["teamMode"]==1);
 }
 void Run::emitEvent(QJsonObject data)
 {
     if (guarded() && (data["kind"] == "thread" || data["kind"] == "end")) {
-        data["backoffMs"] = m_backoff.isValid() ? m_backoff.elapsed() : m_backoffMs;
+        // 已发生的错峰和退避均累计，等待中取消也保留尚未结算的时间。
+        data["backoffMs"] = m_backoffMs + (m_backoff.isValid() ? m_backoff.elapsed() : 0)
+                             + (m_queued.isValid() ? m_queued.elapsed() : 0);
         data["startRetries"] = m_startRetries;
         data["engineCause"] = int(m_cause);
     }
@@ -190,8 +237,15 @@ void Run::request(const QString &method, const QJsonObject &params)
         // 不延长 turn/start 应答时限，也不增加任何自动重发机会。
         const bool chatImages = m_spec["messageImageCount"].toInt() > 0 && !guarded() &&
                                 !m_spec["reconcile"].toBool();
-        const bool handshake = (guarded() || chatImages) && (method == "thread/start" || method == "thread/resume");
-        const int budget = handshake ? (chatImages || m_spec["write"].toBool() || method == "thread/resume" ? 120000 : 60000) : 30000;
+        // 原图续接也可能冷启动。只延长建线程的等待，不扩大可重放范围或更改派发后时限。
+        const bool intake = m_spec["intakeContinuation"] == 1 && !guarded() &&
+                            !m_spec["reconcile"].toBool() && !m_dispatched;
+        const bool handshake = (guarded() || chatImages || intake) &&
+                               (method == "thread/start" || method == "thread/resume");
+        // 冻结团队的只读新线程首次仍等 60 秒，仅未派发的重连使用较长冷启动窗口。
+        const bool retryStart = guarded() && m_startRetries > 0 && method == "thread/start" && !m_dispatched;
+        const int budget = handshake ? (chatImages || intake || m_spec["write"].toBool() || method == "thread/resume" ||
+                                        retryStart ? 120000 : 60000) : 30000;
         if (handshake) m_handshake.start();
         m_deadline.start(budget);
     }
@@ -273,7 +327,8 @@ void Run::receive(const QJsonObject &frame)
     if (m_handshake.isValid() && (pending == "thread/start" || pending == "thread/resume")) {
         const auto elapsed = m_handshake.elapsed();
         m_handshake.invalidate();
-        if (m_startRetries || elapsed >= 30000)
+        // 团队每次握手仅记录一次耗时，快慢样本都保留，便于对比建线程与原线程续接。
+        if (guarded() || m_startRetries || elapsed >= 30000)
             qInfo() << "线程握手收到应答，运行、阶段、重连次数、耗时毫秒、是否报错"
                     << m_spec["runId"] << pending << m_startRetries << elapsed << frame.contains("error");
     }
@@ -304,6 +359,9 @@ void Run::receive(const QJsonObject &frame)
 }
 void Run::result(const QString &method, const QJsonObject &value)
 {
+    // 冻结团队仍独占子进程，复用原线程时逐轮复核账号、工作区与沙箱。
+    // 额度读取只刷新界面和后续调度，不参与本次授权。避免它排在线程握手和派发前面。
+    const bool deferLimits = guarded() && m_spec["model"] == "gpt-6.3-astra";
     if(method=="account/rateLimits/read") {
         const auto limits=value["rateLimits"].toObject();
         if(!limits.isEmpty())emitEvent({{"kind","accountLimits"},{"limits",limits}});
@@ -355,7 +413,7 @@ void Run::result(const QString &method, const QJsonObject &value)
             request("thread/read", { { "threadId", m_thread }, { "includeTurns", true } });
             return;
         }
-        request("account/rateLimits/read",{});
+        if (!deferLimits) request("account/rateLimits/read",{});
         // 完全访问仅对当前会话明确启用，恢复线程时也校验引擎实际采用的权限。
         QJsonObject options { { "cwd", m_spec["cwd"] }, { "approvalPolicy", m_spec["fullAccess"].toBool() ? "never" : "on-request" },
             { "approvalsReviewer", "user" },
@@ -463,6 +521,8 @@ void Run::result(const QString &method, const QJsonObject &value)
         emitEvent({ { "kind", "turn" }, { "turnId", id } });
         if (m_stopping && newlyBound)
             request("turn/interrupt", { { "threadId", m_thread }, { "turnId", id } });
+        // 仅收到对应的 turn/start 应答后刷新一次。限流事件与退避判定始终生效，停止优先。
+        if (deferLimits && !m_stopping) request("account/rateLimits/read",{});
     } else if (method == "turn/interrupt") {
         // 停止已受理；只有引擎终态可以证明工具确实结束。
         m_deadline.start();

@@ -1,6 +1,7 @@
 #include "workflow_control.h"
 #include "execution_overview.h"
 #include "runtime/workflow/graph_execution.h"
+#include "runtime/workflow/graph_history.h"
 #include "plugins/team_directory/orchestration/requirements/requirement_flow.h"
 #include "domain/ipc/protocol.h"
 #include <QDateTime>
@@ -11,7 +12,8 @@ namespace exagent::teams::orchestration {
 bool validWorkflowControls(const QJsonObject &root) {
     if (!root.contains("workflowControls"))
         return true;
-    if (!root["workflowControls"].isArray() || root["workflowControls"].toArray().size() > 256)
+    if (!root["workflowControls"].isArray() || (root["workflowControls"].toArray().size() > 256 &&
+        activeRecordCount(root, "workflowControls", "id") > 256))
         return false;
     QSet<QString> workflows, seen;
     for (const auto &v : root["tasks"].toArray())

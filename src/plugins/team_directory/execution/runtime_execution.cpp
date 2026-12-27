@@ -264,8 +264,16 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
         ctx.execution.model.adapter == "codex" && scope.size() == 3 &&
         scope == QStringList{ctx.projectId,ctx.workspaceId,QFileInfo(workspace->path).canonicalFilePath()};
     QList<delivery::HandoffDocument> docs;
+    // 按原始字节完全相同才复用正文，保留每个任务标识和授权检查，不压缩最新评审或省略变更。
+    QHash<QString,QString> deliveredTexts;
+    QHash<QString,QJsonObject> inputTasks;
+    if (dependencies.size()>1)
+        for (const auto &row : m_data.value("tasks").toArray()) {
+            const auto prior=row.toObject();
+            inputTasks.insert(prior["id"].toString(),prior);
+        }
     for (const auto &dep : dependencies) {
-        const auto prior = find(m_data, "tasks", dep.toString());
+        const auto prior = inputTasks.isEmpty() ? find(m_data,"tasks",dep.toString()) : inputTasks.value(dep.toString());
         LocalAssignmentContext allowed;
         if (!context(binding["assignment"].toString(), binding["grant"].toString(),
                      prior["workspace"].toString(), "artifact.read", &allowed, error))
@@ -321,6 +329,15 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
         }
         prompt += QStringLiteral("\n\n前置交接（仅供核对，historical=1 时已省略旧检查明细）\n%1\n")
                       .arg(QString::fromUtf8(QJsonDocument(handoff).toJson(QJsonDocument::Compact)));
+        if (web["handoff"]==1 && !priorNode.isEmpty() && body.size()>1024 && prior["state"]==4 &&
+            (priorStage==deliveryPlan::Stage::Requirements || priorStage==deliveryPlan::Stage::Design)) {
+            const auto earlier=deliveredTexts.value(body);
+            if (!earlier.isEmpty()) {
+                prompt+=QStringLiteral("本条全文与上方交接任务 %1 完全相同，请沿用其全文。").arg(earlier);
+                continue;
+            }
+            deliveredTexts.insert(body,dep.toString());
+        }
         // 仅对已核权、同批同工作区且已完成的需求与设计正文建立引用，评审要求始终内联。
         if (canExport && prior["state"] == 4 && prior["workspace"] == ctx.workspaceId &&
             !prior.contains("parallel") && body.size() > 1024 &&
@@ -413,7 +430,7 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
     // 取证由已经获准的交付员工完成。独立验证会话始终只读，不借取证授予浏览器权限。
     if (!web.isEmpty() && !nodeId.isEmpty()) {
         if (workPlan::planning(batch,task))
-            prompt+=delivery::web::captureLimits()+QStringLiteral("\n本轮只读拆分，禁止操作文件、运行命令和取证，仅返回拆分协议。");
+            prompt+=delivery::web::captureLimits(web)+QStringLiteral("\n本轮只读拆分，禁止操作文件、运行命令和取证，仅返回拆分协议。");
         else prompt+=delivery::web::instructions(m_data,batch,task,find(graph,"nodes",nodeId));
     } else if (batch["deliveryPolicy"] == 1 && !batch.contains("focus") && !nodeId.isEmpty() && !task.contains("parallel")) {
         if (verifying) {
@@ -578,7 +595,7 @@ void TeamRuntime::reconcile() {
             !m_host.chat.agent()->activeSession(session)) {
             const auto record=codex::guard::receiptFor(run,session,task["dispatch"].toString());
             const auto phase=record["phase"].toInt();
-            if (phase==codex::guard::NotStarted ||
+            if (codex::guard::unsent(record) ||
                 ((phase==codex::guard::Completed || phase==codex::guard::Stopped || phase==codex::guard::Failed)
                  && codex::guard::absent(record["pid"].toInteger()))) {
                 // 系统关闭和用户核对分别留痕，不把结束证据视作交付成功。
@@ -608,6 +625,9 @@ void TeamRuntime::reconcile() {
                 (blocked.isEmpty() && (phase==codex::guard::Sent || phase==codex::guard::Unknown))) {
                 LocalAssignmentContext owner;
                 QString issue;
+                const auto nowMs=QDateTime::currentMSecsSinceEpoch();
+                if (m_reconcileAfter.value(run)>nowMs) continue;
+                m_reconcileAfter.remove(run);
                 QString attempt=checkPath;
                 for (int i=2;i<=3 && QFileInfo::exists(attempt);++i) {
                     const QFileInfo previous(attempt);
@@ -620,9 +640,15 @@ void TeamRuntime::reconcile() {
                 if (validateBinding(binding,&owner,&issue,task["executionSnapshot"].toObject()) &&
                     matchesExecution(task["executionSnapshot"].toObject(),owner.execution) &&
                     claim.open(QIODevice::NewOnly|QIODevice::WriteOnly)) {
+                    claim.close();
                     const bool started=m_host.chat.agent()->reconcileTeamTurn(session,run,task["dispatch"].toString());
-                    qInfo()<<"团队原回合只读核对，批次、运行及是否启动"<<workflow<<run<<started;
-                    if (started) continue;
+                    if (started) {
+                        qInfo()<<"已启动团队原回合只读核对，批次、运行"<<workflow<<run;
+                        continue;
+                    }
+                    // false 表示未进入活动会话。仅释放本调用新建的空占位；旧记录、已启动和崩溃未知均不释放。
+                    if (!claim.remove()) qWarning()<<"无法释放只读核对占位，批次、运行"<<workflow<<run;
+                    m_reconcileAfter.insert(run,nowMs+30000);
                 }
             }
         }
@@ -726,6 +752,7 @@ void TeamRuntime::reconcile() {
                 return;
         }
         if (terminal(task["state"].toInt())) {
+            m_reconcileAfter.remove(run);
             auto lease = m_leases.find(task["dispatch"].toString());
             if (lease != m_leases.end()) {
                 QString error;
@@ -744,6 +771,19 @@ void TeamRuntime::reconcile() {
             if (token["state"]!=int(orchestration::GraphTokenState::Task)) continue;
             const auto id=token["task"].toString();
             const auto task=find(m_data,"tasks",id);
+            if ((task["state"]==int(TeamTaskState::Failed) || task["state"]==int(TeamTaskState::Uncertain)) &&
+                task["checkpoints"].toArray().isEmpty() && !task.contains("parallel") && !task.contains("deliveryFiles")) {
+                const auto binding=find(m_data,"bindings",task["binding"].toString());
+                const auto record=codex::guard::receiptFor(task["run"].toString(),executionSession(task,binding),
+                                                           task["dispatch"].toString());
+                if (codex::guard::unsent(record) && record["next"].toInteger()<=QDateTime::currentMSecsSinceEpoch()) {
+                    const auto p=recoveryPreview(m_data,workflow,id);
+                    if (p.value("automatic").toBool()) {
+                        applyRecoveredDispatch(workflow,1,p.value("stamp").toString(),id,true);
+                        break;
+                    }
+                }
+            }
             if (task["state"]!=int(TeamTaskState::Complete)) continue;
             const auto run=task["run"].toString();
             const auto path=codex::guard::path(run);
@@ -841,8 +881,13 @@ void TeamRuntime::pump() {
     QHash<QString,QString> lastStart;
     QSet<QString> completed;
     const auto time = QDateTime::currentDateTimeUtc();
-    for (const auto &value : m_data["tasks"].toArray()) {
-        const auto task = value.toObject();
+    // 排队任务逐个核对时只缓存行号。期间其他任务可能更新账本，须按当前标识重新取值。
+    QHash<QString,qsizetype> positions;
+    const auto queueRows=m_data.value("tasks").toArray();
+    for (qsizetype idx=0;idx<queueRows.size();++idx) {
+        const auto value=queueRows.at(idx);
+        const auto task=value.toObject();
+        positions.insert(task["id"].toString(),idx);
         const auto workflow = task["workflow"].toString();
         const int state = task["state"].toInt();
         // 暂停的批次也可能仍持有执行权，未知派发不能当作空闲。
@@ -892,6 +937,12 @@ void TeamRuntime::pump() {
             return lastStart.value(a.workflow)<lastStart.value(b.workflow);
         return a.unlocks>b.unlocks;
     });
+    const auto currentTask=[&](const QString &id) {
+        const auto rows=m_data.value("tasks").toArray();
+        const auto pos=positions.value(id,-1);
+        if (pos>=0 && pos<rows.size() && rows.at(pos).toObject()["id"]==id) return rows.at(pos).toObject();
+        return find(m_data,"tasks",id);
+    };
     for (const auto &item : candidates) {
         const auto &value = item.value;
         auto task = value.toObject();
@@ -899,13 +950,13 @@ void TeamRuntime::pump() {
             continue;
         const auto queue = [&](QueueReason reason) { reasons.insert(task["id"].toString(), reason); };
         const auto blockBy = [&](const QString &id) {
-            const auto owner=find(m_data,"tasks",id);
+            const auto owner=currentTask(id);
             if (!id.isEmpty() && owner["workflow"]==task["workflow"] && owner["project"]==task["project"])
                 blockers.insert(task["id"].toString(),id);
         };
         bool waiting = false, failed = false;
         for (const auto &dep : task["dependencies"].toArray()) {
-            const auto prior = find(m_data, "tasks", dep.toString());
+            const auto prior = currentTask(dep.toString());
             const int state = prior["state"].toInt(-1);
             if (state != 4) {
                 if (!waiting) blockBy(dep.toString());
@@ -1011,6 +1062,28 @@ void TeamRuntime::pump() {
         // 按批次冻结的候选引用重新计算，实际任务只记录已装配的技能。
         const auto batch = find(m_data, "graphRuns", task["workflow"].toString());
         const auto nodeId = delivery::dispatchedNode(batch, task);
+        // 回执更正可能排队，实际派发前再次验证本人、目录、实时授权和首次申报的实现摘要。
+        const auto web=batch["localWeb"].toObject();
+        if (web.contains("supplementLimit") && !nodeId.isEmpty() &&
+            deliveryPlan::stage(find(batch["graph"].toObject(),"nodes",nodeId))==deliveryPlan::Stage::Development) {
+            const auto prior=delivery::web::returnedDevelopment(m_data,batch,{{"node",nodeId},{"context",task["dependencies"]}});
+            if (!prior.isEmpty()) {
+                const auto cwd=QFileInfo(settings.value("executionCwd").toString()).canonicalFilePath();
+                LocalAssignmentContext allowed;
+                const auto paths=delivery::web::implementationFiles(batch,prior);
+                if (paths.isEmpty() || task.contains("parallel") || prior["binding"]!=task["binding"] ||
+                    ctx.workspaceId!=web["workspace"] || ctx.projectId!=batch["project"] ||
+                    cwd.isEmpty() || cwd!=web["root"] || settings.value("write").toInt()!=1 ||
+                    !context(binding["assignment"].toString(),binding["grant"].toString(),ctx.workspaceId,"artifact.read",&allowed,&error) ||
+                    !context(binding["assignment"].toString(),binding["grant"].toString(),ctx.workspaceId,"artifact.write",&allowed,&error) ||
+                    digest(orchestration::fileManifest(cwd,paths))!=prior["correctionDigest"]) {
+                    task["state"]=int(TeamTaskState::Blocked);
+                    task["result"]=error.isEmpty()?QStringLiteral("更正回执前交付版本或授权已变化，未派发。"):error;
+                    saveTask(task,1);
+                    continue;
+                }
+            }
+        }
         // 队列等待期间可能撤权或修改交付。写入前最后一次核验冻结来源与实时权限。
         const auto gap = delivery::collectionSource(m_data,batch,nodeId,task["dependencies"].toArray());
         if (!gap.isEmpty()) {
@@ -1023,6 +1096,32 @@ void TeamRuntime::pump() {
                 saveTask(task,1);
                 continue;
             }
+        }
+        // 从确认到取得执行名额可能跨多轮。只核对本次建议与原报告这一对依赖，不把旧版结果套到后续整改。
+        const auto deps=task.value("dependencies").toArray();
+        bool stalePlan=false;
+        if (deps.size()>=2 && !nodeId.isEmpty()) {
+            for (const auto &row:batch["history"].toArray()) {
+                const auto event=row.toObject();
+                if (event["proposal"]!=int(delivery::ProposalState::Accepted) || event["target"]!=nodeId ||
+                    event["task"]!=deps.at(deps.size()-2) || event["report"]!=deps.last()) continue;
+                const auto report=find(m_data,"tasks",event["report"].toString());
+                const auto source=find(m_data,"tasks",delivery::receipt(report)["target"].toString());
+                stalePlan=delivery::dispatchedNode(batch,source)!=nodeId ||
+                    delivery::dispatchedNode(batch,report)!=event["reviewNode"];
+                if (!stalePlan && (source.contains("deliveryFiles") || source.contains("parallel"))) {
+                    const auto frozen=batch.contains("localWeb") ?
+                        delivery::web::source(m_data,batch,report["dependencies"].toArray()) : source;
+                    stalePlan=frozen["id"]!=source["id"] || !checkDeliverySource(m_data,frozen,ctx.workspaceId,&error);
+                }
+                break;
+            }
+        }
+        if (stalePlan) {
+            task["state"]=int(TeamTaskState::Blocked);
+            task["result"]=delivery::versionIssue;
+            saveTask(task,1);
+            continue;
         }
         const auto optional = batch.value("optionalSkills").toObject().value(nodeId).toArray();
         QJsonArray accepted;

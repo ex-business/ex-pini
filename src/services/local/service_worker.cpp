@@ -5,6 +5,9 @@
 #include <QJsonArray>
 #include <QLoggingCategory>
 #include <cstdio>
+#ifdef Q_OS_UNIX
+#include <unistd.h>
+#endif
 Q_LOGGING_CATEGORY(workerLog, "exagent.ipc.worker")
 
 namespace exagent {
@@ -21,6 +24,17 @@ ServiceWorker::ServiceWorker(QString socketName, QString token, bool agentMode, 
         m_agent = runtime ? runtime : new agent::Engine(this);
         m_agent->setParent(this);
         connect(m_agent,&agent::Engine::available,this,&ServiceWorker::drainAgent);
+#ifdef Q_OS_UNIX
+        // 独占工作进程只能回连启动它的宿主。记录直接父进程，避免通过 PID 探测或操作其他实例。
+        m_agentOwner = ::getppid();
+#endif
+        // 与宿主的启动和重连期限一致。即使套接字未送达失败信号，连接也不能无限等待。
+        m_agentDeadline.setSingleShot(true);
+        m_agentDeadline.setTimerType(Qt::PreciseTimer);
+        connect(&m_agentDeadline, &QTimer::timeout, this, [this] {
+            if (!m_ready) stopDetachedAgent(QStringLiteral("连接或协议握手超时"));
+        });
+        m_agentDeadline.start(7000);
     }
     m_retry.setSingleShot(true);
     connect(&m_retry, &QTimer::timeout, this, &ServiceWorker::connectSocket);
@@ -29,10 +43,25 @@ ServiceWorker::ServiceWorker(QString socketName, QString token, bool agentMode, 
     m_tick.start();
     connectSocket();
 }
+void ServiceWorker::stopDetachedAgent(const QString &reason)
+{
+    if (!m_agent || m_closing) return;
+    // 仅结束当前工作进程，保留派发日志。不得把宿主失联改写为成功、取消或允许重发。
+    m_closing = true;
+    m_ready = false;
+    m_agentDeadline.stop();
+    m_retry.stop();
+    m_tick.stop();
+    qCWarning(workerLog) << "Agent 工作进程停止，进程号、重连次数及原因"
+                         << QCoreApplication::applicationPid() << m_attempts << reason;
+    QCoreApplication::exit(2);
+}
 void ServiceWorker::reconnect()
 {
     if (m_closing || m_retry.isActive()) return;
     m_ready = false;
+    // 每次断线共享一个总期限，各次退避不重新计时。仅认证成功后解除。
+    if (m_agent && !m_agentDeadline.isActive()) m_agentDeadline.start();
     if (++m_attempts > 6) {
         qCWarning(workerLog) << "后台重连次数已耗尽，保留宿主已有记录";
         QCoreApplication::exit(2); return;
@@ -70,6 +99,7 @@ void ServiceWorker::connectSocket()
                 channel->abort(QStringLiteral("握手应答无效")); return;
             }
             m_ready = true; m_attempts = 0;
+            if (m_agent) m_agentDeadline.stop();
             resume(qint64(object.value("afterSequence").toDouble()));
         });
         connect(channel, &RpcChannel::requestFailed, this, [this, channel](const QString &id, int, const QString &) {
@@ -190,6 +220,19 @@ void ServiceWorker::request(const QString &id, const QString &method, const QJso
 }
 void ServiceWorker::tick()
 {
+#ifdef Q_OS_UNIX
+    // 宿主遭到系统终止时可能收不到断开回调。空闲时也要核对，不能挂在旧的通信端点上。
+    if (m_agent && (m_agentOwner <= 1 || ::getppid() != m_agentOwner)) {
+        stopDetachedAgent(QStringLiteral("原宿主已退出"));
+        return;
+    }
+#endif
+    if (m_agent && m_ready && (!m_channel || m_channel->socket()->state() == QLocalSocket::UnconnectedState)) {
+        // 兜底处理已断开但没有回调的连接，仍按原代次重连和续传，不能另发任务。
+        if (m_channel) m_channel->abort(QStringLiteral("Agent 后台连接已断开"));
+        else reconnect();
+        return;
+    }
     if (!m_ready || !m_channel) return;
     replay();
     if (m_agent) { drainAgent(); return; }

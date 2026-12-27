@@ -16,6 +16,8 @@ Pane {
     property var pending: null
     readonly property bool flowControl: preview.kind === 8
     readonly property bool applied: preview.state === 1
+    readonly property bool canResumeDraft: applied && preview.kind === 7 &&
+        preview.continuationState === 1 && preview.canResumeDraft === true
     readonly property bool triggerReceipt: applied && preview.kind === 6
     readonly property bool initialFlow: preview.draftOnly === true && preview.revision === 0
     // 新建触发器没有原值。只在确认前使用摘要，修改已有规则始终保留原值对照。
@@ -94,9 +96,11 @@ Pane {
         preview = ({})
         refreshTimer.restart()
     }
-    function requestConfirmation() {
-        if (preview.state !== 0 || !preview.token) return
+    function requestConfirmation(continueDraft = false, browser = false, resumeDraft = false) {
+        if ((resumeDraft ? !canResumeDraft : preview.state !== 0) || !preview.token) return
         pending = { session: sessionId, message: messageId, token: preview.token,
+                    browser: browser && !!preview.browserSummary, browserSummary: preview.browserSummary,
+                    continueDraft: continueDraft && !!preview.draftAfterBinding, resumeDraft: resumeDraft,
                     kind: preview.kind, actionName: preview.name, summary: summary, reconcile: preview.reconcile }
         confirmation.detail = ""
         confirmation.detailIsError = false
@@ -111,13 +115,20 @@ Pane {
         const snapshot = pending
         if (!snapshot || snapshot.session !== controller.currentSessionId ||
                 snapshot.session !== sessionId || snapshot.message !== messageId ||
-                preview.state !== 0 || preview.token !== snapshot.token ||
+                (snapshot.resumeDraft ? !canResumeDraft : preview.state !== 0) || preview.token !== snapshot.token ||
                 preview.kind !== snapshot.kind || preview.reconcile !== snapshot.reconcile ||
                 summary !== snapshot.summary)
             return Design.UiText.get("方案预览已失效，请重新预览后确认。")
-        const result = snapshot.review ? runtime.applyReviewedProposal(snapshot.token, snapshot.review)
+        const result = snapshot.resumeDraft ? runtime.applyReviewedProposal(snapshot.token, {resumeDraft: 1})
+            : snapshot.browser ? runtime.applyReviewedProposal(snapshot.token, {localWeb: 1})
+            : snapshot.continueDraft
+            ? runtime.applyReviewedProposal(snapshot.token, {draftAfterBinding: 1})
+            : snapshot.review ? runtime.applyReviewedProposal(snapshot.token, snapshot.review)
                                            : snapshot.kind === 6 ? runtime.triggers.apply(snapshot.token)
                                            : runtime.applyConfigurationProposal(snapshot.token)
+        // 桌面断连时 RPC 可返回空映射。不能把缺少业务回执当成绑定、续接或启动成功。
+        if ((snapshot.kind === 7 || snapshot.browser) && !result?.error && result?.state !== 1)
+            return Design.UiText.get("未收到确认结果，请重新连接后核对原会话和批次，勿重复提交。")
         return result.error ? Design.UiText.error(result.error) : ""
     }
     onSessionIdChanged: resetMessage()
@@ -228,7 +239,7 @@ Pane {
             Design.InterfaceLabel {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                text: Design.UiText.get(root.triggerReceipt ? "触发配置已保存" : root.applied ? "方案已应用" : root.preview.state === 2 ? "配置方案不可用" : "配置变更预览")
+                text: Design.UiText.get(root.triggerReceipt ? "触发配置已保存" : root.preview.kind === 7 ? (root.applied ? "项目绑定已保存" : "团队与流程建议") : root.applied ? "方案已应用" : root.preview.state === 2 ? "配置方案不可用" : "配置变更预览")
                 font.pixelSize: Design.Theme.bodySize
                 font.weight: Font.Medium
                 color: Design.Theme.text
@@ -329,6 +340,7 @@ Pane {
         Design.DialogAction {
             visible: {
                 if (root.applied && (root.preview.nodeContext || []).length) return true
+                if (root.preview.browserSummary) return true
                 if (root.expanded && differences.count) return true
                 if (root.allRows.length > differences.count ||
                         (root.preview.kind === 6 && root.allRows.length > 0) || (root.preview.kind === 2 && root.allRows.some(row => row.field === "连线与条件"))) return true
@@ -340,14 +352,70 @@ Pane {
             text: Design.UiText.get(root.expanded ? "收起差异" : "展开完整差异")
             onClicked: root.toggleDetails()
         }
-        Design.InterfaceLabel {visible:root.preview.state===0;Layout.fillWidth:true;text:Design.UiText.get(root.flowControl?"仅操作所列批次，不修改需求版本。":root.preview.launch?"确认后保存需求并启动所列流程，将使用模型额度。":root.preview.kind===7?"仅更新本项目的团队和流程引用，不授予执行权限。":root.preview.kind===6?"新触发器先保存草稿；启用需另行确认，原运行继续使用固定规则。":root.preview.kind===5?"仅保存明确范围的员工技能与记忆；不扩大权限，不修改已有任务。":root.preview.draftOnly?"仅保存流程草稿，不发布、不启动执行。":root.preview.kind===2?"确认后保存为新流程版本；正在执行的批次继续使用原版本。":root.preview.kind>=3?"确认后保存需求草稿；保留当前会话，不自动启动任务。":"仅调整当前团队，不扩大项目权限；模型变更后需在任职配置中重新绑定，原回合不切换。");wrapMode:Text.Wrap;font.pixelSize:Design.Theme.captionSize;color:Design.Theme.secondary}
+        Design.InterfaceLabel {
+            visible: !!root.preview.browserSummary
+            Layout.fillWidth: true
+            text: (root.preview.browserSummary || "") + (root.expanded ? "\n" + (root.preview.browserSteps || "") : "")
+            color: Design.Theme.secondary
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            font.pixelSize: Design.Theme.captionSize
+        }
+        Design.InterfaceLabel {visible:root.preview.state===0;Layout.fillWidth:true;text:Design.UiText.get(root.preview.launchOnly===1?"沿用已保存的需求正文，确认本批交接副本和离线取证后启动。":root.preview.browserSummary?"可以仅保存草稿。启动交付需另行确认本批交接副本和离线取证。":root.flowControl?"仅操作所列批次，不修改需求版本。":root.preview.launch?"确认后保存需求并启动所列流程，将使用模型额度。":root.preview.draftAfterBinding===1?"确认后由 Pini 接着整理需求草稿，不派发任务。":root.preview.kind===7?"仅更新本项目的团队和流程引用，不授予执行权限。":root.preview.kind===6?"新触发器先保存草稿；启用需另行确认，原运行继续使用固定规则。":root.preview.kind===5?"仅保存明确范围的员工技能与记忆；不扩大权限，不修改已有任务。":root.preview.draftOnly?"仅保存流程草稿，不发布、不启动执行。":root.preview.kind===2?"确认后保存为新流程版本；正在执行的批次继续使用原版本。":root.preview.kind>=3?"确认后保存需求草稿；保留当前会话，不自动启动任务。":"仅调整当前团队，不扩大项目权限；模型变更后需在任职配置中重新绑定，原回合不切换。");wrapMode:Text.Wrap;font.pixelSize:Design.Theme.captionSize;color:Design.Theme.secondary}
+        Design.InterfaceLabel {
+            visible: !!text
+            Layout.fillWidth: true
+            text: root.preview.defaultRouteIssue ? Design.UiText.get("启动前还需处理") + " · " + root.preview.defaultRouteIssue : ""
+            wrapMode: Text.Wrap
+            textFormat: Text.PlainText
+            font.pixelSize: Design.Theme.captionSize
+            color: Design.Theme.warning
+        }
+        Design.InterfaceLabel {
+            Layout.fillWidth: true
+            visible: root.applied && !!root.preview.continuationState
+            text: Design.UiText.get(root.preview.continuationState === 2
+                  ? "草稿续接结果待核对。请查看原会话和运行记录，未自动重发。"
+                  : root.preview.continuationState === 3
+                  ? "草稿整理请求已提交，请在原会话查看结果。"
+                  : root.canResumeDraft ? "绑定已保存，草稿整理尚未发送。"
+                  : "草稿整理尚未发送。请核对当前会话和绑定，按最新需求继续。")
+            color: root.preview.continuationState === 2 ? Design.Theme.warning : Design.Theme.secondary
+            font.pixelSize: Design.Theme.captionSize
+            wrapMode: Text.Wrap
+        }
         Design.InterfaceLabel {visible:!!root.preview.error;Layout.fillWidth:true;text:Design.UiText.error(root.preview.error || "");textFormat:Text.PlainText;wrapMode:Text.Wrap;font.pixelSize:Design.Theme.bodySize;color:Design.Theme.warning}
         RowLayout {
             Layout.fillWidth:true
             Design.DialogAction {
-                visible:root.preview.state===0;primary:true
-                text:Design.UiText.get(root.preview.reconcile===1?"核对并完成":root.preview.launch?"确认并启动":root.preview.kind===4?"确认并创建需求":root.preview.draftOnly?"保存流程草稿":root.preview.kind===2?"确认并保存新版本":"确认并应用方案")
-                onClicked: root.requestConfirmation()
+                visible: root.canResumeDraft
+                enabled: !root.controller.agent.busy && !!root.preview.token
+                primary: true
+                text: Design.UiText.get("继续整理草稿")
+                onClicked: root.requestConfirmation(false, false, true)
+            }
+            Design.DialogAction {
+                visible: !!root.preview.browserSummary
+                primary: true
+                text: Design.UiText.get("启动本地交付")
+                onClicked: root.requestConfirmation(false, true)
+            }
+            Design.DialogAction {
+                visible:root.preview.state===0 && root.preview.launchOnly!==1;primary:!root.preview.browserSummary
+                text:Design.UiText.get(root.preview.reconcile===1?"核对并完成":root.preview.launch?"确认并启动":root.preview.kind===7?"确认绑定":root.preview.browserSummary?"仅保存草稿":root.preview.kind===4?"确认并创建需求":root.preview.draftOnly?"保存流程草稿":root.preview.kind===2?"确认并保存新版本":"确认并应用方案")
+                onClicked: root.requestConfirmation(root.preview.draftAfterBinding === 1)
+            }
+            Design.DialogAction {
+                visible: root.preview.state === 0 && root.preview.draftAfterBinding === 1
+                quiet: true
+                text: Design.UiText.get("仅保存绑定")
+                onClicked: root.requestConfirmation(false)
+            }
+            Design.DialogAction {
+                visible: root.preview.state === 0 && root.preview.draftAfterBinding === 2
+                quiet: true
+                text: Design.UiText.get("绑定并整理草稿")
+                onClicked: root.requestConfirmation(true)
             }
             Design.DialogAction {visible:root.preview.state===2;quiet:true;text:Design.UiText.get("重新检查方案");onClicked:root.refresh()}
             Design.DialogAction {
@@ -382,10 +450,10 @@ Pane {
     }
     Design.WorkbenchConfirmDialog {
         id:confirmation
-        title:Design.UiText.get("确认应用方案")
-        message:Design.UiText.get(root.flowControl ? "确认对当前批次执行此操作？" : root.preview.launch?"确认保存需求并启动所列流程？将使用模型额度。":"仅应用上方已预览的变更，不启动执行，也不修改当前运行批次。")
-        contextText: (root.flowControl ? (root.pending?.actionName || "") + " · " : "") + (root.pending?.summary || "")
-        primaryText: Design.UiText.get(detailIsError ? "返回会话" : root.preview.launch?"确认并启动":"确认应用")
+        title:Design.UiText.get(root.pending?.resumeDraft ? "继续整理需求草稿" : root.pending?.browser ? "确认本批本地交付" : root.pending?.continueDraft ? "确认绑定并整理需求" : "确认应用方案")
+        message:Design.UiText.get(root.pending?.resumeDraft ? "沿用已保存的绑定和原讨论，只读整理一次需求草稿。将使用模型额度，不重新绑定、不保存需求或启动交付。" : root.pending?.browser ? "保存需求并使用模型额度启动所列团队。允许宿主在本批目录保存交接副本、离线操作浏览器并保留截图，仅本地交付，最终由你签收。" : root.pending?.continueDraft ? "保存团队与默认流程后，Pini 将在当前会话继续一次只读分析，使用模型额度生成草稿。不会保存需求、启动任务或更改权限。" : root.flowControl ? "确认对当前批次执行此操作？" : root.preview.launch?"确认保存需求并启动所列流程？将使用模型额度。":"仅应用上方已预览的变更，不启动执行，也不修改当前运行批次。")
+        contextText: root.pending?.browser ? root.pending.browserSummary : (root.flowControl ? (root.pending?.actionName || "") + " · " : "") + (root.pending?.summary || "")
+        primaryText: Design.UiText.get(detailIsError ? "返回会话" : root.pending?.resumeDraft ? "确认继续" : root.pending?.browser ? "确认并启动" : root.pending?.continueDraft ? "确认绑定" : root.preview.launch?"确认并启动":"确认应用")
         onClosed: root.pending = null
         onPrimaryRequested: {
             // 失败后先回到消息核对原因，不能从旧弹框反复提交。

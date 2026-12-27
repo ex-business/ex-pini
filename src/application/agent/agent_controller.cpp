@@ -654,6 +654,10 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
                                       !m_teamDispatches.value(session).isEmpty(), turn);
     // 仅标识本次桌面显式附图，不改变引用历史图片或设计选区时的启动策略。
     if (!images.isEmpty()) spec["messageImageCount"] = int(images.size());
+    // 确认绑定后的续接不重传原图。只传宿主给定的握手标记，不能从消息内容推断权限或重试。
+    if (origin == InputOrigin::IntakeContinuation && worker && queuedId.isEmpty() &&
+        !configChat.isEmpty() && !spec["write"].toBool() && !spec["fullAccess"].toBool())
+        spec["intakeContinuation"] = 1;
     // 团队显式指定强度时只允许受支持的 Codex 执行器，账号路由不能静默降级。
     const int effort = m_teamEfforts.value(session);
     if (effort) {

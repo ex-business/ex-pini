@@ -79,6 +79,80 @@ Control {
         appendSuggestion: root.hasConversation && conversation.inputReady && conversation.setup
             ? text=>conversation.appendDraftReference(text) : null
     }
+    signal intakeCatalogChanged()
+    Component {
+        id: intakeGuide
+        RowLayout {
+            id: guide
+            property var catalog: ({})
+            readonly property var config: catalog.binding || ({})
+            readonly property var route: (config.routes || []).find(r => r.intent === 0)
+            readonly property var team: (catalog.choices || []).find(t => t.id === config.team)
+            readonly property var flow: (catalog.templates || []).find(t => t.id === route?.id)
+            readonly property bool bound: !!team && !!flow
+            readonly property bool needTeam: !catalog.error && !catalog.choices?.length
+            readonly property bool needFlow: !catalog.error && !catalog.templates?.length
+            readonly property bool missingAccess: !needTeam && !catalog.error &&
+                (team ? !(catalog.authorizedTeams || []).includes(team.id) : !catalog.authorizedTeams?.length)
+            readonly property string session: conversation.sessionId
+            readonly property string project: root.projectId
+            spacing: 4
+            // 切换项目和绑定变更时重新读目录，不在每个流式片段或运行心跳时查库。
+            function refresh() {
+                catalog = project && root.hasConversation && conversation.setup ? root.runtime.projectRouting(project) : ({})
+            }
+            Component.onCompleted: refresh()
+            onProjectChanged: Qt.callLater(refresh)
+            onSessionChanged: Qt.callLater(refresh)
+            Connections {
+                target: root
+                function onIntakeCatalogChanged() { Qt.callLater(guide.refresh) }
+            }
+            Connections {
+                target: root.runtime
+                function onProjectRoutesChanged() { Qt.callLater(guide.refresh) }
+            }
+            Design.InterfaceLabel {
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                visible: guide.width > 360
+                font.pixelSize: Design.Theme.captionSize
+                color: Design.Theme.secondary
+                textFormat: Text.PlainText
+                elide: Text.ElideRight
+                text: guide.catalog.error ? Design.UiText.get("项目配置暂不可用")
+                    : guide.bound ? guide.team.name + "  /  " + guide.flow.name + " · v" + guide.route.version
+                    : Design.UiText.get(guide.needTeam ? "可先整理需求，再配置团队" : guide.needFlow ? "流程库暂无模板" : guide.missingAccess ? "待配置团队任职"
+                        : guide.team ? "待选择默认流程" : "待选择团队与流程")
+            }
+            Item { visible: guide.width <= 360; Layout.fillWidth: true }
+            Design.DialogAction {
+                quiet: true
+                text: Design.UiText.get(guide.needTeam ? "配置团队" : guide.needFlow ? "打开流程库"
+                        : guide.bound ? "查看绑定" : "手动选择")
+                onClicked: {
+                    if (guide.needTeam) root.teamRequested()
+                    else if (guide.needFlow) root.templatesRequested()
+                    else routing.begin(0)
+                }
+            }
+            Design.DialogAction {
+                visible: guide.missingAccess && !guide.needFlow
+                quiet: true
+                text: Design.UiText.get("配置任职")
+                onClicked: root.teamRequested()
+            }
+            Design.DialogAction {
+                visible: !guide.catalog.error && !guide.missingAccess && (!guide.bound || !root.requirementId) && guide.width >= 245
+                enabled: conversation.canAskPlanner
+                readonly property bool recommend: !guide.bound && !guide.needTeam && !guide.needFlow
+                text: Design.UiText.get(recommend ? "让 AI 推荐" : "整理需求草稿")
+                onClicked: conversation.askPlanner(guide.session, recommend
+                    ? "请根据刚才的需求分析和当前可用岗位，推荐最合适的团队和流程，给出绑定预览。保留已有绑定，不要启动。"
+                    : "请根据本会话已有的分析和最新项目配置，继续整理需求说明与验收标准，只给需求草稿，暂不执行。")
+            }
+        }
+    }
     readonly property alias deliverySummary: delivery
     property string requirementId:""
     property string projectId:""
@@ -126,8 +200,12 @@ Control {
     function keepProjectDraft(project, text) {
         // 新项目创建成功后才移交同一份首条草稿，不自动提交给模型。
         const key = "4:" + project + ":" + project
-        ChatImageDrafts.move("start:new-project", "start:" + key)
+        if (!ChatImageDrafts.move("start:new-project", "start:" + key)) {
+            conversation.failure = Design.UiText.get("图片未能转入项目，原图和文字仍在工作台草稿中。")
+            return false
+        }
         conversation.startPane.save(key, text)
+        return true
     }
     property bool browsing: false
     property var restoreWorkspace: null
@@ -142,6 +220,7 @@ Control {
     signal projectHomeRequested()
     property bool fromActivity: false
     signal teamRequested()
+    signal templatesRequested()
     function rememberTarget() {
         if (projectId) lastRequirement = Object.assign({}, lastRequirement, {[projectId]: requirementId})
     }
@@ -175,8 +254,22 @@ Control {
     readonly property var record:(runtime.data.requirements || []).find(r=>r.id===requirementId && r.project===projectId) || ({})
     readonly property var version:record.versions?.[record.versions.length-1] || ({})
     // 新需求确认后升级同一会话归属，页面同步引用正式需求，不复制历史或丢失草稿。
-    function restoreRequirement(){
-        if(!requirementId && conversation.sessionId){const id=runtime.configurationRequirement(conversation.sessionId);if(id)conversation.preserveIdentity(()=>{root.requirementId=id; root.rememberTarget()})}
+    function restoreRequirement() {
+        const session = conversation.sessionId
+        const project = projectId
+        const binding = conversation.bindingId
+        if (!pageActive || !visible || requirementId || !session || !binding || !project ||
+                session !== controller.currentSessionId || project !== controller.currentProjectId) return false
+        const id = runtime.configurationRequirement(session)
+        if (!id) return false
+        // 升级仅限同一项目、同一任职及原会话。新归属无读取权限时仍由选择器清空旧上下文。
+        const allowed = runtime.configurationConversationContexts(3, id, project)
+        if (!allowed.some(c => c.project === project && c.binding === binding && c.session === session) ||
+                project !== projectId || session !== conversation.sessionId || binding !== conversation.bindingId ||
+                !pageActive || !visible || requirementId || session !== controller.currentSessionId ||
+                project !== controller.currentProjectId) return false
+        conversation.preserveIdentity(() => { root.requirementId = id; root.rememberTarget() })
+        return true
     }
     Connections {target:root.runtime;function onChanged(){Qt.callLater(root.restoreRequirement)}}
     signal conversationRequested(string session, string task, var anchor)
@@ -340,6 +433,24 @@ Control {
                         onGoalRequested: { delivery.expanded = false; root.employeeDocument = null; root.readingDocument = true }
                         onIdentityChanged: root.clearDelivery()
                         onConversationRequested: (session,task,anchor) => root.conversationRequested(session,task,anchor)
+                        // 仅响应用户显式选择。后台任务更新不切走正在阅读的成果，切换成果复用原授权入口。
+                        onLocateReport: task => {
+                            const current = root.employeeDocument
+                            if (!current?.task || current.batch !== batch.id || current.task === task) return
+                            const target = rows.find(t => t.id === task)
+                            if (target?.report === 1 && target.hasRun === 1) {
+                                inspect(task, true)
+                                if (root.employeeDocument?.task === task) return
+                            }
+                            // 无可读成果则返回消息流；不销毁仍有未提交批注的阅读器。
+                            const reader = resultLoader.item as Design.TaskDeliverableReader
+                            if (reader && !reader.canLeaveForProgress()) {
+                                selectedTask = current.task
+                                return
+                            }
+                            root.employeeDocument = null
+                            readingArea.expanded = false
+                        }
                         onDocumentRequested: (member,task,digest) => {
                             if (conversationLayout.compact) root.hideProgress()
                             root.readingDocument = false
@@ -379,6 +490,9 @@ Control {
                     }
                 Design.ConfigurationConversationPane {
                     id:conversation
+                    recoverPromotion: () => root.restoreRequirement()
+                    // 已派发批次沿用协作栏。入口只在本机需求助手展示，绝不转发图片到员工会话。
+                    planningGuide: !delivery.batch.id && !root.classicFlow.id ? intakeGuide : null
                     Layout.maximumWidth: !sessionId && compactStart && showChoices ? Design.ChatPreferences.textWidth : Infinity
                     Layout.alignment: Qt.AlignHCenter
                     teamSetupAvailable: true
@@ -444,18 +558,47 @@ Control {
                                 function jumpToLatest() {
                                     if (!visible || !area) return
                                     area.cancelFlick()
-                                    area.contentY = area.originY + Math.max(0, contentHeight - reader.height)
+                                    reports.scrollTo(area, area.originY + Math.max(0, contentHeight - reader.height))
+                                }
+                                // 报告挂载、正文排版和下一节点开始可能跨帧。按最终高度合并定位，避免旧目标遮住运行状态。
+                                function followLatest() {
+                                    if (jump.active && Design.ChatPreferences.followMode === 1) settleTail.restart()
+                                }
+                                onContentHeightChanged: followLatest()
+                                Timer {
+                                    id: settleTail
+                                    interval: 48
+                                    onTriggered: {
+                                        if (!jump.active || !view.visible || !view.area || view.area.moving ||
+                                            reports.loadingReports || Design.ChatPreferences.followMode !== 1) return
+                                        view.jumpToLatest()
+                                    }
                                 }
                                 // 分帧插入报告时，只有用户明确选择贴尾才跟随。手动上滚立即停止。
+                                // 高度收缩也会触发 Flickable 回弹。只让真实输入取消跟随，不把布局变化当成上滚。
+                                function pauseFollowing() {
+                                    jump.active = false
+                                    settleTail.stop()
+                                    reports.stopPositioning()
+                                }
+                                WheelHandler {
+                                    target: null
+                                    blocking: false
+                                    onWheel: event => { view.pauseFollowing(); event.accepted = false }
+                                }
+                                ScrollBar.vertical.onPressedChanged: if (view.ScrollBar.vertical.pressed) view.pauseFollowing()
                                 Connections {
                                     target: view.area
-                                    function onMovementStarted() { jump.active = false }
+                                    function onDraggingChanged() { if (view.area?.dragging) view.pauseFollowing() }
+                                    function onMovementEnded() { view.followLatest() }
                                 }
                                 Connections {
                                     target: reports
+                                    function onReadingStarted() { jump.active = false; reports.stopPositioning() }
+                                    function onOpenReportsChanged() { jump.active = false; reports.stopPositioning() }
+                                    function onRunKeyChanged() { jump.active = false }
                                     function onLoadingReportsChanged() {
-                                        if (!reports.loadingReports && jump.active && Design.ChatPreferences.followMode === 1)
-                                            Qt.callLater(() => { if (jump.active) view.jumpToLatest() })
+                                        if (!reports.loadingReports) view.followLatest()
                                     }
                                 }
                                 Design.DeliveryReportFeed {
@@ -481,12 +624,15 @@ Control {
                                 Timer { id: settleMargin; interval: 0; onTriggered: jump.reserved = jump.visible }
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 anchors.bottom: parent.bottom
-                                visible: !!view.area && reports.readable && reports.openReports === 0 &&
+                                visible: !!view.area && reports.readable && (reports.openReports === 0 || reports.delivery.live) &&
                                     view.contentHeight - reader.height - (view.area.contentY - view.area.originY) > 52
                                 text: Design.UiText.get("最新成果") + "  ↓"
                                 onClicked: {
+                                    // 打开依据仍可回到当前进度，解除历史选中，不收起用户展开的正文。
+                                    reports.delivery.selectedTask = ""
+                                    reports.delivery.followLatestRequested()
                                     active = true
-                                    Qt.callLater(view.jumpToLatest)
+                                    Qt.callLater(() => { if (jump.active) view.jumpToLatest() })
                                 }
                             }
                         }
@@ -524,6 +670,7 @@ Control {
             },
             Loader {
                 anchors.fill: parent
+                id: resultLoader
                 active: !!root.employeeDocument && !root.employeeDocument.index
                 sourceComponent: Design.TaskDeliverableReader {
                     id: employeeReader

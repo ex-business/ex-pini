@@ -3,6 +3,7 @@
 #include "plugins/team_directory/runtime_helpers.h"
 #include "delivery_cycle.h"
 #include "delivery_evidence.h"
+#include "local_web.h"
 #include "plugins/team_directory/orchestration/participation/human_participation.h"
 #include "plugins/team_directory/orchestration/requirements/requirement_flow.h"
 #include "plugins/team_directory/orchestration/workflow_control.h"
@@ -16,9 +17,16 @@ using namespace runtime_detail;
 using delivery::WaitReason;
 
 namespace {
+// 同一工作区可容纳多个批次，先验证相对目录的归属，再读取内容和摘录。
+bool submissionPath(const QJsonObject &run,const QJsonObject &task,const QString &path) {
+    const auto folder=run.contains("localWeb") ? delivery::web::folder(run)+"/evidence/" : QStringLiteral("evidence/");
+    return orchestration::validSupplementPath(path) && path.startsWith(folder) &&
+           !path.mid(folder.size()).contains('/') && !task["deliveryFiles"].toObject().contains(path);
+}
 // 仅恢复旧引擎误将首次同节点补验当作写任务的等待。已补验、外部取证和人工输入不自动重放。
 bool pendingReadOnlyCheck(const QJsonObject &root,const QJsonObject &run,const QJsonObject &token,
                           const QJsonObject &task,const QJsonObject &report) {
+    if (run["localWeb"].toObject().contains("supplementLimit")) return false;
     if (!run.contains("localWeb") || token["wait"]!=int(WaitReason::Evidence) ||
         report["decision"]!=int(orchestration::VerificationDecision::Missing) ||
         report["reason"]!=int(WaitReason::Evidence) || report.contains("watch") || report.contains("collect") ||
@@ -78,9 +86,70 @@ bool TeamRuntime::pendingDeliveryInput(const QString &id) const {
     return false;
 }
 
+// 预览只演算副本，确认时在正式补验事务中再演算一次。两次读取都复用相同权限、
+// 交付清单、路径、内容去重及等待位置核对，界面不得指定接收员工或跳过验证。
+QVariantMap TeamRuntime::prepareEvidenceReview(const QJsonObject &root, QJsonObject &run,
+                                               const QVariantMap &request, QString *error) {
+    const auto project = request.value("project").toString();
+    const auto id = request.value("task").toString();
+    const auto path = request.value("path").toString();
+    const auto task = find(root, "tasks", id);
+    const auto version = delivery::version(task);
+    if (project.isEmpty() || project != m_host.chat.currentProjectId() || run["project"] != project ||
+        run["id"] != request.value("run").toString() || run["state"] != int(orchestration::GraphRunState::Running) ||
+        task["workflow"] != run["id"] || version.isEmpty() || version != request.value("version").toString()) {
+        *error = delivery::versionIssue;
+        return {};
+    }
+    if (!submissionPath(run,task,path)) {
+        *error = QStringLiteral("请使用本批证据目录内的新增文件，不能选择原交付文件。");
+        return {};
+    }
+    const auto tokens = run["tokens"].toArray();
+    for (qsizetype i = 0; i < tokens.size(); ++i) {
+        const auto token = tokens.at(i).toObject();
+        if (token["task"] != id || token["wait"] != int(WaitReason::Evidence) ||
+            token["state"] != int(orchestration::GraphTokenState::Task)) continue;
+        if (!prepareRecheck(root, run, id, path, error)) return {};
+        // 摘要取自真正入账的那次读取。内容摘录仅发送给原验收员工，不返回给主会话。
+        const auto seen = run["tokens"].toArray().at(i).toObject()["observed"].toArray();
+        if (seen.size() != token["observed"].toArray().size() + 1) break;
+        const auto stamp = digest({{"project",project},{"run",run["id"]},{"task",id},{"token",token["id"]},
+                                   {"dispatch",task["dispatch"]},{"binding",task["binding"]},{"version",version},
+                                   {"result",task["result"]},{"path",path},{"hash",seen.last()}});
+        return {{"stamp",stamp},{"hash",seen.last().toString()}};
+    }
+    *error = QStringLiteral("原批次已不在等待这份报告，请刷新后核对。");
+    return {};
+}
+
+QVariantMap TeamRuntime::previewEvidenceRecheck(const QVariantMap &request) {
+    if (!writable()) return {{"error",QStringLiteral("当前团队执行宿主只读，不能派发任务。")}};
+    QString error;
+    const auto root = m_store.read(&error);
+    if (!error.isEmpty()) return {{"error",error}};
+    auto run = find(root, "graphRuns", request.value("run").toString());
+    const auto result = prepareEvidenceReview(root, run, request, &error);
+    return error.isEmpty() ? result : QVariantMap{{"error",error}};
+}
+
+bool TeamRuntime::submitEvidenceRecheck(const QVariantMap &request) {
+    if (request.value("stamp").toString().isEmpty()) {
+        m_error = QStringLiteral("提交复验前请先核对新增证据。");
+        emit changed();
+        return false;
+    }
+    return recheckDelivery(request.value("run").toString(),request.value("task").toString(),
+                           request.value("path").toString(),false,request);
+}
+
 // 新证据必须归属同一任职、需求修订及原始交付。只有旧版因缺证耗尽次数而失败的批次可显式恢复。
 bool TeamRuntime::prepareRecheck(const QJsonObject &root, QJsonObject &run, const QString &id, const QString &path,
                                  QString *error) {
+    if (delivery::evidenceBusy(root,run["id"],id)) {
+        *error=QStringLiteral("该报告已有独立补验，请先核对在途批次。");
+        return false;
+    }
     const auto task = find(root, "tasks", id);
     const auto graph = run["graph"].toObject();
     const auto node = delivery::dispatchedNode(run, task);
@@ -143,6 +212,13 @@ bool TeamRuntime::prepareRecheck(const QJsonObject &root, QJsonObject &run, cons
             run["updatedAt"] = now();
             return true;
         }
+        // 先核验余量再读取新增文件或回复。仅恢复旧误判为等待的操作不创建任务，仍可按上方路径执行。
+        if (run.contains("localWeb") &&
+            !delivery::web::hasRecheckCapacity(root,run,qMax(task["dependencies"].toArray().size(),
+                                                            t["context"].toArray().size()))) {
+            *error = QStringLiteral("本批余量不足以完成独立补验，原报告和新增证据均已保留。");
+            return false;
+        }
         if (path.isEmpty() && pendingReadOnlyCheck(root,run,t,task,report)) {
             // 仅解除错误等待。仍由调度器处理原回执、计入补验次数并创建全新独立操作计划。
             t.remove("wait");
@@ -171,6 +247,11 @@ bool TeamRuntime::prepareRecheck(const QJsonObject &root, QJsonObject &run, cons
             seen.append(signal);
             note = tool + QStringLiteral(" 已可定位，请重新实测，不能据此判定通过。");
         } else if (!path.isEmpty()) {
+            // 新授权批次的命令行、轮询与桌面提交共享目录校验。旧项目继续使用原授权的相对路径。
+            if (run["localWeb"].toObject().contains("supplementLimit") && !submissionPath(run,task,path)) {
+                *error=QStringLiteral("仅可提交本批证据目录内的新增文件。");
+                return false;
+            }
             const auto cwd = m_host.chat.agent()
                                  ->teamSessionSettings(binding["session"].toString())
                                  .value("executionCwd")
@@ -182,9 +263,7 @@ bool TeamRuntime::prepareRecheck(const QJsonObject &root, QJsonObject &run, cons
                 return false;
             }
             seen.append(digest);
-            note = path + " SHA256 " + digest;
-            if (!excerpt.isEmpty())
-                note += QStringLiteral(" 记录摘录（最多480字）：") + excerpt;
+            note = orchestration::evidenceNote(path,digest,excerpt);
         } else {
             note = response(root, task);
             if (note.isEmpty()) {
@@ -262,8 +341,12 @@ void TeamRuntime::pollDeliveryWaits() {
             }
             auto path = report["watch"].toString();
             // 没有指定观察文件时，用当前任务专属环境记录作为恢复信号，防止串用其他任务的凭据。
-            if (!orchestration::validSupplementPath(path) && token["wait"] == int(WaitReason::Environment))
-                path = "evidence/" + id + ".json";
+            const bool scoped = run["localWeb"].toObject().contains("supplementLimit");
+            if (token["wait"] == int(WaitReason::Environment))
+                path = delivery::web::environmentRecord(run,id,path);
+            else if (scoped)
+                continue; // 普通缺证只接受主动提交，不能靠模型写入 watch 触发自动重派。
+            if (scoped && !submissionPath(run,task,path)) continue;
             if (!orchestration::validSupplementPath(path))
                 continue;
             const auto binding = find(snapshot, "bindings", task["binding"].toString());

@@ -151,7 +151,7 @@ void registerConversationCommands(control::Host &host, teams::TeamRuntime *r) {
       {"project", "string"}, {"requirement", "string"}, {"intent", "integer"}};
   host.addTyped("flows.preview",
                 "预览派发。intent 为 -1 自动、0 默认、1 缺陷、2 审查、3 "
-                "新功能。检查 ready 和 issues，未就绪禁止启动。",
+                "新功能。检查 ready 和 issues，未就绪禁止启动。出现 localWeb 时须逐批授权后调用 flows.run-local-web。",
                 route, [r](const Object &p, QString *e) {
                   auto plan = Object::fromVariantMap(r->requirementRoute(
                       p["project"].toString(), p["requirement"].toString(),
@@ -165,6 +165,15 @@ void registerConversationCommands(control::Host &host, teams::TeamRuntime *r) {
                 });
   route["stamp"] = "string";
   route["confirm"] = "boolean";
+  host.addTyped("flows.run-local-web",
+                "使用 flows.preview 返回 localWeb 的相同参数和 stamp。须向用户展示工作区、确认版需求、交接副本及宿主离线取证范围，"
+                "仅用户明确授权本批后传 confirm=true。最终由用户签收，超时核对 teams.graph-runs，禁止自动重放。",
+                route, [r](const Object &p, QString *e) {
+                  if (p["confirm"] != true || NavigationGuard().blocked())
+                    return done("请先确认本批交接与浏览器范围并检查工作区。", e);
+                  return done(r->runLocalWebRoute(p["project"].toString(), p["requirement"].toString(),
+                                                   p["intent"].toInt(), p["stamp"].toString()), e);
+                });
   host.addTyped("flows.deliver", "从一句需求按项目已绑定的默认网页流程启动。须确认本批交接副本及宿主离线浏览器操作，保留人工签收。request 为唯一 UUID，禁止自动重放。",
                 {{"project","string"},{"workspace","string"},{"request","string"},{"goal","string"},
                  {"template","string"},{"version","integer"},{"revision","integer"},{"confirm","boolean"}},
@@ -239,7 +248,7 @@ void registerConversationCommands(control::Host &host, teams::TeamRuntime *r) {
                   return done(r->reviseLocalWeb(p),e);
                 });
   host.addTyped("flows.run",
-                "使用 flows.preview 的相同参数和 stamp，用户授权执行后传 "
+                "限普通流程。使用 flows.preview 的相同参数和 stamp，用户授权执行后传 "
                 "confirm=true。可能产生模型费用，超时查询 "
                 "teams.graph-runs，禁止自动重放。",
                 route, [r](const Object &p, QString *e) {
