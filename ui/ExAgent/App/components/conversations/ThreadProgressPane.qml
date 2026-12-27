@@ -81,19 +81,32 @@ Pane {
     readonly property var levels: Progress.layers(items)
     readonly property string chosen: delivery.selectedTask || ""
     // 从消息切入时将目标移到可视范围。直接点击可见行不强制居中，避免指针错位。
+    property string pendingChoice: ""
     function showSelection() {
-        if (!observing || !chosen || !viewport || viewport.moving) return
+        if (!observing || !chosen || pendingChoice !== chosen || !viewport || viewport.moving ||
+            (previous.available && previous.fraction !== (previous.expanded ? 1 : 0)) ||
+            (diagramSection.available && diagramSection.fraction !== (diagramSection.expanded ? 1 : 0))) return
         const i = items.findIndex(t => t.id === chosen)
         if (i < 0) return
         const tile = i < earlier ? historyRows.itemAt(i) : recentRows.itemAt(i - earlier)
         if (!tile) return
+        pendingChoice = ""
         const y = tile.mapToItem(scrollContent,0,0).y
         const low = y + tile.height - viewport.height
         if (y < viewport.contentY || low > viewport.contentY)
             viewport.contentY = Math.max(0, Math.min(y, Math.max(low, viewport.contentY)))
     }
     // 主动展开历史从第一项读起；只在任务身份变化时定位，不能在展开结束后又跳回末尾。
-    onChosenChanged: Qt.callLater(showSelection)
+    onChosenChanged: {
+        pendingChoice = chosen
+        if (chosen) locateTimer.restart()
+    }
+    // 等滚动和展开结束再对最新选择补定位一次；手动继续浏览时不反复拉回。
+    Timer { id: locateTimer; interval: 16; onTriggered: pane.showSelection() }
+    Connections {
+        target: pane.viewport
+        function onMovementEnded() { if (pane.pendingChoice) locateTimer.restart() }
+    }
     readonly property int focusNumber: accepted && focusEntry ? items.indexOf(focusEntry) + 1 : 0
     readonly property var focusEntry: items.find(t => t.id === chosen) ||
         items.find(t => t.approval) || items.find(t => t.id === batch.waitingTask) || items.find(t => t.running) ||
@@ -170,6 +183,8 @@ Pane {
                 }
                 // 查看依赖只改变图的可见性，不联动展开整批历史。
                 Design.RevealSection {
+                    id: diagramSection
+                    onFractionChanged: if (pane.pendingChoice && (fraction === 1 || fraction === 0)) locateTimer.restart()
                     contentKey: pane.batch.id || ""
                     available: pane.items.length > 1
                     expanded: (!pane.accepted && !pane.shortPane) || graphToggle.checked
@@ -280,6 +295,7 @@ Pane {
                 // 最近六项保留原委托和键盘焦点。仅历史部分展开，收起完成才释放。
                 Design.RevealSection {
                     id: previous
+                    onFractionChanged: if (pane.pendingChoice && (fraction === 1 || fraction === 0)) locateTimer.restart()
                     contentKey: pane.batch.id || ""
                     available: pane.earlier > 0
                     expanded: !pane.folded

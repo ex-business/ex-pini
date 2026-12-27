@@ -138,7 +138,7 @@ QStringList TeamRuntime::readableReportTasks(const QString &project, const QStri
     QStringList readable;
     for (const auto &value : m_data.value("tasks").toArray()) {
         const auto task = value.toObject();
-        if (task["workflow"] != runId || task["project"] != project || task["state"] != 4 ||
+        if (task["workflow"] != runId || task["project"] != project || task["state"] != int(TeamTaskState::Complete) ||
             task["run"].toString().isEmpty() || task["result"].toString().isEmpty()) continue;
         const auto id = task["id"].toString();
         const auto member = membersByTask.value(id).toString();

@@ -69,6 +69,17 @@ ColumnLayout {
         stream.clear()
         reports = []
     }
+    // 详情偶发失败不一定改变索引。复用本轮权限核对，限制单轮读取量，避免持续故障阻塞界面。
+    function retryDetails(ids) {
+        const now = Date.now()
+        let budget = 2
+        for (let i = 0; i < reportRows.count && budget > 0; ++i) {
+            const item = reportRows.itemAt(i)
+            if (!item || !item.retryAt || item.retryAt > now || !ids.has(item.modelData.id)) continue
+            --budget
+            item.reload()
+        }
+    }
     // 用任务标识保留既有消息的选区、展开状态和滚动位置。撤权立即剔除，新消息分帧挂载。
     function refresh() {
         if (!readable) { resetReports(); return }
@@ -86,6 +97,7 @@ ColumnLayout {
             }
         }
         const result = candidates.filter(task => ids.has(task.id))
+        retryDetails(ids)
         if (JSON.stringify(result) === JSON.stringify(reports)) return
         reports = result
         if (!ids.has(pendingLocation)) pendingLocation = ""
@@ -143,6 +155,9 @@ ColumnLayout {
                 if (Array.isArray(plan)) return plan.length ? Design.UiText.format("已拆分 %1 项任务",[plan.length]) : Design.UiText.get("无需补充任务")
             } catch (err) { /* 格式异常保留原始摘要供排查。 */ }
         }
+        // 协作首行用于匹配问题，摘要展示正文；需要用户裁决时保留明确提示。
+        const marker = /^\s*PINI_(REPLY|CONFLICT)=[a-f0-9]{32}[ \t]*(?:\r?\n|$)/i.exec(source)
+        if (marker) source = source.slice(marker[0].length)
         const view = Evidence.presentation(source)
         if (view) source = view.heading + " · " + (view.summary || view.fields.filter(row => !row.level)
             .slice(0,3).map(row => row.label).join("、"))
@@ -161,6 +176,8 @@ ColumnLayout {
                      .replace(/\*\*([^*]+)\*\*/g,"$1").replace(/\x60([^\x60]+)\x60/g,"$1")
         // 摘要里缩短内部标识，完整编号仍可从原报告读取。
         first = first.replace(/\b([a-f0-9]{8})-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\b/gi, "#$1")
+        if (marker && marker[1].toUpperCase() === "CONFLICT")
+            first = Design.UiText.get("待用户裁决") + (first ? " · " + first : "")
         // 消息流只保留有界摘要。长文全文和原始 JSON 继续走原任务的授权阅读入口。
         return first.length > 480 ? first.slice(0,480) + "…" : first
     }
@@ -271,7 +288,15 @@ ColumnLayout {
             required property int index
             required property string record
             readonly property var modelData: JSON.parse(record)
-            onRecordChanged: if (allowed) Qt.callLater(reload)
+            property int failures: 0
+            property double retryAt: 0
+            property bool initialized: false
+            onRecordChanged: if (initialized) {
+                failures = 0
+                retryAt = 0
+                refreshRow.restart()
+            }
+            Timer { id: refreshRow; interval: 0; onTriggered: row.reload() }
             readonly property bool finalCheck: modelData.id === feed.batch.deliveryTask
             readonly property string role: feed.delivery.role(modelData)
             readonly property string employee: feed.delivery.name(modelData)
@@ -279,7 +304,7 @@ ColumnLayout {
             property var verification: ({})
             // 子批次结束后原任务本身不变，单独刷新原卡片的缺项，不重建消息流。
             readonly property string followups: JSON.stringify(feed.delivery.batch.supplements || [])
-            onFollowupsChanged: if (allowed) Qt.callLater(reload)
+            onFollowupsChanged: if (allowed) refreshRow.restart()
             property string quote: ""
             property string quoteDigest: ""
             property bool expandedQuote: false
@@ -298,10 +323,14 @@ ColumnLayout {
             // 只保存授权后的短摘录；切离项目或撤权时不得保留上一位员工的正文。
             function reload() {
                 const d = feed.delivery
-                const source = feed.readable ? d.runtime.workflowGraphTaskDetails(d.batch.id,modelData.id) : null
+                const run = d.batch.id
+                const source = feed.readable ? d.runtime.workflowGraphTaskDetails(run,modelData.id) : null
                 const doc = source?.document
-                allowed = !!doc?.digest && doc.id === modelData.id &&
+                allowed = feed.readable && run === d.batch.id && !!doc?.digest && doc.id === modelData.id &&
                     source.task?.memberId === modelData.member && source.task?.project === d.projectId
+                // 首次失败后依次等待至少 2、4、8 秒；失败期间清空正文，不重放任何用户操作。
+                failures = allowed ? 0 : failures + 1
+                retryAt = !allowed && failures <= 3 ? Date.now() + 2000 * Math.pow(2, failures - 1) : 0
                 quoteDigest = allowed ? doc.digest : ""
                 receipt = allowed ? Evidence.read(doc.source) : null
                 verification = allowed ? (source.verification || {}) : ({})
@@ -316,7 +345,7 @@ ColumnLayout {
                 reload()
                 return feed.readable && allowed && !!quote && quote === before && digest === quoteDigest
             }
-            Component.onCompleted: reload()
+            Component.onCompleted: { initialized = true; reload() }
             // 文档失效时隐藏该条汇报，不泄露员工及文档内容。
             visible: allowed
             // 让头像、署名和缩进区分连续汇报，避免分隔线与正文表格混在一起。
