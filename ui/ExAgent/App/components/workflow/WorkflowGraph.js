@@ -220,3 +220,14 @@ function retrospective(record) {
         " · 工具审批累计 " + seconds(r.toolWaitMs) + (r.missingTiming ? "（另有 " + r.missingTiming + " 次计时缺失）" : "") + " · 外部接管待核对")
     return lines.join("\n")
 }
+
+// 只用已有的候选数量定位，不在选择器中提前读取或展示尚未复核权限的任务。
+var reportWindow = 5
+function reportRanges(count, label) {
+    const labels = []
+    for (let i = 0; i < count; i += reportWindow) {
+        const end = Math.min(count, i + reportWindow)
+        labels.push(label + "  " + (i + 1) + (end > i + 1 ? "–" + end : "") + " / " + count)
+    }
+    return labels
+}

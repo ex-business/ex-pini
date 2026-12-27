@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import "WorkflowGraph.js" as Graph
 import QtQuick.Controls
 import QtQuick.Layouts
 import ExAgent.App as Design
@@ -42,7 +43,7 @@ Pane {
             return
         }
         // 空闲时只复核当页员工的成果权限，授权集合未变化就不加载会话、正文和批注。
-        const page = reports.slice(offset,offset+5).filter(row =>
+        const page = reports.slice(offset,offset + Graph.reportWindow).filter(row =>
             d.runtime.employeeDocumentVersions(row.member,row.id).some(v => v.id === row.id))
         const key = JSON.stringify(page.map(row => row.id))
         if (checkOnly && accessKey === key) return
@@ -78,6 +79,18 @@ Pane {
                 color: Design.Theme.text; font.pixelSize: Design.Theme.bodySize; font.weight: Font.Medium
             }
             Design.IconButton { iconName: "close"; tooltip: Design.UiText.get("关闭文件面板"); onClicked: panel.closeRequested() }
+        }
+        Design.DialogSelect {
+            id: taskRange
+            visible: !panel.preview && panel.reports.length > Graph.reportWindow
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            model: Graph.reportRanges(panel.reports.length, Design.UiText.get("任务成果"))
+            currentIndex: Math.floor(panel.offset / Graph.reportWindow)
+            onActivated: index => panel.offset = index * Graph.reportWindow
+            onModelChanged: Qt.callLater(() => {
+                taskRange.currentIndex = Qt.binding(() => Math.floor(panel.offset / Graph.reportWindow))
+            })
         }
         Label {
             visible: !!text; Layout.fillWidth: true; wrapMode: Text.Wrap
@@ -118,11 +131,6 @@ Pane {
                 panel.failure = verified.file ? "" : Design.UiText.get("文件已变化或不可读取，请重新打开成果。")
                 if (verified.file) panel.preview = Object.assign({}, verified, {threadArtifact: f.task})
             }
-        }
-        RowLayout {
-            visible: !panel.preview && panel.reports.length > 5
-            Design.DialogAction { text: Design.UiText.get("上一页"); enabled: panel.offset > 0; onClicked: panel.offset -= 5 }
-            Design.DialogAction { text: Design.UiText.get("下一页"); enabled: panel.offset+5 < panel.reports.length; onClicked: panel.offset += 5 }
         }
     }
 }

@@ -159,12 +159,18 @@ Design.WorkbenchDialog {
             }
         }
         Item { Layout.fillWidth: true }
-        Design.DialogAction {
-            Layout.bottomMargin: 12; visible: !!panel.previous.length; quiet: true; text: Design.UiText.get("上一页")
+        Design.IconButton {
+            Layout.bottomMargin: 12
+            visible: !!panel.previous.length || !!panel.nextPage
+            enabled: !!panel.previous.length
+            iconName: "back"; tooltip: Design.UiText.get("上一页")
             onClicked: if (panel.reload(panel.previous[panel.previous.length-1])) panel.previous = panel.previous.slice(0,-1)
         }
-        Design.DialogAction {
-            Layout.bottomMargin: 12; visible: !!panel.nextPage; quiet: true; text: Design.UiText.get("下一页")
+        Design.IconButton {
+            Layout.bottomMargin: 12
+            visible: !!panel.previous.length || !!panel.nextPage
+            enabled: !!panel.nextPage
+            iconName: "right"; tooltip: Design.UiText.get("下一页")
             onClicked: {
                 const old = panel.cursor
                 if (panel.reload(panel.nextPage)) panel.previous = panel.previous.concat([old])

@@ -394,6 +394,13 @@ Item {
     // 两种内容共用右侧检查区。窄窗口保留列表实例，关闭时仍回到同一行。
     Item {
         id: inspector
+        transform: Design.EntranceMotion {
+            id: inspectionMotion
+            targetItem: inspector
+            horizontal: true
+            contentKey: String(panel.side)
+        }
+        opacity: inspectionMotion.contentOpacity
         anchors.right: parent.right
         anchors.top: parent.top
         anchors.bottom: parent.bottom

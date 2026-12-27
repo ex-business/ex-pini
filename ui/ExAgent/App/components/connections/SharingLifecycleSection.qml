@@ -73,6 +73,7 @@ ColumnLayout {
         }
     }
     RowLayout {
+        visible: root.auditAfter !== 0 || root.auditNext < root.auditEnd
         DialogAction { text: Design.UiText.get("从头查看"); enabled: root.auditAfter !== 0; onClicked: { root.auditAfter = 0; root.refresh() } }
         DialogAction { text: Design.UiText.get("下一页记录"); enabled: root.auditNext < root.auditEnd; onClicked: { root.auditAfter = root.auditNext; root.refresh() } }
     }

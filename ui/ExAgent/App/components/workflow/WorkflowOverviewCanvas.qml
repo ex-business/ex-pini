@@ -14,9 +14,27 @@ Flickable {
     signal inspect(string nodeId)
     readonly property var columnNodes: Graph.overviewColumn(graph.nodes || [])
     readonly property bool singleColumn: !!columnNodes
-    readonly property int nodeWidth: singleColumn ? Math.min(424, Math.max(240, width - 96)) : 164
+    // 多列图仅补足大字需要的列间距，节点和连线共用投影，不改冻结版本的原始位置。
+    readonly property int columnWidth: Math.max(164, 24 + Design.Theme.bodySize * 9)
+    readonly property int nodeWidth: singleColumn ? Math.min(424, Math.max(240, width - 96)) : columnWidth
     readonly property int nodeHeight: singleColumn ? 90 : 82
-    readonly property var nodes: columnNodes || graph.nodes || []
+    readonly property var nodes: {
+        if (columnNodes) return columnNodes
+        const source = graph.nodes || []
+        if (columnWidth === 164) return source
+        // 保留本来就宽的间隔，避免打开详情时把另一列挤到视口外。
+        const positions = [...new Set(source.map(n => n.x))].sort((a,b) => a-b)
+        const mapped = new Map()
+        let shift = 0
+        for (let i = 0; i < positions.length; ++i) {
+            if (i > 0) {
+                const gap = positions[i] - positions[i-1]
+                shift += Math.round(Math.max(0, Math.min(gap / 180, 1) * (columnWidth + 16) - gap))
+            }
+            mapped.set(positions[i], positions[i] + shift)
+        }
+        return source.map(n => Object.assign({}, n, {x: mapped.get(n.x)}))
+    }
     readonly property var geometry: {
         // 只平移视图原点，不把缩放、选中或布局写回流程草稿。
         let minX = Infinity, minY = Infinity, maxX = 0, maxY = 0
@@ -119,8 +137,10 @@ Flickable {
                 const reverse = horizontal ? bx < ax : by < ay
                 const dx = horizontal ? (reverse ? -1 : 1) : 0
                 const dy = horizontal ? 0 : (reverse ? -1 : 1)
-                const sx = ax + w * (1+dx)/2, sy = ay + h * (1+dy)/2
-                const tx = bx + w * (1-dx)/2, ty = by + h * (1-dy)/2
+                // 跨列分支的进出线分开接入，避免汇合虚线盖住前向箭头。
+                const portOffset = horizontal ? Math.sign(by - ay) * 10 : 0
+                const sx = ax + w * (1+dx)/2, sy = ay + h * (1+dy)/2 + portOffset
+                const tx = bx + w * (1-dx)/2, ty = by + h * (1-dy)/2 - portOffset
                 const mx = (sx+tx)/2, my = (sy+ty)/2
                 ctx.strokeStyle = reverse ? warning : stroke
                 ctx.fillStyle = ctx.strokeStyle
@@ -159,7 +179,7 @@ Flickable {
                 x: modelData.x - view.geometry.x
                 y: modelData.y - view.geometry.y
                 width: view.nodeWidth; height: view.nodeHeight
-                // 固定画布坐标不随用户字号移动。大字下优先展示标题和运行状态，其余信息可悬停查看。
+                // 固定行高内，大字号优先展示标题和运行状态，其余信息可悬停查看。
                 readonly property bool condensed: !view.singleColumn && Design.Theme.bodySize > 15
                 padding: view.singleColumn ? 12 : 6
                 ToolTip.visible: hovered && (condensed || titleLabel.truncated || ownerLabel.truncated || detailLabel.truncated)

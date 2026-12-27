@@ -42,7 +42,7 @@ ColumnLayout {
     function refresh() {
         if (!readable) { reports = []; return }
         const result = []
-        for (const task of candidates.slice(offset,offset+5)) {
+        for (const task of candidates.slice(offset,offset + Graph.reportWindow)) {
             if (delivery.runtime.employeeDocumentVersions(task.member,task.id).some(v => v.id === task.id))
                 result.unshift(task)
 
@@ -190,6 +190,27 @@ ColumnLayout {
             summaryCopied.restart()
         }
         Timer { id: summaryCopied; interval: 1400 }
+    }
+    // 从目标下方直接定位历史，不必先滚到长报告底部逐页翻找。
+    Design.DialogSelect {
+        id: historyRange
+        visible: feed.readable && feed.candidates.length > Graph.reportWindow
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        model: Graph.reportRanges(feed.candidates.length, Design.UiText.get("最近更新"))
+        currentIndex: Math.floor(feed.offset / Graph.reportWindow)
+        onActivated: index => feed.offset = index * Graph.reportWindow
+        onModelChanged: Qt.callLater(() => {
+            historyRange.currentIndex = Qt.binding(() => Math.floor(feed.offset / Graph.reportWindow))
+        })
+    }
+    Design.DialogSelect {
+        visible: feed.compact && feed.readable && feed.reports.length > 1
+        Layout.fillWidth: true
+        Layout.minimumWidth: 0
+        model: feed.compact ? feed.reports.map((r,i) => (i + 1) + " · " + r.title) : []
+        currentIndex: feed.reportIndex
+        onActivated: index => feed.reportIndex = index
     }
     readonly property var displayed: !readable ? [] : compact ? reports.slice(reportIndex, reportIndex+1) : reports
     Repeater {
@@ -613,30 +634,6 @@ ColumnLayout {
                 modelData.sourceTitle.slice(0,24), modelData.id.slice(0,8),
                 Design.UiText.get(modelData.approvalCount > 0 ? "待审批" : Graph.runLabel(modelData))])
             onClicked: feed.delivery.flowRequested(modelData.id)
-        }
-    }
-    RowLayout {
-        readonly property bool previous: feed.compact && feed.reportIndex > 0
-        readonly property bool next: feed.compact && feed.reportIndex + 1 < feed.reports.length
-        id: pager
-        visible: previous || next || feed.offset > 0 || feed.candidates.length > feed.offset + 5
-        Design.DialogAction {
-            visible: pager.previous || feed.offset > 0
-            text: Design.UiText.get("上一页")
-            quiet: true
-            onClicked: {
-                if (pager.previous) feed.reportIndex--
-                else {
-                    feed.offset = Math.max(0,feed.offset - 5)
-                    if (feed.compact) feed.reportIndex = Math.max(0,feed.reports.length - 1)
-                }
-            }
-        }
-        Design.DialogAction {
-            visible: pager.next || feed.candidates.length > feed.offset + 5
-            text: Design.UiText.get("下一页")
-            quiet: true
-            onClicked: if (pager.next) feed.reportIndex++; else feed.offset += 5
         }
     }
 }

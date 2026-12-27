@@ -27,6 +27,8 @@ Pane {
     readonly property bool compact: width < 800
     readonly property bool showPanel: listing || !!node
     function showNode(id) {
+        const area = detail.contentItem as Flickable
+        if (selection !== id && area) area.contentY = area.originY
         selection = id
         listing = false
         Qt.callLater(() => canvas.reveal(id))
@@ -94,9 +96,18 @@ Pane {
             }
             // 宽窗保留节点图与详情并排，窄窗沿用单主体和返回路径。
             Pane {
+                id: inspector
                 visible: root.showPanel
+                // 仅切换列表或选中节点时入场，进度轮询不重播。
+                transform: Design.EntranceMotion {
+                    id: panelMotion
+                    targetItem: inspector
+                    horizontal: true
+                    contentKey: root.listing ? "list" : "node:" + root.selection
+                }
+                opacity: panelMotion.contentOpacity
                 Layout.fillHeight: true; Layout.fillWidth: root.compact
-                Layout.preferredWidth: 264; Layout.minimumWidth: 0
+                Layout.preferredWidth: Math.max(264, Design.Theme.bodySize * 18); Layout.minimumWidth: 0
                 padding: 16
                 background: Rectangle { color: Design.Theme.sidebar }
                 contentItem: ColumnLayout {
@@ -134,7 +145,11 @@ Pane {
                                 text: root.employees.find(e => e.id === root.node?.employee)?.name || Design.UiText.get("未配置员工")
                                 color: Design.Theme.text; font.pixelSize: Design.Theme.bodySize
                             }
-                            Caption { visible: !!text; text: root.node?.prompt || ""; font.pixelSize: Design.Theme.bodySize; color: Design.Theme.text }
+                            Caption {
+                                visible: !!text; text: root.node?.prompt || ""
+                                font.pixelSize: Design.Theme.bodySize; color: Design.Theme.text
+                                lineHeightMode: Text.FixedHeight; lineHeight: Design.Theme.bodyLineHeight
+                            }
                             Caption { visible: root.node?.kind === 4; text: Design.UiText.get("循环上限") + " · " + root.node?.limit }
                             Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
                             Caption { text: Design.UiText.get("连线与条件") }

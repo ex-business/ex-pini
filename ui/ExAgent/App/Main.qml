@@ -775,6 +775,8 @@ Design.WorkbenchWindow {
                 host: dock; panelId: "chat"
         Design.WorkflowLibrary {
             id: flowLibrary
+            transform: Design.EntranceMotion { id: flowLibraryMotion; targetItem: flowLibrary; stationary: true }
+            opacity: flowLibraryMotion.contentOpacity
             onSessionRequested: session => window.selectSessionSafely(session)
             onOriginalTaskOpened: task => {
                 window.revealConversation()
@@ -809,6 +811,8 @@ Design.WorkbenchWindow {
         }
         Design.RequirementConversationWorkspace {
             id: requirementWorkspace
+            transform: Design.EntranceMotion { id: requirementWorkspaceMotion; targetItem: requirementWorkspace; stationary: true }
+            opacity: requirementWorkspaceMotion.contentOpacity
             notificationsOpen: window.notificationMode
             openParticipation: (task,preview) => window.openRelatedParticipation(task,preview)
             pageActive: window.requirementMode
@@ -860,6 +864,8 @@ Design.WorkbenchWindow {
         }
         Design.EmployeeWorkbench {
             id: teamWorkbench
+            transform: Design.EntranceMotion { id: teamWorkbenchMotion; targetItem: teamWorkbench; stationary: true }
+            opacity: teamWorkbenchMotion.contentOpacity
             notificationsOpen: window.notificationMode
             narrowWindow: window.width < 1132
             onLinkedProjectRequested: project => window.enterProject(project, "")

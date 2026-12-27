@@ -62,6 +62,12 @@ Control {
     }
     Loader {
         id: overview
+        transform: Design.EntranceMotion {
+            id: overviewMotion
+            targetItem: overview
+            ready: overview.status === Loader.Ready
+        }
+        opacity: overviewMotion.contentOpacity
         active: false
         anchors.fill: parent
         z: 2

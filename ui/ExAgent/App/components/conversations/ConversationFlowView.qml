@@ -69,6 +69,15 @@ Popup {
     }
     onClosed: { refresh.stop(); snapshot = ({}); directory = [] }
     contentItem: Loader {
+        id: stage
+        // 只让新内容入场，旧页面立即卸载，避免退出后还可操作上一个批次。
+        transform: Design.EntranceMotion {
+            id: stageMotion
+            targetItem: stage
+            ready: stage.status === Loader.Ready
+            contentKey: root.inspecting ? "execution" : "overview"
+        }
+        opacity: stageMotion.contentOpacity
         active: root.visible && !!root.snapshot.id
         sourceComponent: root.inspecting ? execution : overview
     }
