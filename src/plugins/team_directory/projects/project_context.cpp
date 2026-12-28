@@ -511,6 +511,25 @@ QString routes::browserWorkspace(const QJsonObject &graph) {
   }
   return workspace;
 }
+// 同一份验收正文用于授权预览与正式启动；保留旧批次的兼容分支。
+QString routes::webStandards(const QJsonObject &graph,bool &invalidStandards) {
+  QString standards;
+  invalidStandards=false;
+  for (const auto &v : graph["nodes"].toArray()) {
+    const auto node = v.toObject();
+    // 只取已绑定标准图的独立验收条款，不从用户目标或节点名称猜测标准。
+    if (deliveryPlan::stage(node)==deliveryPlan::Stage::Acceptance) {
+      const auto parts=node["prompt"].toString().split(QStringLiteral("\n验收标准："));
+      invalidStandards=parts.size()>2 || (parts.size()==2 && parts.last().size()>4096);
+      if (parts.size()==2 && parts.last().size()<=4096) standards=parts.last().trimmed();
+    }
+  }
+  return standards;
+}
+QString routes::webFallback() {
+  return QStringLiteral("按项目绑定流程逐项独立评审、隔离浏览器真实操作、复验本批成果，最终由用户签收。禁止故障模拟、员工取证脚本、单元测试、提交和发布。");
+}
+
 // 一句话交付只认项目的默认路由。模板、修订、工作区任一不符都不能转为直接运行草稿。
 QJsonObject TeamRuntime::startLocalWeb(const QJsonObject &request, QString *error) {
   const auto project = request["project"].toString(), workspace = request["workspace"].toString();
@@ -527,23 +546,14 @@ QJsonObject TeamRuntime::startLocalWeb(const QJsonObject &request, QString *erro
     *error=QStringLiteral("请核对需求、项目默认流程和当前绑定修订。");
     return {};
   }
-  QString standards;
   bool invalidStandards=false;
-  for (const auto &v : graph["nodes"].toArray()) {
-    const auto node = v.toObject();
-    // 只取已绑定标准图的独立验收条款，不从用户目标或节点名称猜测标准。
-    if (deliveryPlan::stage(node)==deliveryPlan::Stage::Acceptance) {
-      const auto parts=node["prompt"].toString().split(QStringLiteral("\n验收标准："));
-      invalidStandards=parts.size()>2 || (parts.size()==2 && parts.last().size()>4096);
-      if (parts.size()==2 && parts.last().size()<=4096) standards=parts.last().trimmed();
-    }
-  }
+  const auto standards=routes::webStandards(graph,invalidStandards);
   if (routes::browserWorkspace(graph)!=workspace) {
     *error=QStringLiteral("本地网页交付要求同一授权工作区、标准八阶段和人工签收。");
     return {};
   }
   const auto folder="delivery-"+key;
-  const auto fallback=QStringLiteral("按项目绑定流程逐项独立评审、隔离浏览器真实操作、复验本批成果，最终由用户签收。禁止故障模拟、员工取证脚本、单元测试、提交和发布。");
+  const auto fallback=routes::webFallback();
   reload();
   const auto prior=find(m_data,"requirements",id);
   const auto original=prior["versions"].toArray();

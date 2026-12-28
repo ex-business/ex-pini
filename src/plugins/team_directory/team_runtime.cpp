@@ -112,6 +112,8 @@ TeamRuntime::TeamRuntime(control::Host &host)
     m_timer.start();
     reload();
     m_triggers=new orchestration::TriggerRouter(*this,host);
+    // 所有宿主组件就绪后才核对上次中断的已确认方案。
+    QTimer::singleShot(0,this,&TeamRuntime::resumeAutonomousSetup);
 }
 
 void TeamRuntime::reload() {

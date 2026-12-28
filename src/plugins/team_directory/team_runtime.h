@@ -270,6 +270,8 @@ class TeamRuntime final : public QObject {
     TeamDirectory m_directory;
     QJsonObject m_autonomousPreview;
     bool m_autonomousStarting=false;
+    void resumeAutonomousSetup();
+    QVariantMap finishAutonomousSetup(const QJsonObject &plan);
     RuntimeRepository m_store;
     orchestration::ProjectVersionRepository m_versions;
     QJsonObject m_versionData;

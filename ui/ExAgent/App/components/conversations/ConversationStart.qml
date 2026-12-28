@@ -98,7 +98,7 @@ ColumnLayout {
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
                     text: (approval.plan.create ? "新建项目和独立本地工作区" : "工作区  " + (approval.plan.path || "")) +
-                          "\n" + (approval.plan.bound ? "沿用  " + approval.plan.team : "新建  5 人 Astra 团队，按岗配置 5 项技能") +
+                          "\n" + (approval.plan.bound ? "沿用  " + approval.plan.team : approval.plan.resume ? "恢复原 5 人 Astra 团队，核对已完成步骤" : "新建  5 人 Astra 团队，按岗配置 5 项技能") +
                           "\n" + (approval.plan.flow ? "绑定流程  " + approval.plan.flow + "  v" + approval.plan.route.version : "发布并绑定本地流程  离线网页交付 v1")
                     lineHeight: 1.45
                 }
@@ -117,7 +117,7 @@ ColumnLayout {
                     wrapMode: Text.Wrap
                     lineHeight: 1.35
                     color: Design.Theme.secondary
-                    text: (approval.plan.bound ? "沿用原团队权限及验收标准。" :
+                    text: (approval.plan.bound ? "沿用以下会话权限与验收标准\n" + approval.plan.access + "\n\n" + approval.plan.criteria :
                           "系统账号运行。陆宸负责开发，可写入工作区，含 Git 暂存、提交、合并和推送能力。夏青策划、顾远评审、林音设计、何安验收，只读。\n" + approval.plan.criteria) +
                           "\n本批允许宿主保存交接副本并在离线浏览器取证，使用模型额度。不执行 Git 操作，不对外发布。"
                 }
@@ -128,7 +128,7 @@ ColumnLayout {
                     Design.DialogAction { text: "返回"; quiet: true; enabled: !approval.busy; onClicked: approval.close() }
                     Design.DialogAction {
                         primary: true
-                        text: approval.busy ? "正在启动…" : "确认并启动"
+                        text: approval.busy ? "正在启动…" : approval.plan.resume ? "确认续接" : "确认并启动"
                         visible: !!approval.plan.token && !approval.problem
                         enabled: !approval.busy && approval.source === root.scope && approval.goal === root.draft.trim() && root.canDeliver
                         onClicked: {
