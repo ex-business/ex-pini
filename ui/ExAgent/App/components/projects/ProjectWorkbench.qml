@@ -13,6 +13,7 @@ ScrollView {
     background: Design.WallpaperSurface { drawParticles: false; visible: root.gallery }
     required property QtObject controller
     signal startRequested(string draft)
+    signal deliveryOpened(string project, string requirement)
     signal projectRequested(string project)
     function clearStart(sent) { if (start.draft === sent) start.save("new-project", "") }
     signal requirementConversationRequested(string requirement)
@@ -289,6 +290,9 @@ ScrollView {
             Layout.alignment: Qt.AlignHCenter
             Layout.preferredHeight: Math.max(240, root.availableHeight * 0.75)
             scope: "new-project"
+            deliveryRuntime: root.controller.teamRuntime
+            deliveryProject: root.gallery ? "inbox" : ""
+            onDeliveryOpened: (project,requirement) => root.deliveryOpened(project,requirement)
             title: Design.UiText.get("今天想完成什么？")
             hint: Design.UiText.get("描述你想完成的目标…")
             writable: root.controller.projects.writable

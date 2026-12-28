@@ -223,6 +223,8 @@ ColumnLayout {
     signal imageRequested(var image)
     signal approvalRequested()
     signal teamRequested()
+    property string deliveryProject: ""
+    signal deliveryOpened(string project, string requirement)
     spacing: 12
 
     // 文档引用只追加到已授权的当前会话草稿，不恢复其他会话，也不触发模型或审批。
@@ -483,6 +485,9 @@ ColumnLayout {
         Layout.alignment: Qt.AlignHCenter
         Layout.fillHeight: !root.showChoices && !history.active
         Layout.preferredHeight: root.deliveryStart ? implicitHeight : history.active ? 160 + imageHeight : root.showChoices ? 192 + imageHeight : -1
+        deliveryRuntime: root.runtime
+        deliveryProject: root.deliveryProject
+        onDeliveryOpened: (project,requirement) => root.deliveryOpened(project,requirement)
         scope: root.identityKey
         writable: root.controller.projects.writable
         title: history.active || root.deliveryStart ? "" : root.emptyConversationTitle || root.heading

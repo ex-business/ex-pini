@@ -44,6 +44,7 @@ list(APPEND EX_BUILTIN_PLUGIN_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/projects/project_access.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/projects/project_access.h"
     "${CMAKE_CURRENT_LIST_DIR}/projects/project_context.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/projects/autonomous_project.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/projects/project_orchestrator.h"
     "${CMAKE_CURRENT_LIST_DIR}/projects/project_routes.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/projects/project_routes.h"

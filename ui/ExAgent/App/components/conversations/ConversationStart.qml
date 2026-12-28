@@ -53,6 +53,101 @@ ColumnLayout {
     property Popup recipientMenu
     signal toggleChooser()
     signal requested()
+    property var deliveryRuntime: null
+    property string deliveryProject: ""
+    signal deliveryOpened(string project, string requirement)
+    readonly property bool canDeliver: !!deliveryRuntime && !!deliveryProject && !hasImages && !appearance && !naming
+    function reviewDelivery() {
+        if (!canDeliver || !draft.trim() || importing || !writable) return
+        approval.source = scope
+        approval.goal = draft.trim()
+        approval.plan = deliveryRuntime.previewAutonomousProject(deliveryProject,approval.goal) || ({})
+        approval.problem = approval.plan.error || (!approval.plan.token ? "未收到预览，请检查客户端连接。" : "")
+        approval.open()
+    }
+    Popup {
+        id: approval
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(538,parent.width-32)
+        height: Math.min(parent.height-36,body.implicitHeight+48)
+        modal: true
+        focus: true
+        padding: 24
+        closePolicy: busy ? Popup.NoAutoClose : Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        property var plan: ({})
+        property string source: ""
+        property string goal: ""
+        property string problem: ""
+        property bool busy: false
+        background: Rectangle { radius: 18; color: Design.Theme.background; border.color: Design.Theme.border }
+        enter: Transition { NumberAnimation { property: "opacity"; from: 0; to: 1; duration: Design.Theme.motionEnabled && Design.InteractionMotion.allowed ? 130 : 0 } }
+        contentItem: ScrollView {
+            contentWidth: availableWidth
+            clip: true
+            ColumnLayout {
+                id: body
+                width: approval.availableWidth
+                spacing: 14
+                Design.InterfaceLabel { text: "自主交付"; font.pixelSize: Design.Theme.pageTitleSize; font.weight: Font.DemiBold }
+                Design.InterfaceLabel { Layout.fillWidth: true; textFormat: Text.PlainText; text: approval.goal; wrapMode: Text.Wrap }
+                Rectangle { Layout.fillWidth: true; implicitHeight: 1; color: Design.Theme.border }
+                Design.InterfaceLabel {
+                    Layout.fillWidth: true
+                    visible: !!approval.plan.token
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    text: (approval.plan.create ? "新建项目和独立本地工作区" : "工作区  " + (approval.plan.path || "")) +
+                          "\n" + (approval.plan.bound ? "沿用  " + approval.plan.team : "新建  5 人 Astra 团队，按岗配置 5 项技能") +
+                          "\n" + (approval.plan.flow ? "绑定流程  " + approval.plan.flow + "  v" + approval.plan.route.version : "发布并绑定本地流程  离线网页交付 v1")
+                    lineHeight: 1.45
+                }
+                Design.InterfaceLabel {
+                    Layout.fillWidth: true
+                    visible: !!approval.plan.token
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    text: "需求 → 独立评审 → 设计 → 复审 → 开发 → 验收 → 你签收"
+                    font.weight: Font.DemiBold
+                }
+                Design.InterfaceLabel {
+                    Layout.fillWidth: true
+                    visible: !!approval.plan.token
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    lineHeight: 1.35
+                    color: Design.Theme.secondary
+                    text: (approval.plan.bound ? "沿用原团队权限及验收标准。" :
+                          "系统账号运行。陆宸负责开发，可写入工作区，含 Git 暂存、提交、合并和推送能力。夏青策划、顾远评审、林音设计、何安验收，只读。\n" + approval.plan.criteria) +
+                          "\n本批允许宿主保存交接副本并在离线浏览器取证，使用模型额度。不执行 Git 操作，不对外发布。"
+                }
+                Design.InterfaceLabel { Layout.fillWidth: true; visible: !!text; text: approval.problem; textFormat: Text.PlainText; wrapMode: Text.Wrap; color: Design.Theme.warning }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Item { Layout.fillWidth: true }
+                    Design.DialogAction { text: "返回"; quiet: true; enabled: !approval.busy; onClicked: approval.close() }
+                    Design.DialogAction {
+                        primary: true
+                        text: approval.busy ? "正在启动…" : "确认并启动"
+                        visible: !!approval.plan.token && !approval.problem
+                        enabled: !approval.busy && approval.source === root.scope && approval.goal === root.draft.trim() && root.canDeliver
+                        onClicked: {
+                            approval.busy = true
+                            const out = root.deliveryRuntime.confirmAutonomousProject(approval.plan.token) || ({})
+                            approval.busy = false
+                            if (!out.id || !out.requirement || !out.project) {
+                                approval.problem = out.error || "未收到回执，请先核对项目运行记录，勿重复提交。"
+                                return
+                            }
+                            approval.close()
+                            if (root.scope === approval.source && root.draft.trim() === approval.goal) root.save(approval.source,"")
+                            root.deliveryOpened(out.project,out.requirement)
+                        }
+                    }
+                }
+            }
+        }
+    }
     function focusEditor() { if (visible && writable) editor.forceActiveFocus() }
     function save(key, value) {
         if (!key || (drafts[key] || "") === value) return
@@ -150,6 +245,14 @@ ColumnLayout {
                             event.accepted = true
                             return
                         }
+                        // 首页回车只打开宿主预览，绝不隐式创建或批准执行。已有消息入口仍可正常发送。
+                        if (root.canDeliver && !root.sendMode && root.draft.trim() && root.writable && !root.importing &&
+                            !inputMethodComposing && event.modifiers === Qt.NoModifier &&
+                            (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
+                            event.accepted = true
+                            if (!event.isAutoRepeat) root.reviewDelivery()
+                            return
+                        }
                         if (root.importing || (!root.sendMode && !root.appearance) || !root.writable || inputMethodComposing ||
                             event.modifiers !== Qt.NoModifier ||
                             (event.key !== Qt.Key_Return && event.key !== Qt.Key_Enter)) return
@@ -232,8 +335,15 @@ ColumnLayout {
                 }
                 Item { Layout.fillWidth: true; visible: !root.naming && !!root.guide && !root.draft && root.writable }
                 Design.DialogAction {
-                    visible: !!root.action
+                    visible: root.canDeliver && !!root.draft.trim()
+                    text: "自主交付"
                     primary: true
+                    enabled: root.writable && !root.importing
+                    onClicked: root.reviewDelivery()
+                }
+                Design.DialogAction {
+                    visible: !!root.action
+                    primary: !root.canDeliver || !root.draft.trim()
                     enabled: root.writable && !root.importing && (!root.sendMode || root.hasInput) && (!root.naming || !!nameInput.text.trim())
                     Layout.maximumWidth: Math.max(90,root.width * 0.48)
                     text: root.appearance ? Design.UiText.get("本机外观预览") : root.naming ? Design.UiText.get("确认创建") : root.action

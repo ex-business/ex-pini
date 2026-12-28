@@ -143,6 +143,20 @@ bool TeamDirectory::validate(const QJsonObject &data, QString *error) const {
     }
     return true;
 }
+bool TeamDirectory::installProjectTeam(QJsonObject next,const QString &project,const QString &workspace,QString *error) {
+    // 仅供宿主已确认的空项目方案使用，整组写入前再次检查目录修订和工作区归属。
+    const auto revision=m_data["revision"].toInt(-1);
+    if(!m_projects || !m_projects->writable() || !m_projects->available(project,workspace) ||
+       revision<0 || revision>=1000000000 || next["revision"]!=revision) {
+        *error=QStringLiteral("项目或团队目录已变化，请重新核对。");
+        return false;
+    }
+    next["revision"]=revision+1;
+    if(!validate(next,error) || !m_repository->save(next,revision,error))return false;
+    m_data=next;
+    emit changed();
+    return true;
+}
 bool TeamDirectory::put(const QString &collection, const QVariantMap &record, int expectedRevision) {
     if(!m_projects || !m_projects->writable()){
         m_error=QStringLiteral("当前项目宿主只读，不能修改团队配置。");emit changed();return false;

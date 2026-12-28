@@ -1074,6 +1074,7 @@ Design.WorkbenchWindow {
                                         else openSection(0)
                                     }
                                     transform: Design.EntranceMotion { targetItem: projectWorkbench }
+                                    onDeliveryOpened: (project,requirement) => window.showRequirementConversation(project,requirement,true)
                                     onStartRequested: draft => sidebar.createProject(project => {
                                         // 新建成功才交接，取消或失败保留原文，绝不自动发给模型。
                                         if (requirementWorkspace.keepProjectDraft(project, draft))

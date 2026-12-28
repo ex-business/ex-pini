@@ -1764,7 +1764,9 @@ void TeamRuntime::pumpGraphRuns() {
             const auto issue=workPlan::advance(root,run,tokens,task,plan,true);
             if (!issue.isEmpty()) { history(run,t,5); fail(run,issue); break; }
             history(run,t,4,n["id"].toString());
-            run["detail"]=QStringLiteral("自主拆分为 %1 项，按依赖派发，复审通过后汇合。").arg(plan.rows.size());
+            // 空计划表示当前开发可独立完成，并非仍有子任务等待汇合。
+            run["detail"]=plan.rows.isEmpty() ? QStringLiteral("无需额外协作，开发人员继续整合交付。")
+                : QStringLiteral("自主拆分为 %1 项，按依赖派发，复审通过后汇合。").arg(plan.rows.size());
             qInfo()<<"自主拆分已入账，批次、父派发和任务数"<<run["id"]<<task["dispatch"]<<plan.rows.size();
             continue;
           }

@@ -41,6 +41,8 @@ class TeamDirectory : public QObject {
 
   private:
     QVariantMap previewExecutionSnapshot(const QJsonObject &data, const QString &memberId) const;
+    friend class TeamRuntime;
+    bool installProjectTeam(QJsonObject next,const QString &project,const QString &workspace,QString *error);
     bool validate(const QJsonObject &, QString *) const;
     std::unique_ptr<TeamRepository> m_repository;
     QJsonObject m_data;

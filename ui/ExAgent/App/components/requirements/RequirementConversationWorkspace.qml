@@ -228,7 +228,13 @@ Control {
         const candidates = (runtime.data.requirements || []).filter(r => r.project === project && r.versions?.length)
         const remembered = lastRequirement[project]
         if (remembered === "" || candidates.some(r => r.id === remembered)) return remembered
-        return candidates.length === 1 ? candidates[0].id : ""
+        if (candidates.length < 2) return candidates[0]?.id || ""
+        // 重开窗口只定位唯一仍在推进的当前版本，多个批次并行时交给用户选择。
+        const active = new Set(runtime.workflowGraphRuns(project).filter(r =>
+            !r.sourceRun && r.requirementId && r.requirementVersion === r.latestRevision &&
+            [1,2,7].includes(r.state)).map(r => r.requirementId))
+        const current = candidates.filter(r => active.has(r.id))
+        return current.length === 1 ? current[0].id : ""
     }
     // 旧需求没有冻结图。分工与关联会话共用授权数据，切换内容不重建聊天。
     property bool assignmentsVisible: false
@@ -643,6 +649,8 @@ Control {
                         when: !!delivery.batch.id
                         value: Design.UiText.get(delivery.batch.state === 4 ? "接下来，想让团队调整什么？" : "给团队补充要求…")
                     }
+                    deliveryProject: !root.requirementId && !delivery.batch.id ? root.projectId : ""
+                    onDeliveryOpened: (project,requirement) => { if (project === root.projectId) root.requirementRequested(requirement) }
                     requireExplicitStart: root.browsing
                     restoreWorkspace: root.restoreWorkspace
                     onTeamRequested: root.teamRequested()
