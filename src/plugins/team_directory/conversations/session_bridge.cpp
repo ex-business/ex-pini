@@ -168,7 +168,8 @@ void ChatController::setTeamRuntime(QObject *value) {
     emit teamRuntimeChanged();
 }
 QString AgentController::submitTeamDispatch(const QString &session, const QString &text,
-                                            const QString &dispatch, const QString &tree, int effort, bool planning) {
+                                            const QString &dispatch, const QString &tree, int effort, bool planning,
+                                            const QJsonObject &reuse) {
     bool conflict = false;
     if (QUuid(dispatch).isNull() || m_teamDispatches.contains(session) ||
         !teamDispatchRun(session, dispatch, &conflict).isEmpty() || conflict)
@@ -178,10 +179,12 @@ QString AgentController::submitTeamDispatch(const QString &session, const QStrin
     m_teamDispatches.insert(session, dispatch);
     if (planning) m_teamPlanning.insert(session);
     m_teamEfforts.insert(session, effort);
+    if (effort && !planning && tree.isEmpty() && !reuse.isEmpty()) m_teamReuse.insert(session,reuse);
     const auto cleanup = qScopeGuard([this, session] {
         m_teamDispatches.remove(session);
         m_teamPlanning.remove(session);
         m_teamEfforts.remove(session);
+        m_teamReuse.remove(session);
     });
     // 仅团队调度的本轮执行使用隔离路径，持久会话仍绑定原项目。
     if (tree.isEmpty()) submitIndependent(session, text);

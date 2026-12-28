@@ -1,4 +1,5 @@
 #include "agent/codex/team_run_guard.h"
+#include "agent/codex/team_dispatch_scope.h"
 #include "application/agent/team_approval.h"
 #include "plugins/team_directory/orchestration/work_plan.h"
 #include "runtime/workflow/delivery_plan.h"
@@ -635,7 +636,8 @@ void TeamRuntime::reconcile() {
                         previous.lastModified().secsTo(QDateTime::currentDateTimeUtc())<10*i) break;
                     attempt=checkPath+QString::number(i);
                 }
-                if (QFileInfo::exists(attempt)) continue;
+                // 满载时先等名额，不消耗原回合的只读核对次数。
+                if (QFileInfo::exists(attempt) || !m_host.chat.agent()->teamWorkerAvailable()) continue;
                 QFile claim(attempt);
                 if (validateBinding(binding,&owner,&issue,task["executionSnapshot"].toObject()) &&
                     matchesExecution(task["executionSnapshot"].toObject(),owner.execution) &&
@@ -772,11 +774,12 @@ void TeamRuntime::reconcile() {
             const auto id=token["task"].toString();
             const auto task=find(m_data,"tasks",id);
             if ((task["state"]==int(TeamTaskState::Failed) || task["state"]==int(TeamTaskState::Uncertain)) &&
-                task["checkpoints"].toArray().isEmpty() && !task.contains("parallel") && !task.contains("deliveryFiles")) {
+                task["checkpoints"].toArray().size()<(graph["startupPolicy"]==2?3:1) && !task.contains("parallel") && !task.contains("deliveryFiles")) {
                 const auto binding=find(m_data,"bindings",task["binding"].toString());
                 const auto record=codex::guard::receiptFor(task["run"].toString(),executionSession(task,binding),
                                                            task["dispatch"].toString());
-                if (codex::guard::unsent(record) && record["next"].toInteger()<=QDateTime::currentMSecsSinceEpoch()) {
+                const auto retry=orchestration::startupRetry(graph,task,record);
+                if (retry.remaining && retry.next<=QDateTime::currentMSecsSinceEpoch()) {
                     const auto p=recoveryPreview(m_data,workflow,id);
                     if (p.value("automatic").toBool()) {
                         applyRecoveredDispatch(workflow,1,p.value("stamp").toString(),id,true);
@@ -801,6 +804,44 @@ void TeamRuntime::reconcile() {
             }
         }
     }
+}
+
+// 只对冻结的 Astra 只读任务开放第二个名额。每次比较均使用当前授权和物理目录。
+static ReadLeaseScope readScope(const QJsonObject &task, const QJsonObject &binding,
+                                const LocalAssignmentContext &ctx, const QVariantMap &settings) {
+    const auto snapshot = task["executionSnapshot"].toObject();
+    const auto session = executionSession(task,binding);
+    const auto grant = binding["grant"].toString();
+    if (snapshot["batch"].toObject()["effort"].toInt() <= 0 || task["workflow"].toString().isEmpty() ||
+        settings.value("adapter") != "codex" || settings.value("model") != "gpt-6.3-astra" ||
+        settings.value("fullAccess",1).toInt() || settings.value("write",1).toInt() ||
+        !task["parallel"].toObject().isEmpty() || session.isEmpty() || grant.isEmpty() ||
+        !ctx.access.allowed() || ctx.access.grantId != grant || ctx.workspaceId.isEmpty() ||
+        ctx.projectId.isEmpty() || task["workspace"] != ctx.workspaceId || task["project"] != ctx.projectId)
+        return {};
+    const auto scope = WorkspaceOccupancy::scope(task,settings);
+    if (scope.path.isEmpty()) return {};
+    const auto authority = digest({{"workflow",task["workflow"]},{"binding",binding},{"snapshot",snapshot},
+        {"access",ctx.access.bindingId},
+        {"tools",QJsonArray::fromStringList(ctx.execution.allowedTools)},{"directory",scope.path},{"session",session}});
+    return {ctx.projectId,ctx.workspaceId,grant,session,scope.path,authority,scope.ancestors};
+}
+
+static QJsonObject reuseContext(const QJsonObject &root, const QJsonObject &task,
+                                const QJsonObject &binding, const ReadLeaseScope &scope, const QString &stamp) {
+    if (scope.authority.isEmpty()) return {};
+    // 新回合只能借用已完成且宿主已入账的上一个进程，遇到失败、未决或跨批次记录立即断开链条。
+    QString previous;
+    const auto tasks = root["tasks"].toArray();
+    for (auto it = tasks.constEnd(); it != tasks.constBegin();) {
+        const auto row = (*--it).toObject();
+        if (row["binding"] != task["binding"] || row["id"] == task["id"] ||
+            executionSession(row,binding) != scope.session || !row.contains("startedAt")) continue;
+        if (row["workflow"] == task["workflow"] && row["state"] == int(TeamTaskState::Complete)) previous = row["run"].toString();
+        break;
+    }
+    return {{"key",digest({{"scope",scope.authority},{"stamp",stamp}})},{"previous",previous},
+            {"binding",binding["id"]},{"stamp",stamp},{"directory",scope.path}};
 }
 
 void TeamRuntime::pump() {
@@ -832,6 +873,7 @@ void TeamRuntime::pump() {
     QHash<QString,QString> owners;
     QSet<QString> heldAssignments, heldMembers;
     int unverifiedSlots=0;
+    QSet<QString> activeReads;
     // 重启后恢复任职和实例容量占用。其他独立实例仍可工作，身份无法确认时保持保守阻断。
     for (const auto &v : m_data["tasks"].toArray()) {
         const auto t = v.toObject();
@@ -844,13 +886,22 @@ void TeamRuntime::pump() {
         if (s == int(TeamTaskState::Running) && m_host.chat.agent()->awaitingApproval(session,t["run"].toString()))
             approvals.insert(t["id"].toString());
         owners.insert(dispatch,t["id"].toString());
-        occupancy.reserve(WorkspaceOccupancy::scope(t, m_host.chat.agent()->teamSessionSettings(session)));
-        if (!m_leases.contains(dispatch)) {
-            LocalAssignmentContext owner;
+        const auto settings = m_host.chat.agent()->teamSessionSettings(session);
+        occupancy.reserve(WorkspaceOccupancy::scope(t,settings));
+        const bool running = s == int(TeamTaskState::Running) && !approvals.contains(t["id"].toString()) &&
+                             m_host.chat.agent()->activeSession(session);
+        const auto held = m_leases.constFind(dispatch);
+        if (held != m_leases.constEnd() && (!running || held->read.authority.isEmpty())) continue;
+        LocalAssignmentContext owner;
+        QString error;
+        const auto snapshot = t["executionSnapshot"].toObject();
+        const bool valid = validateBinding(binding,&owner,&error,snapshot) &&
+                           owner.execution.profileRevision == t["configurationRevision"].toInt() &&
+                           matchesExecution(snapshot,owner.execution);
+        const auto read = valid && running ? readScope(t,binding,owner,settings) : ReadLeaseScope{};
+        if (held == m_leases.constEnd()) {
             EndpointLease lease;
-            QString error;
-            if (!validateBinding(binding,&owner,&error, t["executionSnapshot"].toObject()) || !matchesExecution(t["executionSnapshot"].toObject(),owner.execution) ||
-                !m_arbiter.acquire(owner.endpoint,owner.assignment,dispatch,&lease,&error)) {
+            if (!valid || !m_arbiter.acquire(owner.endpoint,owner.assignment,dispatch,&lease,&error,read)) {
                 // 当前目录只允许一个 local 实例。撤权不能让旧执行凭空消失，也不能冻结整个调度器。
                 ++unverifiedSlots;
                 heldAssignments.insert(t["assignment"].toString());
@@ -859,6 +910,8 @@ void TeamRuntime::pump() {
             }
             m_leases.insert(dispatch,lease);
         }
+        // 旧租约仍计入容量，撤权、未知派发和审批等待不再允许共享。
+        if (!read.authority.isEmpty() && m_leases.value(dispatch).read == read) activeReads.insert(dispatch);
     }
     const orchestration::WorkflowControlIndex controls(m_data);
     QSet<QString> planning;
@@ -923,27 +976,25 @@ void TeamRuntime::pump() {
         if (a.load!=b.load) return a.load<b.load;
         return a.unlocks != b.unlocks ? a.unlocks > b.unlocks : a.age > b.age;
     });
-    for (auto &item : candidates) {
-        const auto deps = item.value.toObject()["dependencies"].toArray();
-        // 依赖未完成的任务仍需进入下方等待或失败处理，但不预占本批次轮次。
-        if (std::all_of(deps.cbegin(),deps.cend(),[&](const auto &dep){ return completed.contains(dep.toString()); }))
-            item.round = rounds[item.workflow]++;
-    }
-    std::stable_sort(candidates.begin(),candidates.end(),[&](const Candidate &a,const Candidate &b) {
+    // 只有真正获得执行权才消耗一轮。队首等待其他会话或目录时，本批可运行的下一项仍能竞争。
+    for (auto &item : candidates) item.round = rounds.value(item.workflow);
+    const auto earlier = [&](const Candidate &a,const Candidate &b) {
         if (a.age >= 90000 || b.age >= 90000) return a.age > b.age;
         if (a.round != b.round) return a.round < b.round;
         if (a.load!=b.load) return a.load<b.load;
         if (lastStart.value(a.workflow)!=lastStart.value(b.workflow))
             return lastStart.value(a.workflow)<lastStart.value(b.workflow);
         return a.unlocks>b.unlocks;
-    });
+    };
+    std::stable_sort(candidates.begin(),candidates.end(),earlier);
     const auto currentTask=[&](const QString &id) {
         const auto rows=m_data.value("tasks").toArray();
         const auto pos=positions.value(id,-1);
         if (pos>=0 && pos<rows.size() && rows.at(pos).toObject()["id"]==id) return rows.at(pos).toObject();
         return find(m_data,"tasks",id);
     };
-    for (const auto &item : candidates) {
+    for (auto cursor=candidates.begin(); cursor!=candidates.end(); ++cursor) {
+        const auto &item = *cursor;
         const auto &value = item.value;
         auto task = value.toObject();
         if (task["state"] != 1 || controls.value(task["workflow"].toString()) != 0)
@@ -1014,13 +1065,18 @@ void TeamRuntime::pump() {
         }
         // 同一工作区存在写任务时串行化，跨工作树才允许并行修改，避免同名文件竞争。
         // 容量已满或同一任职已有会话时，不重复展开技能、历史成果和长提示词。
-        int reserved = unverifiedSlots;
+        int reserved = unverifiedSlots, shared = 0;
         bool assigned = heldAssignments.contains(ctx.assignment.id) || heldMembers.contains(ctx.assignment.memberId);
         for (const auto &held : std::as_const(m_leases)) {
-            if (held.assignmentId == ctx.assignment.id) { assigned = true; break; }
+            if (held.assignmentId == ctx.assignment.id || held.memberId == ctx.assignment.memberId) {
+                if (held.assignmentId != ctx.assignment.id || ++shared > 1 ||
+                    !activeReads.contains(held.dispatchId) ||
+                    !held.read.independent(readScope(task,binding,ctx,m_host.chat.agent()->teamSessionSettings(
+                        executionSession(task,binding))))) assigned = true;
+            }
             if (held.instanceId == ctx.endpoint.instanceId) ++reserved;
         }
-        if (assigned || reserved >= ctx.endpoint.capacity) {
+        if (assigned || reserved >= ctx.endpoint.capacity || !m_host.chat.agent()->teamWorkerAvailable()) {
             for (const auto &held : std::as_const(m_leases))
                 if (assigned ? held.assignmentId==ctx.assignment.id : held.instanceId==ctx.endpoint.instanceId)
                     blockBy(owners.value(held.dispatchId));
@@ -1156,8 +1212,20 @@ void TeamRuntime::pump() {
             saveTask(task, 1);
             continue;
         }
+        // 准备交接时其他会话可能占用最后一个名额，写入派发意图前再核对一次。
+        if (!m_host.chat.agent()->teamWorkerAvailable()) {
+            queue(QueueReason::Capacity);
+            continue;
+        }
         EndpointLease lease;
-        if (!m_arbiter.acquire(ctx.endpoint, ctx.assignment, task["dispatch"].toString(), &lease, &error)) {
+        const auto read = readScope(task,binding,ctx,settings);
+        const auto stamp = read.authority.isEmpty() ? QString{} :
+            codex::guard::dispatchStamp(QJsonObject::fromVariantMap(m_directory.data()),binding);
+        if (!read.authority.isEmpty() && stamp.isEmpty()) {
+            queue(QueueReason::Settings);
+            continue;
+        }
+        if (!m_arbiter.acquire(ctx.endpoint, ctx.assignment, task["dispatch"].toString(), &lease, &error,read)) {
             queue(QueueReason::Lease);
             continue;
         }
@@ -1183,7 +1251,7 @@ void TeamRuntime::pump() {
         const auto run = m_host.chat.agent()->submitTeamDispatch(session, prompt, lease.dispatchId,
             task.value("parallel").toObject()["path"].toString(),
             task.value("executionSnapshot").toObject().value("batch").toObject().value("effort").toInt(),
-            workPlan::planning(find(m_data,"graphRuns",task["workflow"].toString()),task));
+            workPlan::planning(batch,task), reuseContext(m_data,task,binding,read,stamp));
         m_inputs.remove(session);
         // 派发前已保存意图。若入口因重复标识拒绝启动，接续唯一原运行，不误判为启动失败。
         bool conflict = false;
@@ -1205,6 +1273,15 @@ void TeamRuntime::pump() {
         if (!run.isEmpty()) {
             owners.insert(lease.dispatchId,task["id"].toString());
             occupancy.reserve(scope);
+            // 只在派发成功后重排未处理的候选，次数受实例并发上限约束。
+            for (auto next=cursor+1; next!=candidates.end(); ++next) {
+                if (next->workflow == item.workflow) ++next->round;
+                if (next->value.toObject()["executionSnapshot"].toObject()["member"] == ctx.assignment.memberId)
+                    ++next->load;
+            }
+            std::stable_sort(cursor+1,candidates.end(),earlier);
+            if (!read.authority.isEmpty() && m_host.chat.agent()->activeSession(session) &&
+                !m_host.chat.agent()->awaitingApproval(session,run)) activeReads.insert(lease.dispatchId);
         }
         if (run.isEmpty()) {
             m_arbiter.release(lease, &error);

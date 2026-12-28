@@ -683,12 +683,8 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
           }
         }
         // 先查全量历史防重复派发，再按活动批次核定容量。等待补证、审批、暂停和未知派发不释放额度。
-        if (!find(root, "graphRuns", id).isEmpty()) {
-          *error = QStringLiteral("该运行批次已存在，请核对原记录。");
-          return false;
-        }
-        if (!find(root, "projectTasks", id).isEmpty()) {
-          *error = QStringLiteral("运行批次标识已由项目任务占用，未启动。");
+        if (const auto issue = orchestration::graphIdentityIssue(root,id); !issue.isEmpty()) {
+          *error = issue;
           return false;
         }
         if (const auto issue=orchestration::graphCapacityIssue(root,graph,!webWorkspace.isEmpty()); !issue.isEmpty()) {
@@ -965,6 +961,7 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
         if(!optional.isEmpty())run["optionalSkills"]=optional;
         if(!scoped.isEmpty())run["scopeSkills"]=scoped;
         run["deliveryPolicy"]=1;
+        if (!webWorkspace.isEmpty()) run["startupPolicy"]=2; // 仅新建网页交付启用分级恢复。
         if (!webWorkspace.isEmpty())
           run["localWeb"] = QJsonObject{{"workspace",webWorkspace},{"root",webRoot},{"handoff",1},
                                          {"supplementLimit",deliveryPlan::webSupplementLimit},{"proofs",QJsonObject{}}};
@@ -1574,23 +1571,26 @@ void TeamRuntime::pumpGraphRuns() {
         const auto links = exits(graph, t["node"].toString());
         if (state == 1) {
           const auto &task = pendingTask;
-          if (ts == 7) {
-            fail(run,
-                 QStringLiteral("任务派发结果未知，保留运行边界，需人工核对。"),
-                 7);
-            break;
-          }
-          // 握手失败与业务失败分开。停在原令牌，下一轮统一按最新进程、回执、权限和退避期限核对。
-          if (ts==int(TeamTaskState::Failed) && n.contains("deliveryStage") &&
+          // 通道故障可能先标为待核对。仅在原派发回执能证明未发时调整提示，恢复仍走统一核对入口。
+          const bool uncertain = ts == int(TeamTaskState::Uncertain);
+          if ((uncertain || ts == int(TeamTaskState::Failed)) && n.contains("deliveryStage") &&
               !task.contains("parallel") && !task.contains("deliveryFiles") &&
               delivery::dispatchedNode(run,task)==n["id"]) {
             const auto binding=find(root,"bindings",task["binding"].toString());
             const auto record=codex::guard::receiptFor(task["run"].toString(),executionSession(task,binding),
                                                        task["dispatch"].toString());
             if (codex::guard::unsent(record)) {
-              fail(run,QStringLiteral("原回合未发送，正在核对启动失败原因及重试条件。"),7);
+              const auto plan=orchestration::startupRetry(run,task,record);
+              const auto why=plan.reason.isEmpty()?QStringLiteral("启动失败"):plan.reason;
+              fail(run,plan.remaining ? QStringLiteral("%1 · 未发送 · %2 起复核权限与连接，剩余 %3 次自动重排机会")
+                  .arg(why,QDateTime::fromMSecsSinceEpoch(plan.next).toString("MM-dd HH:mm:ss")).arg(plan.remaining)
+                  : QStringLiteral("%1 · 已确认本轮未发送，自动重试已停止。请核对可用的恢复操作。").arg(why),7);
               break;
             }
+          }
+          if (uncertain) {
+            fail(run,QStringLiteral("任务派发结果未知，保留运行边界，需人工核对。"),7);
+            break;
           }
           // 只对标准图中有确切失败回执的纯只读、无工具回合重试一次。检查点和新派发号同锁落盘。
           if (ts==int(TeamTaskState::Failed) && n.contains("deliveryStage") &&

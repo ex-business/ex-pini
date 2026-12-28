@@ -6,6 +6,35 @@
 namespace exagent::teams::orchestration {
 using namespace runtime_detail;
 
+StartupRetry startupRetry(const QJsonObject &graph, const QJsonObject &task, const QJsonObject &record) {
+  using namespace codex::guard;
+  StartupRetry plan;
+  switch (record["cause"].toInt()) {
+    case Timeout: plan.reason=QStringLiteral("握手超时"); break;
+    case Disconnected: plan.reason=QStringLiteral("连接中断"); break;
+    case Limited: plan.reason=QStringLiteral("模型限流"); break;
+    case Unavailable: plan.reason=QStringLiteral("服务暂不可用"); break;
+    default: return plan;
+  }
+  // 旧批次保持原一次机会。仅连续的发送前故障可追加重排，人工介入、补验和已发回合均截断链条。
+  const auto history=task["checkpoints"].toArray();
+  const auto used=int(history.size());
+  const bool adaptive=graph["startupPolicy"]==2 && task["executionSnapshot"].toObject()["model"]=="gpt-6.3-astra";
+  const int limit=adaptive ? 3 : 1;
+  if (used>=limit || !unsent(record)) return plan;
+  for (const auto &item : history) {
+    const auto c=item.toObject();
+    if (c["retryOrigin"]!=int(RetryOrigin::Automatic) ||
+        !unsent(receiptFor(c["run"].toString(),record["receipt"].toObject()["session"].toString(),
+                           c["dispatch"].toString()))) return plan;
+  }
+  // 以落盘时间计算，重启和唤醒不重新计时，服务端要求的更长退避优先。
+  constexpr int delayMs[]={2000,10000,30000};
+  plan.next=qMax(record["next"].toInteger(),record["updated"].toInteger()+(adaptive?delayMs[used]:0));
+  plan.remaining=limit-used;
+  return plan;
+}
+
 FlowFault classifyStep(const QJsonObject &task) {
   switch (TeamTaskState(task["state"].toInt())) {
   case TeamTaskState::Failed:

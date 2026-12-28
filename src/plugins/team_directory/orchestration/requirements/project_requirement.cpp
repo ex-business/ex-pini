@@ -1,5 +1,6 @@
 #include "project_requirement.h"
 #include "project_task.h"
+#include "plugins/team_directory/projects/project_routes.h"
 #include "plugins/team_directory/runtime_helpers.h"
 #include "plugins/team_directory/team_runtime.h"
 #include <QJsonArray>
@@ -55,7 +56,9 @@ QString TeamRuntime::storeRequirement(const QVariantMap &request, const QJsonObj
     if (!commit([&](QJsonObject &root, QString *error) {
         // 即使预览后有其他批次入账，也不能在满载时把草稿升级成无法启动的确认版。
         if (!webGraph.isEmpty()) {
-            *error = orchestration::graphCapacityIssue(root,webGraph,true);
+            const auto key = routes::runKey(input["project"].toString(), id, input["revision"].toInt()+1);
+            *error = orchestration::graphIdentityIssue(root,key);
+            if (error->isEmpty()) *error = orchestration::graphCapacityIssue(root,webGraph,true);
             if (error->isEmpty()) *error = m_store.historyCapacityIssue(root.value("graphRuns").toArray().size());
             if (!error->isEmpty()) return false;
         }

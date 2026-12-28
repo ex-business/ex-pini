@@ -5,6 +5,12 @@
 namespace exagent::teams::orchestration {
 // 故障分类独立于业务决策，执行失败不得据此判定交付不通过。
 inline constexpr int maxRecoveries = 12;
+struct StartupRetry {
+    int remaining = 0;
+    qint64 next = 0;
+    QString reason;
+};
+StartupRetry startupRetry(const QJsonObject &graph, const QJsonObject &task, const QJsonObject &record);
 enum class FlowFault : int {
   None = 0,
   Execution = 1,

@@ -665,6 +665,8 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
             return false;
         spec["teamEffort"] = effort;
         spec["teamDispatch"] = m_teamDispatches.value(session);
+        // 仅本次团队派发生效，不把连接借用凭据写入普通会话设置。
+        if (m_teamReuse.contains(session)) spec["teamReuse"] = m_teamReuse.value(session);
     }
     // 开发岗只在整合阶段可写，拆分阶段按单次只读沙箱执行，不改变员工常驻配置。
     if (m_teamPlanning.contains(session)) {

@@ -390,6 +390,7 @@ QJsonObject TeamRuntime::webOption(const QJsonObject &payload, const QString &fo
                 .arg(goal.size()).arg(goal.size() - 4096);
   // 先按需求图拼出实际员工任务，不能等确认版落盘才发现节点或项目任务容量超限。
   // 此处只作预检；正式注册仍在持锁事务内重新核对图、权限及并发占用。
+  if (issue.isEmpty()) issue = orchestration::graphIdentityIssue(m_data,folder.mid(QStringLiteral("delivery-").size()));
   if (issue.isEmpty()) issue = orchestration::graphCapacityIssue(m_data,graph,true);
   if (issue.isEmpty()) issue = m_store.historyCapacityIssue(m_data.value("graphRuns").toArray().size());
   if (issue.isEmpty()) {

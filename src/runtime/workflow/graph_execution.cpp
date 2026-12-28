@@ -425,6 +425,11 @@ bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJs
             proof.size()!=4 || !bounded(proof["record"],200) || !bounded(proof["screenshot"],200) ||
             proof["recordHash"].toString().size()!=64 || proof["imageHash"].toString().size()!=64) return false;
       }
+      // 旧网页批次无此字段，沿用单次重排。新策略只接受宿主冻结的数字版本。
+      if (r.contains("startupPolicy")) {
+        if (r["startupPolicy"]!=2 || r["deliveryPolicy"]!=1) return false;
+        fields.insert("startupPolicy");
+      }
       fields.insert("localWeb");
     }
     if (!validDelivery(r)) return false;

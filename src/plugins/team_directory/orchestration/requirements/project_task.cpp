@@ -111,6 +111,17 @@ QSet<QString> waitingForTaskCapacity(const QJsonObject &root) {
     return waiting;
 }
 
+QString graphIdentityIssue(const QJsonObject &root, const QString &id) {
+    // 手工任务也可指定 workflow，不能让后来的正式批次接管旧任务的状态与依赖。
+    if (!runtime_detail::find(root,"graphRuns",id).isEmpty())
+        return QStringLiteral("该运行批次已存在，请核对原记录。");
+    if (!runtime_detail::find(root,"projectTasks",id).isEmpty())
+        return QStringLiteral("运行批次标识已由项目任务占用，未启动。");
+    for (const auto &entry : root["tasks"].toArray())
+        if (entry.toObject()["workflow"] == id)
+            return QStringLiteral("运行批次标识已由已有任务占用，未启动。");
+    return {};
+}
 QString graphCapacityIssue(const QJsonObject &root, const QJsonObject &graph, bool localWeb) {
     // 预览和正式启动共用容量口径，首个任务尚未入账的在途图也要预占名额。
     if (activeGraphCount(root) >= ActiveGraphLimit)

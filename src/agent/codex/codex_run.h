@@ -5,7 +5,7 @@
 #include "team_run_guard.h"
 #include "agent/runtime_run.h"
 namespace exagent::codex {
-// 每次派发拥有独立连接。账号目录与线程用于跨回合恢复，运行事件按 runId 路由。
+// 每次派发独占连接，冻结团队只读回合可在原线程上依次借用。账号目录与线程用于跨回合恢复，运行事件按 runId 路由。
 class Run final : public agent::RuntimeRun {
     Q_OBJECT
 public:
@@ -31,7 +31,17 @@ private:
     std::unique_ptr<ThreadInputLock> m_input;
     void report(int status);
     QVariantMap m_activity;
-    Connection m_connection;
+    void attach(Connection *connection);
+    bool reusable() const;
+    QJsonObject connectionScope(const QString &thread) const;
+    Connection *m_connection = nullptr;
+    QString m_previousTurn;
+    QJsonObject m_environment, m_verifiedOptions;
+    void sendTurn(const QString &model);
+    qsizetype m_earlyBytes = 0;
+    bool m_verifiedOwner = false;
+    bool m_turnConfirmed = false;
+    QList<QJsonObject> m_early;
     QTimer m_deadline, m_flush;
     QString m_thread, m_turn;
     QHash<int, QString> m_pending;
@@ -43,6 +53,10 @@ private:
     // 只计入实际发生的重连退避，不改变握手及任务超时预算。
     QElapsedTimer m_backoff;
     QElapsedTimer m_handshake;
+    qint64 finishHandshake();
+#ifdef Q_OS_MACOS
+    qint64 m_awakeDeadline = 0;
+#endif
     QElapsedTimer m_opened, m_queued;
     void startConnection();
     qint64 m_backoffMs = 0;

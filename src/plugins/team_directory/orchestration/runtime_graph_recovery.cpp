@@ -216,13 +216,13 @@ QVariantMap TeamRuntime::recoveryPreview(const QJsonObject &root, const QString 
             return blocked(QStringLiteral("无法证明原回合未发送，请核对原会话。禁止重复派发。"));
         if (budget==0)
             return blocked(QStringLiteral("已达恢复上限，请核对执行环境。"));
-        const auto cause=record["cause"].toInt();
-        const bool transient=cause==codex::guard::Timeout || cause==codex::guard::Disconnected ||
-            cause==codex::guard::Limited || cause==codex::guard::Unavailable;
-        // 自动重试只适用于首个明确未发送的暂时性失败，独立工作树及已产生成果的任务须另行核对。
+        // 写入前与调度器使用同一份恢复条件。独立工作树及已有成果仍需另行核对。
+        const auto plan=orchestration::startupRetry(run,task,record);
+        preview["automaticRemaining"]=plan.remaining;
+        preview["automaticAfter"]=plan.next;
         const auto node=find(run["graph"].toObject(),"nodes",pending.node);
         preview["unsent"]=unsent;
-        preview["automatic"]=unsent && transient && !used && tree.isEmpty() && !task.contains("deliveryFiles") &&
+        preview["automatic"]=unsent && plan.remaining>0 && plan.next<=QDateTime::currentMSecsSinceEpoch() && tree.isEmpty() && !task.contains("deliveryFiles") &&
             (receipt==mesh::Failed || receipt==mesh::Uncertain) && node.contains("deliveryStage") &&
             (task["state"]==int(TeamTaskState::Failed) || task["state"]==int(TeamTaskState::Uncertain));
         preview["mode"] = int(RetryTask);

@@ -4,9 +4,7 @@
 #include <QVariantMap>
 #include <QJsonObject>
 #include <QSet>
-#ifdef Q_OS_UNIX
-#include <sys/stat.h>
-#endif
+#include "agent/codex/team_dispatch_scope.h"
 
 namespace exagent::teams {
 // 每轮调度只索引在途目录。任务数增长时不为每个候选重新遍历历史任务和读取执行器配置。
@@ -17,15 +15,6 @@ class WorkspaceOccupancy {
         bool write = true;
     };
     QList<Scope> active;
-    static QString directoryId(const QString &path) {
-#ifdef Q_OS_UNIX
-        struct stat info{};
-        if (::stat(QFile::encodeName(path).constData(), &info) != 0 || !S_ISDIR(info.st_mode)) return {};
-        return QString::number(info.st_dev) + ":" + QString::number(info.st_ino);
-#else
-        return QFileInfo(path).canonicalFilePath().toCaseFolded();
-#endif
-    }
   public:
     static Scope scope(const QJsonObject &task, const QVariantMap &settings) {
         Scope entry;
@@ -45,7 +34,7 @@ class WorkspaceOccupancy {
         if (path.isEmpty() || !QDir::isAbsolutePath(path)) return entry;
         // 路径别名及大小写可能不同。比较实际目录身份和逐级父目录，无法识别时保守等待。
         while (true) {
-            const auto id = directoryId(path);
+            const auto id = codex::guard::directoryId(path);
             if (id.isEmpty()) { entry.path.clear(); break; }
             if (entry.path.isEmpty()) entry.path = id;
             entry.ancestors.insert(id);

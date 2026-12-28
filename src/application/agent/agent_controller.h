@@ -90,6 +90,8 @@ public:
         const auto it = m_active.constFind(session);
         return it != m_active.cend() && it->id == run ? it->waitMs() : 0;
     }
+    // 与 Engine::command 的 8 路硬上限一致。普通会话和对账也占用共享的本机执行器。
+    bool teamWorkerAvailable() const { return m_active.size() < 8; }
     bool activeSession(const QString &id) const { return m_active.contains(id); }
     QVariantMap executionInfo(const QString &session, const QString &run) const;
     std::function<bool(const ChatSession &)> workspaceAvailable;
@@ -121,7 +123,8 @@ public:
     QVariantMap teamSessionSettings(const QString &session) const;
     bool configureTeamConversation(const QString &session, const QString &adapter, const QString &model,
                                    const QString &profile, bool write, bool tools, QString *error);
-    QString submitTeamDispatch(const QString &session, const QString &text, const QString &dispatch, const QString &tree = {}, int effort = 0, bool planning = false);
+    QString submitTeamDispatch(const QString &session, const QString &text, const QString &dispatch, const QString &tree = {}, int effort = 0, bool planning = false,
+                               const QJsonObject &reuse = {});
     QHash<QString, QVariantMap> teamRunMetrics(const QString &session, const QSet<QString> &runs) const;
     QString teamDispatchRun(const QString &session, const QString &dispatch, bool *conflict = nullptr) const;
     QVariantMap networkWorkerDescriptor(const QString &session) const;
@@ -185,6 +188,7 @@ signals:
 private:
     QHash<QString,QString> m_teamDispatches;
     QHash<QString,int> m_teamEfforts;
+    QHash<QString,QJsonObject> m_teamReuse;
     QSet<QString> m_teamPlanning;
     bool submitTo(const QString &session, const QString &text, const QString &cwd,
         const QVariantMap &reviewNote, bool worker, const QString &queuedId = {}, InputOrigin origin = InputOrigin::Background,
