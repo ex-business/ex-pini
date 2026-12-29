@@ -67,6 +67,7 @@ AgentController::AgentController(
     m_worker.setEventSink(
         [this](const auto &method, const auto &frame, QString *error) { return consume(method, frame, error); });
     connect(&m_worker, &LocalServiceProcess::ready, this, &AgentController::dispatch);
+    connect(&m_worker, &LocalServiceProcess::teamHealthConfirmed, this, &AgentController::teamHealthConfirmed);
     connect(&m_worker, &LocalServiceProcess::failure, this, [this](const QString &reason) {
         const auto sessions = m_active.keys();
         for (const auto &id : sessions)

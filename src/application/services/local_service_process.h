@@ -1,5 +1,6 @@
 #pragma once
 #include "infrastructure/ipc/rpc_channel.h"
+#include <QElapsedTimer>
 #include <QLocalServer>
 #include <QProcess>
 #include <QPointer>
@@ -27,12 +28,14 @@ public:
     void setEventSink(EventSink sink) { m_sink = std::move(sink); }
     void start();
     void stop();
+    quint64 teamDispatchConnection(quint64 pending = 0);
     QString request(const QString &method, const QJsonObject &params = {});
     qint64 processId() const { return m_process.processId(); }
     QString epoch() const { return m_epoch; }
 signals:
     void stateChanged();
     void ready();
+    void teamHealthConfirmed();
     void failure(QString reason);
     void response(QString id, QJsonValue result);
     void requestFailed(QString id, int code, QString reason);
@@ -51,6 +54,10 @@ private:
     QSet<ipc::RpcChannel *> m_candidates;
     QSet<QString> m_pingRequests;
     QString m_confirmPing;
+    // 仅团队队列使用。未收到当前连接的有效回执前不能建立派发意图。
+    QElapsedTimer m_teamHealth, m_teamRestartDelay;
+    bool m_teamAwaitingPing = false;
+    quint64 m_connectionGeneration = 0;
     QString m_token, m_epoch;
     qint64 m_sequence = 0;
     quint64 m_launchGeneration = 0;

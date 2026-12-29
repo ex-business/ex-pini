@@ -108,6 +108,8 @@ TeamRuntime::TeamRuntime(control::Host &host)
         publishProjectDocuments();
     });
     connect(&m_timer, &QTimer::timeout, this, [this] { pump(); });
+    // 心跳回执与秒级轮询可能长期错位，排队唤醒，避免在协议回调里重入派发。
+    connect(host.chat.agent(), &AgentController::teamHealthConfirmed, this, &TeamRuntime::pump, Qt::QueuedConnection);
     m_timer.setInterval(1000);
     m_timer.start();
     reload();

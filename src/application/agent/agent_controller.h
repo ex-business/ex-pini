@@ -91,6 +91,7 @@ public:
         return it != m_active.cend() && it->id == run ? it->waitMs() : 0;
     }
     // 与 Engine::command 的 8 路硬上限一致。普通会话和对账也占用共享的本机执行器。
+    quint64 teamDispatchConnection(quint64 pending = 0) { return m_worker.teamDispatchConnection(pending); }
     bool teamWorkerAvailable() const { return m_active.size() < 8; }
     bool activeSession(const QString &id) const { return m_active.contains(id); }
     QVariantMap executionInfo(const QString &session, const QString &run) const;
@@ -173,6 +174,7 @@ public:
     bool reconcileTeamTurn(const QString &session, const QString &run, const QString &dispatch);
     Q_INVOKABLE void decide(const QString &token, bool allow);
 signals:
+    void teamHealthConfirmed();
     void approvalArrived(QString session, QString run, QString token, QString title);
     void runEnded(QString session, QString run, int state, QString title);
     void changed();

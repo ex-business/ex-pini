@@ -66,9 +66,34 @@ LocalServiceProcess::~LocalServiceProcess()
     }
 }
 void LocalServiceProcess::setState(ServiceState state) { if (m_state != state) { m_state = state; emit stateChanged(); } }
+quint64 LocalServiceProcess::teamDispatchConnection(quint64 pending)
+{
+    if (m_launch.producerId != "codex-agent" || m_stopping) return 0;
+    if (m_state != ServiceState::Ready) {
+        // 旧后台彻底退出后才可按需拉起。冷启动失败时避免每秒重建进程。
+        if (m_process.state() == QProcess::NotRunning &&
+            (m_state == ServiceState::Stopped || m_state == ServiceState::Failed) &&
+            (!m_teamRestartDelay.isValid() || m_teamRestartDelay.elapsed() >= 15000)) {
+            m_teamRestartDelay.start();
+            start();
+        }
+        return 0;
+    }
+    if (!m_channel || !m_channel->writable() || m_process.state() != QProcess::Running ||
+        m_process.processId() <= 0 || m_epoch.isEmpty()) return 0;
+    // 只复用同一轮调度附近的健康证明。心跳未决时即使上轮成功也不能抢先发送。
+    if (m_pingRequests.isEmpty() && m_teamHealth.isValid() && (pending ? pending == m_connectionGeneration : m_teamHealth.elapsed() < 4000))
+        return m_connectionGeneration;
+    // 复用已有串行心跳，不额外插入控制请求，也不从回调重发任务。
+    m_teamAwaitingPing = true;
+    return 0;
+}
+
 void LocalServiceProcess::start()
 {
     if (m_process.state() != QProcess::NotRunning) return;
+    m_teamHealth.invalidate();
+    m_teamAwaitingPing = false;
     ++m_launchGeneration;
     m_stopping = false; m_sequence = 0; m_epoch.clear(); m_pingRequests.clear(); m_confirmPing.clear();
     m_token.clear();
@@ -139,6 +164,21 @@ void LocalServiceProcess::acceptConnection()
         connect(channel, &RpcChannel::responseReceived, this, [this, channel](const QString &id, const QJsonValue &result) {
             if (m_channel != channel) return;
             if (m_pingRequests.remove(id)) {
+                if (m_launch.producerId == "codex-agent" && m_state == ServiceState::Ready && !m_stopping) {
+                    const auto pong = result.toObject();
+                    if (pong["processId"].toInteger() != m_process.processId() || pong["epoch"] != m_epoch) {
+                        // 不匹配的回执不能解除团队等待，也不能沿用此前同一进程的健康证明。
+                        m_teamHealth.invalidate();
+                        if (id == m_confirmPing) m_confirmPing.clear();
+                        return;
+                    }
+                    if (m_teamAwaitingPing) {
+                        m_teamHealth.start();
+                        m_teamAwaitingPing = false;
+                        qCInfo(serviceLog) << "团队派发前心跳核对通过，进程号" << m_process.processId();
+                        emit teamHealthConfirmed();
+                    }
+                }
                 if (id == m_confirmPing) {
                     m_confirmPing.clear();
                     qCInfo(serviceLog) << "Agent 后台心跳复核通过，保留原连接" << m_process.processId();
@@ -151,6 +191,7 @@ void LocalServiceProcess::acceptConnection()
             if (m_channel != channel) return;
             if (m_pingRequests.remove(id)) {
                 if (m_stopping) return;
+                m_teamHealth.invalidate();
                 // 仅对仍处于就绪状态的同一 Agent 子进程复核一次。断开、换代及业务请求均不重放。
                 if (code == -32002 && m_launch.producerId == "codex-agent" && m_confirmPing.isEmpty()
                     && m_state == ServiceState::Ready && m_process.state() == QProcess::Running
@@ -170,6 +211,7 @@ void LocalServiceProcess::acceptConnection()
         connect(channel, &RpcChannel::disconnected, this, [this, channel] {
             m_candidates.remove(channel);
             if (m_channel == channel) {
+                m_teamHealth.invalidate();
                 m_channel = nullptr; m_heartbeat.stop(); m_pingRequests.clear(); m_confirmPing.clear();
                 if (!m_stopping && m_state != ServiceState::Failed && m_process.state() != QProcess::NotRunning) {
                     setState(ServiceState::Reconnecting); m_watchdog.start();
@@ -195,6 +237,7 @@ void LocalServiceProcess::handleRequest(RpcChannel *channel, const QString &id, 
     for (const auto &required : m_launch.requiredCapabilities) if (!capabilities.contains(required)) {
         channel->abort(QStringLiteral("后台缺少必要协议能力")); return;
     }
+    ++m_connectionGeneration;
     m_epoch = epoch; m_channel = channel; m_candidates.remove(channel);
     if (!channel->respond(id, QJsonObject{{"version", Version}, {"afterSequence", double(m_sequence)}, {"ackMode", "memory"}})) {
         fail(QStringLiteral("握手应答无法写入")); return;

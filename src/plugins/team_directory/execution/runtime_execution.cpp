@@ -1134,6 +1134,14 @@ void TeamRuntime::pump() {
             queue(assigned ? QueueReason::Session : QueueReason::Capacity);
             continue;
         }
+        // 新自主批次在原队列等后台回执。下一轮从头复核依赖、授权和任职，不复用旧的派发上下文。
+        const bool checkHealth = adaptiveRuns.contains(task["workflow"].toString()) &&
+            task["executionSnapshot"].toObject()["model"] == "gpt-6.3-astra";
+        const auto connection = checkHealth ? m_host.chat.agent()->teamDispatchConnection() : 0;
+        if (checkHealth && !connection) {
+            queue(QueueReason::Service);
+            continue;
+        }
         if (task.value("plan").toObject().value("key") == "acceptance" && orchestration::needsEvidence(m_data, task) &&
             !prepareAcceptanceSession(task, binding, ctx, &error)) {
             task["state"] = int(TeamTaskState::Blocked);
@@ -1266,6 +1274,11 @@ void TeamRuntime::pump() {
         // 准备交接时其他会话可能占用最后一个名额，写入派发意图前再核对一次。
         if (!m_host.chat.agent()->teamWorkerAvailable()) {
             queue(QueueReason::Capacity);
+            continue;
+        }
+        // 同步交接可能超过健康窗口，收尾核对同一条连接及进程，避免反复重做大目录准备。
+        if (checkHealth && m_host.chat.agent()->teamDispatchConnection(connection) != connection) {
+            queue(QueueReason::Service);
             continue;
         }
         EndpointLease lease;
