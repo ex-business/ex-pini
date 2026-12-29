@@ -112,6 +112,10 @@ bool TeamRuntime::nativeWriteAllowed(const QJsonObject &binding, QString *error)
 }
 
 QString TeamRuntime::bind(const QVariantMap &request) {
+    return bindAssignment(request, {});
+}
+
+QString TeamRuntime::bindAssignment(const QVariantMap &request, const QString &setupId) {
     auto p = QJsonObject::fromVariantMap(request);
     const QSet<QString> fields{"assignment", "grant", "workspace", "session", "profile"};
     for (auto it = p.begin(); it != p.end(); ++it)
@@ -131,7 +135,8 @@ QString TeamRuntime::bind(const QVariantMap &request) {
         return {};
     for (const auto &v : m_data["bindings"].toArray()) {
         const auto b = v.toObject();
-        if (b["state"] == 1 && b["assignment"] == p["assignment"] && b["workspace"] == p["workspace"]) {
+        if ((!setupId.isEmpty() && b["id"] == setupId) ||
+            (b["state"] == 1 && b["assignment"] == p["assignment"] && b["workspace"] == p["workspace"])) {
             m_error = QStringLiteral("此任职工作区已有专属会话，请使用现有绑定。");
             emit changed();
             return {};
@@ -165,9 +170,13 @@ QString TeamRuntime::bind(const QVariantMap &request) {
         }
         const auto definitions = QJsonObject::fromVariantMap(m_directory.data());
         const auto member = find(definitions, "members", ctx.execution.memberId);
+        // 自主初始化先持久化任职归属，手动绑定保留原有的两阶段确认。
+        QVariantMap extensions;
+        if (!setupId.isEmpty())
+            extensions.insert("micro-team", QVariantMap{{"binding", setupId}, {"setup", 1}});
         session = m_host.chat.createTeamConversation(
             ctx.projectId, ctx.workspaceId,
-            QStringLiteral("团队 · %1").arg(member["name"].toString()).left(120), &m_error);
+            QStringLiteral("团队 · %1").arg(member["name"].toString()).left(120), &m_error, extensions);
         if (session.isEmpty() || !m_host.chat.agent()->configureTeamConversation(
                                      session, ctx.execution.model.adapter, ctx.execution.model.modelId,
                                      profile, mayWrite, false, &m_error)) {
@@ -216,7 +225,7 @@ QString TeamRuntime::bind(const QVariantMap &request) {
         emit changed();
         return {};
     }
-    const auto id = uuid();
+    const auto id = setupId.isEmpty() ? uuid() : setupId;
     QJsonObject row{{"id", id},
                     {"assignment", p["assignment"]},
                     {"grant", p["grant"]},
@@ -226,13 +235,32 @@ QString TeamRuntime::bind(const QVariantMap &request) {
                     {"settingsDigest", digest(settings)},
                     {"identityDigest", identityDigest(ctx.execution)},
                     {"state", 0}};
-    if (!commit([&](QJsonObject &root, QString *) {
+    if (!setupId.isEmpty()) {
+        // 已有归属的空会话只提交一次有效绑定，绝不将停用记录解释为待完成。
+        LocalAssignmentContext checked;
+        row["state"] = 1;
+        if (!validateBinding(row, &checked, &m_error)) {
+            emit changed();
+            return {};
+        }
+    }
+    if (!commit([&](QJsonObject &root, QString *error) {
             auto rows = root["bindings"].toArray();
+            if (!setupId.isEmpty()) {
+                for (const auto &value : rows) {
+                    const auto other = value.toObject();
+                    if (other["id"] == id || other["session"] == session || other["assignment"] == p["assignment"]) {
+                        *error = QStringLiteral("初始化期间任职会话已变更，未覆盖已有绑定。");
+                        return false;
+                    }
+                }
+            }
             rows.append(row);
             root["bindings"] = rows;
             return true;
         }))
         return {};
+    if (!setupId.isEmpty()) return id;
     if (!m_host.chat.agent()->setSessionExtension(session, "micro-team", {{"binding", id}}, &m_error)) {
         emit changed();
         return {};

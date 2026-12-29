@@ -45,6 +45,59 @@ const QJsonArray writeAccess = [] {
     access.append(cap);
   return access;
 }();
+// 只冻结本项目授权链及引用的技能，其他团队发布或安装技能不应打断已确认的初始化。
+QJsonObject setupScope(const QJsonObject &directory, const QJsonObject &catalog,
+                       const QString &project, const QString &team) {
+  QJsonObject selected, pins, items;
+  QSet<QString> used;
+  auto include = [&](const QJsonArray &refs) {
+    for (const auto &ref : refs)
+      used.insert(ref.toObject()["id"].toString());
+  };
+  auto take = [&](const QString &table, const QString &field,
+                  const QSet<QString> &keys, const QString &link = "id") {
+    QSet<QString> ids;
+    QJsonArray rows;
+    for (const auto &value : directory[table].toArray()) {
+      const auto row = value.toObject();
+      if (!keys.contains(row[field].toString())) continue;
+      rows.append(row);
+      ids.insert(row[link].toString());
+      include(row["skills"].toArray());
+    }
+    selected[table] = rows;
+    return ids;
+  };
+  take("teams", "id", {team});
+  const auto positions = take("positions", "teamId", {team});
+  take("grades", "positionId", positions);
+  const auto members = take("members", "teamId", {team});
+  const auto endpoints = take("assignments", "memberId", members, "endpointId");
+  take("endpoints", "id", endpoints);
+  const auto bindings = take("bindings", "projectId", {project});
+  take("grants", "bindingId", bindings);
+  const auto refs = catalog["bindings"].toObject();
+  for (auto it = refs.begin(); it != refs.end(); ++it) {
+    if (it.key() != "team:" + team && it.key() != "project:" + project &&
+        !it.key().startsWith("node:" + project + ":")) continue;
+    pins[it.key()] = it.value();
+    include(it.value().toArray());
+  }
+  const auto installed = catalog["items"].toObject();
+  for (const auto &id : used) items[id] = installed.value(id);
+  return {{"directory", selected}, {"bindings", pins}, {"items", items}};
+}
+
+bool setupMatches(const QJsonObject &plan, const QJsonObject &directory,
+                  const QJsonObject &catalog) {
+  // 老断点没有局部快照，继续使用原始全量比对，不追认当前状态。
+  if (!plan.contains("scopeVersion"))
+    return plan["directory"] == digest(directory) && plan["skills"] == digest(catalog);
+  return plan["scopeVersion"] == 2 &&
+         plan["scope"] == digest(setupScope(directory, catalog, plan["project"].toString(),
+                                            plan["team"].toString()));
+}
+
 QString acceptance(const QString &goal) {
   QString body = QStringLiteral("AC01｜直接离线打开，原创界面完整，标准和紧凑 "
                                 "PC 视口可操作，无外部依赖。\n");
@@ -247,7 +300,7 @@ QVariantMap TeamRuntime::previewAutonomousProject(const QString &project,
   const bool resume =
       prior["state"] == int(SetupState::Blocked) && prior["goal"] == goal &&
       prior["workspace"] == workspace && prior["path"] == path &&
-      prior["directory"] == digest(d) && prior["skills"] == digest(catalog) &&
+      setupMatches(prior, d, catalog) &&
       !prior["team"].toString().isEmpty();
   if (resume)
     snapshot["resume"] = digest(prior);
@@ -490,12 +543,10 @@ QVariantMap TeamRuntime::confirmAutonomousProject(const QString &token) {
       if (!skills::save(catalog, &error))
         return failed(error);
     }
-    // 在整组授权原子落盘前写入预计修订，重启只认可写入成功的精确快照。
+    // 在整组授权落盘前保存依赖快照，重启时重新校验权限和技能。
     const auto installed = skills::load(&error);
     if (!error.isEmpty() || installed["items"] != items)
       return failed(QStringLiteral("岗位技能已改变。"));
-    auto next = directory;
-    next["revision"] = directory["revision"].toInt() + 1;
     QJsonArray records;
     for (const auto &request : requests)
       records.append(QJsonObject::fromVariantMap(request));
@@ -510,8 +561,8 @@ QVariantMap TeamRuntime::confirmAutonomousProject(const QString &token) {
                               {"goal", goal},
                               {"route", route},
                               {"requests", records},
-                              {"directory", digest(next)},
-                              {"skills", digest(installed)},
+                              {"scopeVersion", 2},
+                              {"scope", digest(setupScope(directory, installed, project, team))},
                               {"graph", digest(graph)}};
     if (!saveSetup(pending, SetupState::Pending))
       return failed(QStringLiteral("无法保存初始化断点，未授权。"));
@@ -601,8 +652,7 @@ QVariantMap TeamRuntime::finishAutonomousSetup(const QJsonObject &plan) {
   QString error;
   const auto catalog = skills::load(&error);
   if (!m_directory.error().isEmpty() || !error.isEmpty() ||
-      plan["directory"] != digest(directory) ||
-      plan["skills"] != digest(catalog))
+      !setupMatches(plan, directory, catalog))
     return failed(QStringLiteral("团队授权或技能已变化，未恢复或重建授权。"));
   auto library = routes::load(&error);
   if (!error.isEmpty())
@@ -663,20 +713,24 @@ QVariantMap TeamRuntime::finishAutonomousSetup(const QJsonObject &plan) {
     return failed(QStringLiteral("项目已有其他流程绑定。"));
   for (const auto &v : requests) {
     const auto req = v.toObject();
+    // 一个初始化请求的每个任职只允许一个绑定，重启不新建第二个会话。
+    const auto setupId = plan["scopeVersion"] == 2
+        ? QUuid::createUuidV5(QUuid(token), req["assignment"].toString().toUtf8()).toString(QUuid::WithoutBraces)
+        : QString{};
     bool found = false;
     for (const auto &entry : m_data["bindings"].toArray()) {
       const auto b = entry.toObject();
       if (b["assignment"] != req["assignment"])
         continue;
       LocalAssignmentContext ctx;
-      if (found || b["grant"] != req["grant"] || b["workspace"] != workspace ||
+      if (found || (!setupId.isEmpty() && b["id"] != setupId) || b["grant"] != req["grant"] || b["workspace"] != workspace ||
           !validateBinding(b, &ctx, &error) || ctx.projectId != project)
         return failed(
             QStringLiteral("原会话已停用、未完成或权限变化，未重新授权。") +
             error);
       found = true;
     }
-    if (!found && bind(req.toVariantMap()).isEmpty())
+    if (!found && bindAssignment(req.toVariantMap(), setupId).isEmpty())
       return failed(QStringLiteral("任职绑定未完成。") + m_error);
   }
   if (route.isEmpty()) {

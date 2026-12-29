@@ -211,6 +211,15 @@ QString AgentController::teamDispatchRun(const QString &session, const QString &
         }
     return run;
 }
+// 仅自主初始化会话使用固定标识，审批、员工聊天和普通手动绑定均不参与复用。
+static QString setupSessionId(const QVariantMap &extensions) {
+    const auto team = extensions.value("micro-team").toMap();
+    const QUuid binding(team.value("binding").toString());
+    if (extensions.size() != 1 || team.size() != 2 || team.value("setup") != 1 || binding.isNull())
+        return {};
+    return QUuid::createUuidV5(binding, QByteArrayLiteral("setup-session")).toString(QUuid::WithoutBraces);
+}
+
 QString ChatController::createTeamConversation(const QString &project, const QString &workspace,
                                                const QString &title, QString *error, const QVariantMap &initialExtensions) {
     if (error)
@@ -232,7 +241,22 @@ QString ChatController::createTeamConversation(const QString &project, const QSt
         return {};
     }
     ChatSession session;
-    session.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    const auto owned = setupSessionId(initialExtensions);
+    if (!owned.isEmpty()) {
+        bool found = false;
+        for (const auto &saved : std::as_const(m_sessions)) {
+            const auto ext = saved.history.value("inputExtensions").toMap();
+            if (saved.id != owned && setupSessionId(ext) != owned) continue;
+            if (found || saved.id != owned || saved.projectId != project || saved.workspaceId != workspace ||
+                !saved.messages.isEmpty() || ext != initialExtensions || saved.history.contains("terminalSource")) {
+                if (error) *error = QStringLiteral("初始化会话归属已改变或已使用，未继续绑定。");
+                return {};
+            }
+            found = true;
+        }
+        if (found) return owned;
+    }
+    session.id = owned.isEmpty() ? QUuid::createUuid().toString(QUuid::WithoutBraces) : owned;
     session.projectId = project;
     session.workspaceId = workspace;
     session.title = title;
@@ -293,7 +317,7 @@ bool AgentController::configureTeamConversation(const QString &id, const QString
     auto *session = find(id);
     // 只配置尚未使用的新会话，不覆盖用户历史，不暂时切换桌面选中项。
     if (!session || !m_repository.writable() || !session->messages.isEmpty() || activeSession(id) ||
-        !session->history.value("terminalSource").toMap().isEmpty() || !session->agent.isEmpty() ||
+        !session->history.value("terminalSource").toMap().isEmpty() ||
         model.trimmed().isEmpty() || model.size() > 128)
         return fail(QStringLiteral("仅能为未使用的专属团队会话配置执行器。"));
     const auto profile = m_profiles.profile(profileId);
@@ -303,7 +327,7 @@ bool AgentController::configureTeamConversation(const QString &id, const QString
         (adapter == "model_gateway" && profile["kind"] != 6) || (adapter != "codex" && adapter != "openai" && adapter != "model_gateway"))
         return fail(QStringLiteral("请选择与职级 Agent 类型一致的已启用账号。"));
     const auto before = session->agent;
-    session->agent = {{"account", profile["kind"].toInt()},
+    const QVariantMap expected{{"account", profile["kind"].toInt()},
                       {"accountProfile", profileId},
                       {"model", model.trimmed()},
                       {"credentialFile", profile["credentialFile"].toString()},
@@ -311,6 +335,13 @@ bool AgentController::configureTeamConversation(const QString &id, const QString
                       {"fullAccess", false},
                       {"terminalPolicy", tools ? 1 : 0},
                       {"autoAccountSwitch", 0}};
+    if (!before.isEmpty()) {
+        // 进程也可能在配置已保存、绑定未提交时退出。只核对，不覆盖既有权限。
+        if (!id.isEmpty() && setupSessionId(session->history.value("inputExtensions").toMap()) == id &&
+            before == expected) return true;
+        return fail(QStringLiteral("已有会话配置，未覆盖执行设置。"));
+    }
+    session->agent = expected;
     if (!save()) {
         session->agent = before;
         return fail(QStringLiteral("团队执行配置保存失败。"));
