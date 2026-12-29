@@ -272,6 +272,10 @@ class TeamRuntime final : public QObject {
     bool m_autonomousStarting=false;
     void resumeAutonomousSetup();
     QString bindAssignment(const QVariantMap &request, const QString &setupId);
+    QJsonObject draftDeliveryPlan(const QString &session, const QString &message, const QString &source,
+                                  const QVariantMap &identity, int revision, QJsonObject recipe, QString *error);
+    QVariantMap prepareDelivery(const QString &project, const QString &input, const QJsonObject &recipe);
+    QVariantMap startPreparedDelivery(const QJsonObject &preview);
     QVariantMap finishAutonomousSetup(const QJsonObject &plan);
     RuntimeRepository m_store;
     orchestration::ProjectVersionRepository m_versions;

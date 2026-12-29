@@ -130,7 +130,7 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
   if (parse.error != QJsonParseError::NoError || !doc.isObject() ||
       !fields(input, {"schema", "kind", "revision", "payload"}) ||
       input["schema"] != 1 || !input["kind"].isDouble() ||
-      input["kind"].toDouble() != kind || kind < 1 || (kind > 5 && kind != 7 && kind != int(dialogue::Proposal::Control)) ||
+      input["kind"].toDouble() != kind || kind < 1 || (kind > 5 && kind != 7 && kind != int(dialogue::Proposal::Control) && kind != int(dialogue::Proposal::Delivery)) ||
       !input["revision"].isDouble() ||
       input["revision"].toDouble() != revision || revision < 0 ||
       revision >= 1000000000 || !input["payload"].isObject()) {
@@ -139,6 +139,8 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
   }
   const auto sourceKey = digest(
       {{"session", session}, {"message", message}, {"text", sourceText}});
+  if (kind == int(dialogue::Proposal::Delivery))
+    return draftDeliveryPlan(session,message,sourceKey,identity,revision,input["payload"].toObject(),error);
   const auto requirementId =
       QUuid::createUuidV5(QUuid("{880419b3-3e08-4529-bf79-4c54761001f9}"),
                           (session + ":" + message).toUtf8())
@@ -914,6 +916,10 @@ QVariantMap TeamRuntime::previewConfigurationProposal(const QString &session,
                   {"nodeContext",plan["nodeContext"].toArray().toVariantList()},
                   {"rows", plan["rows"].toArray().toVariantList()},
                   {"result", plan["result"].toString()}};
+  if (plan["kind"] == int(dialogue::Proposal::Delivery) && plan["state"] == 0) {
+    out["browserSummary"] = plan["permissions"].toString();
+    out["launchOnly"] = 1;
+  }
   if (plan.contains("browserOption")) {
     const auto option = plan["browserOption"].toObject();
     const auto route = option["route"].toObject();
@@ -1000,6 +1006,17 @@ QVariantMap TeamRuntime::applyReviewedProposal(const QString &token, const QVari
       (plan["state"] != 1 && plan["reconcile"] != 1 &&
        plan["before"] != saved["before"]))
     return fail(QStringLiteral("预览后配置已变化，请重新查看差异。"));
+  // 编排消息本身不授权。只消费明确确认离线取证的一次性令牌。
+  if (plan["kind"] == int(dialogue::Proposal::Delivery)) {
+    if (review.size()!=1 || review.value("localWeb")!=1 || plan["state"]!=0 ||
+        saved["permissions"]!=plan["permissions"] || saved["rows"]!=plan["rows"])
+      return fail(QStringLiteral("本批授权不完整或已确认，请核对执行记录。"));
+    m_configurationPreviews.remove(token);
+    auto launched=startPreparedDelivery(plan["prepared"].toObject());
+    if (launched.value("id").toString().isEmpty()) return fail(launched.value("error").toString());
+    launched["state"]=int(proposal::State::Applied);
+    return launched;
+  }
   const bool resumeDraft = review.value("resumeDraft").toInt() == 1;
   if (resumeDraft && (review.size() != 1 || plan["kind"] != 7 ||
                       !saved.value("canResumeDraft").toBool() || !plan.value("canResumeDraft").toBool() ||

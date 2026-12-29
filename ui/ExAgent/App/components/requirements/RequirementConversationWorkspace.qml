@@ -94,6 +94,7 @@ Control {
             readonly property bool needFlow: !catalog.error && !catalog.templates?.length
             readonly property bool missingAccess: !needTeam && !catalog.error &&
                 (team ? !(catalog.authorizedTeams || []).includes(team.id) : !catalog.authorizedTeams?.length)
+            readonly property bool canArrange: !!root.requirementId && !catalog.error && !config.team && !catalog.authorizedTeams?.length
             readonly property string session: conversation.sessionId
             readonly property string project: root.projectId
             spacing: 4
@@ -122,7 +123,7 @@ Control {
                 elide: Text.ElideRight
                 text: guide.catalog.error ? Design.UiText.get("项目配置暂不可用")
                     : guide.bound ? guide.team.name + "  /  " + guide.flow.name + " · v" + guide.route.version
-                    : Design.UiText.get(guide.needTeam ? "可先整理需求，再配置团队" : guide.needFlow ? "流程库暂无模板" : guide.missingAccess ? "待配置团队任职"
+                    : Design.UiText.get(guide.canArrange ? "AI 规划团队和流程，确认后启动" : guide.needTeam ? "可先整理需求，再配置团队" : guide.needFlow ? "流程库暂无模板" : guide.missingAccess ? "待配置团队任职"
                         : guide.team ? "待选择默认流程" : "待选择团队与流程")
             }
             Item { visible: guide.width <= 360; Layout.fillWidth: true }
@@ -137,13 +138,21 @@ Control {
                 }
             }
             Design.DialogAction {
-                visible: guide.missingAccess && !guide.needFlow
+                visible: guide.missingAccess && !guide.needFlow && !guide.canArrange
                 quiet: true
                 text: Design.UiText.get("配置任职")
                 onClicked: root.teamRequested()
             }
             Design.DialogAction {
-                visible: !guide.catalog.error && !guide.missingAccess && (!guide.bound || !root.requirementId) && guide.width >= 245
+                visible: guide.canArrange
+                primary: true
+                enabled: conversation.canAskPlanner
+                text: Design.UiText.get("AI 编排并交付")
+                onClicked: conversation.askPlanner(guide.session,
+                    "沿用本会话已保存的原需求和全部验收标准，参考前面的建议，自主编排团队、岗位技能和交付流程，给出本批可确认的本地网页交付方案。")
+            }
+            Design.DialogAction {
+                visible: !guide.canArrange && !guide.catalog.error && !guide.missingAccess && (!guide.bound || !root.requirementId) && guide.width >= 245
                 enabled: conversation.canAskPlanner
                 readonly property bool recommend: !guide.bound && !guide.needTeam && !guide.needFlow
                 text: Design.UiText.get(recommend ? "让 AI 推荐" : "整理需求草稿")

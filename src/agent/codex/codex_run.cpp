@@ -172,7 +172,11 @@ bool Run::journal(guard::Phase phase)
 }
 bool Run::reconnect(guard::Cause cause, qint64 delay)
 {
-    if (!guarded() || m_done || m_stopping || m_waiting || m_dispatched || !m_pid) return false;
+    // 规划会话只允许线程握手重连一次，旧连接须确认退出，禁止重放 turn/start。
+    const bool planner = m_spec["projectPlanner"] == 1 && !m_spec["reconcile"].toBool() &&
+        !m_spec["write"].toBool() && !m_spec["fullAccess"].toBool() &&
+        (m_pending.values().contains("thread/start") || m_pending.values().contains("thread/resume"));
+    if ((!guarded() && !planner) || m_done || m_stopping || m_waiting || m_dispatched || !m_pid) return false;
     m_cause=cause;
     m_nextCheck=QDateTime::currentMSecsSinceEpoch()+delay;
     // 超过等待窗口时保留服务端期限交人工核对，不能提早重发。所有握手共用一次机会。
@@ -210,7 +214,7 @@ bool Run::reconnect(guard::Cause cause, qint64 delay)
 }
 bool Run::retryThreadStart()
 {
-    if (guarded()) return reconnect(guard::Timeout,0);
+    if (guarded() || m_spec["projectPlanner"] == 1) return reconnect(guard::Timeout,0);
     // 只重试未发送 turn/start 的线程握手。已派发、取消、对账和未知回合一律不重放。
     if (m_done || m_stopping || m_dispatched || m_spec["teamMode"]!=1 ||
         m_spec["reconcile"].toBool() || m_startRetries>=2 || m_threadOptions.isEmpty()) return false;
@@ -373,7 +377,7 @@ void Run::request(const QString &method, const QJsonObject &params)
         const bool chatImages = m_spec["messageImageCount"].toInt() > 0 && !guarded() &&
                                 !m_spec["reconcile"].toBool();
         // 原图续接也可能冷启动。只延长建线程的等待，不扩大可重放范围或更改派发后时限。
-        const bool intake = m_spec["intakeContinuation"] == 1 && !guarded() &&
+        const bool intake = (m_spec["intakeContinuation"] == 1 || m_spec["projectPlanner"] == 1) && !guarded() &&
                             !m_spec["reconcile"].toBool() && !m_dispatched;
         const bool handshake = (guarded() || chatImages || intake) &&
                                (method == "thread/start" || method == "thread/resume");
@@ -570,7 +574,7 @@ void Run::result(const QString &method, const QJsonObject &value)
         m_verifiedOwner = reusable() && account["type"] == "chatgpt" && !owner.isEmpty();
         // 已绑定团队线程不得因换号静默另开上下文，无论是首次续接、借用还是断线后重连。
         const bool changed = !previous.isEmpty() && owner != previous;
-        if ((guarded() && m_startRetries && changed) || (reusable() && changed) ||
+        if (((guarded() || m_spec["projectPlanner"] == 1) && m_startRetries && changed) || (reusable() && changed) ||
             (!m_previousTurn.isEmpty() && !m_verifiedOwner)) {
             finish(int(reusable() ? State::Failed : State::Interrupted),QStringLiteral("团队回合账号已变化或无法核对，已停止派发。"));
             return;
@@ -611,7 +615,7 @@ void Run::result(const QString &method, const QJsonObject &value)
         if (!bound.isEmpty())
             options.insert("threadId", bound);
         // 派发只消费线程元数据，不回传整段历史。对账仍单独读取全部回合。
-        if (!bound.isEmpty() && m_spec["teamMode"] == 1 && m_spec.contains("teamEffort"))
+        if (!bound.isEmpty() && ((m_spec["teamMode"] == 1 && m_spec.contains("teamEffort")) || m_spec["projectPlanner"] == 1))
             options.insert("excludeTurns", true);
         if (!bound.isEmpty() && !m_input && !(m_input = claimThread(bound))) {
             finish(int(State::Failed), QStringLiteral("线程输入已被占用，请先退出交互终端。"));

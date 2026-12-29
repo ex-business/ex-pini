@@ -658,6 +658,11 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
     if (origin == InputOrigin::IntakeContinuation && worker && queuedId.isEmpty() &&
         !configChat.isEmpty() && !spec["write"].toBool() && !spec["fullAccess"].toBool())
         spec["intakeContinuation"] = 1;
+    // 本机需求规划只读握手独立于执行节点。标记来自会话归属，不采信模型输出。
+    if (reviewNote.isEmpty() && configChat.value("binding") == "local-project-planner" &&
+        (configChat.value("kind") == 3 || configChat.value("kind") == 4) &&
+        !spec["write"].toBool() && !spec["fullAccess"].toBool() && !spec["reconcile"].toBool())
+        spec["projectPlanner"] = 1;
     // 团队显式指定强度时只允许受支持的 Codex 执行器，账号路由不能静默降级。
     const int effort = m_teamEfforts.value(session);
     if (effort) {

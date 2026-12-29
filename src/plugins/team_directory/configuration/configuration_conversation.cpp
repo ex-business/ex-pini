@@ -785,6 +785,21 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
     snapshot["routeIssues"] = catalog["routeIssues"].toArray().size();
     extra = dialogue::guidance(snapshot, (planner || sameTeam) && !config["routes"].toArray().isEmpty(), planner);
   }
+  // 保存草稿后沿用同一个项目规划会话，缺少已授权团队时允许提出整组建队和交付方案。
+  if (kind == 3 && configuration::planner(identity) && !catalog.contains("error") &&
+      catalog["binding"].toObject()["team"].toString().isEmpty() &&
+      catalog["authorizedTeams"].toArray().isEmpty()) {
+    extra += QStringLiteral(
+        "\n本机需求会话具有自主编排提案能力。若用户要求配置团队、按建议执行、启动或继续离线网页/游戏，"
+        "优先使用以下唯一契约，取代另去团队管理和分步建队建议。无候选团队也可新建。"
+        "保留已保存的需求与全部验收标准，不改写需求。根据原需求及此前建议，自主设计团队、每岗专项技能及每阶段交付任务。"
+        "输出简短说明和唯一一个名为 pini-config 的围栏 JSON 代码块，严格使用"
+        R"({"schema":1,"kind":9,"revision":%1,"payload":{"team":"团队名","flow":"流程名","staff":{"developer":{"person":"姓名","job":"岗位名","skill":"专项工作方法"},"designer":{},"reviewer":{},"planner":{},"tester":{}},"steps":["需求分析任务","需求复审任务","设计任务","设计复审任务","开发任务","独立验收任务"]}})"
+        "。staff五个对象均需含person、job、skill，五人姓名和五个岗位分别不同，姓名岗位各限24字，团队流程名各限32字。"
+        "skill是本项目专项技能正文，每项不超过300字。steps按给定顺序写六项具体且可验的交接任务，每项最多160字。"
+        "所有字段为单行纯文本，不写路径、账号、权限或命令。仅开发可写，其余只读，宿主保留评审签收。"
+        "只有用户确认卡后才会建队、发布本地流程、绑定、另存确认版并启动；禁止宣称已经执行。").arg(summary["revision"].toInt());
+  }
   // 保留用户输入和结构化契约，额外上下文不能挤占本轮有效输入。
   if (prompt.size() + extra.size() <= context::PromptLimit) prompt += extra;
   else if (kind == int(ConfigurationConversationKind::Requirement)) {
