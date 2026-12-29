@@ -917,6 +917,8 @@ QVariantMap TeamRuntime::previewConfigurationProposal(const QString &session,
                   {"rows", plan["rows"].toArray().toVariantList()},
                   {"result", plan["result"].toString()}};
   if (plan["kind"] == int(dialogue::Proposal::Delivery) && plan["state"] == 0) {
+    out["takeover"]=plan["takeover"].toInt();
+    out["recovering"]=plan["recovering"].toInt();
     out["browserSummary"] = plan["permissions"].toString();
     out["launchOnly"] = 1;
   }
@@ -1008,10 +1010,34 @@ QVariantMap TeamRuntime::applyReviewedProposal(const QString &token, const QVari
     return fail(QStringLiteral("预览后配置已变化，请重新查看差异。"));
   // 编排消息本身不授权。只消费明确确认离线取证的一次性令牌。
   if (plan["kind"] == int(dialogue::Proposal::Delivery)) {
-    if (review.size()!=1 || review.value("localWeb")!=1 || plan["state"]!=0 ||
+    // 已有工作区必须另行确认，旧客户端的普通交付确认不能扩大授权。
+    const bool takeover=plan["takeover"]==1;
+    if (review.size()!=(takeover ? 2 : 1) || (takeover && review.value("takeover")!=1) ||
+        saved["takeover"]!=plan["takeover"] || review.value("localWeb")!=1 || plan["state"]!=0 ||
         saved["permissions"]!=plan["permissions"] || saved["rows"]!=plan["rows"])
       return fail(QStringLiteral("本批授权不完整或已确认，请核对执行记录。"));
     m_configurationPreviews.remove(token);
+    if (plan["initial"]==1) {
+      // 首次交付先固化用户看到的需求，再提升原会话；中断后只允许同一消息续接。
+      const auto target=plan["target"].toString();
+      const auto project=plan["project"].toString();
+      if (m_host.chat.currentProjectId()!=project || m_host.chat.currentSessionId()!=plan["session"].toString() ||
+          saved["draft"]!=plan["draft"] || saved["target"]!=target)
+        return fail(QStringLiteral("当前项目或需求已变化，请重新核对。"));
+      auto record=plan["draft"].toObject();
+      if (find(m_data,"requirements",target).isEmpty()) {
+        record["id"]=target;
+        record["project"]=project;
+        record["revision"]=0;
+        if (saveRequirement(record.toVariantMap()).isEmpty()) return fail(m_error);
+      }
+      if (!m_host.chat.promoteRequirementConversation(plan["session"].toString(),target,record["name"].toString(),&error))
+        return fail(error);
+      const auto verified=configurationProposalPlan(plan["session"].toString(),plan["message"].toString(),&error);
+      if (verified.isEmpty() || verified["before"]!=plan["before"] || verified["state"]!=0 ||
+          verified["permissions"]!=plan["permissions"] || verified["source"]!=plan["source"])
+        return fail(QStringLiteral("需求已保存，编排范围需重新核对。")+error);
+    }
     auto launched=startPreparedDelivery(plan["prepared"].toObject());
     if (launched.value("id").toString().isEmpty()) return fail(launched.value("error").toString());
     launched["state"]=int(proposal::State::Applied);

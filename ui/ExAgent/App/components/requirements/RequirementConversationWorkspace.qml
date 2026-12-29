@@ -94,19 +94,24 @@ Control {
             readonly property bool needFlow: !catalog.error && !catalog.templates?.length
             readonly property bool missingAccess: !needTeam && !catalog.error &&
                 (team ? !(catalog.authorizedTeams || []).includes(team.id) : !catalog.authorizedTeams?.length)
-            readonly property bool canArrange: !!root.requirementId && !catalog.error && !config.team && !catalog.authorizedTeams?.length
+            property string preflight: ""
+            readonly property bool canArrange: !preflight && !!root.requirementId && !catalog.error && !config.team && !catalog.authorizedTeams?.length
             readonly property string session: conversation.sessionId
             readonly property string project: root.projectId
             spacing: 4
             // 切换项目和绑定变更时重新读目录，不在每个流式片段或运行心跳时查库。
             function refresh() {
                 catalog = project && root.hasConversation && conversation.setup ? root.runtime.projectRouting(project) : ({})
+                preflight = project && root.requirementId && !catalog.error && !config.team &&
+                    !catalog.authorizedTeams?.length && typeof root.runtime.deliveryPreflight === "function"
+                    ? root.runtime.deliveryPreflight(project,root.requirementId) : ""
             }
             Component.onCompleted: refresh()
             onProjectChanged: Qt.callLater(refresh)
             onSessionChanged: Qt.callLater(refresh)
             Connections {
                 target: root
+                function onVersionChanged() { Qt.callLater(guide.refresh) }
                 function onIntakeCatalogChanged() { Qt.callLater(guide.refresh) }
             }
             Connections {
@@ -116,17 +121,17 @@ Control {
             Design.InterfaceLabel {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                visible: guide.width > 360
+                visible: guide.width > 360 || !!guide.preflight
                 font.pixelSize: Design.Theme.captionSize
                 color: Design.Theme.secondary
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
-                text: guide.catalog.error ? Design.UiText.get("项目配置暂不可用")
+                text: guide.preflight || (guide.catalog.error ? Design.UiText.get("项目配置暂不可用")
                     : guide.bound ? guide.team.name + "  /  " + guide.flow.name + " · v" + guide.route.version
                     : Design.UiText.get(guide.canArrange ? "AI 规划团队和流程，确认后启动" : guide.needTeam ? "可先整理需求，再配置团队" : guide.needFlow ? "流程库暂无模板" : guide.missingAccess ? "待配置团队任职"
-                        : guide.team ? "待选择默认流程" : "待选择团队与流程")
+                        : guide.team ? "待选择默认流程" : "待选择团队与流程"))
             }
-            Item { visible: guide.width <= 360; Layout.fillWidth: true }
+            Item { visible: guide.width <= 360 && !guide.preflight; Layout.fillWidth: true }
             Design.DialogAction {
                 quiet: true
                 text: Design.UiText.get(guide.needTeam ? "配置团队" : guide.needFlow ? "打开流程库"
@@ -152,7 +157,7 @@ Control {
                     "沿用本会话已保存的原需求和全部验收标准，参考前面的建议，自主编排团队、岗位技能和交付流程，给出本批可确认的本地网页交付方案。")
             }
             Design.DialogAction {
-                visible: !guide.canArrange && !guide.catalog.error && !guide.missingAccess && (!guide.bound || !root.requirementId) && guide.width >= 245
+                visible: !guide.preflight && !guide.canArrange && !guide.catalog.error && !guide.missingAccess && (!guide.bound || !root.requirementId) && guide.width >= 245
                 enabled: conversation.canAskPlanner
                 readonly property bool recommend: !guide.bound && !guide.needTeam && !guide.needFlow
                 text: Design.UiText.get(recommend ? "让 AI 推荐" : "整理需求草稿")

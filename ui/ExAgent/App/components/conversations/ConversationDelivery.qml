@@ -166,6 +166,71 @@ ColumnLayout {
         runtime: root.runtime
         onInspectRequested: (task, binding) => root.inspect(task, false)
     }
+    // 终审不随历史消息滚出视口。两次确认之间重新读取版本、报告和审批人。
+    GridLayout {
+        id: sign
+        Layout.fillWidth: true
+        columns: width < 420 ? 1 : 2
+        readonly property var pending: root.gates.length === 1 ? root.gates[0] : null
+        readonly property string key: JSON.stringify([root.identity,root.batch.id,root.batch.deliveryVersion,
+                                                       pending?.id,pending?.reportTask,pending?.reviewer])
+        property string captured: ""
+        property string issue: ""
+        onKeyChanged: { captured = ""; issue = "" }
+        onVisibleChanged: if (!visible) captured = ""
+        visible: root.observing && root.controller.currentProjectId === root.projectId &&
+            !!pending?.purpose && !!pending.reviewer && !!pending.reportTask && pending.reportTask === root.batch.deliveryTask &&
+            root.batch.deliveryDecision === 1 && !root.unresolved && !root.attention &&
+            !root.batch.sourceLock && root.batch.latestRevision === root.revision && root.runtime.writable
+        function decide() {
+            const before = key
+            const accepted = captured === before
+            captured = ""
+            issue = ""
+            root.refresh()
+            if (!visible || before !== key) return
+            const task = root.rows.find(t => t.id === pending.reportTask && t.report === 1 && t.hasRun === 1)
+            const owners = {}
+            if (task) owners[task.id] = task.member
+            const service = root.runtime
+            if (!task || typeof service.readableReportTasks !== "function" ||
+                !service.readableReportTasks(root.projectId,root.batch.id,owners).includes(task.id) ||
+                !visible || before !== key ||
+                !service.graphParticipationContexts(root.batch.id,pending.id).some(c => c.binding === pending?.reviewer)) {
+                issue = Design.UiText.get("请核对终审报告与员工授权")
+                return
+            }
+            if (!visible || before !== key) return
+            if (!accepted) { captured = key; return }
+            if (!service.workflowGraphAction(root.batch.id,4,pending.id)) issue = service.error
+            root.refresh()
+        }
+        Design.InterfaceLabel {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            text: sign.issue || (sign.captured ? "确认签收此版本？" : "独立验收通过 · 待签收") +
+                "  " + (root.batch.deliveryVersion || "").slice(0,8)
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            font.pixelSize: Design.Theme.bodySize
+            color: sign.issue ? Design.Theme.danger : Design.Theme.text
+        }
+        RowLayout {
+            Design.DialogAction {
+                text: Design.UiText.get(sign.captured ? "取消" : "验收报告")
+                quiet: true
+                onClicked: {
+                    if (sign.captured) sign.captured = ""
+                    else root.inspect(sign.pending.reportTask,true)
+                }
+            }
+            Design.DialogAction {
+                primary: true
+                text: Design.UiText.get(sign.captured ? "确认通过" : "确认交付")
+                onClicked: sign.decide()
+            }
+        }
+    }
     Design.ConversationProgress {
         // 正常交付由消息承载。仅在没有回报或异常中断时保留独立处置入口。
         visible: root.unresolved ? !root.showingProgress :

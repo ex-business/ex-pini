@@ -197,7 +197,7 @@ function selectorTitle(raw) {
 function actionGroup(actions) {
     if (!Array.isArray(actions) || !actions.length || actions.length > 40) return null
     const names = {key:"按键",holdKey:"长按",size:"调整视口",click:"点击",doubleClick:"双击",move:"移动指针",
-                   drag:"拖动",reload:"刷新页面",wait:"等待",waitFor:"等待元素",waitReady:"等待就绪",snap:"截图",play:"自动对局"}
+                   insertText:"输入文本",wheel:"定向滚轮",drag:"拖动",reload:"刷新页面",wait:"等待",waitFor:"等待元素",waitReady:"等待就绪",snap:"截图",play:"自动对局"}
     const steps = []
     let shots = 0
     for (const step of actions) {
@@ -207,12 +207,12 @@ function actionGroup(actions) {
         const [op, x, y] = step
         // 只判断能否无损展示参数，计划是否可执行由宿主按本批权限和预算判断。
         const args = step.length - 1
-        const pair = ["drag","size","waitFor","waitReady","holdKey"].includes(op)
+        const pair = ["insertText","wheel","drag","size","waitFor","waitReady","holdKey"].includes(op)
         if (op === "play" ? args !== 1 && args !== 2 : args !== (op === "reload" ? 0 : pair ? 2 : 1)) return null
-        const locator = ["click","doubleClick","move","drag","waitFor","waitReady"].includes(op)
+        const locator = ["click","doubleClick","move","insertText","wheel","drag","waitFor","waitReady"].includes(op)
         if (args && (["size","play","wait"].includes(op) ? !Number.isSafeInteger(x) :
                     typeof x !== "string" || !x.trim())) return null
-        if (args === 2 && (["drag","play"].includes(op) ? typeof y !== "string" || !y.trim() :
+        if (args === 2 && (["insertText","drag","play"].includes(op) ? typeof y !== "string" || !(op === "insertText" ? y : y.trim()) :
                            !Number.isSafeInteger(y))) return null
         const join = op === "size" ? " × " : op === "drag" ? " → " : " · "
         const unit = ["wait","holdKey","waitFor","waitReady"].includes(op) ? " ms" : ""

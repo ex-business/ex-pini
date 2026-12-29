@@ -2,6 +2,7 @@
 #include <QJsonObject>
 namespace exagent::teams::routes {
 enum Intent { Default = 0, Bug = 1, Review = 2, Feature = 3 };
+QString takeoverEvidence(const QJsonObject &batch, const QString &path);
 QString runKey(const QString &project, const QString &requirement,
                int revision);
 QJsonObject selectedRoute(const QJsonObject &config, int intent);

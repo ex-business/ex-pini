@@ -3,8 +3,10 @@
 #include "plugins/team_directory/runtime_helpers.h"
 #include "plugins/team_directory/skills/skill_catalog.h"
 #include "project_routes.h"
+#include "plugins/team_directory/orchestration/requirements/project_requirement.h"
 #include "plugins/team_directory/conversation/dialogue.h"
 #include "runtime/workflow/delivery_plan.h"
+#include <QCryptographicHash>
 #include <QDebug>
 #include <QDir>
 #include <QDirIterator>
@@ -40,7 +42,11 @@ QList<Role> deliveryRoles(const QJsonObject &recipe) {
   QList<Role> result;
   QSet<QString> names, jobs;
   const auto staff = recipe["staff"].toObject();
-  for (const auto key : {"developer","designer","reviewer","planner","tester"}) {
+  // 复杂视觉项目允许增加独立设计评审，其他岗位和写权限顺序保持不变。
+  QStringList keys{"developer","designer","reviewer","planner","tester"};
+  if (staff.contains("designReviewer")) keys << "designReviewer";
+  if (staff.size()!=keys.size()) return {};
+  for (const auto &key : keys) {
     const auto item = staff[key].toObject();
     const auto name = item["person"].toString().trimmed();
     const auto job = item["job"].toString().trimmed();
@@ -140,7 +146,7 @@ QString acceptance(const QString &goal) {
 QJsonObject webGraph(const QString &criteria, const QStringList &members,
                      QVariantMap &positions, const QJsonObject &recipe = {}) {
   const auto roles = deliveryRoles(recipe);
-  if (roles.size()!=5) return {};
+  if (roles.isEmpty()) return {};
   // 使用与项目编排助手相同的阶段、审批和独立复验协议，预览时用岗位占位。
   QJsonObject input{
       {"mode", int(deliveryPlan::Mode::Browser)},
@@ -161,7 +167,8 @@ QJsonObject webGraph(const QString &criteria, const QStringList &members,
       {"criteria", criteria}};
   const QStringList keys{"developer", "designer", "reviewer", "planner",
                          "tester"};
-  for (int i = 0; i < roles.size(); ++i)
+  if (!members.isEmpty() && members.size()!=roles.size()) return {};
+  for (int i = 0; i < keys.size(); ++i)
     input[keys[i]] = members.isEmpty() ? roles[i].name : members.at(i);
   QString error;
   auto graph = deliveryPlan::build(input, &error);
@@ -173,9 +180,11 @@ QJsonObject webGraph(const QString &criteria, const QStringList &members,
     if (node["kind"] != 1)
       continue;
     const auto stage = deliveryPlan::stage(node);
-    const int job = keys.indexOf(deliveryPlan::role(stage));
+    const int job = stage==deliveryPlan::Stage::DesignReview && roles.size()>keys.size()
+        ? keys.size() : keys.indexOf(deliveryPlan::role(stage));
     if (job < 0)
       return {};
+    if (!members.isEmpty()) node["employee"]=members.at(job);
     positions[node["id"].toString()] = roles[job].name;
     if (members.isEmpty()) {
       node["employee"] = "";
@@ -216,7 +225,9 @@ QJsonObject matchingRoute(const QJsonObject &library, const QString &criteria, c
   }
   return {};
 }
-bool blank(const Project &p, const WorkspaceBinding &w) {
+// 接管只核对目录元数据，不把文件名或内容发送给规划模型。链接和特殊文件一律停止。
+bool inspectWorkspace(const Project &p, const WorkspaceBinding &w, bool &existing) {
+  existing=false;
   QString error;
   if (resources::describe(p, w, false, {}, &error).isEmpty() ||
       !error.isEmpty())
@@ -229,16 +240,75 @@ bool blank(const Project &p, const WorkspaceBinding &w) {
                        QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden |
                            QDir::System,
                        QDirIterator::Subdirectories);
+  int count=0;
   while (entries.hasNext()) {
+    if (++count>20000) return false;
     const auto relative = QDir(w.path).relativeFilePath(entries.next());
     if (entries.fileInfo().isSymLink())
       return false;
     if (relative == ".pini" || relative.startsWith(".pini/"))
       continue;
-    if (!entries.fileInfo().isDir() || !allowed.contains(relative))
-      return false;
+    const auto info=entries.fileInfo();
+    if ((!info.isDir() && !info.isFile()) || !info.isReadable()) return false;
+    if (!info.isDir() || !allowed.contains(relative)) existing=true;
   }
   return true;
+}
+// 仅在接管确认后取基线。按相对路径和内容生成有序摘要，不向模型暴露原文件名或正文。
+// 排除宿主私有交接和本批交付，遇到链接、超预算或不稳定文件时不出具一致证明。
+QJsonObject workspaceProof(const QString &path,const QString &delivery) {
+  const QDir root(path);
+  if (!root.exists() || !root.isReadable() || QFileInfo(path).isSymLink()) return {};
+  QStringList dirs{QString()};
+  QJsonObject entries;
+  int files=0;
+  qint64 remaining=64*1024*1024;
+  while (!dirs.isEmpty()) {
+    const auto dir=dirs.takeLast();
+    QDirIterator it(root.filePath(dir),QDir::AllEntries|QDir::NoDotAndDotDot|QDir::Hidden|QDir::System);
+    while (it.hasNext()) {
+      const auto key=root.relativeFilePath(it.next());
+      const auto info=it.fileInfo();
+      if (info.isSymLink() || !info.isReadable() || entries.size()>=20000) return {};
+      if (key==".pini" || key==delivery) {
+        if (!info.isDir()) return {};
+        continue;
+      }
+      if (info.isDir()) {
+        if (!info.isExecutable()) return {};
+        dirs.append(key);
+        entries[key]=0;
+        continue;
+      }
+      if (!info.isFile() || info.size()>remaining) return {};
+      QFile file(info.filePath());
+      if (!file.open(QIODevice::ReadOnly)) return {};
+      QCryptographicHash hash(QCryptographicHash::Sha256);
+      qint64 size=info.size();
+      remaining-=size;
+      while (size>0) {
+        const auto chunk=file.read(qMin<qint64>(size,65536));
+        if (chunk.isEmpty()) return {};
+        hash.addData(chunk);
+        size-=chunk.size();
+      }
+      if (!file.atEnd() || file.error()!=QFileDevice::NoError || file.size()!=info.size() ||
+          QFileInfo(file).lastModified()!=info.lastModified()) return {};
+      entries[key]=QString::fromLatin1(hash.result().toHex());
+      ++files;
+    }
+  }
+  return {{"hash",digest(entries)},{"files",files},{"directories",entries.size()-files}};
+}
+// 只有需要发布新流程时才检查实例流程目录，复用已发布模板不要求写入这里。
+bool canPublishGraph() {
+  const QFileInfo folder(rootPath()+"/graphs");
+  return !folder.isSymLink() && (!folder.exists() ||
+         (folder.isDir() && folder.isWritable() && folder.isExecutable()));
+}
+bool blank(const Project &p,const WorkspaceBinding &w) {
+  bool existing=false;
+  return inspectWorkspace(p,w,existing) && !existing;
 }
 QVariantMap failed(const QString &why) {
   return {{"error", why.isEmpty()
@@ -261,6 +331,12 @@ QJsonObject loadSetup(const QString &project) {
   const auto record = QJsonDocument::fromJson(in.readAll()).object();
   return record["project"] == project ? record : QJsonObject{};
 }
+// 原子安装前失败且目录修订未前进，才允许用户重新预览建队。撤权后的目录不能据此重建。
+bool stoppedAfterInstall(const QJsonObject &prior,const QJsonObject &directory) {
+  if (prior["state"]!=int(SetupState::Blocked)) return false;
+  return !prior.contains("beforeInstall") || prior["beforeInstall"]!=directory["revision"] ||
+         !find(directory,"teams",prior["team"].toString()).isEmpty();
+}
 bool saveSetup(QJsonObject plan, SetupState state) {
   plan["state"] = int(state);
   const auto file = setupPath(plan["project"].toString());
@@ -274,29 +350,109 @@ bool saveSetup(QJsonObject plan, SetupState state) {
 }
 } // namespace
 
+QString routes::takeoverEvidence(const QJsonObject &batch,const QString &path) {
+  const auto setup=loadSetup(batch["project"].toString());
+  if (setup["takeover"]!=1 || setup["path"]!=path || setup["team"]!=batch["team"] ||
+      setup["workspace"]!=batch["localWeb"].toObject()["workspace"] || setup["proofRun"]!=batch["id"]) return {};
+  const auto before=setup["originalFiles"].toObject();
+  const auto after=workspaceProof(path,"delivery-"+batch["id"].toString());
+  if (before.isEmpty() || after.isEmpty())
+    return QStringLiteral("\n宿主无法完整核对接管基线，原文件保护待验。");
+  return QStringLiteral("\n宿主接管核对，批次 %1。排除 .pini 与本批交付目录，按相对路径、目录及各文件 SHA-256 汇总。"
+                        "启动前 %2 文件 %3 目录，摘要 %4。当前 %5 文件 %6 目录，摘要 %7。%8。仅证明两次快照，不证明期间无写入。")
+      .arg(batch["id"].toString()).arg(before["files"].toInt()).arg(before["directories"].toInt())
+      .arg(before["hash"].toString()).arg(after["files"].toInt()).arg(after["directories"].toInt())
+      .arg(after["hash"].toString(),before==after?QStringLiteral("一致"):QStringLiteral("不同，禁止判定原文件未变"));
+}
+
+// 入口只给出预检提示，预览和提交仍逐次核对当前授权。
+QString TeamRuntime::deliveryPreflight(const QString &project,const QString &requirement) {
+  const auto saved=find(m_data,"requirements",requirement);
+  const auto versions=saved["versions"].toArray();
+  if (!writable() || saved["project"]!=project || versions.isEmpty() ||
+      versions.last().toObject()["state"]!=0) return QStringLiteral("请先保存当前需求草稿。");
+  if (versions.size()>=64) return QStringLiteral("需求已达64版，请另建需求。");
+  const auto criteria=versions.last().toObject()["acceptance"].toString().trimmed();
+  if (criteria.isEmpty() || criteria.size()>1200) return QStringLiteral("请将验收标准整理为1至1200字。");
+  for (const auto &entry:m_data["graphRuns"].toArray()) {
+    const auto run=entry.toObject(), graph=run["graph"].toObject();
+    if (run["project"]==project && graph["requirementId"]==requirement &&
+        (run["state"]==1 || run["state"]==2 || run["state"]==7 || graph["requirementVersion"]==versions.size()))
+      return QStringLiteral("请先核对原批次，不能重复启动。");
+  }
+  const auto *projects=m_host.chat.projects();
+  const auto *p=projects->catalog.find(project);
+  if (!p || p->kind()!=ProjectKind::Normal) return QStringLiteral("请使用本地普通项目。");
+  int count=0;
+  for (const auto &w:p->workspaces) if (projects->available(project,w.id)) ++count;
+  if (count!=1) return QStringLiteral("请在项目中核对唯一可用的本地工作区。");
+  const auto prior=loadSetup(project);
+  if (prior["state"]==int(SetupState::Pending)) return QStringLiteral("初始化正在核对，请等待原批次恢复。");
+  const auto directory=QJsonObject::fromVariantMap(m_directory.data());
+  if (stoppedAfterInstall(prior,directory) && prior["recipe"].toObject()["requirement"]==requirement)
+    return QStringLiteral("请回到原编排卡片核对断点，避免重复建队。");
+  for (const auto &v:directory["bindings"].toArray())
+    if (v.toObject()["projectId"]==project) return QStringLiteral("请核对原团队授权，不能重复建队。");
+  for (const auto &v:directory["endpoints"].toArray())
+    if (v.toObject()["state"]!=1) return QStringLiteral("本机执行端已停用，请先核对。");
+  if (workflowGraph(project).value("revision",-1).toInt()!=0)
+    return QStringLiteral("已有流程，请先核对原绑定。");
+  return {};
+}
+
 QJsonObject TeamRuntime::draftDeliveryPlan(const QString &session,const QString &message,
     const QString &source,const QVariantMap &identity,int revision,QJsonObject recipe,QString *error) {
   auto reject=[&](const QString &why){ *error=why; return QJsonObject{}; };
   m_directory.reload();
   reload();
   LocalAssignmentContext ctx;
-  if (identity["kind"]!=3 || !configuration::planner(identity) || !writable() ||
+  const bool initial=revision==0 && recipe.contains("draft");
+  if ((identity["kind"]!=3 && !(initial && identity["kind"]==4)) || !configuration::planner(identity) || !writable() ||
       !m_error.isEmpty() || !m_directory.error().isEmpty() ||
       !configuration::validSetup(identity,QJsonObject::fromVariantMap(m_directory.data()),
           m_host.chat.agent()->networkSessionIdentity(session),
           m_host.chat.agent()->teamSessionSettings(session),&ctx))
     return reject(QStringLiteral("仅原项目本机只读规划会话可提出自主交付。"));
-  const auto project=ctx.projectId, requirement=identity["owner"].toString();
+  // 首轮编号只取自原会话和消息。重复确认只能找到同一条草稿，不能指定已有需求。
+  const auto project=ctx.projectId;
+  const auto requirement=initial ? QUuid::createUuidV5(QUuid("{880419b3-3e08-4529-bf79-4c54761001f9}"),
+      (session+":"+message).toUtf8()).toString(QUuid::WithoutBraces) : identity["owner"].toString();
   const auto saved=find(m_data,"requirements",requirement);
   const auto versions=saved["versions"].toArray();
-  if (saved["project"]!=project || revision<1 || revision>versions.size())
-    return reject(QStringLiteral("无法核对原需求版本。"));
-  const auto draft=versions.at(revision-1).toObject();
+  QJsonObject draft;
+  if (initial) {
+    if (identity["kind"]==3 && (identity["owner"]!=requirement || identity["originOwner"]!=project))
+      return reject(QStringLiteral("会话已关联另一项需求。"));
+    draft=recipe.take("draft").toObject();
+    if (draft.size()!=3 || !draft.contains("name") || !draft.contains("description") || !draft.contains("acceptance"))
+      return reject(QStringLiteral("请补齐需求名称、说明和验收标准。"));
+    revision=1;
+    draft["revision"]=revision;
+    draft["state"]=int(orchestration::RequirementState::Draft);
+    if (saved.isEmpty()) {
+      if (identity["kind"]!=4 || m_data["requirements"].toArray().size()>=256)
+        return reject(QStringLiteral("请核对需求归属或可用容量。"));
+      auto candidate=draft;
+      candidate["createdAt"]=now();
+      const QJsonObject record{{"id",requirement},{"project",project},{"versions",QJsonArray{candidate}}};
+      if (!orchestration::validRequirements({{"version",3},{"requirements",QJsonArray{record}}}))
+        return reject(QStringLiteral("需求草稿内容或长度无效，请重新编排。"));
+    } else {
+      auto original=versions.first().toObject();
+      original.remove("createdAt");
+      if (saved["project"]!=project || draft!=original)
+        return reject(QStringLiteral("原始需求已变化，未复用旧方案。"));
+    }
+  } else {
+    if (saved["project"]!=project || revision<1 || revision>versions.size())
+      return reject(QStringLiteral("无法核对原需求版本。"));
+    draft=versions.at(revision-1).toObject();
+  }
   const auto team=recipe["team"].toString().trimmed(), flow=recipe["flow"].toString().trimmed();
   const auto steps=recipe["steps"].toArray();
-  if (recipe.size()!=4 || recipe["staff"].toObject().size()!=5 || steps.size()!=6 ||
+  if (recipe.size()!=4 || steps.size()!=6 ||
       team.isEmpty() || team.size()>32 || flow.isEmpty() || flow.size()>32)
-    return reject(QStringLiteral("请让 AI 补齐团队、流程、五个岗位和六项交接任务。"));
+    return reject(QStringLiteral("请让 AI 补齐团队、流程、五个基础岗位和六项交接任务。"));
   // 禁止通过换行伪造协议标记或改变宿主验收段落。
   const auto safe=[](const QString &v) {
     return !v.trimmed().isEmpty() && !v.contains(QRegularExpression("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]")) &&
@@ -308,15 +464,21 @@ QJsonObject TeamRuntime::draftDeliveryPlan(const QString &session,const QString 
   recipe["source"]=source;
   recipe["requirement"]=requirement;
   recipe["revision"]=revision;
+  if (initial) recipe["initial"]=1;
   recipe["draft"]=digest(draft);
   recipe["criteria"]=draft["acceptance"];
   const auto roles=deliveryRoles(recipe);
-  if (roles.size()!=5 || !safe(team) || !safe(flow))
-    return reject(QStringLiteral("请核对团队和流程名称，确保五人五岗独立。"));
+  if (roles.isEmpty() || !safe(team) || !safe(flow))
+    return reject(QStringLiteral("请核对团队和流程名称，确保岗位和人员独立。"));
   QJsonArray rows;
   auto row=[&](const QString &key,const QString &value){
     rows.append(QJsonObject{{"field",key},{"before","—"},{"after",value}});
   };
+  if (initial) {
+    row("需求名称",draft["name"].toString());
+    row("需求说明",draft["description"].toString());
+    row("验收标准",draft["acceptance"].toString());
+  }
   row("项目团队",team+" · Astra");
   row("交付流程",flow);
   for (const auto &role:roles) {
@@ -324,7 +486,9 @@ QJsonObject TeamRuntime::draftDeliveryPlan(const QString &session,const QString 
       return reject(QStringLiteral("岗位、姓名和技能必须是单行文本。"));
     row(role.name+" · "+role.person,role.instructions);
   }
-  for (int i=0;i<6;++i) row(deliveryPlan::name(deliveryPlan::Stage(i+1)),steps[i].toString());
+  const QList<int> owners{3,2,1,roles.size()==6 ? 5 : 2,0,4};
+  for (int i=0;i<6;++i)
+    row(deliveryPlan::name(deliveryPlan::Stage(i+1))+" · "+roles[owners[i]].person,steps[i].toString());
   const auto key=routes::runKey(project,requirement,revision+1);
   QJsonObject plan{{"kind",int(dialogue::Proposal::Delivery)},{"session",session},{"message",message},
                    {"source",source},{"scope",draft["name"]},{"revision",revision},{"rows",rows},
@@ -335,7 +499,23 @@ QJsonObject TeamRuntime::draftDeliveryPlan(const QString &session,const QString 
     plan["result"]="已启动 · "+key.left(8);
     return plan;
   }
-  if (versions.size()!=revision || draft["state"]!=0 || !m_host.chat.currentProposalTurn(session,message))
+  const bool recovering=stoppedAfterInstall(prior,QJsonObject::fromVariantMap(m_directory.data())) &&
+                        prior["recipe"].toObject()==recipe;
+  const bool confirmed=recovering && prior.contains("confirmed") && versions.size()==revision+1;
+  if (initial) {
+    plan["initial"]=1;
+    plan["project"]=project;
+    plan["target"]=requirement;
+    plan["draft"]=draft;
+    plan["session"]=session;
+  }
+  if (!recovering && !saved.isEmpty()) {
+    const auto issue=deliveryPreflight(project,requirement);
+    if (!issue.isEmpty()) return reject(issue);
+  }
+  if (initial && saved.isEmpty() && prior["state"]==int(SetupState::Pending))
+    return reject(QStringLiteral("请先核对原初始化断点。"));
+  if ((!confirmed && !saved.isEmpty() && versions.size()!=revision) || revision>=64 || draft["state"]!=0 || !m_host.chat.currentProposalTurn(session,message))
     return reject(QStringLiteral("草稿或会话已更新，请按最新需求重新编排。"));
   if (recipe["criteria"].toString().size()>1200 || recipe["criteria"].toString().isEmpty())
     return reject(QStringLiteral("验收标准需为1至1200字，请先核对原草稿。"));
@@ -345,14 +525,27 @@ QJsonObject TeamRuntime::draftDeliveryPlan(const QString &session,const QString 
   QVariantMap positions;
   const auto graph=webGraph(recipe["criteria"].toString(),{},positions,recipe);
   if (graph.isEmpty()) return reject(QStringLiteral("无法生成完整交付流程。"));
-  webOption(draft,"delivery-"+key,preview["workspace"].toString(),graph,requirement,*error);
+  const QFileInfo target(QDir(preview["path"].toString()).filePath("delivery-"+key));
+  if (target.exists() || target.isSymLink()) return reject(QStringLiteral("交付目录已存在，请核对原批次。"));
+  if (!confirmed) webOption(draft,"delivery-"+key,preview["workspace"].toString(),graph,requirement,*error);
   if (!error->isEmpty()) return {};
   plan["before"]=preview["stamp"].toString();
   plan["prepared"]=QJsonObject{{"project",project},{"goal",goal},{"recipe",recipe},
                                {"stamp",plan["before"]},{"token",preview["token"].toString()}};
-  plan["permissions"]=QStringLiteral("建立 %1 并绑定 %2。%3 可写工作区，含 Git 暂存、提交、合并、推送能力，本批禁止 Git 操作及发布。其余四人只读。"
+  plan["permissions"]=QStringLiteral("建立 %1 并绑定 %2。%3 可写工作区，含 Git 暂存、提交、合并、推送能力，本批禁止 Git 操作及发布。其他成员只读。"
       "保留原需求，另存确认版并启动。允许宿主保存交接副本和离线浏览器证据，最终由你签收。\n%4/delivery-%5")
       .arg(team,flow,roles.first().person,preview["path"].toString(),key);
+  if (initial) plan["permissions"]=QStringLiteral("在原会话保存上述新需求和确认版。\n")+plan["permissions"].toString();
+  if (recovering) {
+    plan["recovering"]=1;
+    plan["permissions"]=QStringLiteral("沿用 %1 和 %2，核对原断点后继续。%3 可写工作区，含 Git 暂存、提交、合并、推送能力，本批禁止 Git 操作及发布。其他成员只读。"
+        "允许宿主保存交接副本和离线浏览器证据，最终由你签收。\n%4/delivery-%5")
+        .arg(team,flow,roles.first().person,preview["path"].toString(),key);
+  }
+  if (preview["takeover"].toInt()==1) {
+    plan["takeover"]=1;
+    plan["permissions"]=QStringLiteral("接管已有目录 %1。所有成员可读取整个工作区，开发可写整个工作区。仅向新目录交付，禁止改动原文件。\n").arg(preview["path"].toString())+plan["permissions"].toString();
+  }
   return plan;
 }
 
@@ -364,7 +557,7 @@ QVariantMap TeamRuntime::previewAutonomousProject(const QString &project,
 QVariantMap TeamRuntime::prepareDelivery(const QString &project, const QString &input,
                                          const QJsonObject &recipe) {
   const auto roles = deliveryRoles(recipe);
-  if (roles.size()!=5) return failed(QStringLiteral("请提供五名独立员工和有效的岗位技能。"));
+  if (roles.isEmpty()) return failed(QStringLiteral("请提供独立员工和有效的岗位技能。"));
   const auto goal = input.trimmed();
   if (!writable() || m_host.chat.previewMode() || goal.isEmpty() ||
       goal.size() > 1200 || goal.contains(QChar::Null))
@@ -416,8 +609,7 @@ QVariantMap TeamRuntime::prepareDelivery(const QString &project, const QString &
       {"catalog", digest(catalog)}, {"library", digest(library)}};
   if (!recipe.isEmpty()) snapshot["recipe"]=recipe;
   const auto prior = loadSetup(project);
-  if (!recipe.isEmpty() && (bound || create))
-    return failed(QStringLiteral("项目已有绑定或不在原项目，请核对当前配置。"));
+  bool existing=false;
   // 收到明确失败时要求在原项目重看方案，绝不把上次失败当作新的授权。
   const bool resume =
       prior["state"] == int(SetupState::Blocked) && prior["goal"] == goal &&
@@ -425,9 +617,21 @@ QVariantMap TeamRuntime::prepareDelivery(const QString &project, const QString &
       prior["workspace"] == workspace && prior["path"] == path &&
       setupMatches(prior, d, catalog) &&
       !prior["team"].toString().isEmpty();
-  if (resume)
+  if (!recipe.isEmpty() && stoppedAfterInstall(prior,d) &&
+      prior["recipe"].toObject()==recipe && !resume)
+    return failed(QStringLiteral("原断点的目录、授权或技能已变更，请先核对，不重复建队。"));
+  if (!recipe.isEmpty() && (create || (bound && (!resume || config["team"]!=prior["team"]))))
+    return failed(QStringLiteral("项目已有其他绑定，请核对当前配置。"));
+  if (!recipe.isEmpty() && !inspectWorkspace(*projects->catalog.find(project),
+          *projects->catalog.workspace(project,workspace),existing))
+    return failed(QStringLiteral("工作区存在链接、不可读文件或超过两万项，请选择独立目录。"));
+  if (!recipe.isEmpty() && !resume && route.isEmpty() && !canPublishGraph())
+    return failed(QStringLiteral("本机流程目录不可写，请核对目录权限后重新预览。"));
+  if (existing) snapshot["takeover"]=1;
+  if (resume) {
+    if (existing!=(prior["takeover"]==1)) return failed(QStringLiteral("原工作区内容范围已变化。"));
     snapshot["resume"] = digest(prior);
-  if (bound) {
+  } else if (bound) {
     const auto resolved =
         resolveRoute(project, config, routes::Default, &error);
     const auto graph = resolved["graph"].toObject();
@@ -483,24 +687,29 @@ QVariantMap TeamRuntime::prepareDelivery(const QString &project, const QString &
     }
     snapshot["access"] = access.join("\n");
   } else if (!resume) {
-    // 只在空白项目创建授权，不借自主入口重建已撤销或不完整的授权。
+    // 不借接管入口重建已撤销或不完整的授权。已有内容必须另行确认。
     for (const auto &v : d["bindings"].toArray())
       if (v.toObject()["projectId"] == project)
         return failed(QStringLiteral(
             "已有项目授权，请在团队管理核对原绑定，未新增权限。"));
     if (!create && (workflowGraph(project).value("revision", -1).toInt() != 0 ||
-                    !blank(*projects->catalog.find(project),
-                           *projects->catalog.workspace(project, workspace))))
+                    (recipe.isEmpty() && !blank(*projects->catalog.find(project),
+                           *projects->catalog.workspace(project, workspace)))))
       return failed(QStringLiteral("该目录或流程已有内容，请先核对项目绑定。"));
     for (const auto &v : d["endpoints"].toArray())
       if (v.toObject()["state"] != 1)
         return failed(QStringLiteral("本机执行端已停用，请先核对。"));
+    // 按实际新增量核对技能中心容量，避免六岗方案确认后才发现无法安装。
+    const auto items=catalog["items"].toObject();
+    auto total=items.size();
     for (const auto &role : roles) {
-      const auto item = catalog["items"].toObject()[role.skill].toObject();
+      if (!items.contains(role.skill)) ++total;
+      const auto item = items[role.skill].toObject();
       if (!item.isEmpty() && item["text"] != role.instructions)
         return failed(QStringLiteral("已有不同版本的技能 %1，未覆盖原配置。")
                           .arg(role.skill));
     }
+    if (total>96) return failed(QStringLiteral("技能中心容量不足，本方案超出 %1 项，请核对现有技能。").arg(total-96));
   }
   snapshot["route"] = route;
   QStringList skillNames;
@@ -519,6 +728,7 @@ QVariantMap TeamRuntime::prepareDelivery(const QString &project, const QString &
       {"route", route.toVariantMap()},
       {"bound", bound},
       {"resume", resume},
+      {"takeover", existing ? 1 : 0},
       {"create", create},
       {"resumeStamp", digest(prior)},
       {"skills", skillNames},
@@ -545,7 +755,7 @@ QVariantMap TeamRuntime::startPreparedDelivery(const QJsonObject &preview) {
   const auto recipe = preview["recipe"].toObject();
   const auto roles = deliveryRoles(recipe);
   const auto token = preview["token"].toString();
-  if (roles.size()!=5 || QUuid(token).isNull()) return failed(QStringLiteral("编排方案已失效。"));
+  if (roles.isEmpty() || QUuid(token).isNull()) return failed(QStringLiteral("编排方案已失效。"));
   m_autonomousStarting = true;
   const auto reset = qScopeGuard([this] { m_autonomousStarting = false; });
   const auto goal = preview["goal"].toString();
@@ -685,7 +895,7 @@ QVariantMap TeamRuntime::startPreparedDelivery(const QJsonObject &preview) {
     const auto *target = projects->catalog.workspace(project, workspace);
     if (!target)
       return failed(QStringLiteral("项目工作区不可用。"));
-    const QJsonObject pending{{"project", project},
+    QJsonObject pending{{"project", project},
                               {"workspace", workspace},
                               {"path", target->path},
                               {"team", team},
@@ -694,9 +904,16 @@ QVariantMap TeamRuntime::startPreparedDelivery(const QJsonObject &preview) {
                               {"route", route},
                               {"requests", records},
                               {"recipe", recipe},
+                              {"takeover",plan.value("takeover").toInt()},
+                              {"beforeInstall",directory["revision"]},
                               {"scopeVersion", 2},
                               {"scope", digest(setupScope(directory, installed, project, team))},
                               {"graph", digest(graph)}};
+    // 基线随首次授权固化，中断续接不能以修改后的文件覆盖它。
+    if (pending["takeover"]==1) {
+      pending["proofRun"]=routes::runKey(project,recipe["requirement"].toString(),recipe["revision"].toInt()+1);
+      pending["originalFiles"]=workspaceProof(target->path,{});
+    }
     if (!saveSetup(pending, SetupState::Pending))
       return failed(QStringLiteral("无法保存初始化断点，未授权。"));
     if (!m_directory.installProjectTeam(directory, project, workspace,
@@ -755,11 +972,12 @@ QVariantMap TeamRuntime::finishAutonomousSetup(const QJsonObject &plan) {
              workspace = plan["workspace"].toString(),
              token = plan["token"].toString(), goal = plan["goal"].toString(),
              team = plan["team"].toString();
+  auto receipt=plan;
   bool complete = false;
   // 正常返回的失败不在下次开机静默重试。进程中断则保留
   // Pending，按原请求号核账。
   const auto seal = qScopeGuard([&] {
-    if (!saveSetup(plan, complete ? SetupState::Started : SetupState::Blocked))
+    if (!saveSetup(receipt, complete ? SetupState::Started : SetupState::Blocked))
       qWarning() << "保存初始化结果失败，需核对项目" << project;
   });
   reload();
@@ -769,7 +987,7 @@ QVariantMap TeamRuntime::finishAutonomousSetup(const QJsonObject &plan) {
   const auto recipe = plan["recipe"].toObject();
   const auto roles = deliveryRoles(recipe);
   const auto criteria = recipe.isEmpty() ? acceptance(goal) : recipe["criteria"].toString();
-  if (roles.size()!=5 || (!recipe.isEmpty() && recipe["steps"].toArray().size()!=6))
+  if (roles.isEmpty() || (!recipe.isEmpty() && recipe["steps"].toArray().size()!=6))
     return failed(QStringLiteral("原编排信息不完整，未恢复。"));
   const auto requirement = recipe["requirement"].toString();
   const int revision = recipe["revision"].toInt();
@@ -780,13 +998,31 @@ QVariantMap TeamRuntime::finishAutonomousSetup(const QJsonObject &plan) {
     if (run["project"] != project || run["team"] != team)
       return failed(QStringLiteral("原批次归属不符，已停止。"));
     complete = true;
-    return {{"id", key}, {"project", project}, {"requirement", token}};
+    return {{"id", key}, {"project", project}, {"requirement", recipe.isEmpty() ? token : requirement}};
   }
+  // 包括确认版已落盘的恢复路径，每次派发前都重新核对目录、授权及技能。
+  auto *projects = m_host.chat.projects();
+  const auto *p = projects->catalog.find(project);
+  const auto *w = projects->catalog.workspace(project, workspace);
+  bool existing=false;
+  if (!p || !w || !projects->available(project, workspace) ||
+      w->path != plan["path"] || !inspectWorkspace(*p,*w,existing) ||
+      existing!=(plan["takeover"]==1))
+    return failed(QStringLiteral("原项目目录变化，未继续初始化。"));
+  m_directory.reload();
+  const auto directory = QJsonObject::fromVariantMap(m_directory.data());
+  QString error;
+  const auto catalog = skills::load(&error);
+  if (!m_directory.error().isEmpty() || !error.isEmpty() ||
+      !setupMatches(plan, directory, catalog))
+    return failed(QStringLiteral("团队授权或技能已变化，未恢复或重建授权。"));
   if (!recipe.isEmpty()) {
     const auto saved = find(m_data,"requirements",requirement);
     const auto versions = saved["versions"].toArray();
+    auto original=revision>0 && revision<=versions.size() ? versions.at(revision-1).toObject() : QJsonObject{};
+    if (recipe["initial"]==1) original.remove("createdAt");
     if (saved["project"]!=project || revision<1 || versions.size()<revision ||
-        digest(versions.at(revision-1).toObject())!=recipe["draft"])
+        digest(original)!=recipe["draft"])
       return failed(QStringLiteral("原草稿已变化，请重新核对。"));
     // 确认版已写入但批次尚未登记时，只认本次保存的确认版与启动图。
     if (plan.contains("confirmed") && versions.size()==revision+1) {
@@ -802,19 +1038,6 @@ QVariantMap TeamRuntime::finishAutonomousSetup(const QJsonObject &plan) {
     }
     if (versions.size()!=revision) return failed(QStringLiteral("已有更新版本，未覆盖需求。"));
   }
-  auto *projects = m_host.chat.projects();
-  const auto *p = projects->catalog.find(project);
-  const auto *w = projects->catalog.workspace(project, workspace);
-  if (!p || !w || !projects->available(project, workspace) ||
-      w->path != plan["path"] || !blank(*p, *w))
-    return failed(QStringLiteral("原项目目录变化，未继续初始化。"));
-  m_directory.reload();
-  const auto directory = QJsonObject::fromVariantMap(m_directory.data());
-  QString error;
-  const auto catalog = skills::load(&error);
-  if (!m_directory.error().isEmpty() || !error.isEmpty() ||
-      !setupMatches(plan, directory, catalog))
-    return failed(QStringLiteral("团队授权或技能已变化，未恢复或重建授权。"));
   auto library = routes::load(&error);
   if (!error.isEmpty())
     return failed(error);
@@ -902,7 +1125,7 @@ QVariantMap TeamRuntime::finishAutonomousSetup(const QJsonObject &plan) {
                                             {"revision", 1},
                                             {"createdAt", now()}}}}};
     if (!published && !saveWorkflowGraph(project, record.toVariantMap(), 0))
-      return failed(m_error);
+      return failed(canPublishGraph() ? m_error : QStringLiteral("流程目录不可写，请恢复目录权限后续接原方案。"));
     error = shareWorkflow(project, 1, title, 1, positions);
     if (!error.isEmpty())
       return failed(error);
@@ -931,6 +1154,7 @@ QVariantMap TeamRuntime::finishAutonomousSetup(const QJsonObject &plan) {
     checkpoint["confirmed"]=digest(routePlan["graph"].toObject());
     checkpoint["confirmedGoal"]=routePlan["goal"];
     if (!saveSetup(checkpoint,SetupState::Pending)) return failed(QStringLiteral("无法保存启动断点。"));
+    receipt=checkpoint;
     error=runLocalWebRoute(project,requirement,routes::Default,routePlan["stamp"].toString());
     if (!error.isEmpty()) return failed(error);
     complete=true;

@@ -329,6 +329,23 @@ async function main(){
     try{
       if(performance.now()>=sceneEnd)throw Error('场景预算已耗尽');
       if(op==='click'||op==='doubleClick'||op==='move'||op==='drag')await pointer(op,x,op==='drag'?y:null,step);
+      // 显式滚轮只命中当前可见目标，不借自动定位多滚一次，也不重发。
+      else if(op==='wheel'&&(y===120||y===-120)){
+        const p=await read(probeTarget(x,null));
+        if(!p?.hit||p.disabled)throw Error('滚轮目标中心不可见或不可用');
+        await call('Input.dispatchMouseEvent',{type:'mouseWheel',x:p.x,y:p.y,deltaX:0,deltaY:y});
+        step.wheelAt=[p.x,p.y];step.deltaY=y;
+      }
+      // 仅在当前焦点且中心可见的普通文本框输入。使用原生文本事件，不读取剪贴板或修改 DOM。
+      else if(op==='insertText'&&typeof y==='string'&&y.length&&y.length<=256&&!y.includes('\0')){
+        const target=JSON.stringify(x);
+        const editable='(()=>{const e=document.querySelector('+target+');return !!e&&e===document.activeElement&&'+
+          '(e instanceof HTMLTextAreaElement||(e instanceof HTMLInputElement&&["text","search"].includes(e.type)))&&'+
+          '!e.readOnly&&!e.matches(":disabled")&&('+locate+')(e,null)?.hit})()';
+        if(!await read(editable))throw Error('请先点击可见且可编辑的普通文本框');
+        await call('Input.insertText',{text:y});
+        step.inputUnits=y.length;
+      }
       else if(op==='holdKey'&&Number.isInteger(y)&&y>=200&&y<=1500)await key(x,y);
       else if((op==='waitFor'||op==='waitReady')&&Number.isInteger(y)&&y>=100&&y<=(op==='waitReady'?12000:3000))await waitFor(x,y,step);
       else if(op==='key')await key(x);

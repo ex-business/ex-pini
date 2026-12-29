@@ -111,6 +111,7 @@ class TeamRuntime final : public QObject {
                           bool enabled, QString *error);
     Q_INVOKABLE QVariantList workflowGraphRuns(const QString &project) const;
     QVariantMap previewProjectBinding(const QString &project, int revision, const QJsonObject &config);
+    Q_INVOKABLE QString deliveryPreflight(const QString &project,const QString &requirement);
     Q_INVOKABLE QVariantMap previewAutonomousProject(const QString &project,const QString &input);
     Q_INVOKABLE QVariantMap confirmAutonomousProject(const QString &token);
     Q_INVOKABLE QVariantMap projectRouting(const QString &project);

@@ -8,6 +8,7 @@
 #include "plugins/team_directory/orchestration/delivery/rework_feedback.h"
 #include "plugins/team_directory/skills/skill_catalog.h"
 #include "parallel_record.h"
+#include "plugins/team_directory/projects/project_routes.h"
 #include "plugins/team_directory/orchestration/delivery/local_web.h"
 #include "plugins/team_directory/orchestration/delivery/delivery_cycle.h"
 #include "plugins/network_workers/protocol.h"
@@ -430,6 +431,8 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
         prompt += orchestration::evidenceInstructions(m_data, task);
     // 取证由已经获准的交付员工完成。独立验证会话始终只读，不借取证授予浏览器权限。
     if (!web.isEmpty() && !nodeId.isEmpty()) {
+        // 仅在原批次独立复核时附带宿主实测，规划模型不接收目录内容。
+        if (verifying) prompt+=routes::takeoverEvidence(batch,workspace->path);
         if (workPlan::planning(batch,task))
             prompt+=delivery::web::captureLimits(web)+QStringLiteral("\n本轮只读拆分，禁止操作文件、运行命令和取证，仅返回拆分协议。");
         else prompt+=delivery::web::instructions(m_data,batch,task,find(graph,"nodes",nodeId));

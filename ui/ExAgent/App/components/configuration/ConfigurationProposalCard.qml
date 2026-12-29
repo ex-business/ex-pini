@@ -99,6 +99,7 @@ Pane {
     function requestConfirmation(continueDraft = false, browser = false, resumeDraft = false) {
         if ((resumeDraft ? !canResumeDraft : preview.state !== 0) || !preview.token) return
         pending = { session: sessionId, message: messageId, token: preview.token,
+                    takeover: preview.takeover === 1 && existingAccess.checked,
                     browser: browser && !!preview.browserSummary, browserSummary: preview.browserSummary,
                     continueDraft: continueDraft && !!preview.draftAfterBinding, resumeDraft: resumeDraft,
                     kind: preview.kind, actionName: preview.name, summary: summary, reconcile: preview.reconcile }
@@ -120,7 +121,7 @@ Pane {
                 summary !== snapshot.summary)
             return Design.UiText.get("方案预览已失效，请重新预览后确认。")
         const result = snapshot.resumeDraft ? runtime.applyReviewedProposal(snapshot.token, {resumeDraft: 1})
-            : snapshot.browser ? runtime.applyReviewedProposal(snapshot.token, {localWeb: 1})
+            : snapshot.browser ? runtime.applyReviewedProposal(snapshot.token, snapshot.takeover ? {localWeb: 1, takeover: 1} : {localWeb: 1})
             : snapshot.continueDraft
             ? runtime.applyReviewedProposal(snapshot.token, {draftAfterBinding: 1})
             : snapshot.review ? runtime.applyReviewedProposal(snapshot.token, snapshot.review)
@@ -361,7 +362,17 @@ Pane {
             wrapMode: Text.Wrap
             font.pixelSize: Design.Theme.captionSize
         }
-        Design.InterfaceLabel {visible:root.preview.state===0;Layout.fillWidth:true;text:Design.UiText.get(root.preview.kind===9?"一次确认建队、绑定流程并启动本批交付。":root.preview.launchOnly===1?"沿用已保存的需求正文，确认本批交接副本和离线取证后启动。":root.preview.browserSummary?"可以仅保存草稿。启动交付需另行确认本批交接副本和离线取证。":root.flowControl?"仅操作所列批次，不修改需求版本。":root.preview.launch?"确认后保存需求并启动所列流程，将使用模型额度。":root.preview.draftAfterBinding===1?"确认后由 Pini 接着整理需求草稿，不派发任务。":root.preview.kind===7?"仅更新本项目的团队和流程引用，不授予执行权限。":root.preview.kind===6?"新触发器先保存草稿；启用需另行确认，原运行继续使用固定规则。":root.preview.kind===5?"仅保存明确范围的员工技能与记忆；不扩大权限，不修改已有任务。":root.preview.draftOnly?"仅保存流程草稿，不发布、不启动执行。":root.preview.kind===2?"确认后保存为新流程版本；正在执行的批次继续使用原版本。":root.preview.kind>=3?"确认后保存需求草稿；保留当前会话，不自动启动任务。":"仅调整当前团队，不扩大项目权限；模型变更后需在任职配置中重新绑定，原回合不切换。");wrapMode:Text.Wrap;font.pixelSize:Design.Theme.captionSize;color:Design.Theme.secondary}
+        // 单独征得已有目录授权，预览范围改变时不沿用上次勾选。
+        CheckBox {
+            id: existingAccess
+            readonly property string scopeKey: JSON.stringify([root.sessionId,root.messageId,root.preview.browserSummary])
+            onScopeKeyChanged: checked = false
+            visible: root.preview.takeover === 1
+            Layout.fillWidth: true
+            text: Design.UiText.get("允许按上述范围访问已有工作区")
+            font.pixelSize: Design.Theme.captionSize
+        }
+        Design.InterfaceLabel {visible:root.preview.state===0;Layout.fillWidth:true;text:Design.UiText.get(root.preview.recovering===1?"仅续接原批次，保留已有团队和会话。":root.preview.kind===9?"一次确认建队、绑定流程并启动本批交付。":root.preview.launchOnly===1?"沿用已保存的需求正文，确认本批交接副本和离线取证后启动。":root.preview.browserSummary?"可以仅保存草稿。启动交付需另行确认本批交接副本和离线取证。":root.flowControl?"仅操作所列批次，不修改需求版本。":root.preview.launch?"确认后保存需求并启动所列流程，将使用模型额度。":root.preview.draftAfterBinding===1?"确认后由 Pini 接着整理需求草稿，不派发任务。":root.preview.kind===7?"仅更新本项目的团队和流程引用，不授予执行权限。":root.preview.kind===6?"新触发器先保存草稿；启用需另行确认，原运行继续使用固定规则。":root.preview.kind===5?"仅保存明确范围的员工技能与记忆；不扩大权限，不修改已有任务。":root.preview.draftOnly?"仅保存流程草稿，不发布、不启动执行。":root.preview.kind===2?"确认后保存为新流程版本；正在执行的批次继续使用原版本。":root.preview.kind>=3?"确认后保存需求草稿；保留当前会话，不自动启动任务。":"仅调整当前团队，不扩大项目权限；模型变更后需在任职配置中重新绑定，原回合不切换。");wrapMode:Text.Wrap;font.pixelSize:Design.Theme.captionSize;color:Design.Theme.secondary}
         Design.InterfaceLabel {
             visible: !!text
             Layout.fillWidth: true
@@ -396,8 +407,9 @@ Pane {
             }
             Design.DialogAction {
                 visible: !!root.preview.browserSummary
+                enabled: root.preview.takeover !== 1 || existingAccess.checked
                 primary: true
-                text: Design.UiText.get(root.preview.kind === 9 ? "核对团队并启动" : "启动本地交付")
+                text: Design.UiText.get(root.preview.recovering === 1 ? "核对并续接" : root.preview.kind === 9 ? "核对团队并启动" : "启动本地交付")
                 onClicked: root.requestConfirmation(false, true)
             }
             Design.DialogAction {

@@ -426,6 +426,22 @@ bool browserProofMatches(const QString &directory, const QJsonObject &proof, con
             if (args.isEmpty()) continue;
             const auto op = args.first().toString();
             // 新动作的观察窗口及累计耗时必须来自同一步，不接受缺少实测时间或超时成功的记录。
+            // 自动定位的滚动次数不能代替定向滚轮回执。
+            if (op == "insertText") {
+                const auto value=args.at(2).toString();
+                if (args.size()!=3 || args.at(1).toString().isEmpty() || args.at(1).toString().size()>160 ||
+                    value.isEmpty() || value.size()>256 || value.contains(QChar::Null) ||
+                    row["inputUnits"].toInt()!=value.size()) return false;
+                interacted=true;
+            }
+            if (op == "wheel") {
+                const auto at = row["wheelAt"].toArray();
+                const int delta = args.at(2).toInt();
+                if (args.size()!=3 || args.at(1).toString().isEmpty() || args.at(1).toString().size()>160 ||
+                    (delta!=120 && delta!=-120) || row["deltaY"]!=delta || at.size()!=2 ||
+                    at.at(0).toDouble(-1)<0 || at.at(1).toDouble(-1)<0) return false;
+                interacted=true;
+            }
             if (op == "waitReady") {
                 if (args.size() != 3 || args.at(1).toString().isEmpty() || args.at(1).toString().size() > 160)
                     return false;

@@ -136,6 +136,11 @@ inline QString planError(const QJsonArray &actions,bool requireShot=false) {
     const bool pointer=op=="click" || op=="doubleClick" || op=="move";
     bool valid=false;
     if (pointer) valid=a.size()==2 && selector;
+    else if (op=="insertText") {
+      const auto value=a.at(2).toString();
+      valid=a.size()==3 && selector && !value.isEmpty() && value.size()<=256 && !value.contains(QChar::Null);
+    }
+    else if (op=="wheel") valid=a.size()==3 && selector && (y==-120 || y==120);
     else if (op=="drag") valid=a.size()==3 && selector && !a.at(2).toString().isEmpty() && a.at(2).toString().size()<=160;
     else if (op=="key") valid=a.size()==2 && keys.match(x).hasMatch();
     else if (op=="holdKey") valid=a.size()==3 && keys.match(x).hasMatch() && y>=200 && y<=1500;
@@ -151,7 +156,7 @@ inline QString planError(const QJsonArray &actions,bool requireShot=false) {
     if (!valid)
       return QStringLiteral("第 %1 条操作不符合动作格式、参数范围或累计额度。").arg(index);
     if (interactive && op=="snap") observed=true;
-    if (op=="click" || op=="doubleClick" || op=="key" || op=="holdKey" || op=="drag" || op=="play") interactive=true;
+    if (op=="click" || op=="doubleClick" || op=="key" || op=="holdKey" || op=="drag" || op=="wheel" || op=="insertText" || op=="play") interactive=true;
   }
   if(requireShot && interactive && !observed) return QStringLiteral("请在交互后补充状态截图 snap。");
   return interactive ? QString{} : QStringLiteral("至少需要一次真实点击、拖动或按键。");
@@ -390,7 +395,7 @@ inline QString rejectedPlan(const QJsonObject &root,const QJsonObject &run,const
 // 需求冻结和自主拆分前就要知道可观测边界，否则下游只能在终验时发现连续场景无法实测。
 inline QString captureLimits(const QJsonObject &web) {
   return "\n"+capabilitySummary(supplementLimit(web))+QStringLiteral("\n宿主离线实测能力（本轮只作规划依据，不授予额外权限）：独立验收最多6组，"
-      "每组从新页面开始，不能跨组延续状态。单组最多40条动作、21张手动截图，预计115秒以内，整轮预计480秒以内。"
+      "可点击普通文本框后用 insertText 输入合成文本（每次最多256个UTF-16单元，含参数整条350字节，可分次输入，无剪贴板操作）。涉及滚轮交互时支持定向 wheel，可核对双向输入的实际画面。每组从新页面开始，不能跨组延续状态。单组最多40条动作、21张手动截图，预计115秒以内，整轮预计480秒以内。"
       "每组预留9秒，每条动作计450毫秒，快照另计1400毫秒，等待另计实际时长。"
       "指针操作可先滚动到目标，按CSS选择器定位可见元素中心点击、移动、拖动，拖动两端须同时可见，可按键、按住单键200至1500毫秒、普通等待最多2秒一次、按就绪状态等待最多12秒、截图、调整视口和重载。"
       "不能执行自定义脚本、操控任意画布坐标、持续跟踪动态目标、伪造状态或跨组拼成一局。"
@@ -435,7 +440,7 @@ inline QString instructions(const QJsonObject &root,const QJsonObject &run,const
   if (stage==deliveryPlan::Stage::Acceptance && task["title"]!=planTitle) {
     const auto report=independent(root,run,QJsonObject{{"context",deps},{"node",node["id"]}});
     const auto policy=run["localWeb"].toObject();
-    rule+=QStringLiteral("\n核对 waitReady 的 elapsedMs 与 windows。指针步骤的 scrolls 表示滚轮请求次数，pressAt 为按下前核对的坐标，仍须根据前后状态和截图确认效果。只读等待扩展不代表输入重发，失败时查看 skipped 和 failureShot，未执行的动作缺证。");
+    rule+=QStringLiteral("\ninsertText 的 inputUnits 只记录发出的文本长度，须另看实际输入和业务结果。定向滚轮核对 wheelAt、deltaY 与前后画面，不以自动滚动代替。核对 waitReady 的 elapsedMs 与 windows。指针步骤的 scrolls 表示滚轮请求次数，pressAt 为按下前核对的坐标，仍须根据前后状态和截图确认效果。只读等待扩展不代表输入重发，失败时查看 skipped 和 failureShot，未执行的动作缺证。");
     if (policy.contains("supplementLimit"))
       rule+=QStringLiteral("\n缺证时在 evidence.recovery 中给出一个整数。1 表示仍有本机可实测项，changes 给出编号、失败原因及与上次不同的取证办法。"
                           "2 表示剩余全部需要外部设备或额外授权，3 表示剩余全部需要真实用户验证。部分可测时先选 1。实现缺陷必须返工，不能改报缺证。"
@@ -447,7 +452,7 @@ inline QString instructions(const QJsonObject &root,const QJsonObject &run,const
         .arg(compact(report),compact(dev["deliveryFiles"].toObject()),dev["id"].toString(),
              QString::fromUtf8(QJsonDocument(requirements(root,run)).toJson(QJsonDocument::Compact)));
   }
-  rule+=QStringLiteral("\n宿主操作 actions 是最多40条数组，支持 [\"click\",\"CSS选择器\"]、[\"move\",选择器]、"
+  rule+=QStringLiteral("\n宿主操作 actions 是最多40条数组，支持 [\"insertText\",CSS选择器,合成文本字符串]（先点击可见的 textarea 或 text/search 输入框，保持焦点，在光标处输入，不清空，最多256个UTF-16单元。可分段录入JSON，不读取剪贴板，禁止输入敏感信息）、[\"wheel\",可见目标CSS选择器,-120或120]（中心单次向上或向下，缩放须同视角前后截图）、[\"click\",\"CSS选择器\"]、[\"move\",选择器]、"
       "[\"drag\",起点选择器,终点选择器]、[\"key\",\"Enter\"]（方向键ArrowRight等、Space、Tab、Escape、单个字母数字）、"
       "[\"doubleClick\",选择器]、[\"holdKey\",按键,毫秒200至1500]、[\"waitFor\",选择器,毫秒100至3000]（等待中心可操作），"
       "屏外目标可尝试一次滚轮，拖动两端须同时可见，等待就绪只观察不滚动。禁用控件点击会停止本组，请截图核实禁用状态。选择器最多160字符，每条操作最多350字节，视口宽320至2048、高480至1200。可变时长的状态优先用 [\"waitReady\",选择器,总毫秒100至12000]，超出3秒后仅继续观察，不重发点击。动作失败仅停止当组。"
