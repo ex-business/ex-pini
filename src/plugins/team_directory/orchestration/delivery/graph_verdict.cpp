@@ -1,4 +1,5 @@
 #include "graph_delivery.h"
+#include "plugins/team_directory/projects/project_routes.h"
 #include "delivery_cycle.h"
 #include "delivery_lineage.h"
 #include "plugins/team_directory/execution/parallel_record.h"
@@ -191,7 +192,8 @@ bool TeamRuntime::confirmDelivery(const QJsonObject &root, QJsonObject &run, con
         const auto binding = find(root, "bindings", task["binding"].toString());
         if (!checkVerifier(binding, error))
             return false;
-        if (!checkDeliverySource(root, task, task["workspace"].toString(), error))
+        if (!checkDeliverySource(root, task, task["workspace"].toString(), error) ||
+            !routes::checkOriginalFiles(run,error))
             return false;
     }
     review["gate"] = token["node"];

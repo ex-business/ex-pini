@@ -797,10 +797,10 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
         "仅咨询、只看图分析、等用户补图、只保存草稿、只配置团队及非网页任务不适用此规则。"
         "用简短正文说明设计取舍，再输出唯一一个 pini-config 围栏 JSON，禁止其他提案，不得声称已执行。严格契约："
         R"({"schema":1,"kind":9,"revision":0,"payload":{"draft":{"name":"需求名","description":"完整需求说明","acceptance":"RQ01｜可验证结果\nRQ02｜可验证结果"},"team":"团队名","flow":"流程名","staff":{"developer":{"person":"姓名","job":"岗位","skill":"专项工作方法"},"designer":{},"planner":{},"reviewer":{},"tester":{}},"steps":["需求分析","需求复审","设计","设计复审","开发","独立验收"]}})"
-        "复杂视觉或交互项目另加 staff.designReviewer 独立设计复审。每个岗位均填 person、job、skill，姓名和岗位分别唯一，"
+        "简单项目可用只读 productDesigner 同时替代 designer 和 planner，保留其他三岗与六阶段。复杂视觉或交互项目另加 staff.designReviewer 独立设计复审。每个岗位均填 person、job、skill，姓名和岗位分别唯一，"
         "姓名岗位最多24字，团队流程最多32字，技能正文最多300字。steps为六条具体任务，每条最多160字。除draft外只用单行文本。"
         "草稿保留用户原要求，名称最多120字，说明最多1800字，验收标准最多1100字，逐条编号。仅开发可写，其他岗位只读。"
-        "范围限离线浏览器可实测操作，不添加无关功能或依赖系统对话框。");
+        "范围限离线浏览器可实测操作，不添加无关功能或依赖系统对话框。用户需要报表导出且未指定格式时，明确在验收标准写入 CSV，采用合成数据、本地 UTF-8 Blob，核对实际下载内容。按业务日期核对跨班跨日，用户未要求时不引入关页过夜等待。");
   }
   // 保存草稿后沿用同一个项目规划会话，缺少已授权团队时允许提出整组建队和交付方案。
   if (kind == 3 && configuration::planner(identity) && !catalog.contains("error") &&
@@ -812,7 +812,7 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
         "保留已保存的需求与全部验收标准，不改写需求。根据原需求及此前建议，自主设计团队、每岗专项技能及每阶段交付任务。"
         "输出简短说明和唯一一个名为 pini-config 的围栏 JSON 代码块，严格使用"
         R"({"schema":1,"kind":9,"revision":%1,"payload":{"team":"团队名","flow":"流程名","staff":{"developer":{"person":"姓名","job":"岗位名","skill":"专项工作方法"},"designer":{},"reviewer":{},"planner":{},"tester":{}},"steps":["需求分析任务","需求复审任务","设计任务","设计复审任务","开发任务","独立验收任务"]}})"
-        "。复杂视觉、交互密集或需专门设计核查时，staff另增加designReviewer承担设计复审，否则两轮评审共用reviewer。staff每个对象均需含person、job、skill，姓名和岗位分别不同，姓名岗位各限24字，团队流程名各限32字。"
+        "。简单项目可用只读 productDesigner 同时替代 designer 和 planner，保留其他三岗与六阶段。复杂视觉、交互密集或需专门设计核查时，staff另增加designReviewer承担设计复审，否则两轮评审共用reviewer。staff每个对象均需含person、job、skill，姓名和岗位分别不同，姓名岗位各限24字，团队流程名各限32字。"
         "skill是本项目专项技能正文，每项不超过300字。steps按给定顺序写六项具体且可验的交接任务，每项最多160字。"
         "所有字段为单行纯文本，不写路径、账号、权限或命令。仅开发可写，其余只读，宿主保留评审签收。"
         "只有用户确认卡后才会建队、发布本地流程、绑定、另存确认版并启动；禁止宣称已经执行。").arg(summary["revision"].toInt());

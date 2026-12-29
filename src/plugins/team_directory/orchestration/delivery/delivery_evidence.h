@@ -10,6 +10,8 @@ inline constexpr int graphFileLimit = 64;
 // 取证员工和独立验收人须在提交前获知宿主的实际接收限制。
 inline constexpr int browserRecordBytes = 64 * 1024;
 inline constexpr int browserRecordSteps = 64;
+// 首步由宿主打开页面，剩余额度供同一连续场景使用，不能跨组拼接状态。
+inline constexpr int browserActionLimit = browserRecordSteps - 1;
 inline QString browserRecordInstructions() {
     return QStringLiteral("浏览器 JSON 最多 %1 字节，steps 须有 1 至 %2 项，action 和 observed 均为非空且不同的字符串。"
                           "超限时由取证人保留原始数据，另存按阶段归纳的实测记录，不得省略失败项。验收人只读核对，超限报缺证。")

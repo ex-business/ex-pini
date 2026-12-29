@@ -73,6 +73,17 @@ bool isReplan(const QJsonObject &run,const QJsonObject &n,const QJsonArray &deps
   return false;
 }
 
+// 仅统计同节点、同一组依赖的格式退回。持久化失败事件，重启后也不能重复消耗模型回合。
+bool returnedReview(const QJsonObject &root, const QJsonObject &run, const QJsonObject &token) {
+  for (const auto &value : run["history"].toArray()) {
+    const auto event = value.toObject();
+    if (event["state"] != 5 || event["node"] != token["node"] || event["target"] != token["node"]) continue;
+    const auto previous = find(root, "tasks", event["task"].toString());
+    if (previous["dependencies"] == token["context"]) return true;
+  }
+  return false;
+}
+
 // 运行中恢复和返工不能绕过评审。只认最新产出对应的、已被调度器采纳的通过报告。
 bool gatesSatisfied(const QJsonObject &root,const QJsonObject &run,const QJsonObject &n,const QJsonArray &deps) {
   using deliveryPlan::Stage;
@@ -1939,6 +1950,24 @@ void TeamRuntime::pumpGraphRuns() {
               }
             }
           }
+          // 仅对已返回但 JSON 语法损坏的独立评审重新取一次报告。原文留档，不补写结论，
+          // 不改变依赖或下游门禁，不重发未知任务、语义不通过的评审或协作答复。
+          if (run.contains("localWeb") && deliveryPlan::review(deliveryPlan::stage(n)) &&
+              !t.contains("part") && task["state"] == int(TeamTaskState::Complete) &&
+              task["dependencies"] == t["context"] && !t["context"].toArray().isEmpty() &&
+              task["binding"] == run["bindings"].toObject()[n["id"].toString()] &&
+              run["history"].toArray().size() < 506 && !returnedReview(root,run,t)) {
+            QString formatIssue;
+            orchestration::graphOutput(task["result"].toString(), &formatIssue);
+            if (!formatIssue.isEmpty() && task["result"].toString().trimmed().startsWith('{')) {
+              history(run,t,5,n["id"].toString());
+              t["task"] = "";
+              t["state"] = 0;
+              tokens[ti] = t;
+              run["detail"] = QStringLiteral("评审 JSON 不完整，已退回原评审人重新出具一次，未采纳原判定。");
+              continue;
+            }
+          }
           auto context = t["context"].toArray();
           context = appendUnique(context, QJsonArray{t["task"]});
           t["context"] = context;
@@ -2219,6 +2248,8 @@ void TeamRuntime::pumpGraphRuns() {
             instructions.replace(QStringLiteral("工作区根目录 index.html"),QStringLiteral("本批交付目录 index.html"));
             if (planning) instructions=QStringLiteral("PINI_GROUPS=2\n独立验收第一步，依据本轮交付和评审结论制定真实界面操作计划。\n")+run["goal"].toString();
           }
+          if (deliveryPlan::review(deliveryPlan::stage(n)) && returnedReview(root,run,t))
+            instructions += QStringLiteral("\n上一份回执的 JSON 无法解析。请只读复核同一来源，完整重新出具报告，保留缺陷和整改要求。确认所有数组和内外两层对象均已闭合。仅可纠正一次。");
           if (planning) {
             const auto issue=delivery::web::rejectedPlan(root,run,t);
             if (!issue.isEmpty()) instructions+=QStringLiteral("\n原计划未执行，请重新提交完整计划，仅可修正一次。")+issue;

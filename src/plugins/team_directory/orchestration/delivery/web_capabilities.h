@@ -22,7 +22,7 @@ inline QString environmentIssue() {
 }
 inline QString capabilitySummary(int supplementLimit=deliveryPlan::webSupplementLimit) {
   return QStringLiteral("离线桌面浏览器 · 视口宽 %1–%2、高 %3–%4 像素 · 同版自动补验最多 %5 轮。"
-                        "可录制点击、拖动、键盘、截图与重载。窄屏不代表真机，不能证明真实触摸、实际听感或故障注入结果。")
+                        "每组最多 63 个动作，按时长和记录容量核算。支持点击、拖动、定向滚轮、键盘、聚焦文本框输入、截图与重载。跨班和跨日统计可用业务日期和真实流水核对，不支持关页后跨夜续接，不得自行增加自然跨夜实测。新项目如需导出报表，可明确采用合成数据 CSV 并单独列入验收，启动确认后方可取证。窄屏不代表真机，不能证明真实触摸、实际听感或故障注入结果。")
       .arg(deliveryPlan::webMinWidth).arg(deliveryPlan::webMaxWidth)
       .arg(deliveryPlan::webMinHeight).arg(deliveryPlan::webMaxHeight).arg(supplementLimit);
 }
@@ -47,7 +47,7 @@ inline QString preflight(const QString &criteria, const QString &section = QStri
   static const QRegularExpression right(
       QStringLiteral(R"(^\s*(?:px|像素)?\s*(?:的|下的|三档|两档|等|[）)])?\s*(?:浏览器|桌面|页面|测试)?\s*)") + viewport);
   static const QRegularExpression physical(QStringLiteral(
-      "真机实测|真机验证|真机触控|实机触摸|真人试玩|真实手机触摸|真实触摸|人工试听|实际听感|实际听到|"
+      "自然跨夜实测|关页跨夜实测|真实跨夜观察|真机实测|真机验证|真机触控|实机触摸|真人试玩|真实手机触摸|真实触摸|人工试听|实际听感|实际听到|"
       "(?:实测|验证|注入|模拟)(?:存储禁用|存储不可用|损坏存档|断网故障)|(?:故障注入|关闭浏览器后重新打开)(?:验证|实测)"));
   static const QRegularExpression listing(QStringLiteral(R"(^\s*(?:、|和|或|及|与|以及|或者|/)\s*$)"));
   static const QRegularExpression artwork(QStringLiteral(

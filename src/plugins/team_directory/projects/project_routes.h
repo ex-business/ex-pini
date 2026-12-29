@@ -2,6 +2,8 @@
 #include <QJsonObject>
 namespace exagent::teams::routes {
 enum Intent { Default = 0, Bug = 1, Review = 2, Feature = 3 };
+bool csvCaptureAllowed(const QJsonObject &batch);
+bool checkOriginalFiles(const QJsonObject &batch,QString *error);
 QString takeoverEvidence(const QJsonObject &batch, const QString &path);
 QString runKey(const QString &project, const QString &requirement,
                int revision);

@@ -133,7 +133,7 @@ QString cyclePrompt(const QJsonObject &root, const QJsonObject &run,
                          : find(root, "tasks", chain.last().toString());
   const auto priorNode = dispatchedNode(run, prior);
   if (deliveryPlan::review(deliveryPlan::stage(find(graph,"nodes",id))))
-    return QStringLiteral("\n只读独立评审。仅回复单个 JSON 对象，decision 整数1通过、2返工、3需澄清，summary 写结论与依据，"
+    return QStringLiteral("\n只读独立评审。仅回复单个完整 JSON 对象，先闭合 evidence，再闭合最外层对象。decision 整数1通过、2返工、3需澄清，summary 写结论与依据，"
         "evidence.target 为本轮任务 %1，evidence.checked、missing、changes 必须为字符串数组。逐项核对本版需求和交互规则，"
         "通过须 checked 有可核实依据且无缺项或修改要求；返工须在 changes 写明缺陷、修改要求和复验标准。").arg(prior["id"].toString()) + itemInstructions();
   if (!cycleCheck(graph, id)) {
@@ -351,10 +351,14 @@ NextCheck advanceCheck(const QJsonObject &root, const QJsonObject &run,
       const auto wait=[](const QString &message) { return NextCheck{{},message,WaitReason::Evidence}; };
       if (report.contains("watch") || report.contains("collect"))
         return wait(QStringLiteral("待核对外部证据来源，请提交同版本的新记录。"));
+      // 保留旧协议 2 的兼容提示。工具缺口和权限需求不可由重试解决，临时中断复用原额度和版本门禁。
+      enum Recovery { Local=1, External=2, Human=3, Capability=4, Authorization=5, Interrupted=6 };
       const auto recovery=report.value("recovery");
-      if (recovery==2) return wait(QStringLiteral("剩余项目需要额外设备或授权，请提供同版的实测记录。"));
-      if (recovery==3) return wait(QStringLiteral("剩余项目需要真实用户验证，请提供同版反馈记录。"));
-      if (!recovery.isUndefined() && recovery!=1)
+      if (recovery==External) return wait(QStringLiteral("剩余项目需要额外设备或授权，请提供同版的实测记录。"));
+      if (recovery==Human) return wait(QStringLiteral("剩余项目需要真实用户验证，请提供同版反馈记录。"));
+      if (recovery==Capability) return wait(QStringLiteral("宿主暂不支持所需取证操作。请查看验收缺项，升级取证能力或提供同版记录。"));
+      if (recovery==Authorization) return wait(QStringLiteral("当前授权不覆盖剩余取证项，请核对所需权限或提供同版记录。"));
+      if (!recovery.isUndefined() && recovery!=Local && recovery!=Interrupted)
         return wait(QStringLiteral("无法识别补证方式，请核对验收报告后提交同版证据。"));
       if (used>=limit)
         return wait(QStringLiteral("同版自动补验已用 %1/%2 轮，仍有 %3 项缺证。请核对缺口并提交新证据。")

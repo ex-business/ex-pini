@@ -6,7 +6,7 @@ inline constexpr char browserDriver[] = R"PINI(
 'use strict';
 const fs=require('node:fs'), path=require('node:path'), crypto=require('node:crypto');
 const {spawn}=require('node:child_process'), {pathToFileURL}=require('node:url');
-const {root,folder,files,actions,chrome,prefix,manifest,rows,budgetMs}=JSON.parse(fs.readFileSync(0,'utf8'));
+const {root,folder,files,actions,chrome,prefix,manifest,rows,budgetMs,csvCapture}=JSON.parse(fs.readFileSync(0,'utf8'));
 if(!Number.isInteger(budgetMs)||budgetMs<=0||budgetMs>115000)throw Error('场景预算无效');
 const sceneEnd=performance.now()+budgetMs;
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
@@ -38,6 +38,20 @@ const proc=spawn(chrome,['--headless=new','--no-first-run','--no-default-browser
  {stdio:['ignore','ignore','ignore','pipe','pipe']});
 let seq=0,sessionId,mainTarget,buffer='',closed=false;
 const pending=new Map(),issues=[],steps=[],shots=[],trace=[],resources=new Set();
+// 默认拒绝下载。仅在指定动作期间接收一个本页 Blob，隔离区按浏览器生成的 GUID 命名。
+let csv=null;
+const csvLimit=256*1024;
+function downloadEvent(method,p){
+  const invalid=()=>{if(csv)csv.error=true;issue('隔离下载类型、数量或大小超限');proc.kill()};
+  if(!csv||csv.error)return invalid();
+  if(method==='Browser.downloadWillBegin'){
+    if(csv.id||p.frameId!==csv.frame||!/^blob:/.test(p.url)||!(/^[a-f0-9-]{36}$/i.test(p.guid))||
+       !/^[^\/\\\x00-\x1f]{1,120}\.csv$/i.test(p.suggestedFilename))return invalid();
+    csv.id=p.guid;csv.name=p.suggestedFilename;
+  }else if(!csv.id||p.guid!==csv.id||p.totalBytes>csvLimit||p.receivedBytes>csvLimit||p.state==='canceled'){
+    return invalid();
+  }else if(p.state==='completed')csv.done=true;
+}
 function issue(msg){if(issues.length<12)issues.push(String(msg).slice(0,140))}
 function call(method,params={},session=sessionId,until=sceneEnd){
   return new Promise((resolve,reject)=>{
@@ -65,6 +79,9 @@ proc.stdio[4].on('data',chunk=>{
     if(job){clearTimeout(job.timer);pending.delete(msg.id);msg.error?job.reject(Error(msg.error.message)):job.resolve(msg.result);continue}
     if(msg.id)continue;
     const p=msg.params;
+    if(msg.method==='Browser.downloadWillBegin'||msg.method==='Browser.downloadProgress'){
+      downloadEvent(msg.method,p);continue;
+    }
     // 导航前开启请求拦截。只允许清单中的本地文件及页面内嵌资源，不把外部地址写入记录。
     if(msg.method==='Fetch.requestPaused'){
       const u=p.request.url.split(/[?#]/)[0];
@@ -103,7 +120,7 @@ async function read(expression,until=sceneEnd){
   return x.result.value;
 }
 async function observe(){
-  return read('JSON.stringify([innerWidth,innerHeight,document.documentElement.scrollWidth,document.documentElement.scrollHeight,document.activeElement?.id,document.body.innerText.slice(0,230),document.querySelector("[data-status]")?.getAttribute("data-status")?.slice(0,130)])');
+  return read('JSON.stringify([innerWidth,innerHeight,document.documentElement.scrollWidth,document.documentElement.scrollHeight,document.activeElement?.id,document.body.innerText.slice(0,'+(actions.length>40?96:230)+'),document.querySelector("[data-status]")?.getAttribute("data-status")?.slice(0,130)])');
 }
 // 每个窗口只读取同一目标，不重做触发操作。首窗过后必须仍在总预算内，严格等待最多一个窗口。
 async function waitFor(s,ms,step){
@@ -305,6 +322,33 @@ async function play(limit,strategy){
   }
   await snap('连续操作后');
 }
+async function captureCsv(selector,step){
+  if(csvCapture!==1||csv)throw Error('本组 CSV 未授权或已取证');
+  const dir=fs.mkdtempSync(path.join(profile,'csv-'));
+  csv={frame:(await call('Page.getFrameTree')).frameTree.frame.id};
+  await call('Browser.setDownloadBehavior',{behavior:'allowAndName',downloadPath:dir,eventsEnabled:true},null);
+  try{
+    await pointer('click',selector,null,step);
+    const until=Math.min(sceneEnd,performance.now()+5000);
+    while(!csv.done&&!csv.error&&performance.now()<until)await wait(40);
+  }finally{
+    await call('Browser.setDownloadBehavior',{behavior:'deny',eventsEnabled:false},null);
+  }
+  if(!csv.done||csv.error||fs.readdirSync(dir).length!==1)throw Error('没有取得唯一的 CSV 下载文件');
+  const file=path.join(dir,csv.id);
+  const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW|fs.constants.O_NONBLOCK);
+  try{
+    const stat=fs.fstatSync(fd);
+    if(!stat.isFile()||stat.nlink!==1||stat.size<1||stat.size>csvLimit)throw Error('CSV 大小不符合要求');
+    const bytes=Buffer.alloc(stat.size+1);
+    if(fs.readSync(fd,bytes,0,bytes.length,0)!==stat.size)throw Error('CSV 文件变化');
+    const data=bytes.subarray(0,stat.size);
+    const text=new TextDecoder('utf-8',{fatal:true}).decode(data);
+    if(text.includes('\0')||!text.includes(',')||!text.trim())throw Error('CSV 不含有效 UTF-8 表格');
+    const name=prefix+'-export.csv';
+    step.csv={file:name,hash:save(name,data),bytes:data.length,bom:data.subarray(0,3).toString('hex')==='efbbbf',name:csv.name};
+  }finally{fs.closeSync(fd)}
+}
 async function main(){
   const browser=await call('Browser.getVersion');
   await call('Browser.setDownloadBehavior',{behavior:'deny'});
@@ -337,6 +381,7 @@ async function main(){
         step.wheelAt=[p.x,p.y];step.deltaY=y;
       }
       // 仅在当前焦点且中心可见的普通文本框输入。使用原生文本事件，不读取剪贴板或修改 DOM。
+      else if(op==='csv')await captureCsv(x,step);
       else if(op==='insertText'&&typeof y==='string'&&y.length&&y.length<=256&&!y.includes('\0')){
         const target=JSON.stringify(x);
         const editable='(()=>{const e=document.querySelector('+target+');return !!e&&e===document.activeElement&&'+

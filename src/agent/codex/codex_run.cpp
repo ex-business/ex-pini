@@ -803,6 +803,22 @@ void Run::output(const QString &item, const QString &kind, const QString &text, 
 {
     if (item.isEmpty())
         return;
+    if (m_spec["teamMode"] == 1 && kind == "terminal") {
+        // 同一命令的完成快照常重复数兆字节的已发增量。按原始 UTF-16 比较，
+        // 只有标题和完整正文均相同才省略重复快照；缺少起始帧或交错命令沿用完整回传。
+        const QByteArrayView bytes(reinterpret_cast<const char *>(text.constData()), text.size() * sizeof(QChar));
+        if (replace) {
+            const bool same = m_commandItem == item && m_commandTitle == title &&
+                m_commandHash.result() == QCryptographicHash::hash(bytes, QCryptographicHash::Sha256);
+            m_commandHash.reset();
+            m_commandItem = item;
+            m_commandTitle = title;
+            m_commandHash.addData(bytes);
+            if (same) return;
+        } else if (m_commandItem == item) {
+            m_commandHash.addData(bytes);
+        }
+    }
     // 合并相邻增量，最终快照单独发布；限制单个宿主帧，避免长输出阻塞控制消息。
     if (!replace && !m_output.isEmpty() && m_output.last()["item"] == item
         && m_output.last()["text"].toString().size() + text.size() < 20000) {
@@ -950,6 +966,11 @@ void Run::notification(const QString &method, const QJsonObject &params)
         }
         if (method == "item/completed" && !itemId.isEmpty()
             && (type == "commandExecution" || type == "fileChange")) {
+            if (m_commandItem == itemId) {
+                m_commandItem.clear();
+                m_commandTitle.clear();
+                m_commandHash.reset();
+            }
             flushOutput();
             const auto failed
                 = item["status"] == "failed" || item["status"] == "declined" || item["exitCode"].toInt() != 0;

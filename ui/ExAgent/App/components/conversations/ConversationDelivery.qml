@@ -80,7 +80,8 @@ ColumnLayout {
     onExpandedChanged: if (!expanded) usageVisible = false
     property string failure: ""
     readonly property var rows: batch.tasks || []
-    readonly property var gates: batch.gates || []
+    // 消息流与顶部统一过滤自动终审，保留普通人工审批。
+    readonly property var gates: (batch.gates || []).filter(g => g.purpose !== 2)
     readonly property var attention: rows.find(t => t.id === batch.waitingTask) || rows.find(t => t.signal === 1) || rows.find(t => t.treeState === 3 || t.state === 7 || t.state === 5 || t.state === 8)
     readonly property var active: attention || rows.find(t => t.state === 3 && t.hasRun === 1 && !t.engineWait) ||
         rows.find(t => [2,3].includes(t.state)) || rows.find(t => t.state === 1)
@@ -179,7 +180,7 @@ ColumnLayout {
         onKeyChanged: { captured = ""; issue = "" }
         onVisibleChanged: if (!visible) captured = ""
         visible: root.observing && root.controller.currentProjectId === root.projectId &&
-            !!pending?.purpose && !!pending.reviewer && !!pending.reportTask && pending.reportTask === root.batch.deliveryTask &&
+            pending?.purpose === 1 && !!pending.reviewer && !!pending.reportTask && pending.reportTask === root.batch.deliveryTask &&
             root.batch.deliveryDecision === 1 && !root.unresolved && !root.attention &&
             !root.batch.sourceLock && root.batch.latestRevision === root.revision && root.runtime.writable
         function decide() {

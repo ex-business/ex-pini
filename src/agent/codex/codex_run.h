@@ -1,5 +1,7 @@
 #pragma once
 #include <QElapsedTimer>
+#include <QCryptographicHash>
+#include <memory>
 #include "codex_connection.h"
 #include "thread_input.h"
 #include "team_run_guard.h"
@@ -48,6 +50,9 @@ private:
     QHash<int, QString> m_mail;
     QHash<QString, QJsonValue> m_approvals;
     QList<QJsonObject> m_output;
+    // 只保留最近一条团队命令的增量摘要，不缓存大段终端正文。
+    QString m_commandItem, m_commandTitle;
+    QCryptographicHash m_commandHash{QCryptographicHash::Sha256};
     QJsonObject m_threadOptions;
     int m_startRetries = 0;
     // 只计入实际发生的重连退避，不改变握手及任务超时预算。

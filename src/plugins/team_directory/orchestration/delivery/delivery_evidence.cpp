@@ -184,7 +184,7 @@ QVariantMap planImages(const QString &directory, const QJsonObject &proof, const
     const bool listing = group == 0 && step == 0;
     if (!assets.contains(entry) || !validSupplementPath(path) || !path.endsWith(".json") ||
         !base.startsWith(folder + "/evidence/" + id + "-") ||
-        (!listing && (group < 1 || group > 6 || step < 1 || step > 40))) return {};
+        (!listing && (group < 1 || group > 6 || step < 1 || step > browserActionLimit))) return {};
 
     // 摘要必须来自宿主索引，不接受自动采集时的 host 占位符或其他目录。
     const auto readRecord = [&](const QJsonObject &ref, const QString &file) {
@@ -212,7 +212,7 @@ QVariantMap planImages(const QString &directory, const QJsonObject &proof, const
         const auto scene = scenes[n].toObject();
         const auto actions = scene["actions"].toArray();
         const auto row = rows.at(n).toObject();
-        if (actions.isEmpty() || actions.size() > 40 || (grouped &&
+        if (actions.isEmpty() || actions.size() > browserActionLimit || (grouped &&
             (row["codes"] != scene["codes"] || row["expected"] != scene["expected"] ||
              row["actions"] != actions))) continue;
         const auto prefix = grouped ? capturePrefix(base,n+1,row["proof"].toObject()) : base;
@@ -324,7 +324,7 @@ bool browserProofMatches(const QString &directory, const QJsonObject &proof, con
                 if (child["record"]!=prefix+".json" || child["screenshot"]!=prefix+".png" ||
                     (n==0 && (child["screenshot"]!=current["screenshot"] || child["imageHash"]!=current["imageHash"])) ||
                     row["codes"].toArray().isEmpty() || row["expected"].toString().trimmed().isEmpty() ||
-                    estimate<1 || estimate>115000 || actions.isEmpty() || actions.size()>40) return false;
+                    estimate<1 || estimate>115000 || actions.isEmpty() || actions.size()>browserActionLimit) return false;
                 total+=estimate;
                 for (const auto &code:row["codes"].toArray()) {
                     if(code.toString().isEmpty() || !codes.contains(code) || covered.contains(code.toString())) return false;
@@ -427,6 +427,20 @@ bool browserProofMatches(const QString &directory, const QJsonObject &proof, con
             const auto op = args.first().toString();
             // 新动作的观察窗口及累计耗时必须来自同一步，不接受缺少实测时间或超时成功的记录。
             // 自动定位的滚动次数不能代替定向滚轮回执。
+            // 只读宿主从当前分组派生的路径，终验与签收均复核实际字节和编码。
+            if (op == "csv") {
+                const auto csv=row["csv"].toObject();
+                const auto path=log.chopped(5)+"-export.csv";
+                auto digest=csv["hash"].toString();
+                qint64 budget=256*1024;
+                QByteArray data;
+                if (args.size()!=2 || args.at(1).toString().isEmpty() || csv["file"]!=path ||
+                    digest.size()!=64 || !matches(directory,path,digest,budget,nullptr,&data) ||
+                    csv["bytes"].toInteger()!=data.size() || !csv["bom"].isBool() ||
+                    csv["bom"].toBool()!=data.startsWith(QByteArray::fromHex("efbbbf")) ||
+                    !data.isValidUtf8() || data.contains(char(0)) || !data.contains(',')) return false;
+                interacted=true;
+            }
             if (op == "insertText") {
                 const auto value=args.at(2).toString();
                 if (args.size()!=3 || args.at(1).toString().isEmpty() || args.at(1).toString().size()>160 ||

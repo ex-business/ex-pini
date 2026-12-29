@@ -1,5 +1,6 @@
 #pragma once
 #include "delivery_evidence.h"
+#include "plugins/team_directory/projects/project_routes.h"
 #include "web_capabilities.h"
 #include "evidence_items.h"
 #include <algorithm>
@@ -117,13 +118,13 @@ inline QJsonObject independent(const QJsonObject &root,const QJsonObject &run,co
   }
   return {};
 }
-inline QString planError(const QJsonArray &actions,bool requireShot=false) {
+inline QString planError(const QJsonArray &actions,bool requireShot=false,bool csvAllowed=false) {
   if (actions.isEmpty()) return QStringLiteral("请返回含非空 actions 数组的 JSON 对象。");
-  if (actions.size()>40)
-    return QStringLiteral("actions 实际 %1 条，最多 40 条。请合并重复操作，至少减少 %2 条并保留验收覆盖。")
-        .arg(actions.size()).arg(actions.size()-40);
+  if (actions.size()>orchestration::browserActionLimit)
+    return QStringLiteral("actions 实际 %1 条，最多 %3 条。请合并重复操作，至少减少 %2 条并保留验收覆盖。")
+        .arg(actions.size()).arg(actions.size()-orchestration::browserActionLimit).arg(orchestration::browserActionLimit);
   bool interactive=false, observed=false;
-  int index=0, moves=0, shots=0;
+  int index=0, moves=0, shots=0, downloads=0;
   static const QRegularExpression keys(QStringLiteral("^(Enter|Space|Escape|ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Tab|Backspace|[a-zA-Z0-9])$"));
   for (const auto &item:actions) {
     ++index;
@@ -135,7 +136,11 @@ inline QString planError(const QJsonArray &actions,bool requireShot=false) {
     const bool selector=!x.isEmpty() && x.size()<=160;
     const bool pointer=op=="click" || op=="doubleClick" || op=="move";
     bool valid=false;
-    if (pointer) valid=a.size()==2 && selector;
+    if (op=="csv") {
+      if (!csvAllowed || ++downloads>1) return QStringLiteral("CSV 取证须有本批独立验收授权，每组限一次。");
+      valid=a.size()==2 && selector;
+    }
+    else if (pointer) valid=a.size()==2 && selector;
     else if (op=="insertText") {
       const auto value=a.at(2).toString();
       valid=a.size()==3 && selector && !value.isEmpty() && value.size()<=256 && !value.contains(QChar::Null);
@@ -149,19 +154,29 @@ inline QString planError(const QJsonArray &actions,bool requireShot=false) {
     else if (op=="size") valid=a.size()==3 && number>=deliveryPlan::webMinWidth && number<=deliveryPlan::webMaxWidth &&
         y>=deliveryPlan::webMinHeight && y<=deliveryPlan::webMaxHeight;
     else if (op=="wait") valid=a.size()==2 && number>=0 && number<=2000;
-    else if (op=="snap") valid=a.size()==2 && !x.isEmpty() && ++shots<=21;
+    else if (op=="snap") {
+      valid=a.size()==2 && !x.isEmpty();
+      if (valid && ++shots>21)
+        return QStringLiteral("第 %1 条已是第 22 张手动截图，每组最多 21 张。请合并重复画面，保留关键交互证据。").arg(index);
+    }
     else if (op=="reload") valid=a.size()==1;
     else if (op=="play") valid=(a.size()==2 || (a.size()==3 && (a.at(2)=="lines" || a.at(2)=="crowd"))) &&
         number>0 && number<=80 && (moves+=number)<=150;
     if (!valid)
       return QStringLiteral("第 %1 条操作不符合动作格式、参数范围或累计额度。").arg(index);
     if (interactive && op=="snap") observed=true;
-    if (op=="click" || op=="doubleClick" || op=="key" || op=="holdKey" || op=="drag" || op=="wheel" || op=="insertText" || op=="play") interactive=true;
+    if (op=="csv" || op=="click" || op=="doubleClick" || op=="key" || op=="holdKey" || op=="drag" || op=="wheel" || op=="insertText" || op=="play") interactive=true;
   }
   if(requireShot && interactive && !observed) return QStringLiteral("请在交互后补充状态截图 snap。");
   return interactive ? QString{} : QStringLiteral("至少需要一次真实点击、拖动或按键。");
 }
 // 每个场景从干净页面开始，连续操作不可截断。给启动、初始截图和落盘预留时间。
+// 前期岗位和独立验收共用预算口径，等待按最坏情况核算，避免一次修正后仍超限。
+inline QString budgetHint() {
+    return QStringLiteral("逐组合计毫秒：9000 + 操作条数×450 + snap数×1400 + reload数×1100"
+        " + wait、waitFor、waitReady、holdKey参数毫秒总和 + 每次play的7000及每手650。"
+        "六组时平均每组最多80000毫秒，建议每组先按40条动作、12张截图规划，按剩余额度调整。");
+}
 inline int estimateMs(const QJsonArray &actions) {
     int ms=9000;
     for (const auto &item:actions) {
@@ -172,6 +187,7 @@ inline int estimateMs(const QJsonArray &actions) {
         // 等待就绪的参数是所有只读观察窗口的总时限，预留全额，禁止靠自动续等超出预算。
         if (op=="holdKey" || op=="waitFor" || op=="waitReady") ms+=a.at(2).toInt();
         if (op=="reload") ms+=1100;
+        if (op=="csv") ms+=5000;
         if (op=="snap") ms+=1400;
         if (op=="play") ms+=a.at(1).toInt()*650+7000;
     }
@@ -341,8 +357,17 @@ inline CapturePlan prepareCapture(const QJsonObject &root,const QJsonObject &run
     for(int i=0;i<plan.scenes.size();++i) {
         auto scene=plan.scenes.at(i).toObject();
         auto actions=scene["actions"].toArray();
-        plan.issue=planError(actions,grouped);
-        if(!plan.issue.isEmpty()) break;
+        // 对连续长场景，先按实际序列化字节为首屏、截图索引和每步观察预留空间。
+        if (actions.size()>40 && QJsonDocument(actions).toJson(QJsonDocument::Compact).size()+
+            compact(dev["deliveryFiles"].toObject()).toUtf8().size()+8192+512*(actions.size()+1)>orchestration::browserRecordBytes) {
+            plan.issue=QStringLiteral("第 %1 组记录容量不足，请缩短选择器、输入或说明，保留连续操作。").arg(i+1);
+            break;
+        }
+        plan.issue=planError(actions,grouped,grouped && routes::csvCaptureAllowed(run));
+        if(!plan.issue.isEmpty()) {
+            if (grouped) plan.issue=QStringLiteral("第 %1 组，").arg(i+1)+plan.issue;
+            break;
+        }
         if(grouped) {
             const auto codes=scene["codes"].toArray();
             const auto expected=scene["expected"].toString().trimmed();
@@ -395,8 +420,8 @@ inline QString rejectedPlan(const QJsonObject &root,const QJsonObject &run,const
 // 需求冻结和自主拆分前就要知道可观测边界，否则下游只能在终验时发现连续场景无法实测。
 inline QString captureLimits(const QJsonObject &web) {
   return "\n"+capabilitySummary(supplementLimit(web))+QStringLiteral("\n宿主离线实测能力（本轮只作规划依据，不授予额外权限）：独立验收最多6组，"
-      "可点击普通文本框后用 insertText 输入合成文本（每次最多256个UTF-16单元，含参数整条350字节，可分次输入，无剪贴板操作）。涉及滚轮交互时支持定向 wheel，可核对双向输入的实际画面。每组从新页面开始，不能跨组延续状态。单组最多40条动作、21张手动截图，预计115秒以内，整轮预计480秒以内。"
-      "每组预留9秒，每条动作计450毫秒，快照另计1400毫秒，等待另计实际时长。"
+      "可点击普通文本框后用 insertText 输入合成文本（每次最多256个UTF-16单元，含参数整条350字节，可分次输入，无剪贴板操作）。涉及滚轮交互时支持定向 wheel，可核对双向输入的实际画面。每组从新页面开始，不能跨组延续状态。单组优先控制在40条，连续交互可按剩余时间扩至63条动作、21张手动截图，预计115秒以内，整轮预计480秒以内。"
+      )+budgetHint()+QStringLiteral(
       "指针操作可先滚动到目标，按CSS选择器定位可见元素中心点击、移动、拖动，拖动两端须同时可见，可按键、按住单键200至1500毫秒、普通等待最多2秒一次、按就绪状态等待最多12秒、截图、调整视口和重载。"
       "不能执行自定义脚本、操控任意画布坐标、持续跟踪动态目标、伪造状态或跨组拼成一局。"
       "原始需求和验收编号为准，不能自行把真实设备、故障模拟、听感或新环境列为必测。只提供真实用户可用的功能，不得为通过验收设计跳关、秒胜捷径。"
@@ -419,6 +444,10 @@ inline QString instructions(const QJsonObject &root,const QJsonObject &run,const
       !returnedDevelopment(root,run,{{"node",node["id"]},{"context",task["dependencies"]}}).isEmpty();
   if (correcting)
     rule.replace(QStringLiteral("仅开发可写本批目录的交付源码"),QStringLiteral("本轮只读核对原实现并更正回执，禁止写入或修改任何文件"));
+  rule+=QStringLiteral("\n跨日业务按日期选择、跨班流水和重载前后核实；原需求未指定时不额外要求自然跨夜、关页过夜后首开补记或改变时钟。");
+  if (routes::csvCaptureAllowed(run))
+    rule+=QStringLiteral("\n本批独立验收下载 CSV 必须用 [\"csv\",下载按钮CSS选择器] 代替普通 click，每组仅一次，额外预算5000毫秒。仅限合成数据、UTF-8 本地 Blob、.csv 文件、256 KiB 以内。核对 steps[].csv 的 file、hash、bom、bytes 和实际文本。开发自测不授权下载。");
+  else rule+=QStringLiteral("\n本批禁止下载，不得把按钮提示当成文件证据。");
   if(stage!=deliveryPlan::Stage::Acceptance) rule+=captureLimits(run["localWeb"].toObject());
   if(stage==deliveryPlan::Stage::Requirements)
     rule+=QStringLiteral("\n按验收编号列出预期、观察方法，提前标明真人、授权、FAT 或工具限制，不将未实测项视为通过。");
@@ -443,16 +472,16 @@ inline QString instructions(const QJsonObject &root,const QJsonObject &run,const
     rule+=QStringLiteral("\ninsertText 的 inputUnits 只记录发出的文本长度，须另看实际输入和业务结果。定向滚轮核对 wheelAt、deltaY 与前后画面，不以自动滚动代替。核对 waitReady 的 elapsedMs 与 windows。指针步骤的 scrolls 表示滚轮请求次数，pressAt 为按下前核对的坐标，仍须根据前后状态和截图确认效果。只读等待扩展不代表输入重发，失败时查看 skipped 和 failureShot，未执行的动作缺证。");
     if (policy.contains("supplementLimit"))
       rule+=QStringLiteral("\n缺证时在 evidence.recovery 中给出一个整数。1 表示仍有本机可实测项，changes 给出编号、失败原因及与上次不同的取证办法。"
-                          "2 表示剩余全部需要外部设备或额外授权，3 表示剩余全部需要真实用户验证。部分可测时先选 1。实现缺陷必须返工，不能改报缺证。"
+                          "2 仅用于真实外部设备，3 仅用于真人反馈，4 为宿主缺少操作能力，5 为缺少明确授权，6 为临时执行中断。仍可换用等效本机操作时先选 1，暂时中断选 6 并更换方案。changes 分别列出缺口和可验证路径。实现缺陷必须返工，不能改报缺证。"
                           "仅等待超时且交互还在进行时，不能判定玩法无解。");
-    return rule+QStringLiteral("\n本轮由你独立指定的真实操作已执行。打开总索引 record，逐组核对 groups[].proof.record、traceFile、shots 图片和源码，补验同时核对 previous。每个原始编号在 checked 或 missing 分开列明，格式 AC01｜观察与依据。原始编号依次为 %4。补验须汇总全部原编号，并在 checked 另列已解决缺项的完整原文。任何组失败不能用其他组成功抵消；"
+    return rule+QStringLiteral("\n本轮由你独立指定的真实操作已执行。打开总索引 record，逐组核对 groups[].proof.record、traceFile、shots 图片和源码。请用图片查看工具按路径查看原图，禁止把图片二进制或 Base64 输出到终端；轨迹只输出必要字段和统计，无法查看时如实标记缺证。补验同时核对 previous。每个原始编号在 checked 或 missing 分开列明，格式 AC01｜观察与依据。原始编号依次为 %4。补验须汇总全部原编号，并在 checked 另列已解决缺项的完整原文。任何组失败不能用其他组成功抵消；"
         "核查 issues、异常和未覆盖项。禁止凭操作名或预测当作通过。独立记录完整对象原样写入 evidence.browser：%1。"
         "开发清单 %2。缺证 decision=3、reason=1，不填 collect/watch，同版独立补验遵守本批额度且不得重复上次动作计划。"
         "有实现缺陷按协议 decision=2 返工，target=%3。")
         .arg(compact(report),compact(dev["deliveryFiles"].toObject()),dev["id"].toString(),
              QString::fromUtf8(QJsonDocument(requirements(root,run)).toJson(QJsonDocument::Compact)));
   }
-  rule+=QStringLiteral("\n宿主操作 actions 是最多40条数组，支持 [\"insertText\",CSS选择器,合成文本字符串]（先点击可见的 textarea 或 text/search 输入框，保持焦点，在光标处输入，不清空，最多256个UTF-16单元。可分段录入JSON，不读取剪贴板，禁止输入敏感信息）、[\"wheel\",可见目标CSS选择器,-120或120]（中心单次向上或向下，缩放须同视角前后截图）、[\"click\",\"CSS选择器\"]、[\"move\",选择器]、"
+  rule+=QStringLiteral("\n宿主操作 actions 是最多63条数组，支持 [\"insertText\",CSS选择器,合成文本字符串]（每换一个字段都先 click 同一个 CSS 选择器再 insertText，例如依次点击 #name、输入 #name、点击 #code、输入 #code。打开弹窗不代表已聚焦；仅支持可见的 textarea 或 text/search 输入框，保持焦点，在光标处输入，不清空，最多256个UTF-16单元。可分段录入JSON，不读取剪贴板，禁止输入敏感信息）、[\"wheel\",可见目标CSS选择器,-120或120]（中心单次向上或向下，缩放须同视角前后截图）、[\"click\",\"CSS选择器\"]、[\"move\",选择器]、"
       "[\"drag\",起点选择器,终点选择器]、[\"key\",\"Enter\"]（方向键ArrowRight等、Space、Tab、Escape、单个字母数字）、"
       "[\"doubleClick\",选择器]、[\"holdKey\",按键,毫秒200至1500]、[\"waitFor\",选择器,毫秒100至3000]（等待中心可操作），"
       "屏外目标可尝试一次滚轮，拖动两端须同时可见，等待就绪只观察不滚动。禁用控件点击会停止本组，请截图核实禁用状态。选择器最多160字符，每条操作最多350字节，视口宽320至2048、高480至1200。可变时长的状态优先用 [\"waitReady\",选择器,总毫秒100至12000]，超出3秒后仅继续观察，不重发点击。动作失败仅停止当组。"
@@ -489,7 +518,7 @@ inline QString instructions(const QJsonObject &root,const QJsonObject &run,const
   }
   const auto scope=captureScope(root,run,task,dev);
   rule+=QStringLiteral("\n本轮必须且仅覆盖以下编号：")+QString::fromUtf8(QJsonDocument(scope.required).toJson(QJsonDocument::Compact));
-  return rule+QStringLiteral("\n现在仅制定独立验收操作计划，稍后另行出具判定。请只读核对源码 %1 的实际选择器，"
+  return rule+"\n"+budgetHint()+QStringLiteral("\n现在仅制定独立验收操作计划，稍后另行出具判定。请只读核对源码 %1 的实际选择器，"
       "自行设计不同于开发的操作序列，包含真实点击或按键及关键状态截图。补验证据时针对缺项。"
       "只回单个 JSON {\"groups\":[{\"codes\":[\"AC01\"],\"expected\":\"可观察结果\",\"actions\":[...]}]}，不要给出判定。"
       "本轮最多6组，每组 expected 最多300字，建议100字内。将不同入口、长流程和可能超时的目标拆成独立组，最多利用6组，不将无依赖的操作串在高风险步骤之后。每组从全新页面开始，连续步骤须同组，每组有真实交互和其后的 snap。各编号只出现一次。"

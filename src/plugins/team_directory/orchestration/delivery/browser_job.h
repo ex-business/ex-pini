@@ -117,6 +117,7 @@ inline Observation observe(QObject *owner,const QJsonObject &root,const QJsonObj
     return {{},QStringLiteral("本轮剩余时间不足，已保留完成组的记录。")};
   QJsonObject input{{"root",cwd},{"folder",folder(run)},{"prefix",prefix},{"files",files},
                     {"actions",actions},{"chrome",chromePath()},{"budgetMs",budgetMs}};
+  if (grouped && routes::csvCaptureAllowed(run)) input["csvCapture"]=1;
   if (grouped && index+1==plan.scenes.size()) {
     input["manifest"]=QJsonObject{{"format",2},{"base",base},{"task",id},{"developer",dev["id"]},
       {"entry",entry},{"assets",files},{"required",plan.required},{"estimateMs",plan.total},

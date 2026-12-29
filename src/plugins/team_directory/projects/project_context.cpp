@@ -12,7 +12,16 @@
 #include "plugins/team_directory/orchestration/requirements/project_task.h"
 #include "plugins/team_directory/runtime_helpers.h"
 #include <QRegularExpression>
+#include <QFileInfo>
 namespace exagent::teams {
+// 外部目录只有经用户确认才能初始化元数据。短任务仍可直接派发，启动时先告知长文档限制。
+static QString handoffWarning(const WorkspaceBinding *binding) {
+  if (binding) {
+    const QFileInfo meta(binding->path+"/.pini");
+    if (meta.isDir() && !meta.isSymLink() && meta.isWritable() && meta.isExecutable()) return {};
+  }
+  return QStringLiteral("工作区缺少可写的 .pini 目录，超过 65536 字符的任务可能暂停。请先核对项目资源初始化与目录权限。");
+}
 using namespace runtime_detail;
 QString routes::runKey(const QString &project, const QString &requirement,
                        int revision) {
@@ -480,7 +489,7 @@ QVariantMap TeamRuntime::buildRequirementRoute(const QString &project, const QSt
     goal = option["goal"].toString();
     plan["localWeb"] = QJsonObject{{"intent",requestedIntent},{"record",record},{"workspace",workspace},{"directory",folder},
                                     {"capabilities",delivery::web::capabilitySummary()},
-                                    {"scope",QStringLiteral("确认后将另存本批确认版，允许宿主在工作区保存交接副本、用隔离浏览器离线操作并保留截图。最终由你签收。")}};
+                                    {"scope",handoffWarning(m_host.chat.projects()->catalog.workspace(project,workspace))+QStringLiteral("确认后将另存本批确认版，允许宿主在工作区保存交接副本、用隔离浏览器离线操作并保留截图。最终由你签收。")}};
   }
   if (goal.size() > 4096)
     return {{"error", QStringLiteral("运行目标超过4096字符，请先拆分需求。")}};
@@ -606,8 +615,11 @@ QJsonObject TeamRuntime::startLocalWeb(const QJsonObject &request, QString *erro
     *error=m_error;
     return {};
   }
-  return {{"id",key},{"requirement",id},{"bindingRevision",graph["bindingRevision"]},
-          {"template",graph["templateId"]},{"version",plan["version"]},{"directory","delivery-"+key}};
+  QJsonObject result{{"id",key},{"requirement",id},{"bindingRevision",graph["bindingRevision"]},
+                     {"template",graph["templateId"]},{"version",plan["version"]},{"directory","delivery-"+key}};
+  const auto warning=handoffWarning(m_host.chat.projects()->catalog.workspace(project,workspace));
+  if (!warning.isEmpty()) result["handoffWarning"]=warning;
+  return result;
 }
 
 QString TeamRuntime::runLocalWebRoute(const QString &project, const QString &requirement,

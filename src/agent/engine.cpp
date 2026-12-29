@@ -61,11 +61,33 @@ bool Engine::command(const QString &method, const QJsonObject &p,
   }
   m_runs.insert(id, run);
   m_sessions.insert(session);
-  connect(run, &RuntimeRun::produced, this, [this](QJsonObject event) {
+  connect(run, &RuntimeRun::produced, this, [this, team = p["teamMode"] == 1](QJsonObject event) {
+    // 只合并尚未交给 IPC 的同回合终端输出。完整快照覆盖旧增量，审批及终态不可跨越。
+    if (team && event["kind"] == "output" && event["type"] == "terminal" &&
+        !event["item"].toString().isEmpty()) {
+      while (!events.isEmpty()) {
+        const auto &last = events.constLast();
+        if (last["kind"] != "output" || last["type"] != "terminal" ||
+            last["runId"] != event["runId"] || last["item"] != event["item"] ||
+            last["conversationId"] != event["conversationId"]) break;
+        if (!event["replace"].toBool()) {
+          const auto before = last["text"].toString();
+          const auto delta = event["text"].toString();
+          if (before.size() + delta.size() > 20000) break;
+          event["text"] = before + delta;
+          event["replace"] = last["replace"];
+        }
+        if (event["title"].toString().isEmpty()) event["title"] = last["title"];
+        queuedBytes -= last["_bytes"].toInteger();
+        events.removeLast();
+      }
+    }
     const auto size =
         QJsonDocument(event).toJson(QJsonDocument::Compact).size();
     if (queuedBytes + size > ipc::MaxQueue || events.size() >= 2048) {
       // 宿主长期离线时以中断结束，避免静默丢掉输出后仍报告完成。
+      qWarning() << "后台事件队列超限，停止运行。运行号、事件数、已排队字节、新事件字节"
+                 << event["runId"].toString() << events.size() << queuedBytes << size;
       QCoreApplication::exit(3);
       return;
     }
