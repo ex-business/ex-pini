@@ -56,6 +56,35 @@ inline Plan parse(const QJsonObject &root,const QJsonObject &run,const QJsonObje
         return {{},QStringLiteral("拆分来源、版本或回执格式不符，未派发。")};
     const auto doc=QJsonDocument::fromJson(raw.mid(prefix.size()).toUtf8());
     if (!doc.isArray() || doc.array().size()>8) return {{},QStringLiteral("拆分必须是最多八项的数组。")};
+    // 已确认的专项总是执行。模型本轮新增事项保留原编号，两组依赖各自闭合。
+    auto items=doc.array();
+    const auto phases=run["phases"].toArray();
+    if (!phases.isEmpty()) {
+        QSet<int> taken;
+        for (const auto &v:items) taken.insert(v.toObject()["id"].toInt());
+        // 不允许模型缺失的前置编号被后续分配的专项编号意外补齐。
+        for (const auto &v:items)
+            for (const auto &dep:v.toObject()["needs"].toArray())
+                if (!taken.contains(dep.toInt()))
+                    return {{},QStringLiteral("新增协作所需的前置编号不存在。")};
+        if (items.size()+phases.size()>8)
+            return {{},QStringLiteral("新增协作超出已预留的专项名额。")};
+        QList<int> assigned;
+        for (const auto &v:phases) {
+            int id=1;
+            while (taken.contains(id)) ++id;
+            taken.insert(id);
+            auto row=v.toObject();
+            QJsonArray refs;
+            for (const auto &dep:row["needs"].toArray()) refs.append(assigned.value(dep.toInt()-1));
+            assigned.append(id);
+            row["needs"]=refs;
+            row["id"]=id;
+            row["kind"]=int(collaboration::Delegate);
+            row["reason"]=QStringLiteral("执行已确认的开发前专项，按原验收标准交付。");
+            items.append(row);
+        }
+    }
     const bool chat=collaboration::enabled(find(graph,"nodes",delivery::dispatchedNode(run,task)));
     QSet<int> ids;
     QHash<QString,int> counts;
@@ -63,7 +92,7 @@ inline Plan parse(const QJsonObject &root,const QJsonObject &run,const QJsonObje
         ++counts[delivery::gapId(line)];
     QHash<int,int> index;
     QJsonArray rows;
-    for (const auto &v : doc.array()) {
+    for (const auto &v : items) {
         const auto item=v.toObject();
         const auto id=item["id"].toInt(),role=item["role"].toInt();
         const auto code=item["code"].toString();
@@ -96,7 +125,7 @@ inline Plan parse(const QJsonObject &root,const QJsonObject &run,const QJsonObje
         row["aliases"]=aliases;
         rows[pos]=row;
     }
-    for (const auto &v : doc.array()) {
+    for (const auto &v : items) {
         const auto item=v.toObject();
         if (!index.contains(item["id"].toInt())) continue;
         const int i=index.value(item["id"].toInt());

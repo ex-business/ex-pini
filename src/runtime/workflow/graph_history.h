@@ -4,6 +4,34 @@
 
 namespace exagent::teams::orchestration {
 inline constexpr int ActiveGraphLimit = 64;
+inline constexpr int SignWaitLimit = 16;
+inline constexpr int StoredGraphLimit = ActiveGraphLimit + SignWaitLimit;
+
+// 等签收不消耗派发名额。恢复、拒绝及审批落盘仍需保留账本空间，不能以统计结果当作授权。
+inline qsizetype awaitingSignatures(const QJsonObject &root) {
+    QSet<QString> waiting;
+    for (const auto &v:root["graphRuns"].toArray()) {
+        const auto run=v.toObject();
+        if (!run.contains("phases") || run["state"]!=int(GraphRunState::Running)) continue;
+        bool approval=false,other=false;
+        for (const auto &item:run["tokens"].toArray()) {
+            const auto t=item.toObject();
+            if (t["state"]==int(GraphTokenState::Approval) && t["node"]=="delivery-7") approval=true;
+            else if (t["state"]!=int(GraphTokenState::Complete)) other=true;
+        }
+        if (approval && !other) waiting.insert(run["id"].toString());
+    }
+    if (waiting.isEmpty()) return 0;
+    for (const auto &v:root["tasks"].toArray()) {
+        const auto t=v.toObject();
+        if (t["state"]!=4 && t["state"]!=5 && t["state"]!=6) waiting.remove(t["workflow"].toString());
+    }
+    for (const auto &v:root["participations"].toArray()) {
+        const auto request=v.toObject();
+        if (request["state"].toInt()<3) waiting.remove(request["flow"].toString());
+    }
+    return qMin<qsizetype>(SignWaitLimit,waiting.size());
+}
 
 // 只把完整收尾的批次移出活动额度。取消可能早于子进程退出，不能按流程终态单独判定。
 inline QSet<QString> closedGraphIds(const QJsonObject &root) {

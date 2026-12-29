@@ -356,6 +356,11 @@ inline CapturePlan prepareCapture(const QJsonObject &root,const QJsonObject &run
     }
     for(int i=0;i<plan.scenes.size();++i) {
         auto scene=plan.scenes.at(i).toObject();
+        // 续段只允许紧邻的上一组，且限同一冻结任务。重开浏览器验证产品自身的持久化能力。
+        if (scene.contains("resume") && (!grouped || !run.contains("phases") || i==0 || scene["resume"]!=1)) {
+            plan.issue=QStringLiteral("续段仅限新版独立取证第二组起，resume 必须为数字 1。");
+            break;
+        }
         auto actions=scene["actions"].toArray();
         // 对连续长场景，先按实际序列化字节为首屏、截图索引和每步观察预留空间。
         if (actions.size()>40 && QJsonDocument(actions).toJson(QJsonDocument::Compact).size()+
@@ -377,12 +382,16 @@ inline CapturePlan prepareCapture(const QJsonObject &root,const QJsonObject &run
                     : QStringLiteral("第 %1 组须有非空 codes 和 expected。").arg(i+1);
                 break;
             }
+            const auto previous=i>0 ? plan.scenes.at(i-1).toObject()["codes"].toArray():QJsonArray{};
+            QJsonArray here;
             for(const auto &code:codes) {
-                if(!plan.required.contains(code) || seen.contains(code)) {
+                if(!plan.required.contains(code) || here.contains(code) ||
+                   (seen.contains(code) && !(scene["resume"]==1 && previous.contains(code)))) {
                     plan.issue=QStringLiteral("验收编号重复或超出本轮范围。");
                     break;
                 }
-                seen.append(code);
+                here.append(code);
+                if (!seen.contains(code)) seen.append(code);
             }
             if(!plan.issue.isEmpty()) break;
         }
@@ -448,7 +457,12 @@ inline QString instructions(const QJsonObject &root,const QJsonObject &run,const
   if (routes::csvCaptureAllowed(run))
     rule+=QStringLiteral("\n本批独立验收下载 CSV 必须用 [\"csv\",下载按钮CSS选择器] 代替普通 click，每组仅一次，额外预算5000毫秒。仅限合成数据、UTF-8 本地 Blob、.csv 文件、256 KiB 以内。核对 steps[].csv 的 file、hash、bom、bytes 和实际文本。开发自测不授权下载。");
   else rule+=QStringLiteral("\n本批禁止下载，不得把按钮提示当成文件证据。");
-  if(stage!=deliveryPlan::Stage::Acceptance) rule+=captureLimits(run["localWeb"].toObject());
+  if(stage!=deliveryPlan::Stage::Acceptance) {
+    auto limits=captureLimits(run["localWeb"].toObject());
+    if (run.contains("phases")) limits.replace("每组从新页面开始，不能跨组延续状态。",
+        "独立验收可在相邻组重开相同隔离配置，依靠应用真实存档续验；内存状态不能跨组。");
+    rule+=limits;
+  }
   if(stage==deliveryPlan::Stage::Requirements)
     rule+=QStringLiteral("\n按验收编号列出预期、观察方法，提前标明真人、授权、FAT 或工具限制，不将未实测项视为通过。");
   if (stage!=deliveryPlan::Stage::Acceptance && stage!=deliveryPlan::Stage::Development) return rule;
@@ -518,10 +532,14 @@ inline QString instructions(const QJsonObject &root,const QJsonObject &run,const
   }
   const auto scope=captureScope(root,run,task,dev);
   rule+=QStringLiteral("\n本轮必须且仅覆盖以下编号：")+QString::fromUtf8(QJsonDocument(scope.required).toJson(QJsonDocument::Compact));
-  return rule+"\n"+budgetHint()+QStringLiteral("\n现在仅制定独立验收操作计划，稍后另行出具判定。请只读核对源码 %1 的实际选择器，"
+  const auto continuation=run.contains("phases")
+      ? QStringLiteral("默认各组独立、编号不重复。跨段必须依靠应用真实保存的状态，第二组起可在组内加数字字段 resume=1，"
+                       "重开同一隔离浏览器配置继续上一组，可沿用上一组编号。先核对恢复后的状态。未保存的连续交互必须在同组完成。")
+      : QStringLiteral("每组从全新页面开始，连续步骤须同组。各编号只出现一次。");
+  return rule+"\n"+budgetHint()+continuation+QStringLiteral("\n现在仅制定独立验收操作计划，稍后另行出具判定。请只读核对源码 %1 的实际选择器，"
       "自行设计不同于开发的操作序列，包含真实点击或按键及关键状态截图。补验证据时针对缺项。"
       "只回单个 JSON {\"groups\":[{\"codes\":[\"AC01\"],\"expected\":\"可观察结果\",\"actions\":[...]}]}，不要给出判定。"
-      "本轮最多6组，每组 expected 最多300字，建议100字内。将不同入口、长流程和可能超时的目标拆成独立组，最多利用6组，不将无依赖的操作串在高风险步骤之后。每组从全新页面开始，连续步骤须同组，每组有真实交互和其后的 snap。各编号只出现一次。"
+      "本轮最多6组，每组 expected 最多300字，建议100字内。将不同入口、长流程和可能超时的目标拆成独立组，最多利用6组，不将无依赖的操作串在高风险步骤之后。每组有真实交互和其后的 snap。"
       "每组预计不超过115秒，合计480秒，不能用一个长等待代替状态观察。首次完整覆盖，补验按上述指定范围。").arg(compact(dev["deliveryFiles"].toObject()));
 }
 }

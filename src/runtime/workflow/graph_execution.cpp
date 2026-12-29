@@ -6,6 +6,7 @@
 #include <QDateTime>
 #include <QJsonDocument>
 #include <QRegularExpression>
+#include "runtime/workflow/adaptive_delivery.h"
 #include <QSet>
 #include <QUuid>
 #include <cmath>
@@ -357,7 +358,7 @@ bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJs
   if (!root.contains("graphRuns"))
     return true;
   if (root["version"] != 5 || !root["graphRuns"].isArray() ||
-      activeGraphCount(root) > ActiveGraphLimit)
+      activeGraphCount(root) > StoredGraphLimit)
     return false;
   QSet<QString> ids;
   QHash<QString, QJsonObject> tasks, bindings;
@@ -429,6 +430,20 @@ bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJs
       if (r.contains("startupPolicy")) {
         if (r["startupPolicy"]!=2 || r["deliveryPolicy"]!=1) return false;
         fields.insert("startupPolicy");
+      }
+      // 接管基线只允许原文件汇总或确认时的超限标记，拒绝空对象及混用。
+      if (r.contains("originalFiles")) {
+        const auto original=r["originalFiles"].toObject();
+        static const QRegularExpression hash("^[a-f0-9]{64}$");
+        const bool measured=original.size()==3 && original["hash"].toString().size()==64 &&
+            hash.match(original["hash"].toString()).hasMatch() && integer(original["files"],0,20000) &&
+            integer(original["directories"],0,20000-original["files"].toInt());
+        if (!measured && !(original.size()==1 && original["oversize"]==1)) return false;
+        fields.insert("originalFiles");
+      }
+      if (r.contains("phases")) {
+        if (!limited || !adaptive::validPhases(r["phases"])) return false;
+        fields.insert("phases");
       }
       fields.insert("localWeb");
     }

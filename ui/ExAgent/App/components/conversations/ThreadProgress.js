@@ -42,7 +42,7 @@ function project(delivery, waits, theme, waitLabel, tr) {
     const rows = delivery.rows
     const byId = new Map(rows.map(t => [t.id, t]))
     const live = batch.state === 1
-    const queue = ["排队中", "等待前置任务", "员工会话占用", "实例并发已满", "等待会话就绪", "准备独立目录", "工作区占用", "等待执行名额"]
+    const queue = ["排队中", "等待前置任务", "员工会话占用", "实例并发已满", "等待会话就绪", "准备独立目录", "工作区占用", "等待执行名额","模型服务退避中"]
     return rows.map(t => {
         const token = waits.get(t.id)
         const reason = live ? token?.wait || (batch.waitingTask === t.id ? batch.waitingReason : 0) : 0
@@ -84,7 +84,7 @@ function project(delivery, waits, theme, waitLabel, tr) {
             reason === 1 ? "等待同版新证据，不重复派发" :
             reason === 2 ? "等待环境恢复" : reason === 3 ? "在原询问中补充信息" :
             queued ? ["", "前置完成后自动继续", "会话空闲后自动继续", "名额释放后自动继续",
-                "核对会话配置", "等待目录准备完成", "目录释放后自动继续", "等待租约释放"][token?.queueReason] : ""
+                "核对会话配置", "等待目录准备完成", "目录释放后自动继续", "等待租约释放","退避结束后自动续接"][token?.queueReason] : ""
         const nextStep = [hint ? tr(hint) : "", owner && !depends ? delivery.taskLabel(owner) : ""].filter(Boolean).join(" · ")
         return {id:t.id, dependencies:t.dependencies, person, title, label, ink, running, blocker, nextStep,
             approval, depends, state:t.state, task:t, caption:[person,title,label,depends].filter(Boolean).join(" · ")}

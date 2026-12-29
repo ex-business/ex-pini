@@ -28,7 +28,7 @@ class RuntimeRepository {
         QJsonArray tasks;
     };
     bool restore(QJsonObject &root) const;
-    bool archive(QJsonObject &root, QString *error) const;
+    bool archive(QJsonObject &root, QString *error,bool adaptiveOnly) const;
     bool unchanged() const;
     mutable QHash<QString,Archive> m_archives;
     QString m_directory;

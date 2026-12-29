@@ -291,7 +291,7 @@ class TeamRuntime final : public QObject {
     LocalEndpointArbiter m_arbiter;
     // 排队原因仅反映最近一次调度，不能持久化为任务失败或占用记录。
     enum class QueueReason : int { Dependency = 1, Session = 2, Capacity = 3, Settings = 4,
-                                   Worktree = 5, Workspace = 6, Lease = 7 };
+                                   Worktree = 5, Workspace = 6, Lease = 7, Service = 8 };
     QHash<QString, QueueReason> m_queueReasons;
     QHash<QString, QString> m_queueBlockers;
     // 宿主重启不继承交接副本授权。键为批次，值绑定项目、工作区及授权时的实际目录。

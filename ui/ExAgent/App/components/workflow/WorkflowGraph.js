@@ -148,8 +148,8 @@ function progressRecords(record, employees, translate) {
             const blocker = queued?.blockedByNode && record.graph.nodes.find(x => x.id === queued.blockedByNode);
             const live = tokens.find(t => t.taskState === TaskRunning);
             const duration = ms => ms >= 1000 ? " · " + Math.floor(ms/1000) + "秒" : "";
-            const queue = ["排队中","等待前置任务","员工会话占用","实例并发已满","等待会话就绪","准备独立目录","工作区占用","等待执行名额"][reason] || "排队中";
-            const nextStep = ["等待调度","前置完成后自动继续","会话空闲后自动继续","名额释放后自动继续","核对会话配置","等待目录准备完成","目录释放后自动继续","等待租约释放"][reason] || "等待调度";
+            const queue = ["排队中","等待前置任务","员工会话占用","实例并发已满","等待会话就绪","准备独立目录","工作区占用","等待执行名额","模型服务退避中"][reason] || "排队中";
+            const nextStep = ["等待调度","前置完成后自动继续","会话空闲后自动继续","名额释放后自动继续","核对会话配置","等待目录准备完成","目录释放后自动继续","等待租约释放","退避结束后自动续接"][reason] || "等待调度";
             const running = executing || starting;
             // 审批和实际执行分别计时，排队只展示同一批次内的占用节点。
             const activity = executing ? live?.engineWait || (live?.collecting === 1 ? "自动补证" : "执行中") + duration(live?.executionMs) :

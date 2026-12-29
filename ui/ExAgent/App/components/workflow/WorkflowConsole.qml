@@ -257,6 +257,8 @@ Item {
                     Layout.fillWidth: false
                     text: [panel.teamSize ? panel.teamSize + " 位成员" : "",
                            panel.view.runningTasks ? panel.view.runningTasks + " 项执行中" : "",
+                           panel.view.toolWaits ? panel.view.toolWaits + " 项等审批" : "",
+                           panel.view.serviceWaits ? panel.view.serviceWaits + " 项等连接" : "",
                            panel.view.queuedTasks ? panel.view.queuedTasks + " 项排队" : ""].filter(Boolean).join("    ·    ")
                 }
                 Design.DialogAction {
@@ -468,6 +470,27 @@ Item {
                 ColumnLayout {
                     width: Math.max(0, detailScroll.availableWidth - 10)
                     spacing: 12
+                    Line {
+                        visible: !!panel.view.taskBudget
+                        text: {
+                            const b = panel.view.taskBudget
+                            return b ? "任务余额 " + b.remaining + "    ·    预计至少还需 " + b.minimum
+                                     + "    ·    " + (b.margin < 0 ? "名额不足，请核对当前阶段" : "可用于返工和补验 " + b.margin) : ""
+                        }
+                    }
+                    Flow {
+                        visible: !!panel.view.milestones?.length
+                        Layout.fillWidth: true
+                        spacing: 6
+                        Repeater {
+                            model: panel.view.milestones || []
+                            delegate: Design.DialogAction {
+                                required property var modelData
+                                text: modelData.title
+                                onClicked: panel.inspect(panel.batch, modelData.task, 0)
+                            }
+                        }
+                    }
                     Heading { text: "交付与验收" + (panel.record.deliveryVersion ? "    ·    " + panel.record.deliveryVersion.slice(0,12) : "") }
                     Line {
                         visible: !panel.latest

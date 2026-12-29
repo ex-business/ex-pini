@@ -214,7 +214,7 @@ QVariantMap planImages(const QString &directory, const QJsonObject &proof, const
         const auto row = rows.at(n).toObject();
         if (actions.isEmpty() || actions.size() > browserActionLimit || (grouped &&
             (row["codes"] != scene["codes"] || row["expected"] != scene["expected"] ||
-             row["actions"] != actions))) continue;
+             row["resume"] != scene["resume"] || row["actions"] != actions))) continue;
         const auto prefix = grouped ? capturePrefix(base,n+1,row["proof"].toObject()) : base;
         const auto record = readRecord(grouped ? row["proof"].toObject() : proof, prefix + ".json");
         const auto steps = record["steps"].toArray(), shots = record["shots"].toArray();
@@ -326,8 +326,14 @@ bool browserProofMatches(const QString &directory, const QJsonObject &proof, con
                     row["codes"].toArray().isEmpty() || row["expected"].toString().trimmed().isEmpty() ||
                     estimate<1 || estimate>115000 || actions.isEmpty() || actions.size()>browserActionLimit) return false;
                 total+=estimate;
+                const bool resume=row["resume"]==1;
+                if (row.contains("resume") && (!resume || !n)) return false;
+                const auto previous=n?scenes.at(n-1).toObject():QJsonObject{};
+                QSet<QString> here;
                 for (const auto &code:row["codes"].toArray()) {
-                    if(code.toString().isEmpty() || !codes.contains(code) || covered.contains(code.toString())) return false;
+                    if(code.toString().isEmpty() || !codes.contains(code) || here.contains(code.toString()) ||
+                       (covered.contains(code.toString()) && !(resume && previous["codes"].toArray().contains(code)))) return false;
+                    here.insert(code.toString());
                     covered.insert(code.toString());
                 }
                 // 子记录名由宿主派生，不能再指向索引。失败动作可供诊断，但任何一组失败都不能签收。
@@ -341,7 +347,10 @@ bool browserProofMatches(const QString &directory, const QJsonObject &proof, con
                 auto hash=child["recordHash"].toString();
                 qint64 limit=browserRecordBytes;
                 if (!matches(directory,prefix+".json",hash,limit,nullptr,&raw)) return false;
+                // 逐段核对前一组实测记录，不能将独立浏览器的截图拼接为连续证据。
                 const auto record=QJsonDocument::fromJson(raw).object();
+                const auto predecessor=record.value("previousHash");
+                if (resume ? predecessor!=previous["proof"].toObject()["recordHash"] : !predecessor.isUndefined()) return false;
                 const auto steps=record["steps"].toArray();
                 if (record["assets"]!=files || steps.size()>actions.size()+1 ||
                     (steps.size()!=actions.size()+1 && (use!=ProofUse::Capture || record["issues"].toArray().isEmpty()))) return false;

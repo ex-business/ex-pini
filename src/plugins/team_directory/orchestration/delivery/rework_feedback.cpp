@@ -325,6 +325,22 @@ QStringList counterEvidence(const QJsonObject &root,const QString &key) {
 }
 
 // 普通控制台只展示本项目事件和引用短码。正文仍通过原任务的成果授权读取。
+// 只对已获授权且复验通过的候选做本机排序，不把近义词用作授权凭据。
+int delivery::relevance(const QString &goal,const QJsonObject &entry) {
+    const auto note=entry["text"].toString();
+    static const QList<QRegularExpression> concepts{
+        QRegularExpression("排程|排班|调度|排期|冲突"), QRegularExpression("库存|仓储|补给|出入库"),
+        QRegularExpression("重载|恢复|持久化|存档|刷新"), QRegularExpression("导入|导出|CSV|报表",QRegularExpression::CaseInsensitiveOption),
+        QRegularExpression("滚动|窄屏|裁切|遮挡|溢出"), QRegularExpression("键盘|焦点|快捷键"),
+        QRegularExpression("关卡|游戏|通关|消除"), QRegularExpression("筛选|检索|搜索"),
+        QRegularExpression("撤回|回滚|撤销|重复提交"), QRegularExpression("失联|超时|重试|限流")};
+    int matches=0;
+    for (const auto &term:concepts)
+        if (term.match(goal).hasMatch() && term.match(note).hasMatch()) ++matches;
+    const int repaired=entry["check"]!=entry["review"] && note.contains("修复记录") ? 1:0;
+    return matches*4 + repaired*2 - entry["counterEvidence"].toArray().size();
+}
+
 QVariantList delivery::experienceRows(const QJsonObject &root,const QJsonObject &run) {
     QVariantList rows;
     QHash<QString,QJsonObject> tasks;

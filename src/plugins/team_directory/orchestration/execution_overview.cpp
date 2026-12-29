@@ -1,4 +1,5 @@
 #include "work_plan.h"
+#include "requirements/project_task.h"
 #include "design_support.h"
 #include "execution_overview.h"
 #include "lead_review.h"
@@ -182,7 +183,7 @@ QJsonObject executionOverview(const QJsonObject &root, ExecutionOwner owner, con
 
     bool approval = false, evidence = false, environment = false, input = false;
     QJsonArray waits;
-    QSet<QString> pendingProofs;
+    QSet<QString> pendingProofs,toolWaits,serviceWaits;
     QString proofStep;
     QHash<QString, QString> dispatched;
     if (graph) {
@@ -222,6 +223,8 @@ QJsonObject executionOverview(const QJsonObject &root, ExecutionOwner owner, con
             if (source.contains("localWeb") && delivery::web::proof(source,token["task"].toString()).isEmpty())
                 pendingProofs.insert(token["task"].toString());
             approval |= token["approvalPending"] == 1;
+            if (token["approvalPending"]==1) toolWaits.insert(token["task"].toString());
+            if (!token["engineWait"].toString().isEmpty()) serviceWaits.insert(token["task"].toString());
             if (token.contains("wait") || token.contains("queueReason")) {
                 QJsonObject wait{{"node", token["node"]}, {"task", token["task"]}};
                 for (const auto key : {"wait", "queueReason", "blockedByTask"})
@@ -290,7 +293,10 @@ QJsonObject executionOverview(const QJsonObject &root, ExecutionOwner owner, con
         if(task.contains("scheduling")) work["scheduling"]=task["scheduling"];
         responsibilities.append(work);
         uncertain |= state == TeamTaskState::Uncertain;
-        running += state == TeamTaskState::Running || state == TeamTaskState::Starting;
+        // 工具等待继续持有工作区和权限租约，但从实际执行统计中分列；不从进程存在推断正在生成。
+        if (source.contains("phases") && state==TeamTaskState::Running && approvals.contains(key)) toolWaits.insert(key);
+        running += (state == TeamTaskState::Running || state == TeamTaskState::Starting) &&
+                   (!source.contains("phases") || (!toolWaits.contains(key) && !serviceWaits.contains(key)));
         completed += state == TeamTaskState::Complete;
         queued += state == TeamTaskState::Queued;
         if (state == TeamTaskState::Running && approvals.contains(key)) {
@@ -317,6 +323,30 @@ QJsonObject executionOverview(const QJsonObject &root, ExecutionOwner owner, con
     view["completedTasks"] = completed;
     view["runningTasks"] = running;
     view["queuedTasks"] = queued;
+    if (graph && source.contains("phases")) {
+        // 只统计当前派发，不把已归档的上次尝试计为新任务。预测不包含尚未发生的返工。
+        serviceWaits.subtract(toolWaits);
+        view["toolWaits"]=toolWaits.size();
+        view["serviceWaits"]=serviceWaits.size();
+        const auto used=responsibilities.size();
+        const auto remaining=qMax<qsizetype>(0,GraphTaskLimit-used);
+        const auto required=minimumRemaining(source);
+        view["taskBudget"]=QJsonObject{{"used",used},{"remaining",remaining},{"minimum",required},
+            {"margin",remaining-required},{"eventRoom",512-source["history"].toArray().size()}};
+        QJsonArray milestones;
+        for (const auto &v:source["history"].toArray()) {
+            const auto event=v.toObject();
+            if (event["state"]!=int(GraphTokenState::Task)) continue;
+            const auto node=runtime_detail::find(definition,"nodes",event["node"].toString());
+            const auto stage=deliveryPlan::stage(node);
+            if (!deliveryPlan::review(stage) && stage!=deliveryPlan::Stage::Acceptance) continue;
+            const auto task=runtime_detail::find(root,"tasks",event["task"].toString());
+            if (task["state"]!=4 || delivery::receipt(task)["decision"]!=1) continue;
+            milestones.append(QJsonObject{{"task",task["id"]},{"stage",int(stage)},{"title",task["title"]},
+                {"at",task["updatedAt"]}});
+        }
+        view["milestones"]=milestones;
+    }
     view["coverage"] = lead::review(root, source, view, graph);
     if (graph) {
         const auto units=workPlan::summary(root,source);
@@ -361,6 +391,8 @@ QJsonObject executionOverview(const QJsonObject &root, ExecutionOwner owner, con
         return finish(Progress::Blocked, environment ? QStringLiteral("请核对取证环境与授权") :
             input ? QStringLiteral("请核对节点输入") : QStringLiteral("请核对阻塞阶段及恢复条件"));
     if (approval) return finish(Progress::Approval, QStringLiteral("等待人工确认，请查看原审批或验收入口"));
+    if (source.contains("phases") && !running && !serviceWaits.isEmpty())
+        return finish(Progress::Queued,QStringLiteral("等待模型连接或服务恢复"));
     if (queued && !running) return finish(Progress::Queued, QStringLiteral("等待调度，请查看依赖与资源占用"));
     if (queued && running)
         return finish(Progress::Active, QStringLiteral("执行中 %1 项，排队 %2 项，已完成 %3 项").arg(running).arg(queued).arg(completed));

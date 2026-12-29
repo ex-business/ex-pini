@@ -47,6 +47,8 @@ inline Observation observe(QObject *owner,const QJsonObject &root,const QJsonObj
   const bool retry=record.value("retry")==1;
   const auto prefix=grouped ? base+"-"+QString::number(index+1)+(retry?"-r1":"") : base;
   const bool finalIndex=grouped && index+1==plan.scenes.size();
+  const bool continuing=plan.scenes.at(index).toObject()["resume"]==1;
+  const bool linked=continuing || (index+1<plan.scenes.size() && plan.scenes.at(index+1).toObject()["resume"]==1);
   const auto verified=[&](const QJsonObject &proof) {
     const auto shot=finalIndex && !rows.isEmpty() ? rows.first().toObject()["screenshot"].toString() : prefix+".png";
     return proof.size()==4 && proof["record"]==(finalIndex?base+"-index.json":prefix+".json") &&
@@ -69,7 +71,7 @@ inline Observation observe(QObject *owner,const QJsonObject &root,const QJsonObj
     const auto output=job->readAllStandardOutput();
     const auto result=QJsonDocument::fromJson(output).object();
     // 驱动退出码 2 表示浏览器异常退出，3 表示驱动超时；普通校验失败、可用诊断回执和未知回执不重发。
-    if (hardFailure && output.isEmpty() && !retry && run["localWeb"].toObject().contains("supplementLimit") &&
+    if (!linked && hardFailure && output.isEmpty() && !retry && run["localWeb"].toObject().contains("supplementLimit") &&
         capture::exited(job) && capture::remaining(record,plan,index)>=estimateMs(plan.scenes.at(index).toObject()["actions"].toArray())) {
       record["state"]=int(capture::State::Ready);
       record["retry"]=1;
@@ -117,6 +119,20 @@ inline Observation observe(QObject *owner,const QJsonObject &root,const QJsonObj
     return {{},QStringLiteral("本轮剩余时间不足，已保留完成组的记录。")};
   QJsonObject input{{"root",cwd},{"folder",folder(run)},{"prefix",prefix},{"files",files},
                     {"actions",actions},{"chrome",chromePath()},{"budgetMs",budgetMs}};
+  if (linked) {
+    // 私有浏览器配置按计划、任务、链首分开，员工不能提供路径。组内中断不得重放已写入的操作。
+    auto first=index;
+    while (first>0 && plan.scenes.at(first).toObject()["resume"]==1) --first;
+    const auto profile=path+"-"+stamp.left(16)+"-"+record["nonce"].toString()+"-"+QString::number(first);
+    const QFileInfo folderInfo(profile);
+    if (folderInfo.isSymLink() || (continuing
+        ? (!folderInfo.isDir() || folderInfo.canonicalFilePath()!=profile ||
+           !QFileInfo::exists(profile+"/Default/Preferences"))
+        : (folderInfo.exists() || !QDir().mkdir(profile,QFileDevice::ReadOwner|QFileDevice::WriteOwner|QFileDevice::ExeOwner))))
+      return {{},QStringLiteral("隔离浏览器续段配置缺失或已被占用，未重放。")};
+    input["isolatedProfile"]=profile;
+    if (continuing) input["previousHash"]=rows.last().toObject()["recordHash"];
+  }
   if (grouped && routes::csvCaptureAllowed(run)) input["csvCapture"]=1;
   if (grouped && index+1==plan.scenes.size()) {
     input["manifest"]=QJsonObject{{"format",2},{"base",base},{"task",id},{"developer",dev["id"]},

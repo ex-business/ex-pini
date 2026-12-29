@@ -51,7 +51,7 @@ ColumnLayout {
             return ["待派发", "已派发", "待审批", "复审通过", "等待前置任务"][unit.state] || "待核对"
         const wait = (overview?.waits || []).find(w => w.task === unit.active && w.queueReason)
         if (!wait) return unit.question ? (["", "等待前置", "已派发", "已接手", "待复审", "复审通过"][unit.status] || "待核对") : "已派发"
-        const why = ["", "等待依赖", "会话占用", "并发已满", "等待核对配置", "工作树占用", "工作区占用", "等待执行租约"]
+        const why = ["", "等待依赖", "会话占用", "并发已满", "等待核对配置", "工作树占用", "工作区占用", "等待执行租约", "模型服务退避中"]
         return (why[wait.queueReason] || "排队中") + (wait.blockedByTask ? " · " + person(wait.blockedByTask, "") : "")
     }
     visible: !!identity

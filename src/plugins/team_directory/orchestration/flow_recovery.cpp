@@ -20,7 +20,9 @@ StartupRetry startupRetry(const QJsonObject &graph, const QJsonObject &task, con
   const auto history=task["checkpoints"].toArray();
   const auto used=int(history.size());
   const bool adaptive=graph["startupPolicy"]==2 && task["executionSnapshot"].toObject()["model"]=="gpt-6.3-astra";
-  const int limit=adaptive ? 3 : 1;
+  // 新自主批次增加两个低频探测窗口，仍须每次确认旧进程已退出且从未发送。
+  const bool tiered=adaptive && graph.contains("phases");
+  const int limit=tiered ? 5 : adaptive ? 3 : 1;
   if (used>=limit || !unsent(record)) return plan;
   for (const auto &item : history) {
     const auto c=item.toObject();
@@ -29,8 +31,10 @@ StartupRetry startupRetry(const QJsonObject &graph, const QJsonObject &task, con
                            c["dispatch"].toString()))) return plan;
   }
   // 以落盘时间计算，重启和唤醒不重新计时，服务端要求的更长退避优先。
-  constexpr int delayMs[]={2000,10000,30000};
-  plan.next=qMax(record["next"].toInteger(),record["updated"].toInteger()+(adaptive?delayMs[used]:0));
+  constexpr int delayMs[]={2000,10000,30000,60000,120000};
+  const auto cause=record["cause"].toInt();
+  const int floor=tiered ? (cause==Limited ? 30000 : cause==Unavailable ? 10000 : 0) : 0;
+  plan.next=qMax(record["next"].toInteger(),record["updated"].toInteger()+qMax(floor,adaptive?delayMs[used]:0));
   plan.remaining=limit-used;
   return plan;
 }

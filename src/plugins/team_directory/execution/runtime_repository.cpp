@@ -381,7 +381,7 @@ bool RuntimeRepository::restore(QJsonObject &root) const {
     QHash<QString,Archive> restored;
     qint64 total = 0;
     static const QRegularExpression hash(QStringLiteral(R"(\A[a-f0-9]{64}\z)"));
-    if (runs.size() > MaxArchives + orchestration::ActiveGraphLimit) return false;
+    if (runs.size() > MaxArchives + orchestration::StoredGraphLimit) return false;
     for (qsizetype i = 0; i < runs.size(); ++i) {
         const auto ref = runs.at(i).toObject();
         if (!ref.contains("archive")) continue;
@@ -405,7 +405,7 @@ bool RuntimeRepository::restore(QJsonObject &root) const {
         restored.insert(id, entry);
     }
     // 归档饱和时可能有已经结束但尚未移出的历史，活动上限按还原后的真实状态校验。
-    if (restored.isEmpty() && runs.size() > orchestration::ActiveGraphLimit) return false;
+    if (restored.isEmpty() && runs.size() > orchestration::StoredGraphLimit) return false;
     if (!restored.isEmpty()) {
         // 依赖要求先有上游，不能按批次拼接重排。逐位置核对，禁止漏项、混版及对归档注入新任务。
         QHash<QString,qsizetype> offsets;
@@ -431,7 +431,7 @@ bool RuntimeRepository::restore(QJsonObject &root) const {
     return true;
 }
 
-bool RuntimeRepository::archive(QJsonObject &root, QString *error) const {
+bool RuntimeRepository::archive(QJsonObject &root, QString *error,bool adaptiveOnly) const {
     const auto closed = orchestration::closedGraphIds(root);
     if (closed.isEmpty()) return true;
     auto runs = root.value("graphRuns").toArray();
@@ -456,6 +456,8 @@ bool RuntimeRepository::archive(QJsonObject &root, QString *error) const {
         const auto run = runs.at(i).toObject();
         const auto id = run["id"].toString();
         if (!closed.contains(id)) continue;
+        // 低容量时主动分区只覆盖新版自主批次，保留旧批原记录与已归档索引。
+        if (adaptiveOnly && !run.contains("phases") && !m_archives.contains(id)) continue;
         const auto rows = grouped.value(id);
         const auto stored = m_archives.constFind(id);
         QString digest;
@@ -483,8 +485,15 @@ bool RuntimeRepository::archive(QJsonObject &root, QString *error) const {
                 QSaveFile file(path);
                 file.setDirectWriteFallback(false);
                 if (!file.open(QIODevice::WriteOnly) || !file.setPermissions(QFile::ReadOwner | QFile::WriteOwner) ||
-                    file.write(bytes) != bytes.size() || !file.commit())
+                    file.write(bytes) != bytes.size() || !file.commit()) {
+                    // 新增的主动归档写入失败时保留完整正文，已有历史索引仍严格核验。
+                    if (adaptiveOnly && stored==m_archives.cend()) {
+                        ++available;
+                        total-=extra;
+                        continue;
+                    }
                     return fail(QStringLiteral("流程归档写入失败，未替换原账本。"));
+                }
             }
         }
         indexed.insert(id);
@@ -600,13 +609,33 @@ bool RuntimeRepository::update(const std::function<bool(QJsonObject &, QString *
     root["revision"] = root["revision"].toInt() + 1;
     if (!valid(root)) return fail(QStringLiteral("运行账本格式无效或超过活动记录容量。"));
     // 未接近容量的旧账本保持原格式。归档后每次只序列化活动记录和引用，历史详情仍可按原 ID 读取。
+    // 新自主批次收尾即进入现有按摘要归档路径，活动或仍需核对的任务由 closedGraphIds 排除。
+    bool completedProject=false;
+    if (m_archives.isEmpty()) {
+        for (const auto &value:root.value("graphRuns").toArray()) {
+            const auto run=value.toObject();
+            if (run.contains("phases") && run["state"]==int(orchestration::GraphRunState::Complete)) {
+                completedProject=true;
+                break;
+            }
+        }
+    }
     const bool partition = !m_archives.isEmpty() || root.value("graphRuns").toArray().size() >= orchestration::ActiveGraphLimit ||
                            root.value("tasks").toArray().size() >= orchestration::ActiveTaskLimit || root.value("workflowControls").toArray().size() >= 256;
     const auto expanded = root;
     auto bytes = partition ? QByteArray{} : QJsonDocument(root).toJson(QJsonDocument::Compact);
-    if (partition || bytes.size() > MaxBytes * 7 / 8) {
-        if (!archive(root, error)) return false;
+    if (completedProject || partition || bytes.size() > MaxBytes * 7 / 8) {
+        const bool adaptiveOnly=root.value("graphRuns").toArray().size()<orchestration::ActiveGraphLimit &&
+            root.value("tasks").toArray().size()<orchestration::ActiveTaskLimit && root.value("workflowControls").toArray().size()<256 &&
+            bytes.size()<=MaxBytes*7/8;
+        if (!archive(root, error,adaptiveOnly)) return false;
         bytes = QJsonDocument(root).toJson(QJsonDocument::Compact);
+        // 有历史索引时只衡量压缩后的活动账本，逼近上限再扩大归档范围。
+        if (adaptiveOnly && bytes.size()>MaxBytes*7/8) {
+            root=expanded;
+            if (!archive(root,error,false)) return false;
+            bytes=QJsonDocument(root).toJson(QJsonDocument::Compact);
+        }
     }
     if (bytes.size() > MaxBytes) return fail(QStringLiteral("活动运行账本超过4 MiB，已保留原账本及历史。"));
     QSaveFile file(QDir(m_directory).filePath("runtime.json"));

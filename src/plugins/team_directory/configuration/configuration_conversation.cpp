@@ -817,6 +817,11 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
         "所有字段为单行纯文本，不写路径、账号、权限或命令。仅开发可写，其余只读，宿主保留评审签收。"
         "只有用户确认卡后才会建队、发布本地流程、绑定、另存确认版并启动；禁止宣称已经执行。").arg(summary["revision"].toInt());
   }
+  if ((kind==3 || kind==4) && configuration::planner(identity) && extra.contains("\"kind\":9"))
+    extra+=QStringLiteral("\n自主交付的复杂项目按需求在 payload 新增 phases 数组，简单项目可省略。"
+        "跨模块联动、多个业务规则或交互复杂时，自主安排1至4个开发前专项，每项必须独立复审。"
+        "例 [{\"role\":1,\"code\":\"RQ01\",\"expected\":\"跨模块状态表\",\"needs\":[]},{\"role\":3,\"code\":\"RQ02\",\"expected\":\"对应状态的交互稿\",\"needs\":[1]}]。"
+        "role 仅1策划或3设计，code用原验收编号，expected为唯一单行成果不超160字，needs只引用此前专项的序号，从1开始。独立事项并行。");
   // 保留用户输入和结构化契约，额外上下文不能挤占本轮有效输入。
   if (prompt.size() + extra.size() <= context::PromptLimit) prompt += extra;
   else if (kind == int(ConfigurationConversationKind::Requirement)) {

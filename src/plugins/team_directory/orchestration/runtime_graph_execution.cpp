@@ -337,7 +337,12 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
       const auto started = QDateTime::fromString(task["startedAt"].toString(),Qt::ISODateWithMs);
       const auto time = QDateTime::currentDateTimeUtc();
       if (task["state"] == int(TeamTaskState::Queued)) {
-        if (m_queueReasons.contains(id)) t["queueReason"] = int(m_queueReasons.value(id));
+        if (m_queueReasons.contains(id)) {
+          const auto reason=m_queueReasons.value(id);
+          t["queueReason"]=int(reason);
+          // 服务退避发生在派发前，与握手等待共用连接统计，不占用执行名额。
+          if (reason==QueueReason::Service) t["engineWait"]=QStringLiteral("等待模型服务恢复");
+        }
         if (created.isValid()) t["queueMs"] = qMax<qint64>(0,created.msecsTo(time));
         const auto blocker = m_queueBlockers.value(id);
         if (!blocker.isEmpty()) {
@@ -976,15 +981,18 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
         if (!webWorkspace.isEmpty())
           run["localWeb"] = QJsonObject{{"workspace",webWorkspace},{"root",webRoot},{"handoff",1},
                                          {"supplementLimit",deliveryPlan::webSupplementLimit},{"proofs",QJsonObject{}}};
+        if (!webWorkspace.isEmpty() && !routes::freezeOriginalFiles(run,error)) return false;
         if (!pin.isEmpty()) {
           run["focus"]=pin;
           // 以服务端原始缺项为准，不让 CLI 自填目标扩大范围。
           run["goal"]=QStringLiteral("仅补验缺项");
         }
         if (!source.isEmpty()) run["evidenceSource"] = source;
-        // 对同一节点仅选最近的有效授权。启动后新增的知识不能追加入已确认的执行计划。
+        // 授权主题和目标员工仍须精确匹配。新版按岗位、故障场景与复验依据排序，同分优先最近记录。
+        // 启动后新增的知识不能追加入已确认的执行计划。
         if (source.isEmpty() && pin.isEmpty()) {
           QJsonObject plan;
+          QHash<QString,int> ranking;
           QSet<QString> targets;
           for (auto it=routes.constBegin();it!=routes.constEnd();++it) targets.insert(it.value().toString());
           const auto links=root.value("experienceLinks").toArray();
@@ -995,8 +1003,19 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
                 !targets.contains(link["target"].toString())) continue;
             const auto candidate=experienceCandidate(link,{});
             const auto key=candidate["node"].toString();
-            if (candidate["state"]==1 && candidate["digest"]==link["digest"] && routes[key]==link["target"] &&
-                !plan.contains(key) && !delivery::cycleCheck(graph,key)) plan[key]=link["id"];
+            if (candidate["state"]!=1 || candidate["digest"]!=link["digest"] || routes[key]!=link["target"] ||
+                delivery::cycleCheck(graph,key)) continue;
+            int score=0;
+            if (run.contains("phases")) {
+              const auto origin=find(root,"graphRuns",link["source"].toString());
+              const auto stage=deliveryPlan::stage(find(graph,"nodes",key));
+              if (stage!=deliveryPlan::stage(find(origin["graph"].toObject(),"nodes",key))) continue;
+              score=delivery::relevance(goal,candidate);
+            }
+            if (!plan.contains(key) || ranking.value(key)<score) {
+              ranking[key]=score;
+              plan[key]=link["id"];
+            }
           }
           run["experiencePlan"]=plan;
         }
@@ -2323,6 +2342,11 @@ void TeamRuntime::pumpGraphRuns() {
           if (workPlan::first(run,n)) {
             supportTitle=QStringLiteral("交付前自主拆分");
             instructions+=collaboration::enabled(n)?collaboration::guide():workPlan::guide();
+            // 旧模板没有 phases，读取可选字段不得向运行账本插入空值。
+            const auto phases=run.value("phases").toArray();
+            if (!phases.isEmpty())
+              instructions+=QStringLiteral("\n宿主已预留以下专项，无需重复提出。本轮只提新增问题，最多 %1 项；无新增即用空数组。专项数据 %2")
+                  .arg(8-phases.size()).arg(QString::fromUtf8(QJsonDocument(phases).toJson(QJsonDocument::Compact)));
           } else if (!replanning && t.contains("part")) {
             const auto plan=workPlan::parse(root,run,find(root,"tasks",t.value("split").toString()));
             const int index=t.value("part").toInt()-1;

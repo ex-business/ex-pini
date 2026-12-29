@@ -6,7 +6,7 @@ inline constexpr char browserDriver[] = R"PINI(
 'use strict';
 const fs=require('node:fs'), path=require('node:path'), crypto=require('node:crypto');
 const {spawn}=require('node:child_process'), {pathToFileURL}=require('node:url');
-const {root,folder,files,actions,chrome,prefix,manifest,rows,budgetMs,csvCapture}=JSON.parse(fs.readFileSync(0,'utf8'));
+const {root,folder,files,actions,chrome,prefix,manifest,rows,budgetMs,csvCapture,isolatedProfile,previousHash}=JSON.parse(fs.readFileSync(0,'utf8'));
 if(!Number.isInteger(budgetMs)||budgetMs<=0||budgetMs>115000)throw Error('场景预算无效');
 const sceneEnd=performance.now()+budgetMs;
 const hash=b=>crypto.createHash('sha256').update(b).digest('hex');
@@ -30,7 +30,7 @@ function save(name,data){
   fs.writeFileSync(path.join(root,name),data,{flag:'wx',mode:0o600});
   return hash(data);
 }
-const profile=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'pini-web-'));
+const profile=isolatedProfile||fs.mkdtempSync(path.join(require('node:os').tmpdir(),'pini-web-'));
 const proc=spawn(chrome,['--headless=new','--no-first-run','--no-default-browser-check',
  '--disable-extensions','--disable-background-networking','--disable-component-update',
  '--disable-sync','--disable-gpu','--disable-breakpad','--disable-default-apps','--disk-cache-size=1048576',
@@ -430,14 +430,15 @@ async function main(){
   const traceHash=save(traceFile,raw);
   const record={entry,sha256:files[entry],assets:files,imageHash:shots[0].hash,steps,shots,issues,
     traceFile,traceHash,browser:browser.product,offline:true,resources:[...resources]};
+  if(previousHash)record.previousHash=previousHash;
   const body=JSON.stringify(record);
   if(Buffer.byteLength(body)>65536)throw Error('实测记录超出上限');
   const recordHash=save(prefix+'.json',body);
   const proof={screenshot:shots[0].file,imageHash:shots[0].hash,record:prefix+'.json',recordHash};
   if(!manifest)return process.stdout.write(JSON.stringify(proof));
   rows.push(proof);
-  manifest.groups=manifest.groups.map(({codes,expected,estimateMs,actions},i)=>
-    ({codes,expected,estimateMs,actions,proof:rows[i]}));
+  manifest.groups=manifest.groups.map(({codes,expected,estimateMs,actions,resume},i)=>
+    ({codes,expected,estimateMs,actions,...(resume===1?{resume}:{}),proof:rows[i]}));
   const index=JSON.stringify(manifest);
   if(Buffer.byteLength(index)>65536)throw Error('分组索引超出上限');
   const recordPath=manifest.base+'-index.json';
@@ -448,6 +449,10 @@ const timeout=setTimeout(()=>{proc.kill();process.exit(3)},125000);
 main().catch(e=>{console.error(e.message.slice(0,160));process.exitCode=1}).finally(async()=>{
   closed=true;clearTimeout(timeout);
   await Promise.race([call('Browser.close').catch(()=>{}),wait(1200)]);
+  // 续段要等待浏览器正常退出并提交本地存档，未正常退出的回执不可续用。
+  if(isolatedProfile && proc.exitCode===null)
+    await Promise.race([new Promise(resolve=>proc.once('exit',resolve)),wait(3500)]);
+  if(isolatedProfile && proc.exitCode!==0)process.exitCode=1;
   if(proc.exitCode===null)proc.kill();
 });
 )PINI";

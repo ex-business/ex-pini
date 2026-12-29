@@ -72,6 +72,33 @@ qsizetype minimumTasks(const QJsonObject &graph, const QJsonArray &history, bool
 }
 }
 
+// 专项按交付、独立复审两步预留。进入拆分后使用实际令牌，已交付项不再重复扣减。
+qsizetype minimumRemaining(const QJsonObject &run) {
+    const auto graph=run["graph"].toObject();
+    const auto history=run["history"].toArray();
+    auto total=minimumTasks(graph,history,run.contains("localWeb"));
+    if (!run.contains("phases")) return total;
+    const auto tokens=run["tokens"].toArray();
+    if (tokens.size()>1) {
+        for (const auto &v:tokens) {
+            const auto t=v.toObject();
+            if (!t.contains("part") || t["state"]==int(GraphTokenState::Complete)) continue;
+            const auto node=runtime_detail::find(graph,"nodes",t["node"].toString());
+            const auto review=deliveryPlan::review(deliveryPlan::stage(node));
+            total+=(review?1:2)-(t["state"]==int(GraphTokenState::Task)?1:0);
+        }
+        return total;
+    }
+    int dev=0;
+    const auto id=workPlan::stageId(graph,deliveryPlan::Stage::Development);
+    for (const auto &v:history) {
+        const auto event=v.toObject();
+        if (event["state"]==int(GraphTokenState::Task) && event["node"]==id) ++dev;
+        if (event.contains("part")) return total;
+    }
+    return total+(dev<2?2*run["phases"].toArray().size():0);
+}
+
 // 临近上限时按原登记顺序为能连续推进的批次留出余额，避免两批各抢一半、都无法收尾。
 // 每次从同一修订重算，暂停、取消和完成后无需额外清理预留记录。
 QSet<QString> waitingForTaskCapacity(const QJsonObject &root) {
@@ -104,7 +131,7 @@ QSet<QString> waitingForTaskCapacity(const QJsonObject &root) {
             if (employees.contains(t["node"].toString())) ++ready;
         }
         if (!advancing) continue;
-        const auto needed = qMax(ready, minimumTasks(graph,run["history"].toArray(),run.contains("localWeb")));
+        const auto needed = qMax(ready,minimumRemaining(run));
         if (needed <= room) room -= needed;
         else if (ready) waiting.insert(run["id"].toString());
     }
@@ -124,7 +151,9 @@ QString graphIdentityIssue(const QJsonObject &root, const QString &id) {
 }
 QString graphCapacityIssue(const QJsonObject &root, const QJsonObject &graph, bool localWeb) {
     // 预览和正式启动共用容量口径，首个任务尚未入账的在途图也要预占名额。
-    if (activeGraphCount(root) >= ActiveGraphLimit)
+    const auto active=activeGraphCount(root);
+    if (active>=StoredGraphLimit) return QStringLiteral("执行与签收等待名额已满，请先核对待签收批次。");
+    if (active>=ActiveGraphLimit && active-awaitingSignatures(root)>=ActiveGraphLimit)
         return QStringLiteral("活动流程已达64项，请先核对或结束未完成批次。");
     if (controlSlotsFull(root))
         return QStringLiteral("活动批次控制记录已达上限，请先核对尚未收尾的批次，未启动新流程。");

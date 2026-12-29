@@ -788,7 +788,7 @@ void TeamRuntime::reconcile() {
             const auto id=token["task"].toString();
             const auto task=find(m_data,"tasks",id);
             if ((task["state"]==int(TeamTaskState::Failed) || task["state"]==int(TeamTaskState::Uncertain)) &&
-                task["checkpoints"].toArray().size()<(graph["startupPolicy"]==2?3:1) && !task.contains("parallel") && !task.contains("deliveryFiles")) {
+                task["checkpoints"].toArray().size()<(graph.contains("phases")?5:graph["startupPolicy"]==2?3:1) && !task.contains("parallel") && !task.contains("deliveryFiles")) {
                 const auto binding=find(m_data,"bindings",task["binding"].toString());
                 const auto record=codex::guard::receiptFor(task["run"].toString(),executionSession(task,binding),
                                                            task["dispatch"].toString());
@@ -958,6 +958,12 @@ void TeamRuntime::pump() {
     const auto time = QDateTime::currentDateTimeUtc();
     // 排队任务逐个核对时只缓存行号。期间其他任务可能更新账本，须按当前标识重新取值。
     QHash<QString,qsizetype> positions;
+    // 仅统计新自主批次的 Astra 发送前故障。用最近成功回合解除退避，不让单次故障阻塞其他任务。
+    QSet<QString> adaptiveRuns;
+    for (const auto &v:m_data["graphRuns"].toArray())
+        if (v.toObject().contains("phases")) adaptiveRuns.insert(v.toObject()["id"].toString());
+    qint64 lastHealthy=0, latestFault=0, priorFault=0, serviceAfter=0;
+    const auto nowMs=time.toMSecsSinceEpoch();
     const auto queueRows=m_data.value("tasks").toArray();
     for (qsizetype idx=0;idx<queueRows.size();++idx) {
         const auto value=queueRows.at(idx);
@@ -965,6 +971,24 @@ void TeamRuntime::pump() {
         positions.insert(task["id"].toString(),idx);
         const auto workflow = task["workflow"].toString();
         const int state = task["state"].toInt();
+        if (adaptiveRuns.contains(workflow) && task["executionSnapshot"].toObject()["model"]=="gpt-6.3-astra") {
+            const auto updated=QDateTime::fromString(task["updatedAt"].toString(),Qt::ISODateWithMs).toMSecsSinceEpoch();
+            if (state==4) lastHealthy=qMax(lastHealthy,updated);
+            if ((state==5 || state==7) && updated>nowMs-120000) {
+                const auto binding=find(m_data,"bindings",task["binding"].toString());
+                const auto receipt=codex::guard::receiptFor(task["run"].toString(),executionSession(task,binding),
+                                                             task["dispatch"].toString());
+                const auto fault=receipt["updated"].toInteger();
+                if (codex::guard::unsent(receipt) && fault>nowMs-120000 &&
+                    (receipt["cause"]==codex::guard::Limited || receipt["cause"]==codex::guard::Unavailable ||
+                     receipt["cause"]==codex::guard::Disconnected || receipt["cause"]==codex::guard::Timeout)) {
+                    priorFault=qMax(priorFault,qMin(latestFault,fault));
+                    latestFault=qMax(latestFault,fault);
+                    serviceAfter=qMax(serviceAfter,qMin(fault+120000,qMax(receipt["next"].toInteger(),
+                        fault+(receipt["cause"]==codex::guard::Limited?30000:10000))));
+                }
+            }
+        }
         // 暂停的批次也可能仍持有执行权，未知派发不能当作空闲。
         if (state==2 || state==3 || state==7)
             ++runningByMember[task["executionSnapshot"].toObject()["member"].toString()];
@@ -1078,6 +1102,11 @@ void TeamRuntime::pump() {
                 saveTask(task, 1);
                 continue;
             }
+        }
+        if (adaptiveRuns.contains(task["workflow"].toString()) && priorFault>lastHealthy &&
+            serviceAfter>nowMs && task["executionSnapshot"].toObject()["model"]=="gpt-6.3-astra") {
+            queue(QueueReason::Service);
+            continue;
         }
         if (m_host.chat.agent()->activeSession(binding["session"].toString())) {
             for (const auto &held : std::as_const(m_leases))
