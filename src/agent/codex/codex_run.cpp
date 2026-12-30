@@ -20,6 +20,12 @@ namespace exagent::codex {
 using State = content::TaskState;
 #ifdef Q_OS_MACOS
 static constexpr int astraHandshakeMs = 240000;
+static bool localAstraPlanner(const QJsonObject &spec)
+{
+    // 只识别宿主签发的本机只读规划。缺少权限字段、普通附图会话和状态核对均不放宽。
+    return spec["projectPlanner"] == 1 && spec["model"] == "gpt-6.3-astra" &&
+           !spec["write"].toBool(true) && !spec["fullAccess"].toBool(true) && !spec["reconcile"].toBool();
+}
 static qint64 awakeMs()
 {
     // 只计开机且清醒的时间。维护唤醒后的定时器可能比 CLI 应答更早进入事件队列。
@@ -39,7 +45,7 @@ Run::Run(QJsonObject spec, QObject *parent)
             if (remaining > 0) {
                 // 仅补足未用完的握手时间，不刷新限流退避、重试次数或宿主任务总时限。
                 if (remaining > 15000)
-                    qInfo()<<"休眠后继续原团队握手，运行及剩余毫秒"<<m_spec["runId"]<<remaining;
+                    qInfo()<<"休眠后继续原连接握手，运行及剩余毫秒"<<m_spec["runId"]<<remaining;
                 m_deadline.start(int(qMin<qint64>(remaining,astraHandshakeMs)));
                 return;
             }
@@ -52,7 +58,11 @@ Run::Run(QJsonObject spec, QObject *parent)
                        << m_spec["runId"] << m_pending.values() << m_startRetries << elapsed;
         }
         if (retryThreadStart()) return;
-        if (guarded() && !m_dispatched && !m_stopping && m_pid &&
+        bool confirmExit = guarded();
+#ifdef Q_OS_MACOS
+        confirmExit = confirmExit || localAstraPlanner(m_spec);
+#endif
+        if (confirmExit && !m_dispatched && !m_stopping && !m_done && m_pid &&
             (m_pending.values().contains("thread/start") || m_pending.values().contains("thread/resume"))) {
             // 建线程尚未发送任务。只有独占子进程确认退出才报启动失败，不能把失联写入判为可重试。
             m_cause=guard::Timeout;
@@ -144,6 +154,32 @@ static bool dispatchStillBound(const QJsonObject &spec)
         return QJsonDocument::fromJson(bytes).object();
     };
     const auto ledger = read("runtime/runtime.json",4*1024*1024);
+    if (expected.contains("experience")) {
+        // 握手可能跨过截止时间。只从当前实例读取原链路和双方授权，缺失、重复或变化都按未发送结束。
+        const auto unique = [&](const char *table,const QJsonValue &id) {
+            QJsonObject result;
+            if (id.toString().isEmpty()) return result;
+            for (const auto &v : ledger[table].toArray()) {
+                const auto row=v.toObject();
+                if (row["id"]!=id) continue;
+                if (!result.isEmpty()) return QJsonObject{};
+                result=row;
+            }
+            return result;
+        };
+        const auto approved=expected["experience"].toObject();
+        const auto link=unique("experienceLinks",approved["id"]);
+        const auto from=unique("bindings",expected["origin"]);
+        const auto to=unique("bindings",approved["target"]);
+        const auto teams=read("teams.json",1024*1024);
+        const auto expires=QDateTime::fromString(link["expiresAt"].toString(),Qt::ISODateWithMs);
+        return link==approved && link["state"]==1 && from["state"]==1 && to["state"]==1 &&
+               to["session"]==spec["conversationId"] && from["assignment"]==to["assignment"] &&
+               expected["originStamp"].toString().size()==64 && expected["targetStamp"].toString().size()==64 &&
+               guard::dispatchStamp(teams,from)==expected["originStamp"].toString() &&
+               guard::dispatchStamp(teams,to)==expected["targetStamp"].toString() &&
+               expires.isValid() && expires>QDateTime::currentDateTimeUtc();
+    }
     for (const auto &entry : ledger["bindings"].toArray()) {
         const auto binding = entry.toObject();
         if (binding["id"] != expected["binding"]) continue;
@@ -387,12 +423,28 @@ void Run::request(const QString &method, const QJsonObject &params)
                                         retryStart || reusable() ? 120000 : 60000) : 30000;
         if (handshake) m_handshake.start();
 #ifdef Q_OS_MACOS
-        // 本机文件监听注册可能超过两分钟。仅在冻结团队建线程时给原进程留出时间，
+        // 本机文件监听注册可能超过两分钟。冻结团队与本机只读规划都等待原进程，
         // 不销毁仍在注册中的连接。宿主节点总预算、取消与发出任务后的期限均不变。
         m_awakeDeadline = 0;
-        if (handshake && guarded() && m_spec["model"]=="gpt-6.3-astra") {
+        const bool planning = !guarded() && localAstraPlanner(m_spec);
+        if (handshake && (guarded() || planning) && m_spec["model"]=="gpt-6.3-astra") {
             m_awakeDeadline = awakeMs() + astraHandshakeMs;
             m_deadline.start(astraHandshakeMs);
+            if (planning) {
+                // 每次慢握手只记一条连接日志，不拼接到模型正文，也不把准备阶段当作已派发。
+                QTimer::singleShot(15000, this, [this,id] {
+                    if (m_done || m_stopping || m_dispatched || m_waiting ||
+                        !m_handshake.isValid() || !m_pending.contains(id)) return;
+                    const auto item = QStringLiteral("planner-connect-%1").arg(id);
+                    const auto note = m_startRetries
+                        ? QStringLiteral("原连接已退出，正在重新连接 Astra，尚未发送规划请求。")
+                        : QStringLiteral("正在连接 Astra，尚未发送规划请求，无需重复提交。");
+                    qInfo() << "等待只读规划握手，运行、重连次数" << m_spec["runId"] << m_startRetries;
+                    output(item, "terminal", note, true, QStringLiteral("Astra 规划连接进度"));
+                    flushOutput();
+                    emitEvent({{"kind","itemEnd"},{"item",item},{"state",int(State::Complete)}});
+                });
+            }
             // 清醒时钟与连续时钟的差值可识别睡眠。唤醒后先核对原连接授权，不额外派发。
             const auto uptime=awakeMs();
             const auto wall=QDateTime::currentMSecsSinceEpoch();
@@ -721,7 +773,7 @@ void Run::result(const QString &method, const QJsonObject &value)
 }
 void Run::sendTurn(const QString &model)
 {
-    if (reusable() && !dispatchStillBound(m_spec)) {
+    if ((reusable() || m_spec["teamReuse"].toObject().contains("experience")) && !dispatchStillBound(m_spec)) {
         finish(int(State::Failed),QStringLiteral("团队授权或会话绑定已变化，未发送任务。"));
         return;
     }

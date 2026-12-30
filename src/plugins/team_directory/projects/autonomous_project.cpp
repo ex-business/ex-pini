@@ -3,6 +3,8 @@
 #include "plugins/team_directory/runtime_helpers.h"
 #include "plugins/team_directory/skills/skill_catalog.h"
 #include "project_routes.h"
+#include "plugins/team_directory/orchestration/delivery/delivery_lineage.h"
+#include "plugins/team_directory/orchestration/delivery/rework_feedback.h"
 #include "plugins/team_directory/orchestration/requirements/project_task.h"
 #include "runtime/workflow/graph_history.h"
 #include "plugins/team_directory/orchestration/delivery/evidence_items.h"
@@ -49,7 +51,9 @@ QList<Role> deliveryRoles(const QJsonObject &recipe) {
   if (recipe.isEmpty()) return defaultRoles;
   QList<Role> result;
   QSet<QString> names, jobs;
-  const auto staff = recipe["staff"].toObject();
+  const auto shared=recipe.value("exchange").toObject();
+  const auto staff = shared["mode"]==2 ? shared["staff"].toObject() : recipe["staff"].toObject();
+  const auto skillSource=shared["mode"]==2 ? shared["skillSource"].toString() : recipe["source"].toString();
   // 复杂视觉项目允许增加独立设计评审，其他岗位和写权限顺序保持不变。
   QStringList keys{"developer","designer","reviewer","planner","tester"};
   // 简单项目可显式合并两项只读创作职责，开发、独立评审与验收仍分别任职。
@@ -67,9 +71,19 @@ QList<Role> deliveryRoles(const QJsonObject &recipe) {
         skill.isEmpty() || skill.size()>300) return {};
     names.insert(name);
     jobs.insert(job);
-    result.append(Role{job,name,"ai-"+recipe["source"].toString().left(20)+"-"+key,skill});
+    result.append(Role{job,name,"ai-"+skillSource.left(20)+"-"+key,skill});
   }
   return result;
+}
+
+// 复用岗位只沿用基础技能。本项目的专项指令仅进入本项目节点，不覆盖其他项目的员工配置。
+QString stageSkill(const QJsonObject &recipe,int stage) {
+  if (recipe.value("exchange").toObject()["mode"]!=2 || stage<1 || stage>6) return {};
+  const auto staff=recipe["staff"].toObject();
+  QStringList keys{"planner","reviewer","designer","designReviewer","developer","tester"};
+  if (!staff.contains("designReviewer")) keys[3]="reviewer";
+  if (staff.contains("productDesigner")) keys[0]=keys[2]="productDesigner";
+  return staff[keys.at(stage-1)].toObject()["skill"].toString().trimmed();
 }
 
 const QJsonArray readAccess{"project.discover",  "repository.read",
@@ -210,7 +224,9 @@ QJsonObject webGraph(const QString &criteria, const QStringList &members,
     if (!recipe.isEmpty()) {
       auto prompt = node["prompt"].toString();
       const auto step = recipe["steps"].toArray().at(int(stage)-1).toString();
-      prompt.insert(prompt.indexOf("范围："), "本阶段交付："+step+"\n");
+      const auto special=stageSkill(recipe,int(stage));
+      prompt.insert(prompt.indexOf("范围："), "本阶段交付："+step+"\n"+
+          (special.isEmpty()?QString{}:QStringLiteral("本项目专项方法：")+special+"\n"));
       node["prompt"] = prompt;
     }
     if (stage == deliveryPlan::Stage::Development) {
@@ -413,6 +429,13 @@ bool saveSetup(QJsonObject plan, SetupState state) {
 }
 } // namespace
 
+// 目标只认本机确认过的原始批次。摘要引用随批次固化，撤权时账本中的有效状态仍为最终依据。
+QJsonObject routes::exchangeLink(const QString &project,const QString &batch) {
+  const auto setup=loadSetup(project);
+  if (setup["state"]==int(SetupState::Blocked) || (!batch.isEmpty() && setup["adaptiveRun"]!=batch)) return {};
+  return setup["approvedLink"].toObject();
+}
+
 // 只采用启动确认时冻结的本批授权，不能从员工输出或旧版记录推断下载权限。
 bool routes::csvCaptureAllowed(const QJsonObject &batch) {
   const auto web=batch["localWeb"].toObject();
@@ -520,8 +543,66 @@ QString TeamRuntime::deliveryPreflight(const QString &project,const QString &req
   return {};
 }
 
+// 来源必须在新项目建队时单独选择过。只匹配目标原文也出现的业务主题，不按员工同名或文件名猜测。
+QJsonObject TeamRuntime::exchangeOption(const QString &project,const QString &runId,
+                                         const QString &goal,QString *summary) {
+  const auto runs=m_data["graphRuns"].toArray();
+  const auto directory=QJsonObject::fromVariantMap(m_directory.data());
+  QString issue;
+  const auto catalog=skills::load(&issue);
+  if (!issue.isEmpty()) return {};
+  QJsonObject selected;
+  int best=-1;
+  for (qsizetype i=runs.size()-1;i>=0;--i) {
+    const auto source=runs.at(i).toObject();
+    if (!source.contains("phases") || source["project"]==project ||
+        (source["state"]!=1 && source["state"]!=4)) continue;
+    const auto saved=loadSetup(source["project"].toString());
+    const auto old=saved["recipe"].toObject();
+    if (saved["adaptiveRun"]!=source["id"] || saved["state"]!=int(SetupState::Started) ||
+        old["exchange"].toObject()["mode"]!=1 || saved["team"]!=source["team"] ||
+        !setupMatches(saved,directory,catalog)) continue;
+    const auto requests=saved["requests"].toArray();
+    if (requests.isEmpty() || requests.size()!=deliveryRoles(old).size()) continue;
+    QHash<QString,QVariantMap> views;
+    delivery::origins(m_data,source["project"].toString(),&views,source);
+    const auto review=views.value(source["id"].toString()).value("deliveryTask").toString();
+    // 同时匹配两份实际需求和复验原文，不以同属一个领域代替证据。
+    QString topic;
+    const auto checked=delivery::receipt(find(m_data,"tasks",review))["checked"].toArray();
+    for (const auto &t:QStringList{"冲突检查","排程冲突","冲突检测","冲突拦截","时段冲突","时间冲突",
+                                  "资源冲突","冲突提示","操作历史","操作记录","重复提交","重开恢复","重新打开",
+                                  "断点续办","本地保存","刷新恢复","跨班排程","离线报表","资源调度"}) {
+      if (!goal.contains(t) || !source["goal"].toString().contains(t)) continue;
+      for (const auto &v:checked)
+        if (v.toString().left(600).contains(t) && !v.toString().contains("://") &&
+            !v.toString().contains("delivery-")) { topic=t; break; }
+      if (!topic.isEmpty()) break;
+    }
+    if (topic.isEmpty()) continue;
+    const auto developer=requests.first().toObject()["assignment"].toString();
+    const auto target=QUuid::createUuidV5(QUuid(runId),developer.toUtf8()).toString(QUuid::WithoutBraces);
+    if (developer.isEmpty() || review.isEmpty() || !find(m_data,"bindings",target).isEmpty()) continue;
+    QJsonObject link{{"source",source["id"]},{"review",review},{"topic",topic},{"target",target}};
+    const auto candidate=experienceCandidate(link,{},true);
+    if (candidate["state"]!=1 || candidate["node"]!="delivery-5" ||
+        find(m_data,"bindings",source["bindings"].toObject()["delivery-5"].toString())["assignment"]!=developer) continue;
+    const int score=delivery::relevance(goal,candidate);
+    if (score<=best) continue;
+    QJsonArray assignments;
+    for (const auto &r:requests) assignments.append(r.toObject()["assignment"]);
+    link["digest"]=candidate["digest"];
+    selected={{"mode",2},{"team",source["team"]},{"teamName",old["team"]},{"skillSource",old["source"]},
+              {"staff",old["staff"]},{"assignments",assignments},{"link",link},{"scope",saved["scope"]}};
+    *summary=QStringLiteral("来源 %1 · %2 · %3\n%4")
+       .arg(saved["goal"].toString(),source["id"].toString().left(8),topic,candidate["text"].toString());
+    best=score;
+  }
+  return selected;
+}
+
 QJsonObject TeamRuntime::draftDeliveryPlan(const QString &session,const QString &message,
-    const QString &source,const QVariantMap &identity,int revision,QJsonObject recipe,QString *error) {
+    const QString &source,const QVariantMap &identity,int revision,QJsonObject recipe,QString *error,bool exchange) {
   auto reject=[&](const QString &why){ *error=why; return QJsonObject{}; };
   m_directory.reload();
   reload();
@@ -568,9 +649,10 @@ QJsonObject TeamRuntime::draftDeliveryPlan(const QString &session,const QString 
       return reject(QStringLiteral("无法核对原需求版本。"));
     draft=versions.at(revision-1).toObject();
   }
-  const auto team=recipe["team"].toString().trimmed(), flow=recipe["flow"].toString().trimmed();
+  auto team=recipe["team"].toString().trimmed();
+  const auto flow=recipe["flow"].toString().trimmed();
   const auto steps=recipe["steps"].toArray();
-  const auto phases=recipe["phases"].toArray();
+  const auto phases=recipe.value("phases").toArray();
   if (recipe.contains("phases") && !adaptive::validPhases(recipe["phases"]))
     return reject(QStringLiteral("专项阶段最多四项，须指定策划或设计、验收编号、成果及已声明的前置序号。"));
   if (recipe.size()!=(recipe.contains("phases")?5:4) || steps.size()!=6 ||
@@ -590,6 +672,36 @@ QJsonObject TeamRuntime::draftDeliveryPlan(const QString &session,const QString 
   if (initial) recipe["initial"]=1;
   recipe["draft"]=digest(draft);
   recipe["criteria"]=draft["acceptance"];
+  const auto key=routes::runKey(project,requirement,revision+1);
+  const auto prior=loadSetup(project);
+  const auto previousRecipe=prior["recipe"].toObject();
+  if (initial && draft["acceptance"].toString().contains("CSV",Qt::CaseInsensitive) &&
+      (previousRecipe!=recipe || prior.contains("csvRun"))) recipe["csvCapture"]=1;
+  auto raw=previousRecipe;
+  raw.remove("exchange");
+  const bool same=raw==recipe && !previousRecipe["exchange"].toObject().isEmpty();
+  QString summary;
+  if (same) {
+    recipe=previousRecipe;
+  } else if (exchange) {
+    if (!initial || !prior.isEmpty() || m_host.chat.currentProjectId()!=project ||
+        m_host.chat.currentSessionId()!=session) return {};
+    const auto goal=draft["name"].toString()+"\n"+draft["description"].toString()+"\n"+draft["acceptance"].toString();
+    const auto selected=exchangeOption(project,key,goal,&summary);
+    recipe["exchange"]=selected.isEmpty()?QJsonObject{{"mode",1}}:selected;
+  }
+  const auto choice=recipe.value("exchange").toObject();
+  const bool reuse=choice["mode"]==2;
+  if (reuse) {
+    // 始终校验原始 AI 岗位，避免经复用流程绕过当前项目的指令限制。
+    auto original=recipe;
+    original.remove("exchange");
+    const auto roles=deliveryRoles(original);
+    if (roles.isEmpty()) return {};
+    for (const auto &role:roles)
+      if (!safe(role.instructions) || !safe(role.name) || !safe(role.person)) return {};
+    team=choice["teamName"].toString();
+  }
   const auto roles=deliveryRoles(recipe);
   if (roles.isEmpty() || !safe(team) || !safe(flow))
     return reject(QStringLiteral("请核对团队和流程名称，确保岗位和人员独立。"));
@@ -610,8 +722,11 @@ QJsonObject TeamRuntime::draftDeliveryPlan(const QString &session,const QString 
     row(role.name+" · "+role.person,role.instructions);
   }
   const QList<int> owners=roles.size()==4 ? QList<int>{1,2,1,2,0,3} : QList<int>{3,2,1,roles.size()==6 ? 5 : 2,0,4};
-  for (int i=0;i<6;++i)
-    row(deliveryPlan::name(deliveryPlan::Stage(i+1))+" · "+roles[owners[i]].person,steps[i].toString());
+  for (int i=0;i<6;++i) {
+    const auto skill=stageSkill(recipe,i+1);
+    row(deliveryPlan::name(deliveryPlan::Stage(i+1))+" · "+roles[owners[i]].person,
+        steps[i].toString()+(skill.isEmpty()?QString{}:"\n"+skill));
+  }
   // 展示并冻结每一项依赖。独立阶段允许并行，下游须等专项复审完成。
   QStringList codes;
   for (const auto &line:draft["acceptance"].toString().split('\n')) codes<<delivery::gapId(line);
@@ -625,15 +740,9 @@ QJsonObject TeamRuntime::draftDeliveryPlan(const QString &session,const QString 
     row(QStringLiteral("开发前专项 %1 · %2 · %3").arg(i+1).arg(roles[job].person,phase["code"].toString()),
         (dependencies.isEmpty()?QStringLiteral("设计复审后"):QStringLiteral("等待专项 %1 复审后").arg(dependencies.join("、")))+" · "+phase["expected"].toString());
   }
-  const auto key=routes::runKey(project,requirement,revision+1);
   QJsonObject plan{{"kind",int(dialogue::Proposal::Delivery)},{"session",session},{"message",message},
                    {"source",source},{"scope",draft["name"]},{"revision",revision},{"rows",rows},
                    {"name",flow},{"state",0}};
-  const auto prior=loadSetup(project);
-  // 旧断点沿用原授权摘要，不因升级而增加下载能力。
-  if (initial && draft["acceptance"].toString().contains("CSV",Qt::CaseInsensitive) &&
-      (prior["recipe"].toObject()!=recipe || prior.contains("csvRun")))
-    recipe["csvCapture"]=1;
   if (prior["recipe"].toObject()==recipe && !find(m_data,"graphRuns",key).isEmpty()) {
     plan["state"]=1;
     plan["result"]="已启动 · "+key.left(8);
@@ -685,6 +794,16 @@ QJsonObject TeamRuntime::draftDeliveryPlan(const QString &session,const QString 
   plan["permissions"]=QStringLiteral("建立 %1 并绑定 %2。%3 可写工作区，含 Git 暂存、提交、合并、推送能力，本批禁止 Git 操作及发布。其他成员只读。"
       "保留原需求，另存确认版并启动。允许宿主保存交接副本和离线浏览器证据，最终由你签收。\n%4/delivery-%5")
       .arg(team,flow,roles.first().person,preview["path"].toString(),key);
+  if (exchange && !same) {
+    plan["exchangeMode"]=choice["mode"];
+    plan["exchangeLabel"]=reuse ? "复用团队与已验证经验" : "允许本批成为经验来源";
+    plan["exchangeDetail"]=reuse ? summary : QStringLiteral("只允许开发岗提供经本批独立验收的摘要。其他项目须逐次预览并确认，不开放通用知识读取。");
+    if (reuse) {
+      auto text=plan["permissions"].toString();
+      text.replace(0,2,QStringLiteral("复用"));
+      plan["permissions"]=QStringLiteral("为本项目新建独立授权和会话。仅同一开发任职在相同节点可读取所示摘要，确认后两小时内有效。不得将其作为本次验收证据。\n")+text;
+    } else plan["permissions"]=plan["exchangeDetail"].toString()+"\n"+plan["permissions"].toString();
+  }
   if (initial) plan["permissions"]=QStringLiteral("在原会话保存上述新需求和确认版。\n")+plan["permissions"].toString();
   if (recovering) {
     plan["recovering"]=1;
@@ -763,7 +882,7 @@ QVariantMap TeamRuntime::prepareDelivery(const QString &project, const QString &
       {"workspace", workspace},     {"path", path},
       {"config", config}};
   // 预览只锁定实际使用的项目、团队、候选岗位技能与本机端点。容量与授权在确认时重新计算。
-  const auto scopeTeam=config["team"].toString();
+  const auto scopeTeam=recipe.value("exchange").toObject()["team"].toString(config["team"].toString());
   if (recipe.isEmpty()) {
     // 手动入口沿用完整配置复核，缩小预检范围只适用于新版编排。
     snapshot["directory"]=digest(d);
@@ -891,7 +1010,9 @@ QVariantMap TeamRuntime::prepareDelivery(const QString &project, const QString &
   QStringList skillNames;
   for (const auto &role : roles)
     skillNames << role.skill;
-  const auto token = uuid();
+  // 预览和确认必须指向同一目标绑定，防止更换项目或员工后继续使用旧摘要。
+  const auto token = recipe.value("exchange").toObject()["mode"]==2 ?
+      routes::runKey(project,recipe["requirement"].toString(),recipe["revision"].toInt()+1) : uuid();
   if (recipe.isEmpty()) m_autonomousPreview = {{"token", token},
                          {"stamp", digest(snapshot)},
                          {"project", project},
@@ -976,10 +1097,23 @@ QVariantMap TeamRuntime::startPreparedDelivery(const QJsonObject &preview) {
       rows.append(row);
       directory[collection] = rows;
     };
-    const auto team = uuid(), binding = uuid();
+    const auto choice=recipe.value("exchange").toObject();
+    const bool reuse=choice["mode"]==2;
+    const auto team = reuse ? choice["team"].toString() : uuid(), binding = uuid();
+    const auto assignments=choice["assignments"].toArray();
+    auto developerAccess=writeAccess;
+    if (choice["mode"]==1 || reuse) developerAccess.append("knowledge.experience");
+    if (reuse) {
+      const auto source=find(m_data,"graphRuns",choice["link"].toObject()["source"].toString());
+      const auto saved=loadSetup(source["project"].toString());
+      if (assignments.size()!=roles.size() || saved["team"]!=team || saved["scope"]!=choice["scope"] ||
+          !setupMatches(saved,directory,catalog) || source["project"]==project ||
+          saved["workspace"]==workspace || saved["path"]==plan.value("path").toString())
+        return failed(QStringLiteral("原团队授权或项目目录已变化，未复用。"));
+    }
     const QString suffix = project.left(8);
     const QJsonArray scope{workspace};
-    append("teams", {{"name", recipe.isEmpty() ? "网页交付组 · " + suffix : recipe["team"].toString()},
+    if (!reuse) append("teams", {{"name", recipe.isEmpty() ? "网页交付组 · " + suffix : recipe["team"].toString()},
                      {"organizationId", "local"},
                      {"id", team}});
     append("bindings", {{"name", "本项目交付"},
@@ -988,7 +1122,7 @@ QVariantMap TeamRuntime::startPreparedDelivery(const QJsonObject &preview) {
                         {"workspaces", scope},
                         {"teamId", team},
                         {"state", 1},
-                        {"capabilities", writeAccess}});
+                        {"capabilities", developerAccess}});
     const auto endpoints = directory["endpoints"].toArray();
     auto endpoint = endpoints.isEmpty()
                         ? QString{}
@@ -1014,37 +1148,53 @@ QVariantMap TeamRuntime::startPreparedDelivery(const QJsonObject &preview) {
       if (!items.contains(role.skill))
         items[role.skill] = QJsonObject{{"text", role.instructions},
                                         {"source", int(skills::Custom)}};
-      const auto position = uuid(), grade = uuid(), member = uuid(),
-                 grant = uuid(), assignment = uuid();
+      const auto grant = uuid();
+      QString grade, member, assignment;
+      if (reuse) {
+        // 同团队、同任职，独立项目授权和会话。绝不按姓名认领，也不覆盖历史模型或岗位技能。
+        assignment=assignments.at(i).toString();
+        const auto held=find(directory,"assignments",assignment);
+        member=held["memberId"].toString();
+        const auto employee=find(directory,"members",member);
+        grade=employee["gradeId"].toString();
+        if (held["state"]!=1 || employee["teamId"]!=team || employee["name"]!=role.person ||
+            find(directory,"grades",grade)["state"]!=1 || members.contains(member))
+          return failed(QStringLiteral("待复用团队任职已变更，请重新预览。"));
+      } else {
+        const auto position = uuid();
+        grade=uuid();
+        member=uuid();
+        assignment=uuid();
+        append("positions", {{"id", position},
+                             {"name", role.name},
+                             {"teamId", team},
+                             {"skills", QJsonArray{ref}},
+                             {"responsibility", role.instructions}});
+        append("grades", {{"id", grade},
+                          {"name", role.name + "专员"},
+                          {"positionId", position},
+                          {"skills", QJsonArray{}},
+                          {"adapter", "codex"},
+                          {"model", configuration::model()},
+                          {"state", 1}});
+        append("members", {{"id", member},
+                           {"name", role.person},
+                           {"positionId", position},
+                           {"gradeId", grade},
+                           {"teamId", team}});
+        append("assignments", {{"id", assignment},
+                               {"name", "本机" + role.name},
+                               {"memberId", member},
+                               {"endpointId", endpoint},
+                               {"state", 1}});
+      }
       members << member;
-      append("positions", {{"id", position},
-                           {"name", role.name},
-                           {"teamId", team},
-                           {"skills", QJsonArray{ref}},
-                           {"responsibility", role.instructions}});
-      append("grades", {{"id", grade},
-                        {"name", role.name + "专员"},
-                        {"positionId", position},
-                        {"skills", QJsonArray{}},
-                        {"adapter", "codex"},
-                        {"model", configuration::model()},
-                        {"state", 1}});
-      append("members", {{"id", member},
-                         {"name", role.person},
-                         {"positionId", position},
-                         {"gradeId", grade},
-                         {"teamId", team}});
-      append("assignments", {{"id", assignment},
-                             {"name", "本机" + role.name},
-                             {"memberId", member},
-                             {"endpointId", endpoint},
-                             {"state", 1}});
       append("grants", {{"id", grant},
                         {"name", role.name + "授权"},
                         {"bindingId", binding},
                         {"gradeId", grade},
                         {"workspaces", scope},
-                        {"capabilities", i == 0 ? writeAccess : readAccess},
+                        {"capabilities", i == 0 ? developerAccess : readAccess},
                         {"state", 1}});
       requests.append(QVariantMap{{"assignment", assignment},
                                   {"grant", grant},
@@ -1098,6 +1248,13 @@ QVariantMap TeamRuntime::startPreparedDelivery(const QJsonObject &preview) {
     // 只给本轮明确确认的新批冻结策略，旧断点和手动发布流程保持原契约。
     if (!recipe.isEmpty())
       pending["adaptiveRun"]=routes::runKey(project,recipe["requirement"].toString(),recipe["revision"].toInt()+1);
+    if (reuse) {
+      auto link=choice["link"].toObject();
+      link["id"]=uuid();
+      link["state"]=1;
+      link["expiresAt"]=QDateTime::currentDateTimeUtc().addSecs(2*3600).toString(Qt::ISODateWithMs);
+      pending["approvedLink"]=link;
+    }
     if (recipe["initial"]==1 && recipe["csvCapture"]==1)
       pending["csvRun"]=routes::runKey(project,recipe["requirement"].toString(),recipe["revision"].toInt()+1);
     // 基线随首次授权固化，中断续接不能以修改后的文件覆盖它。
@@ -1304,6 +1461,9 @@ QVariantMap TeamRuntime::finishAutonomousSetup(const QJsonObject &plan) {
       const auto b = entry.toObject();
       if (b["assignment"] != req["assignment"])
         continue;
+      // 复用只忽略其他项目且工作区不同的绑定。同项目的陈旧绑定仍须拦截。
+      if (recipe.value("exchange").toObject()["mode"]==2 && b["project"]!=project && b["workspace"]!=workspace)
+        continue;
       LocalAssignmentContext ctx;
       if (found || (!setupId.isEmpty() && b["id"] != setupId) || b["grant"] != req["grant"] || b["workspace"] != workspace ||
           !validateBinding(b, &ctx, &error) || ctx.projectId != project)
@@ -1312,7 +1472,7 @@ QVariantMap TeamRuntime::finishAutonomousSetup(const QJsonObject &plan) {
             error);
       found = true;
     }
-    if (!found && bindAssignment(req.toVariantMap(), setupId).isEmpty())
+    if (!found && bindAssignment(req.toVariantMap(), setupId, recipe.value("exchange").toObject()["mode"]==2).isEmpty())
       return failed(QStringLiteral("任职绑定未完成。") + m_error);
   }
   if (route.isEmpty()) {

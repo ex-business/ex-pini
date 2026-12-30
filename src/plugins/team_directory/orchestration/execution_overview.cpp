@@ -183,7 +183,7 @@ QJsonObject executionOverview(const QJsonObject &root, ExecutionOwner owner, con
 
     bool approval = false, evidence = false, environment = false, input = false;
     QJsonArray waits;
-    QSet<QString> pendingProofs,toolWaits,serviceWaits;
+    QSet<QString> pendingProofs,toolWaits,serviceWaits,queuedServices;
     QString proofStep;
     QHash<QString, QString> dispatched;
     if (graph) {
@@ -299,6 +299,7 @@ QJsonObject executionOverview(const QJsonObject &root, ExecutionOwner owner, con
                    (!source.contains("phases") || (!toolWaits.contains(key) && !serviceWaits.contains(key)));
         completed += state == TeamTaskState::Complete;
         queued += state == TeamTaskState::Queued;
+        if (state == TeamTaskState::Queued && serviceWaits.contains(key)) queuedServices.insert(key);
         if (state == TeamTaskState::Running && approvals.contains(key)) {
             approval = true;
             waits.append(QJsonObject{{"task", key}, {"node", node}, {"progress", int(Progress::Approval)}});
@@ -328,6 +329,8 @@ QJsonObject executionOverview(const QJsonObject &root, ExecutionOwner owner, con
         serviceWaits.subtract(toolWaits);
         view["toolWaits"]=toolWaits.size();
         view["serviceWaits"]=serviceWaits.size();
+        // 保留队列总数供原调用方查看，分列展示时只去掉同时等待连接的排队项。
+        view["queuedServiceWaits"]=queuedServices.intersect(serviceWaits).size();
         const auto used=responsibilities.size();
         const auto remaining=qMax<qsizetype>(0,GraphTaskLimit-used);
         const auto required=minimumRemaining(source);

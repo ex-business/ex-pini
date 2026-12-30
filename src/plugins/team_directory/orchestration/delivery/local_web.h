@@ -170,7 +170,7 @@ inline QString planError(const QJsonArray &actions,bool requireShot=false,bool c
   if(requireShot && interactive && !observed) return QStringLiteral("请在交互后补充状态截图 snap。");
   return interactive ? QString{} : QStringLiteral("至少需要一次真实点击、拖动或按键。");
 }
-// 每个场景从干净页面开始，连续操作不可截断。给启动、初始截图和落盘预留时间。
+// 续段也会重开浏览器，每组都须给启动、初始截图和落盘预留时间。
 // 前期岗位和独立验收共用预算口径，等待按最坏情况核算，避免一次修正后仍超限。
 inline QString budgetHint() {
     return QStringLiteral("逐组合计毫秒：9000 + 操作条数×450 + snap数×1400 + reload数×1100"
@@ -338,7 +338,8 @@ inline CapturePlan prepareCapture(const QJsonObject &root,const QJsonObject &run
     const bool grouped=independentPlan && (body.contains("groups") || task["prompt"].toString().startsWith("PINI_GROUPS=2"));
     plan.scenes=grouped?body["groups"].toArray():QJsonArray{QJsonObject{{"actions",body["actions"]}}};
     if(plan.scenes.isEmpty() || plan.scenes.size()>6 || (grouped && body.contains("actions"))) {
-        plan.issue=QStringLiteral("请只提交 groups，包含 1 至 6 个独立场景。");
+        plan.issue=run.contains("phases") ? QStringLiteral("请只提交 groups，包含 1 至 6 组操作。")
+                                         : QStringLiteral("请只提交 groups，包含 1 至 6 个独立场景。");
         return plan;
     }
     QJsonArray seen;
@@ -397,7 +398,10 @@ inline CapturePlan prepareCapture(const QJsonObject &root,const QJsonObject &run
         }
         const int ms=estimateMs(actions);
         if(ms>115000 || plan.total+ms>480000) {
-            plan.issue=QStringLiteral("第 %1 组预计 %2 毫秒，累计 %3 毫秒，单组最多115000，整轮最多480000。仅拆分可从初始页独立验证的场景，连续步骤不得拆开。").arg(i+1).arg(ms).arg(plan.total+ms);
+            plan.issue=QStringLiteral("第 %1 组预计 %2 毫秒，累计 %3 毫秒，单组最多115000，整轮最多480000。").arg(i+1).arg(ms).arg(plan.total+ms);
+            plan.issue+=grouped && run.contains("phases")
+                ? QStringLiteral("独立场景可分组。必须跨组续办时仅在真实存档处拆分，紧邻下一组用数字 resume=1。未保存的连续步骤不得拆开。")
+                : QStringLiteral("仅拆分可从初始页独立验证的场景，连续步骤不得拆开。");
             break;
         }
         plan.total+=ms;
@@ -426,10 +430,16 @@ inline QString rejectedPlan(const QJsonObject &root,const QJsonObject &run,const
   }
   return {};
 }
-// 需求冻结和自主拆分前就要知道可观测边界，否则下游只能在终验时发现连续场景无法实测。
-inline QString captureLimits(const QJsonObject &web) {
+// 各岗位和开发拆分读取同一批次的能力，避免前期禁用已获准的独立验收续段。
+inline QString captureLimits(const QJsonObject &run) {
+  const auto web=run["localWeb"].toObject();
+  const auto isolation=run.contains("phases")
+      ? QStringLiteral("默认各组独立。若需验证关页重开或长流程跨组续办，独立验收在真实保存后分组，"
+                       "紧邻下一组用数字 resume=1 重开同一隔离配置，先核对存档再继续。未保存的交互必须同组，刷新不能证明重开。")
+      : QStringLiteral("每组从新页面开始，不能跨组延续状态。");
   return "\n"+capabilitySummary(supplementLimit(web))+QStringLiteral("\n宿主离线实测能力（本轮只作规划依据，不授予额外权限）：独立验收最多6组，"
-      "可点击普通文本框后用 insertText 输入合成文本（每次最多256个UTF-16单元，含参数整条350字节，可分次输入，无剪贴板操作）。涉及滚轮交互时支持定向 wheel，可核对双向输入的实际画面。每组从新页面开始，不能跨组延续状态。单组优先控制在40条，连续交互可按剩余时间扩至63条动作、21张手动截图，预计115秒以内，整轮预计480秒以内。"
+      "可点击普通文本框后用 insertText 输入合成文本（每次最多256个UTF-16单元，含参数整条350字节，可分次输入，无剪贴板操作）。涉及滚轮交互时支持定向 wheel，可核对双向输入的实际画面。")
+      +isolation+QStringLiteral("单组优先控制在40条，连续交互可按剩余时间扩至63条动作、21张手动截图，预计115秒以内，整轮预计480秒以内。"
       )+budgetHint()+QStringLiteral(
       "指针操作可先滚动到目标，按CSS选择器定位可见元素中心点击、移动、拖动，拖动两端须同时可见，可按键、按住单键200至1500毫秒、普通等待最多2秒一次、按就绪状态等待最多12秒、截图、调整视口和重载。"
       "不能执行自定义脚本、操控任意画布坐标、持续跟踪动态目标、伪造状态或跨组拼成一局。"
@@ -457,12 +467,7 @@ inline QString instructions(const QJsonObject &root,const QJsonObject &run,const
   if (routes::csvCaptureAllowed(run))
     rule+=QStringLiteral("\n本批独立验收下载 CSV 必须用 [\"csv\",下载按钮CSS选择器] 代替普通 click，每组仅一次，额外预算5000毫秒。仅限合成数据、UTF-8 本地 Blob、.csv 文件、256 KiB 以内。核对 steps[].csv 的 file、hash、bom、bytes 和实际文本。开发自测不授权下载。");
   else rule+=QStringLiteral("\n本批禁止下载，不得把按钮提示当成文件证据。");
-  if(stage!=deliveryPlan::Stage::Acceptance) {
-    auto limits=captureLimits(run["localWeb"].toObject());
-    if (run.contains("phases")) limits.replace("每组从新页面开始，不能跨组延续状态。",
-        "独立验收可在相邻组重开相同隔离配置，依靠应用真实存档续验；内存状态不能跨组。");
-    rule+=limits;
-  }
+  if(stage!=deliveryPlan::Stage::Acceptance) rule+=captureLimits(run);
   if(stage==deliveryPlan::Stage::Requirements)
     rule+=QStringLiteral("\n按验收编号列出预期、观察方法，提前标明真人、授权、FAT 或工具限制，不将未实测项视为通过。");
   if (stage!=deliveryPlan::Stage::Acceptance && stage!=deliveryPlan::Stage::Development) return rule;
@@ -483,6 +488,9 @@ inline QString instructions(const QJsonObject &root,const QJsonObject &run,const
   if (stage==deliveryPlan::Stage::Acceptance && task["title"]!=planTitle) {
     const auto report=independent(root,run,QJsonObject{{"context",deps},{"node",node["id"]}});
     const auto policy=run["localWeb"].toObject();
+    if (run.contains("phases"))
+      rule+=QStringLiteral("\n需验证关页重开时核对相邻组的 resume=1、previousHash 与前组 recordHash，"
+                           "逐项比对保存实拍、重开后首次修改前的状态及续办结果。仅凭摘要关联或同页 reload 不足以判定恢复成功。");
     rule+=QStringLiteral("\ninsertText 的 inputUnits 只记录发出的文本长度，须另看实际输入和业务结果。定向滚轮核对 wheelAt、deltaY 与前后画面，不以自动滚动代替。核对 waitReady 的 elapsedMs 与 windows。指针步骤的 scrolls 表示滚轮请求次数，pressAt 为按下前核对的坐标，仍须根据前后状态和截图确认效果。只读等待扩展不代表输入重发，失败时查看 skipped 和 failureShot，未执行的动作缺证。");
     if (policy.contains("supplementLimit"))
       rule+=QStringLiteral("\n缺证时在 evidence.recovery 中给出一个整数。1 表示仍有本机可实测项，changes 给出编号、失败原因及与上次不同的取证办法。"
@@ -533,13 +541,18 @@ inline QString instructions(const QJsonObject &root,const QJsonObject &run,const
   const auto scope=captureScope(root,run,task,dev);
   rule+=QStringLiteral("\n本轮必须且仅覆盖以下编号：")+QString::fromUtf8(QJsonDocument(scope.required).toJson(QJsonDocument::Compact));
   const auto continuation=run.contains("phases")
-      ? QStringLiteral("默认各组独立、编号不重复。跨段必须依靠应用真实保存的状态，第二组起可在组内加数字字段 resume=1，"
-                       "重开同一隔离浏览器配置继续上一组，可沿用上一组编号。先核对恢复后的状态。未保存的连续交互必须在同组完成。")
+      ? QStringLiteral("默认各组独立、编号不重复，省略 resume。仅在需验证关页重开或长流程必须跨组续办时，"
+                       "前组真实保存可辨识数据并 snap，紧邻下一组在 codes 同层写 \"resume\":1。"
+                       "宿主关闭后重开同一隔离配置。先定位并截图核对恢复状态，再继续业务操作并 snap，不可重建原数据或以 reload 代替。"
+                       "仅续段可沿用紧邻前组编号，首组不能续段。未保存的连续交互必须在同组完成。")
       : QStringLiteral("每组从全新页面开始，连续步骤须同组。各编号只出现一次。");
+  const auto grouping=run.contains("phases")
+      ? QStringLiteral("按入口与超时风险拆分无依赖的场景")
+      : QStringLiteral("将不同入口、长流程和可能超时的目标拆成独立组，最多利用6组");
   return rule+"\n"+budgetHint()+continuation+QStringLiteral("\n现在仅制定独立验收操作计划，稍后另行出具判定。请只读核对源码 %1 的实际选择器，"
       "自行设计不同于开发的操作序列，包含真实点击或按键及关键状态截图。补验证据时针对缺项。"
       "只回单个 JSON {\"groups\":[{\"codes\":[\"AC01\"],\"expected\":\"可观察结果\",\"actions\":[...]}]}，不要给出判定。"
-      "本轮最多6组，每组 expected 最多300字，建议100字内。将不同入口、长流程和可能超时的目标拆成独立组，最多利用6组，不将无依赖的操作串在高风险步骤之后。每组有真实交互和其后的 snap。"
-      "每组预计不超过115秒，合计480秒，不能用一个长等待代替状态观察。首次完整覆盖，补验按上述指定范围。").arg(compact(dev["deliveryFiles"].toObject()));
+      "本轮最多6组，每组 expected 最多300字，建议100字内。%2，不将无依赖的操作串在高风险步骤之后。每组有真实交互和其后的 snap。"
+      "每组预计不超过115秒，合计480秒，不能用一个长等待代替状态观察。首次完整覆盖，补验按上述指定范围。").arg(compact(dev["deliveryFiles"].toObject()),grouping);
 }
 }

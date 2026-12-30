@@ -994,6 +994,7 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
           QJsonObject plan;
           QHash<QString,int> ranking;
           QSet<QString> targets;
+          const auto oneShot=routes::exchangeLink(project,{});
           for (auto it=routes.constBegin();it!=routes.constEnd();++it) targets.insert(it.value().toString());
           const auto links=root.value("experienceLinks").toArray();
           for (qsizetype i=links.size();i>0;--i) {
@@ -1001,6 +1002,8 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
             if (link["state"]!=1 || !goal.contains(link["topic"].toString(),Qt::CaseInsensitive) ||
                 QDateTime::fromString(link["expiresAt"].toString(),Qt::ISODateWithMs)<=QDateTime::currentDateTimeUtc() ||
                 !targets.contains(link["target"].toString())) continue;
+            // 一次授权不能自动延伸到同一工作区的第二批，下面只按本批回执入账。
+            if (oneShot["id"]==link["id"]) continue;
             const auto candidate=experienceCandidate(link,{});
             const auto key=candidate["node"].toString();
             if (candidate["state"]!=1 || candidate["digest"]!=link["digest"] || routes[key]!=link["target"] ||
@@ -1016,6 +1019,24 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
               ranking[key]=score;
               plan[key]=link["id"];
             }
+          }
+          // 一次性经验授权与目标批次原子入账，失败时不留下孤立授权，重启也不延长有效期。
+          const auto approved=routes::exchangeLink(project,id);
+          if (!approved.isEmpty()) {
+            const auto candidate=experienceCandidate(approved,{});
+            const auto node=candidate["node"].toString();
+            if (links.size()>=512 || !find(root,"experienceLinks",approved["id"].toString()).isEmpty() ||
+                approved["state"]!=1 || candidate["state"]!=1 || candidate["digest"]!=approved["digest"] ||
+                node!="delivery-5" || routes[node]!=approved["target"] ||
+                !goal.contains(approved["topic"].toString(),Qt::CaseInsensitive) ||
+                QDateTime::fromString(approved["expiresAt"].toString(),Qt::ISODateWithMs)<=QDateTime::currentDateTimeUtc()) {
+              *error=QStringLiteral("本批经验摘要、期限或任职授权已变化，请重新核对。");
+              return false;
+            }
+            auto updated=links;
+            updated.append(approved);
+            root["experienceLinks"]=updated;
+            plan[node]=approved["id"];
           }
           run["experiencePlan"]=plan;
         }

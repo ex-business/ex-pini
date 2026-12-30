@@ -115,7 +115,7 @@ QString TeamRuntime::bind(const QVariantMap &request) {
     return bindAssignment(request, {});
 }
 
-QString TeamRuntime::bindAssignment(const QVariantMap &request, const QString &setupId) {
+QString TeamRuntime::bindAssignment(const QVariantMap &request, const QString &setupId, bool sharedTeam) {
     auto p = QJsonObject::fromVariantMap(request);
     const QSet<QString> fields{"assignment", "grant", "workspace", "session", "profile"};
     for (auto it = p.begin(); it != p.end(); ++it)
@@ -133,9 +133,22 @@ QString TeamRuntime::bindAssignment(const QVariantMap &request, const QString &s
     reload();
     if (!m_error.isEmpty())
         return {};
+    // 仅已确认的复用允许同一任职跨项目建专属会话。落盘时再次核验真实路径，拒绝同目录和嵌套授权。
+    const auto conflicts=[&](const QJsonObject &other) {
+        if (other["assignment"]!=p["assignment"]) return false;
+        if (!sharedTeam || other["project"]==ctx.projectId || other["workspace"]==ctx.workspaceId)
+            return true;
+        const auto &catalog=m_host.chat.projects()->catalog;
+        const auto *a=catalog.workspace(ctx.projectId,ctx.workspaceId);
+        const auto *b=catalog.workspace(other["project"].toString(),other["workspace"].toString());
+        if (!a || !b) return true;
+        const auto left=QFileInfo(a->path).canonicalFilePath().toCaseFolded();
+        const auto right=QFileInfo(b->path).canonicalFilePath().toCaseFolded();
+        return left.isEmpty() || right.isEmpty() || left==right || left.startsWith(right+"/") || right.startsWith(left+"/");
+    };
     for (const auto &v : m_data["bindings"].toArray()) {
         const auto b = v.toObject();
-        if ((!setupId.isEmpty() && b["id"] == setupId) ||
+        if ((!setupId.isEmpty() && (b["id"] == setupId || conflicts(b))) ||
             (b["state"] == 1 && b["assignment"] == p["assignment"] && b["workspace"] == p["workspace"])) {
             m_error = QStringLiteral("此任职工作区已有专属会话，请使用现有绑定。");
             emit changed();
@@ -249,7 +262,7 @@ QString TeamRuntime::bindAssignment(const QVariantMap &request, const QString &s
             if (!setupId.isEmpty()) {
                 for (const auto &value : rows) {
                     const auto other = value.toObject();
-                    if (other["id"] == id || other["session"] == session || other["assignment"] == p["assignment"]) {
+                    if (other["id"] == id || other["session"] == session || conflicts(other)) {
                         *error = QStringLiteral("初始化期间任职会话已变更，未覆盖已有绑定。");
                         return false;
                     }

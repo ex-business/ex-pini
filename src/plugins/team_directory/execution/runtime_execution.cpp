@@ -103,6 +103,20 @@ bool TeamRuntime::input(const ChatSession &session, int channel, QString &input,
         *error=QStringLiteral("原会话或执行权限已变化，不能批准工具。");
         return false;
     }
+    // 拼装正文后可能已过期或撤权，送往模型前按最新账本再核一次。已批准的工具回执不产生新输入。
+    if (!approving && original.contains("experienceRef")) {
+        const auto workflow=original["workflow"].toString();
+        const auto batch=find(data,"graphRuns",workflow);
+        const auto linkId=batch["experiencePlan"].toObject()[delivery::dispatchedNode(batch,original)].toString();
+        const auto link=find(data,"experienceLinks",linkId);
+        const auto fresh=QDateTime::fromString(link["expiresAt"].toString(),Qt::ISODateWithMs);
+        if (data["revision"]!=m_data["revision"] || linkId.isEmpty() || link["state"]!=1 ||
+            link["digest"]!=original["experienceRef"] || !fresh.isValid() ||
+            experienceCandidate(link,original)["digest"]!=link["digest"] || fresh<=QDateTime::currentDateTimeUtc()) {
+            *error=QStringLiteral("派发前经验已到期、撤回或来源变化，未发送本轮输入。");
+            return false;
+        }
+    }
     readable = ctx.readKnowledge;
     return true;
 }
@@ -437,7 +451,7 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
         // 仅在原批次独立复核时附带宿主实测，规划模型不接收目录内容。
         if (verifying) prompt+=routes::takeoverEvidence(batch,workspace->path);
         if (workPlan::planning(batch,task))
-            prompt+=delivery::web::captureLimits(web)+QStringLiteral("\n本轮只读拆分，禁止操作文件、运行命令和取证，仅返回拆分协议。");
+            prompt+=delivery::web::captureLimits(batch)+QStringLiteral("\n本轮只读拆分，禁止操作文件、运行命令和取证，仅返回拆分协议。");
         else prompt+=delivery::web::instructions(m_data,batch,task,find(graph,"nodes",nodeId));
     } else if (batch["deliveryPolicy"] == 1 && !batch.contains("focus") && !nodeId.isEmpty() && !task.contains("parallel")) {
         if (verifying) {
@@ -493,7 +507,10 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
     if (gap.isEmpty() && !nodeId.isEmpty() && !batch.contains("focus") && !delivery::cycleCheck(batch["graph"].toObject(),nodeId)) {
         const auto feedback = delivery::reworkFeedback(m_data,task,binding,delivery::FeedbackUse::Repair,65536-prompt.size());
         if (!feedback.isEmpty()) prompt += feedback;
-        else if (ctx.readKnowledge) {
+        else if (!ctx.readKnowledge && batch["experiencePlan"].toObject().contains(nodeId)) {
+            // 只读本批已确认的单条开发经验。缺少权限或已过期时不回退到通用项目历史。
+            prompt += recommendExperience(task,65536-prompt.size(),experience);
+        } else if (ctx.readKnowledge) {
             LocalAssignmentContext allowed;
             QString reason;
             if (context(binding["assignment"].toString(),binding["grant"].toString(),ctx.workspaceId,
@@ -1289,6 +1306,29 @@ void TeamRuntime::pump() {
             queue(QueueReason::Settings);
             continue;
         }
+        auto dispatchContext = reuseContext(m_data,task,binding,read,stamp);
+        // 仅本机确认的单项摘要需要跨过握手再核权。只传授权指纹，不把摘要正文写入连接池。
+        // 旧版本的接收会话尚无历史标记。对该专属绑定先隔离，过期、撤权或另批时也不续接旧线程。
+        const auto approved = routes::exchangeLink(task["project"].toString(),{});
+        if (!approved.isEmpty() && approved["target"]==binding["id"])
+            dispatchContext = {{"isolateExperience",1}};
+        if (!experience.isEmpty()) {
+            if (!approved.isEmpty() && approved["digest"]==experience) {
+                const auto source = find(m_data,"graphRuns",approved["source"].toString());
+                const auto origin = find(m_data,"bindings",source["bindings"].toObject()["delivery-5"].toString());
+                const auto directory = QJsonObject::fromVariantMap(m_directory.data());
+                const auto fromStamp = codex::guard::dispatchStamp(directory,origin);
+                const auto toStamp = codex::guard::dispatchStamp(directory,binding);
+                const auto cwd = codex::guard::directoryId(settings.value("executionCwd").toString());
+                if (cwd.isEmpty() || fromStamp.isEmpty() || toStamp.isEmpty() || approved["target"]!=binding["id"] ||
+                    routes::exchangeLink(task["project"].toString(),task["workflow"].toString())!=approved) {
+                    queue(QueueReason::Settings);
+                    continue;
+                }
+                dispatchContext = {{"directory",cwd},{"experience",approved},{"origin",origin["id"]},
+                                   {"originStamp",fromStamp},{"targetStamp",toStamp}};
+            }
+        }
         if (!m_arbiter.acquire(ctx.endpoint, ctx.assignment, task["dispatch"].toString(), &lease, &error,read)) {
             queue(QueueReason::Lease);
             continue;
@@ -1315,7 +1355,7 @@ void TeamRuntime::pump() {
         const auto run = m_host.chat.agent()->submitTeamDispatch(session, prompt, lease.dispatchId,
             task.value("parallel").toObject()["path"].toString(),
             task.value("executionSnapshot").toObject().value("batch").toObject().value("effort").toInt(),
-            workPlan::planning(batch,task), reuseContext(m_data,task,binding,read,stamp));
+            workPlan::planning(batch,task), dispatchContext);
         m_inputs.remove(session);
         // 派发前已保存意图。若入口因重复标识拒绝启动，接续唯一原运行，不误判为启动失败。
         bool conflict = false;

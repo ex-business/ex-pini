@@ -543,7 +543,11 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
     if(selected.isEmpty()){emit failure(QStringLiteral("所选账号不可用，且没有已验证的限额候选账号。当前消息未派发。"));return false;}
     const auto profile=selected["id"].toString();
     models::bindProfile(runConfig, requested, selected);
-    const bool isolateHistory = scope.isolate(*s);
+    // 按条核准的跨项目经验不能留在后续模型上下文中。即使换号、撤权或过期也只提交本次输入。
+    const auto dispatchScope = m_teamReuse.value(session);
+    const bool scopedExperience = dispatchScope.contains("experience") || dispatchScope["isolateExperience"]==1;
+    const bool isolateHistory = scope.isolate(*s) || scopedExperience ||
+        (m_teamDispatches.contains(session) && s->history.value("experienceHistory").toInt()==1);
     // 切号可能恢复旧线程，必须在路由之后切断服务端续接。
     if (isolateHistory) {
         for (const auto key : {"threadId", "identity", "boundAccount", "boundCwd", "responseId", "apiCwd"})
@@ -696,6 +700,8 @@ bool AgentController::submitTo(const QString &session, const QString &text, cons
     // 队首出队、下一条的前置回合以及用户消息共用一次保存，落盘失败一起回滚。
     if (!queuedId.isEmpty() && !consumeNext(*s, queuedId, run)) return false;
     scope.record(*s);
+    // 与派发记录一起保存，原始会话留作审计，不能据此扩大通用知识读取范围。
+    if (scopedExperience) s->history.insert("experienceHistory",1);
     // 团队会话名称承载岗位身份，不能被包含团队上下文的首条长提示覆盖。
     // 员工接收首个自动跟进时保留原岗位标题，不让外部 PR 链接替换员工身份。
     const bool employeeDispatch = m_teamDispatches.contains(session) && !sessionExtension(session, "employee-chat").isEmpty();

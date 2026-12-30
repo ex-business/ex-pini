@@ -186,7 +186,7 @@ class TeamRuntime final : public QObject {
     QString launchResolvedGraph(const QString &project,int version,const QString &goal,const QJsonObject &graph,const QString &team,const QString &key,const QJsonObject &source = {},bool focused = false,const QString &webWorkspace = {});
     friend class orchestration::TriggerRouter;
     QObject *m_triggers = nullptr;
-    QJsonObject configurationProposalPlan(const QString &session, const QString &message, QString *error);
+    QJsonObject configurationProposalPlan(const QString &session, const QString &message, QString *error, bool exchange = false);
     QJsonObject employeeConfigurationChanges(const LocalAssignmentContext &context, const QJsonObject &current,
         const QJsonObject &payload, const QString &session, const QString &message, const QString &source,
         QJsonArray *rows, QString *error);
@@ -257,7 +257,8 @@ class TeamRuntime final : public QObject {
     QJsonObject webOption(const QJsonObject &payload, const QString &folder, const QString &workspace,
                           QJsonObject graph, const QString &requirement, QString &issue) const;
     static QString deliveryPrompt(const QString &, const QJsonObject &, bool, bool, bool);
-    QJsonObject experienceCandidate(const QJsonObject &link, const QJsonObject &task);
+    QJsonObject experienceCandidate(const QJsonObject &link, const QJsonObject &task, bool previewSource = false);
+    QJsonObject exchangeOption(const QString &project,const QString &runId,const QString &goal,QString *summary);
     QString recommendExperience(const QJsonObject &task, int budget, QString *reference);
     QString preparePrompt(const QJsonObject &, const LocalAssignmentContext &, QString *error, const QJsonArray &optional = {}, QJsonArray *accepted = nullptr, QStringList *warnings = nullptr, QString *experience = nullptr);
     bool input(const ChatSession &, int, QString &, QString *error, bool &readable);
@@ -272,9 +273,9 @@ class TeamRuntime final : public QObject {
     QJsonObject m_autonomousPreview;
     bool m_autonomousStarting=false;
     void resumeAutonomousSetup();
-    QString bindAssignment(const QVariantMap &request, const QString &setupId);
+    QString bindAssignment(const QVariantMap &request, const QString &setupId, bool sharedTeam=false);
     QJsonObject draftDeliveryPlan(const QString &session, const QString &message, const QString &source,
-                                  const QVariantMap &identity, int revision, QJsonObject recipe, QString *error);
+                                  const QVariantMap &identity, int revision, QJsonObject recipe, QString *error, bool exchange);
     QVariantMap prepareDelivery(const QString &project, const QString &input, const QJsonObject &recipe);
     QVariantMap startPreparedDelivery(const QJsonObject &preview);
     QVariantMap finishAutonomousSetup(const QJsonObject &plan);

@@ -821,7 +821,10 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
     extra+=QStringLiteral("\n自主交付的复杂项目按需求在 payload 新增 phases 数组，简单项目可省略。"
         "跨模块联动、多个业务规则或交互复杂时，自主安排1至4个开发前专项，每项必须独立复审。"
         "例 [{\"role\":1,\"code\":\"RQ01\",\"expected\":\"跨模块状态表\",\"needs\":[]},{\"role\":3,\"code\":\"RQ02\",\"expected\":\"对应状态的交互稿\",\"needs\":[1]}]。"
-        "role 仅1策划或3设计，code用原验收编号，expected为唯一单行成果不超160字，needs只引用此前专项的序号，从1开始。独立事项并行。");
+        "role 仅1策划或3设计，code用原验收编号，expected为唯一单行成果不超160字，needs只引用此前专项的序号，从1开始。独立事项并行。"
+        "本类交付默认独立取证。若原需求明确关闭浏览器后重开续办，或长流程须跨组验证已有存档，"
+        "将保存前后的可辨识数据、重开后的状态与继续操作结果写入同一验收项，预留相邻两组。最多6组，整轮480秒。"
+        "仅要求刷新时不增加关页重开，不改已保存需求，不在提案中添加取证字段。");
   // 保留用户输入和结构化契约，额外上下文不能挤占本轮有效输入。
   if (prompt.size() + extra.size() <= context::PromptLimit) prompt += extra;
   else if (kind == int(ConfigurationConversationKind::Requirement)) {

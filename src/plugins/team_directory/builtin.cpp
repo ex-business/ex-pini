@@ -275,6 +275,7 @@ void install_team_directory(control::Host &host) {
         result.remove("token");
         result.remove("skillRequest");
         result.remove("skillProject");
+        result.remove("exchange"); // 经验摘要仅供当前本机用户预览，不能经配置工具泄露给模型。
         if(result.contains("error"))*error=result["error"].toString();
         return QJsonObject::fromVariantMap(result);
     });

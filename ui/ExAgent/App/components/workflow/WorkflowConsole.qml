@@ -31,6 +31,8 @@ Item {
     signal evidenceRequested(string run, string task)
     property bool evidenceEnabled: false
     readonly property var view: record.executionOverview || ({})
+    // 连接等待包含已启动的握手。仅扣除仍在队列里的服务等待，保留后台排队总数。
+    readonly property int queuedForWork: Math.max(0, (view.queuedTasks || 0) - (view.queuedServiceWaits || 0))
     readonly property var advice: view.recommendation || ({})
     readonly property var usage: record.resources || ({})
     readonly property var tasks: usage.tasks || []
@@ -259,7 +261,7 @@ Item {
                            panel.view.runningTasks ? panel.view.runningTasks + " 项执行中" : "",
                            panel.view.toolWaits ? panel.view.toolWaits + " 项等审批" : "",
                            panel.view.serviceWaits ? panel.view.serviceWaits + " 项等连接" : "",
-                           panel.view.queuedTasks ? panel.view.queuedTasks + " 项排队" : ""].filter(Boolean).join("    ·    ")
+                           panel.queuedForWork ? panel.queuedForWork + " 项排队" : ""].filter(Boolean).join("    ·    ")
                 }
                 Design.DialogAction {
                     quiet: true

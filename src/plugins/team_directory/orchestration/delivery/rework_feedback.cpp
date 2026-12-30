@@ -1,5 +1,7 @@
 #include "rework_feedback.h"
 #include "delivery_lineage.h"
+#include "local_web.h"
+#include "plugins/team_directory/projects/project_routes.h"
 #include "plugins/team_directory/team_runtime.h"
 #include <QDateTime>
 #include <QUuid>
@@ -376,19 +378,29 @@ QVariantList delivery::experienceRows(const QJsonObject &root,const QJsonObject 
 }
 
 // 经验按需从原账本还原。授权只保存引用与内容摘要，源文件、任职或复验发生变化即停止复用。
-QJsonObject TeamRuntime::experienceCandidate(const QJsonObject &link,const QJsonObject &task) {
+QJsonObject TeamRuntime::experienceCandidate(const QJsonObject &link,const QJsonObject &task,bool previewSource) {
     const auto run=find(m_data,"graphRuns",link["source"].toString());
     const auto review=find(m_data,"tasks",link["review"].toString());
     const auto report=delivery::receipt(review);
     const bool success=report["decision"]==int(orchestration::VerificationDecision::Passed);
-    const auto original=find(m_data,"tasks",success ? delivery::lastDependency(review) : report["target"].toString());
-    const auto from=find(m_data,"bindings",original["binding"].toString());
     const auto to=find(m_data,"bindings",link["target"].toString());
+    // 只有本机预览可在目标任职落地前读取来源。普通工具和旧授权继续走原双向知识权限。
     const auto topic=link["topic"].toString().simplified();
+    const bool scoped=previewSource || (!link["id"].toString().isEmpty() &&
+        routes::exchangeLink(to["project"].toString(),task["workflow"].toString())==link);
+    // 同版补验的最后依赖可能是缺证报告。仅沿同批依赖回溯真实开发，拒绝外部改版与清单差异。
+    const auto original=scoped ? delivery::web::source(m_data,run,review["dependencies"].toArray())
+        : find(m_data,"tasks",success ? delivery::lastDependency(review) : report["target"].toString());
+    const auto from=find(m_data,"bindings",original["binding"].toString());
+    if (previewSource && !to.isEmpty()) return {};
+    if (scoped && (!success || original.contains("externalRevision") || original["deliveryFiles"].toObject().isEmpty() ||
+        original["deliveryFiles"]!=review["deliveryFiles"] || run["bindings"].toObject()["delivery-5"]!=from["id"] ||
+        run["bindings"].toObject()["delivery-6"]!=review["binding"])) return {};
     if (topic.size()<3 || topic.size()>64 || !run["goal"].toString().contains(topic,Qt::CaseInsensitive) ||
         review["workflow"]!=run["id"] || original["workflow"]!=run["id"] ||
-        from["assignment"]!=to["assignment"] || from["state"]!=1 || to["state"]!=1 ||
-        from["project"]==to["project"] || run["project"]!=from["project"] ||
+        from["state"]!=1 || run["project"]!=from["project"] ||
+        (!previewSource && (from["assignment"]!=to["assignment"] || to["state"]!=1 ||
+            from["project"]==to["project"] || from["workspace"]==to["workspace"] || from["session"]==to["session"])) ||
         (run["state"]!=1 && run["state"]!=4)) return {};
     const auto node=delivery::dispatchedNode(run,original);
     if (node.isEmpty()) return {};
@@ -400,14 +412,24 @@ QJsonObject TeamRuntime::experienceCandidate(const QJsonObject &link,const QJson
     }
     QString reason;
     for (const auto &binding:{from,to}) {
+        if (previewSource && binding==to && to.isEmpty()) break;
         LocalAssignmentContext ctx;
-        if (!context(binding["assignment"].toString(),binding["grant"].toString(),binding["workspace"].toString(),
-                     "artifact.read",&ctx,&reason) || !ctx.readKnowledge || (binding==from && !ctx.proposeKnowledge) ||
-            ctx.projectId!=binding["project"].toString() || ctx.execution.teamId!=run["team"].toString() ||
-            identityDigest(ctx.execution)!=binding["identityDigest"].toString() ||
-            !matchesExecution(original["executionSnapshot"].toObject(),ctx.execution)) return {};
+        const auto authorized=[&](const QString &capability) {
+            return context(binding["assignment"].toString(),binding["grant"].toString(),
+                           binding["workspace"].toString(),capability,&ctx,&reason);
+        };
+        if (!authorized("artifact.read") || ctx.projectId!=binding["project"].toString() ||
+            ctx.execution.teamId!=run["team"].toString() || identityDigest(ctx.execution)!=binding["identityDigest"].toString()) return {};
+        auto snapshot=original["executionSnapshot"].toObject();
+        if (scoped) {
+            // 新项目绑定会推进全局修订。仅对已选定的摘要复核实际身份、技能、模型、会话与两端实时授权。
+            if (!authorized("knowledge.experience") || (binding==from && !authorized("knowledge.propose")) ||
+                !validateBinding(binding,&ctx,&reason)) return {};
+            snapshot["revision"]=ctx.execution.profileRevision;
+        } else if (!ctx.readKnowledge || (binding==from && !ctx.proposeKnowledge)) return {};
+        if (!matchesExecution(snapshot,ctx.execution)) return {};
     }
-    QJsonObject entry{{"review",review["id"]},{"source",run["id"]},{"target",to["id"]},{"topic",topic},{"node",node}};
+    QJsonObject entry{{"review",review["id"]},{"source",run["id"]},{"target",link["target"]},{"topic",topic},{"node",node}};
     QString note;
     if (success) {
         // 首次即通过的单人交付同样可以沉淀。汇合节点不能把整个团队的结论归给最后一人。
@@ -427,6 +449,18 @@ QJsonObject TeamRuntime::experienceCandidate(const QJsonObject &link,const QJson
     } else {
         note=delivery::feedback(m_data,original,from,delivery::FeedbackUse::Detail,4096,&entry);
         if (!note.contains("修复记录")) return {};
+    }
+    if (scoped) {
+        // 仅向同一开发任职提供核准的业务做法与复验摘录，不附交付目录、命令或完整报告。
+        QStringList lines;
+        for (const auto &item:report["checked"].toArray()) {
+            auto text=item.toString().simplified();
+            if (!text.left(600).contains(topic) || text.contains("://") || text.contains("delivery-") ||
+                text.contains('\\') || text.contains("PINI_")) continue;
+            lines.append(text);
+        }
+        if (lines.isEmpty()) return {};
+        note=delivery::excerpt(lines.mid(0,3).join("\n"),600);
     }
     if (entry["version"].toString().isEmpty()) return {};
     QHash<QString,QVariantMap> views;
@@ -453,7 +487,9 @@ QJsonObject TeamRuntime::experienceCommand(const QJsonObject &request,QString *e
     const auto now=QDateTime::currentDateTimeUtc();
     QJsonObject link;
     if (op==0 || op==1) {
-        const auto entry=experienceCandidate(request,{});
+        auto query=request;
+        query.remove("id"); // 单次桌面授权不能通过通用经验预览接口取回正文。
+        const auto entry=experienceCandidate(query,{});
         if (entry.isEmpty()) {
             *error=QStringLiteral("经验不可用，请核对原版复验、适用范围、敏感内容及双向授权。");
             return {};

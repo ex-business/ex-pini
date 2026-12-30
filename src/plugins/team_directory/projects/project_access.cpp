@@ -1,10 +1,11 @@
 #include "project_access.h"
 namespace exagent::teams {
 QStringList projectCapabilities() {
+    // 摘要复用独立于通用知识读取。授权层只识别能力，另由宿主核对具体批次、摘要、节点和期限。
     return {"project.discover",  "repository.read",   "repository.write", "execution.run",
             "conversation.read", "conversation.send", "artifact.read",    "artifact.write",
             "review.create",     "git.stage",         "git.commit",       "git.push",
-            "git.merge",         "knowledge.read",    "knowledge.propose"};
+            "git.merge",         "knowledge.read",    "knowledge.propose", "knowledge.experience"};
 }
 AccessDecision authorizeProject(const Member &member, const Position &position, const GradeProfile &profile,
                                 const TeamProjectBinding &binding, const GradeProjectGrant &grant,

@@ -81,7 +81,7 @@ QString TeamRuntime::configurationRequirement(const QString &session) const {
 }
 QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
                                                    const QString &message,
-                                                   QString *error) {
+                                                   QString *error,bool exchange) {
   auto identity =
       m_host.chat.agent()->sessionExtension(session, "configuration-chat");
   if (identity.isEmpty()) {
@@ -140,7 +140,7 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
   const auto sourceKey = digest(
       {{"session", session}, {"message", message}, {"text", sourceText}});
   if (kind == int(dialogue::Proposal::Delivery))
-    return draftDeliveryPlan(session,message,sourceKey,identity,revision,input["payload"].toObject(),error);
+    return draftDeliveryPlan(session,message,sourceKey,identity,revision,input["payload"].toObject(),error,exchange);
   const auto requirementId =
       QUuid::createUuidV5(QUuid("{880419b3-3e08-4529-bf79-4c54761001f9}"),
                           (session + ":" + message).toUtf8())
@@ -896,10 +896,19 @@ QJsonObject TeamRuntime::configurationProposalPlan(const QString &session,
   plan["rows"] = rows;
   return plan;
 }
+// 令牌只绑定本机宿主计算的差异，模型无法直接携带源项目、任职或经验引用。
+static QJsonObject visibleExchange(const QJsonObject &plan) {
+  if (plan["state"]!=0 || !plan.contains("exchangeMode")) return {};
+  QJsonObject option{{"mode",plan["exchangeMode"]},{"label",plan["exchangeLabel"]},
+                     {"detail",plan["exchangeDetail"]},{"rows",plan["rows"]},
+                     {"browserSummary",plan["permissions"]}};
+  option["digest"]=digest({{"visible",option},{"source",plan["source"]},{"scope",plan["before"]}});
+  return option;
+}
 QVariantMap TeamRuntime::previewConfigurationProposal(const QString &session,
                                                       const QString &message) {
   QString error;
-  const auto plan = configurationProposalPlan(session, message, &error);
+  auto plan = configurationProposalPlan(session, message, &error);
   if (plan.isEmpty())
     return error.isEmpty()
                ? QVariantMap{}
@@ -917,7 +926,18 @@ QVariantMap TeamRuntime::previewConfigurationProposal(const QString &session,
                   {"rows", plan["rows"].toArray().toVariantList()},
                   {"result", plan["result"].toString()}};
   if (plan["kind"] == int(dialogue::Proposal::Delivery) && plan["state"] == 0) {
-    out["takeover"]=plan["takeover"].toInt();
+    if (plan.value("initial")==1 && plan.value("recovering")!=1 && m_host.chat.currentSessionId()==session) {
+      QString reason;
+      const auto alternative=configurationProposalPlan(session,message,&reason,true);
+      const auto option=visibleExchange(alternative);
+      // 空白项目没有接管字段。用只读访问避免把缺失项写成 null，导致两份同范围预览无法匹配。
+      if (!option.isEmpty() && alternative["source"]==plan["source"] &&
+          alternative.value("takeover")==plan.value("takeover")) {
+        plan["exchangeOption"]=option;
+        out["exchange"]=option.toVariantMap();
+      }
+    }
+    out["takeover"]=plan.value("takeover").toInt();
     out["recovering"]=plan["recovering"].toInt();
     out["browserSummary"] = plan["permissions"].toString();
     out["launchOnly"] = 1;
@@ -950,6 +970,7 @@ QVariantMap TeamRuntime::previewConfigurationProposal(const QString &session,
       if (it.value()["source"] == plan["source"] &&
           it.value()["before"] == plan["before"] &&
           it.value().value("browserOption") == plan.value("browserOption") &&
+          it.value().value("exchangeOption") == plan.value("exchangeOption") &&
           it.value().value("draftAfterBinding") == plan.value("draftAfterBinding") &&
           it.value().value("imageSource") == plan.value("imageSource") &&
           it.value().value("intakeTurn") == plan.value("intakeTurn") &&
@@ -1011,11 +1032,19 @@ QVariantMap TeamRuntime::applyReviewedProposal(const QString &token, const QVari
   // 编排消息本身不授权。只消费明确确认离线取证的一次性令牌。
   if (plan["kind"] == int(dialogue::Proposal::Delivery)) {
     // 已有工作区必须另行确认，旧客户端的普通交付确认不能扩大授权。
-    const bool takeover=plan["takeover"]==1;
-    if (review.size()!=(takeover ? 2 : 1) || (takeover && review.value("takeover")!=1) ||
-        saved["takeover"]!=plan["takeover"] || review.value("localWeb")!=1 || plan["state"]!=0 ||
+    const bool takeover=plan.value("takeover")==1;
+    const bool exchange=review.contains("exchange");
+    if (review.size()!=(takeover ? 2 : 1)+int(exchange) || (takeover && review.value("takeover")!=1) ||
+        saved.value("takeover")!=plan.value("takeover") || review.value("localWeb")!=1 || plan["state"]!=0 ||
         saved["permissions"]!=plan["permissions"] || saved["rows"]!=plan["rows"])
       return fail(QStringLiteral("本批授权不完整或已确认，请核对执行记录。"));
+    if (exchange) {
+      const auto option=saved["exchangeOption"].toObject();
+      plan=configurationProposalPlan(saved["session"].toString(),saved["message"].toString(),&error,true);
+      if (option.isEmpty() || review.value("exchange").toString()!=option["digest"].toString() ||
+          visibleExchange(plan)!=option || plan["source"]!=saved["source"] || plan.value("takeover")!=saved.value("takeover"))
+        return fail(QStringLiteral("经验来源、员工或权限已变化，请核对最新方案。"));
+    }
     m_configurationPreviews.remove(token);
     if (plan["initial"]==1) {
       // 首次交付先固化用户看到的需求，再提升原会话；中断后只允许同一消息续接。
@@ -1033,7 +1062,7 @@ QVariantMap TeamRuntime::applyReviewedProposal(const QString &token, const QVari
       }
       if (!m_host.chat.promoteRequirementConversation(plan["session"].toString(),target,record["name"].toString(),&error))
         return fail(error);
-      const auto verified=configurationProposalPlan(plan["session"].toString(),plan["message"].toString(),&error);
+      const auto verified=configurationProposalPlan(plan["session"].toString(),plan["message"].toString(),&error,exchange);
       if (verified.isEmpty() || verified["before"]!=plan["before"] || verified["state"]!=0 ||
           verified["permissions"]!=plan["permissions"] || verified["source"]!=plan["source"])
         return fail(QStringLiteral("需求已保存，编排范围需重新核对。")+error);

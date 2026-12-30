@@ -176,10 +176,14 @@ QString AgentController::submitTeamDispatch(const QString &session, const QStrin
         return {};
     // 推理强度只属于本轮批次，不能写回员工的常驻会话或影响下一项任务。
     if (effort < 0 || effort > 3 || (effort && botExecutionKind(session) != "codex")) return {};
+    if (reuse.contains("experience") && (!effort || !tree.isEmpty() || reuse.contains("key"))) return {};
     m_teamDispatches.insert(session, dispatch);
     if (planning) m_teamPlanning.insert(session);
     m_teamEfforts.insert(session, effort);
-    if (effort && !planning && tree.isEmpty() && !reuse.isEmpty()) m_teamReuse.insert(session,reuse);
+    // 拆分和写入均需携带单项授权；仅隔离历史的标记不允许借用连接。
+    if (reuse.contains("experience") || reuse["isolateExperience"]==1)
+        m_teamReuse.insert(session,reuse);
+    else if (effort && !planning && tree.isEmpty() && !reuse.isEmpty()) m_teamReuse.insert(session,reuse);
     const auto cleanup = qScopeGuard([this, session] {
         m_teamDispatches.remove(session);
         m_teamPlanning.remove(session);
