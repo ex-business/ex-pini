@@ -18,14 +18,20 @@
 
 namespace exagent::codex {
 using State = content::TaskState;
-#ifdef Q_OS_MACOS
-static constexpr int astraHandshakeMs = 240000;
+
 static bool localAstraPlanner(const QJsonObject &spec)
 {
     // 只识别宿主签发的本机只读规划。缺少权限字段、普通附图会话和状态核对均不放宽。
     return spec["projectPlanner"] == 1 && spec["model"] == "gpt-6.3-astra" &&
            !spec["write"].toBool(true) && !spec["fullAccess"].toBool(true) && !spec["reconcile"].toBool();
 }
+// 本机规划不依赖全局插件目录，和冻结团队同样在进程与线程两层关闭自动发现。
+static bool isolatedDiscovery(const QJsonObject &spec)
+{
+    return spec["teamMode"] == 1 || localAstraPlanner(spec);
+}
+#ifdef Q_OS_MACOS
+static constexpr int astraHandshakeMs = 240000;
 static qint64 awakeMs()
 {
     // 只计开机且清醒的时间。维护唤醒后的定时器可能比 CLI 应答更早进入事件队列。
@@ -142,7 +148,7 @@ static bool dispatchStillBound(const QJsonObject &spec)
 {
     const auto expected = spec["teamReuse"].toObject();
     const auto directory = guard::directoryId(spec["cwd"].toString());
-    if (directory.isEmpty() || directory != expected["directory"]) return false;
+    if (directory.isEmpty()) return false;
     const auto root = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)+"/micro-teams/";
     const auto read = [&](const QString &name, qint64 limit) {
         QFile file(root+name);
@@ -153,6 +159,28 @@ static bool dispatchStillBound(const QJsonObject &spec)
         if (file.error()!=QFile::NoError || bytes.size()>limit) return QJsonObject{};
         return QJsonDocument::fromJson(bytes).object();
     };
+    // 握手期间经理也可能撤权。仅复核本次授权的任职链，未保存过的默认档案允许不存在。
+    if (expected.contains("managerGuard")) {
+        const auto owner=expected["managerGuard"].toObject();
+        const auto member=owner["member"].toString();
+        const auto stamp=guard::dispatchStamp(read("teams.json",1024*1024),owner["ref"].toObject());
+        if (stamp.isEmpty() || stamp!=owner["stamp"] || QUuid(member).isNull() ||
+            QUuid(member).toString(QUuid::WithoutBraces)!=member) return false;
+        const auto path="runtime/manager-profiles/"+member+".json";
+        const QFileInfo file(root+path);
+        if (QFileInfo(root+"runtime").isSymLink() || QFileInfo(file.absolutePath()).isSymLink() ||
+            file.isSymLink() || !QFileInfo(root+"runtime").isReadable() ||
+            (QFileInfo(file.absolutePath()).exists() && (!QFileInfo(file.absolutePath()).isDir() ||
+             !QFileInfo(file.absolutePath()).isReadable() || !QFileInfo(file.absolutePath()).isExecutable()))) return false;
+        if (file.exists() || owner["revision"]!=0) {
+            const auto profile=read(path,32768);
+            if (profile["schema"]!=1 || profile["member"]!=member || profile["team"]!=owner["team"] ||
+                profile["state"]!=1 || profile["mode"]!=3 || profile["revision"].toInt()<1 ||
+                profile["revision"].toInt()<owner["revision"].toInt()) return false;
+        }
+        if (!expected.contains("key") && !expected.contains("experience")) return true;
+    }
+    if (directory != expected["directory"]) return false;
     const auto ledger = read("runtime/runtime.json",4*1024*1024);
     if (expected.contains("experience")) {
         // 握手可能跨过截止时间。只从当前实例读取原链路和双方授权，缺失、重复或变化都按未发送结束。
@@ -208,11 +236,14 @@ bool Run::journal(guard::Phase phase)
 }
 bool Run::reconnect(guard::Cause cause, qint64 delay)
 {
-    // 规划会话只允许线程握手重连一次，旧连接须确认退出，禁止重放 turn/start。
+    // 本机只读规划的初始化、身份读取和线程握手共用一次重连，不重放 turn/start。
+    const bool preparing = localAstraPlanner(m_spec) &&
+        (m_pending.values().contains("initialize") || m_pending.values().contains("account/read") ||
+         cause == guard::Limited || cause == guard::Unavailable);
     const bool planner = m_spec["projectPlanner"] == 1 && !m_spec["reconcile"].toBool() &&
         !m_spec["write"].toBool() && !m_spec["fullAccess"].toBool() &&
         (m_pending.values().contains("thread/start") || m_pending.values().contains("thread/resume"));
-    if ((!guarded() && !planner) || m_done || m_stopping || m_waiting || m_dispatched || !m_pid) return false;
+    if ((!guarded() && !planner && !preparing) || m_done || m_stopping || m_waiting || m_dispatched || !m_pid) return false;
     m_cause=cause;
     m_nextCheck=QDateTime::currentMSecsSinceEpoch()+delay;
     // 超过等待窗口时保留服务端期限交人工核对，不能提早重发。所有握手共用一次机会。
@@ -250,7 +281,10 @@ bool Run::reconnect(guard::Cause cause, qint64 delay)
 }
 bool Run::retryThreadStart()
 {
-    if (guarded() || m_spec["projectPlanner"] == 1) return reconnect(guard::Timeout,0);
+    // 同一宿主的多个握手可能同时超时，错开重连，避免集中重启造成第二次拥塞。
+    if (guarded() || localAstraPlanner(m_spec))
+        return reconnect(guard::Timeout,1000 + qHash(m_spec["runId"].toString()) % 1000);
+    if (m_spec["projectPlanner"] == 1) return reconnect(guard::Timeout,0);
     // 只重试未发送 turn/start 的线程握手。已派发、取消、对账和未知回合一律不重放。
     if (m_done || m_stopping || m_dispatched || m_spec["teamMode"]!=1 ||
         m_spec["reconcile"].toBool() || m_startRetries>=2 || m_threadOptions.isEmpty()) return false;
@@ -374,7 +408,7 @@ void Run::startConnection()
     if (!m_connection) attach(new Connection(this));
     m_verifiedOwner = false;
     m_connection->start(Account(m_spec["account"].toInt()), m_spec["cwd"].toString(),
-                        m_spec["accountHome"].toString(),m_spec["teamMode"]==1);
+                        m_spec["accountHome"].toString(),isolatedDiscovery(m_spec));
 }
 void Run::emitEvent(QJsonObject data)
 {
@@ -569,7 +603,10 @@ void Run::receive(const QJsonObject &frame)
         if(pending=="account/rateLimits/read")return;
         const auto error=frame["error"].toObject();
         const auto code=error["code"].toInt();
-        if (guarded() && (code==429 || code==502 || code==503 || code==504)) {
+        // 暂时性协议错误仅允许在派发前恢复，鉴权拒绝直接上报。
+        const bool planning = localAstraPlanner(m_spec) && !m_dispatched &&
+            (pending=="initialize" || pending=="account/read" || pending=="thread/start" || pending=="thread/resume");
+        if ((guarded() || planning) && (code==429 || code==502 || code==503 || code==504)) {
             const auto data=error["data"].toObject();
             const auto seconds=qBound<qint64>(0LL,data["retryAfter"].toInteger(),2147483647LL);
             const auto delay=qBound<qint64>(1000LL,data["retryAfterMs"].toInteger(seconds?seconds*1000:5000),2147483647000LL);
@@ -654,8 +691,8 @@ void Run::result(const QString &method, const QJsonObject &value)
             { "approvalsReviewer", "user" },
             { "sandbox", m_spec["fullAccess"].toBool() ? "danger-full-access" : m_spec["write"].toBool() ? "workspace-write" : "read-only" } };
         // 团队执行只使用宿主已核验的技能快照，避免继承账号全局插件与技能上下文。
-        // 此覆盖仅随团队派发传入，不修改用户配置，也不改变普通会话。
-        if(m_spec["teamMode"]==1){auto overrides=m_spec["teamMcpOverrides"].toObject();const QJsonObject scoped{
+        // 只读规划也不扫描宿主技能，不修改用户配置，也不改变普通会话。
+        if(isolatedDiscovery(m_spec)){auto overrides=m_spec["teamMcpOverrides"].toObject();const QJsonObject scoped{
             {"features.skip_host_skill_discovery",true},{"features.plugins",false},
             {"features.apps",false},{"features.remote_plugin",false},{"skills.include_instructions",false}};
             for(auto it=scoped.begin();it!=scoped.end();++it)overrides[it.key()]=it.value();
@@ -773,7 +810,7 @@ void Run::result(const QString &method, const QJsonObject &value)
 }
 void Run::sendTurn(const QString &model)
 {
-    if ((reusable() || m_spec["teamReuse"].toObject().contains("experience")) && !dispatchStillBound(m_spec)) {
+    if ((reusable() || m_spec["teamReuse"].toObject().contains("managerGuard") || m_spec["teamReuse"].toObject().contains("experience")) && !dispatchStillBound(m_spec)) {
         finish(int(State::Failed),QStringLiteral("团队授权或会话绑定已变化，未发送任务。"));
         return;
     }

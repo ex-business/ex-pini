@@ -450,6 +450,7 @@ Control {
                         }
                     },
                     Design.EmployeeDetailsPane {
+                        runtime:root.runtime
                         visible:!root.participationOpen
                         anchors.fill:parent
                         employee:root.employee;context:employeeConversation.contexts.find(c=>c.binding===employeeConversation.bindingId)||({})

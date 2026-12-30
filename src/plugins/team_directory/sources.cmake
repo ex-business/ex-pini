@@ -25,6 +25,7 @@ list(APPEND EX_BUILTIN_PLUGIN_SOURCES
     "${CMAKE_CURRENT_LIST_DIR}/employees/employee_configuration_store.h"
     "${CMAKE_CURRENT_LIST_DIR}/employees/employee_conversation.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/employees/employee_projection.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/employees/manager_profiles.cpp"
 
     "${CMAKE_CURRENT_LIST_DIR}/configuration/configuration_access.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/configuration/configuration_conversation.cpp"

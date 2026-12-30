@@ -184,6 +184,9 @@ QString AgentController::submitTeamDispatch(const QString &session, const QStrin
     if (reuse.contains("experience") || reuse["isolateExperience"]==1)
         m_teamReuse.insert(session,reuse);
     else if (effort && !planning && tree.isEmpty() && !reuse.isEmpty()) m_teamReuse.insert(session,reuse);
+    // 拆分与写任务也要复核经理，单独保留防护字段，不能因此启用连接复用。
+    if (reuse.contains("managerGuard"))
+        m_teamReuse[session].insert("managerGuard",reuse["managerGuard"]);
     const auto cleanup = qScopeGuard([this, session] {
         m_teamDispatches.remove(session);
         m_teamPlanning.remove(session);

@@ -1,3 +1,5 @@
+#include "plugins/team_directory/execution/queue_priority.h"
+#include "delivery/delivery_outcome.h"
 #include "work_plan.h"
 #include "requirements/project_task.h"
 #include "design_support.h"
@@ -10,6 +12,7 @@
 #include "delivery/local_web.h"
 #include "delivery/requirement_acceptance.h"
 #include "flow_recovery.h"
+#include "agent/codex/team_run_guard.h"
 #include "requirements/requirement_flow.h"
 #include "plugins/team_directory/runtime_helpers.h"
 
@@ -149,6 +152,14 @@ QJsonObject executionOverview(const QJsonObject &root, ExecutionOwner owner, con
     auto finish = [&](Progress state, const QString &next) {
         view["progress"] = int(state);
         view["next"] = next;
+        // 恢复提示必须以最终判定为准，尤其不能把未知派发显示为正常推进。
+        if (view.contains("managerPlan") && (state==Progress::Reconcile || state==Progress::Paused ||
+            state==Progress::Blocked || state==Progress::Cancelled || state==Progress::Evidence ||
+            state==Progress::Queued || (state==Progress::Approval && !view.value("managerPlan").toObject()["verified"].toInt()))) {
+            auto plan=view.value("managerPlan").toObject();
+            plan["next"]=next;
+            view["managerPlan"]=plan;
+        }
         const auto label = view["owner"] == int(ExecutionOwner::Unknown) ? QStringLiteral("归属待核对")
             : graph ? QStringLiteral("绑定流程 v%1").arg(source["version"].toInt())
                     : QStringLiteral("需求流程 R%1").arg(revision.toInt());
@@ -244,6 +255,7 @@ QJsonObject executionOverview(const QJsonObject &root, ExecutionOwner owner, con
             && source["verdict"].toObject()["score"].toInt() >= source["minScore"].toInt();
     }
 
+    int unresolved=0, provenUnsent=0;
     bool uncertain = graph ? source["state"] == int(GraphRunState::Uncertain) : source.contains("pendingDispatch");
     int completed = 0, running = 0, queued = 0;
     QList<QJsonObject> events;
@@ -291,6 +303,33 @@ QJsonObject executionOverview(const QJsonObject &root, ExecutionOwner owner, con
             if (view.value("deliveryTask") == key) work["deliveryDecision"] = view.value("deliveryDecision");
         }
         if(task.contains("scheduling")) work["scheduling"]=task["scheduling"];
+        if (state==TeamTaskState::Uncertain || state==TeamTaskState::Failed) ++unresolved;
+        // 仅查询本批仍占用节点的原派发，沿用执行器的未发送证明及退避计算，不在展示路径触发恢复。
+        if (graph && source.contains("managerDigest") &&
+            (state==TeamTaskState::Failed || state==TeamTaskState::Uncertain || state==TeamTaskState::Starting)) {
+            for (const auto &entry:source["tokens"].toArray()) {
+                const auto token=entry.toObject();
+                if (token["task"]!=key || token["state"]!=int(GraphTokenState::Task)) continue;
+                const auto binding=runtime_detail::find(root,"bindings",task["binding"].toString());
+                const auto record=codex::guard::receiptFor(task["run"].toString(),runtime_detail::executionSession(task,binding),
+                                                          task["dispatch"].toString());
+                const auto retry=startupRetry(source,task,record);
+                QString reason=QStringLiteral("核对原回执，禁止重复派发");
+                if (record["phase"]==codex::guard::Completed) reason=QStringLiteral("回执已到，等待核对");
+                else if (state==TeamTaskState::Starting) reason=QStringLiteral("等待原连接确认");
+                else if (retry.remaining && !task.contains("parallel") && !task.contains("deliveryFiles") &&
+                         source["state"]==int(GraphRunState::Uncertain)) {
+                    ++provenUnsent;
+                    reason=QStringLiteral("%1，已确认未发送，最早 %2 再核权，剩余 %3 次")
+                        .arg(retry.reason,QDateTime::fromMSecsSinceEpoch(retry.next).toString("MM-dd HH:mm:ss"))
+                        .arg(retry.remaining);
+                }
+                auto records=view.value("managerRecovery").toArray();
+                records.append(QJsonObject{{"task",key},{"dispatch",task["dispatch"]},{"run",task["run"]},{"reason",reason}});
+                view["managerRecovery"]=records;
+                break;
+            }
+        }
         responsibilities.append(work);
         uncertain |= state == TeamTaskState::Uncertain;
         // 工具等待继续持有工作区和权限租约，但从实际执行统计中分列；不从进程存在推断正在生成。
@@ -331,6 +370,32 @@ QJsonObject executionOverview(const QJsonObject &root, ExecutionOwner owner, con
         view["serviceWaits"]=serviceWaits.size();
         // 保留队列总数供原调用方查看，分列展示时只去掉同时等待连接的排队项。
         view["queuedServiceWaits"]=queuedServices.intersect(serviceWaits).size();
+        if (source.contains("managerDigest")) {
+            // 只用本批已派发的等待样本，避免暴露其他项目的工作量，审批和服务恢复不推测完成时间。
+            QList<qint64> samples;
+            int held=0;
+            for (const auto &v:responsibilities) {
+                const auto row=v.toObject();
+                const auto state=TeamTaskState(row["state"].toInt());
+                if (state==TeamTaskState::Starting || state==TeamTaskState::Running || state==TeamTaskState::Uncertain) ++held;
+                const auto wait=row["scheduling"].toObject()["waitMs"].toInteger(-1);
+                if (state==TeamTaskState::Complete && wait>=0) samples.append(wait);
+            }
+            std::sort(samples.begin(),samples.end());
+            QJsonArray queue;
+            for (const auto &v:source["tokens"].toArray()) {
+                const auto token=v.toObject();
+                if (token["taskState"]!=int(TeamTaskState::Queued) || !token.contains("queueMs")) continue;
+                const auto elapsed=token["queueMs"].toInteger();
+                const int reason=token["queueReason"].toInt();
+                QJsonObject item{{"task",token["task"]},{"reason",reason},{"waitMs",elapsed},
+                    {"priorityInMs",qMax<qint64>(0,queuePriority::protectedAfterMs-elapsed)}};
+                if ((reason==2 || reason==3 || reason==7) && samples.size()>=3 && samples.at(samples.size()/2)>elapsed)
+                    item["estimateMs"]=samples.at(samples.size()/2)-elapsed;
+                queue.append(item);
+            }
+            view["managerResources"]=QJsonObject{{"held",held},{"queue",queue},{"samples",samples.size()}};
+        }
         const auto used=responsibilities.size();
         const auto remaining=qMax<qsizetype>(0,GraphTaskLimit-used);
         const auto required=minimumRemaining(source);
@@ -351,9 +416,57 @@ QJsonObject executionOverview(const QJsonObject &root, ExecutionOwner owner, con
         view["milestones"]=milestones;
     }
     view["coverage"] = lead::review(root, source, view, graph);
+    if (graph && source.contains("managerDigest")) {
+        // 只使用现有核验投影，不重复读取附件。每轮按当前版本重算，缺证优先于已记录。
+        const auto coverage=view["coverage"].toObject();
+        const auto report=coverage["report"].toObject();
+        const auto definition=source["graph"].toObject();
+        const auto version=view["deliveryVersion"].toString();
+        const auto count=coverage["total"].toInt();
+        const bool complete=count>0 && coverage["recorded"]==count && coverage["unassigned"]==0 &&
+            !version.isEmpty() && report["task"]==view["deliveryTask"] &&
+            report["decision"]==int(VerificationDecision::Passed) &&
+            view["deliveryDecision"]==int(VerificationDecision::Passed) &&
+            (source["state"]==int(GraphRunState::Running) || view["deliveryOutcome"]==int(delivery::Outcome::Accepted));
+        QStringList gaps;
+        for (const auto &entry:coverage["items"].toArray()) {
+            const auto item=entry.toObject();
+            if (item["coverage"]!=int(lead::Coverage::Recorded)) gaps.append(item["code"].toString());
+        }
+        const bool blocked=source["state"]!=int(GraphRunState::Running);
+        const auto next=complete ? (blocked ? QStringLiteral("已签收") : QStringLiteral("等待用户签收")) :
+            blocked ? QStringLiteral("核对暂停或终止原因") :
+            coverage["missing"].toInt()>0 ? QStringLiteral("核对同版缺证") : QStringLiteral("继续按依赖执行");
+        view["managerPlan"]=QJsonObject{{"revision",definition["requirementVersion"]},{"version",version},
+            {"total",count},{"verified",complete ? count : 0},{"pending",QJsonArray::fromStringList(gaps)},{"next",next}};
+    }
     if (graph) {
         const auto units=workPlan::summary(root,source);
         if (!units.isEmpty()) view["workPlan"]=units;
+        if (source.contains("managerDigest") && !units.isEmpty()) {
+            // 每个已归并问题只汇报一次。只投影编号、复审状态和定位目标，不转发答复正文。
+            QJsonArray reports;
+            QSet<QString> seen;
+            for (const auto &unit:units) {
+                const auto row=unit.toObject();
+                const auto id=row["question"].toString();
+                if (id.isEmpty() || seen.contains(id)) continue;
+                seen.insert(id);
+                const auto answers=row["children"].toArray(), reviews=row["reviews"].toArray();
+                QJsonObject report{{"code",row["code"]},{"status",row["status"]},{"parent",row["parent"]},
+                                   {"recipient",row["recipient"]},{"needs",row["needs"]}};
+                if (!answers.isEmpty()) report["answer"]=answers.last();
+                if (!reviews.isEmpty()) report["review"]=reviews.last();
+                // 冲突只冻结关联分支。汇报不能误导用户认为仍会自主解除。
+                if (row["status"]==collaboration::Escalated && source["state"]==int(GraphRunState::Running)) {
+                    auto plan=view.value("managerPlan").toObject();
+                    plan["next"]=QStringLiteral("专业冲突待用户裁决");
+                    view["managerPlan"]=plan;
+                }
+                reports.append(report);
+            }
+            view["managerReports"]=reports;
+        }
         for (const auto &unit : units) {
             const auto row=unit.toObject();
             if (row["status"]!=collaboration::Escalated || !row.contains("question")) continue;
@@ -365,6 +478,9 @@ QJsonObject executionOverview(const QJsonObject &root, ExecutionOwner owner, con
         if (!support.isEmpty()) view["designSupport"]=support;
     }
     // 终态不沿用旧令牌的等待提示。未决执行仍需要核对，即使上层已取消。
+    // 所有未决派发均有未发送证明时才显示自动复核，混有未知结果时仍需人工核对。
+    if (uncertain && unresolved>0 && provenUnsent==unresolved)
+        return finish(Progress::Reconcile,QStringLiteral("等待自动复核权限与连接，请勿手工重发"));
     if (uncertain) return finish(Progress::Reconcile, QStringLiteral("执行结果待核对，请检查原派发与会话，勿重发"));
     if (graph ? source["state"] == int(GraphRunState::Cancelled) : source["state"] == int(RequirementFlowState::Cancelled))
         return finish(Progress::Cancelled, QStringLiteral("已取消，保留原执行记录"));

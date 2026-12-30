@@ -142,6 +142,7 @@ pini_components(delivery
 pini_components(employees
     EmployeeConversationPane.qml
     EmployeeDetailsPane.qml
+    ManagerProfileEditor.qml
     EmployeeDocumentReader.qml
     EmployeeIdentity.qml
     EmployeeList.qml

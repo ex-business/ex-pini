@@ -270,7 +270,7 @@ inline bool repeatedActions(const QJsonObject &root,const QJsonObject &run,const
     return false;
 }
 struct CapturePlan {
-    QJsonArray scenes, required;
+    QJsonArray scenes, required, chains;
     QJsonObject previous;
     QString issue;
     int total=0;
@@ -324,6 +324,31 @@ inline CapturePlan captureScope(const QJsonObject &root,const QJsonObject &run,c
                orchestration::browserProofMatches(run["localWeb"].toObject()["root"].toString(),saved,
                    dev["deliveryFiles"].toObject(),{folder(run)+"/index.html"},orchestration::ProofUse::HostAcceptance)) {
                 plan.previous=saved;
+                // 经理批次的续段共用隔离存档。缺口命中链中任一段时，连同该链前后置一起复验。
+                // 只取宿主已核对的同版计划，绝不从用户描述或其他批次推测依赖。
+                if (run.contains("managerDigest")) {
+                    const auto scenes=QJsonDocument::fromJson(old["result"].toString().toUtf8()).object()["groups"].toArray();
+                    const auto original=gaps;
+                    for (int first=0;first<scenes.size();) {
+                        int end=first+1;
+                        while (end<scenes.size() && scenes.at(end).toObject()["resume"]==1) ++end;
+                        QJsonArray chain, scope;
+                        bool hit=false;
+                        for (int i=first;i<end;++i) {
+                            const auto codes=scenes.at(i).toObject()["codes"].toArray();
+                            chain.append(codes);
+                            for (const auto &code:codes) {
+                                hit |= original.contains(code);
+                                if (plan.required.contains(code) && !scope.contains(code)) scope.append(code);
+                            }
+                        }
+                        if (hit && chain.size()>1) {
+                            for (const auto &code:scope) if (!gaps.contains(code)) gaps.append(code);
+                            plan.chains.append(chain);
+                        }
+                        first=end;
+                    }
+                }
                 plan.required=gaps;
             }
             break;
@@ -347,6 +372,7 @@ inline CapturePlan prepareCapture(const QJsonObject &root,const QJsonObject &run
         const auto scope=captureScope(root,run,task,dev);
         plan.required=scope.required;
         plan.previous=scope.previous;
+        plan.chains=scope.chains;
         // 预留每组证明、前置引用、入口和派发标识的空间，避免实测后才发现索引写不下。
         if(plan.required.isEmpty() || QJsonDocument(plan.scenes).toJson(QJsonDocument::Compact).size()+
            compact(dev["deliveryFiles"].toObject()).toUtf8().size()+
@@ -410,10 +436,26 @@ inline CapturePlan prepareCapture(const QJsonObject &root,const QJsonObject &run
     }
     if(grouped && plan.issue.isEmpty() && seen.size()!=plan.required.size())
         plan.issue=QStringLiteral("验收编号有遗漏。");
+    // 不允许将原有的重开场景改为互不关联的单页观察。
+    for (const auto &chain:plan.chains) {
+        if (!plan.issue.isEmpty()) break;
+        const auto stages=chain.toArray();
+        int matched=0;
+        bool linked=false;
+        for (const auto &v:plan.scenes) {
+            const auto scene=v.toObject();
+            if (scene["resume"]!=1) matched=0;
+            bool all=true;
+            for (const auto &code:stages.at(matched).toArray())
+                all &= scene["codes"].toArray().contains(code);
+            if (all && ++matched==stages.size()) { linked=true; break; }
+        }
+        if (!linked) plan.issue=QStringLiteral("原连续场景必须在同一条续验链中真实保存并重开，请使用 resume=1。");
+    }
     if(grouped && plan.issue.isEmpty() && repeatedActions(root,run,task,dev,plan.scenes))
         plan.issue=QStringLiteral("补验动作与上次相同，未执行。请改用不同的实际操作、观察点或等待条件，拆开互不依赖的场景。");
     if(grouped && !plan.issue.isEmpty())
-        plan.issue+=QStringLiteral(" 本轮每个编号只能出现一次，须覆盖 ")+QString::fromUtf8(QJsonDocument(plan.required).toJson(QJsonDocument::Compact));
+        plan.issue+=QStringLiteral(" 除相邻续段可沿用编号外不得重复，须覆盖 ")+QString::fromUtf8(QJsonDocument(plan.required).toJson(QJsonDocument::Compact));
     return plan;
 }
 // 仅查同节点同依赖的失败计划，避免跨版本复用错误或重启后无限再派。
@@ -540,6 +582,9 @@ inline QString instructions(const QJsonObject &root,const QJsonObject &run,const
   }
   const auto scope=captureScope(root,run,task,dev);
   rule+=QStringLiteral("\n本轮必须且仅覆盖以下编号：")+QString::fromUtf8(QJsonDocument(scope.required).toJson(QJsonDocument::Compact));
+  if (!scope.chains.isEmpty())
+      rule+=QStringLiteral("\n下列每条连续场景必须保留真实保存和相邻续段重开，不能拆成独立组。按原顺序覆盖，每条至少两组，续段写 resume=1：")
+          +QString::fromUtf8(QJsonDocument(scope.chains).toJson(QJsonDocument::Compact));
   const auto continuation=run.contains("phases")
       ? QStringLiteral("默认各组独立、编号不重复，省略 resume。仅在需验证关页重开或长流程必须跨组续办时，"
                        "前组真实保存可辨识数据并 snap，紧邻下一组在 codes 同层写 \"resume\":1。"

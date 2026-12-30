@@ -414,7 +414,11 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
     choices[it.key()]=QJsonObject{{"members",ids},{"choice",pool["choice"]}};
   }
   if(!choices.isEmpty()) run["staffing"]=choices;
+  // 工作台只展示已冻结的负责人，不向会话和 CLI 暴露授权标识或确认摘要。
+  const auto manager=routes::managerBinding(run);
+  run.remove("managerDigest");
   auto details = run.toVariantMap();
+  if (!manager.isEmpty()) details["managerMember"]=manager["member"].toString();
   if (m_store.archived(id)) details["archiveState"] = 1;
   if (run.contains("localWeb")) {
     auto info=details.value("localWeb").toMap();
@@ -1254,7 +1258,8 @@ QJsonArray TeamRuntime::collaborationInbox(const QString &runId,const QString &m
     // 已通过的变更只投递到声明该前置的接收方。普通进度和广播不参与调度。
     for (auto entry : units) {
       const auto source=entry.toObject();
-      if (source["status"]!=collaboration::Accepted) continue;
+      if (source["status"]!=collaboration::Accepted ||
+          (run.contains("managerDigest") && source["parent"]!=parent["id"])) continue;
       for (auto downstream : units) {
         const auto next=downstream.toObject();
         if (next["recipient"]!=member || !next["needs"].toArray().contains(source["id"])) continue;
@@ -1927,7 +1932,7 @@ void TeamRuntime::pumpGraphRuns() {
               const auto proof=delivery::web::independent(root,run,t);
               const auto dev=delivery::web::source(root,run,t["context"].toArray());
               // 计划覆盖不等于实际观察。分组终验必须逐项给出本版观察，旧版单记录仍按原契约处理。
-              if(proof["record"].toString().endsWith("-index.json")) {
+              if(run.contains("managerDigest") || proof["record"].toString().endsWith("-index.json")) {
                 auto remaining=delivery::web::requirements(root,run);
                 for(const auto &line:delivery::receipt(task)["checked"].toArray()) {
                   const auto code=delivery::gapId(line.toString());

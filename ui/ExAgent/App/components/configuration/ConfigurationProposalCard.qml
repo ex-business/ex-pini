@@ -41,7 +41,11 @@ Pane {
         return option
     }
     readonly property var selectedExchange: exchangeAccess.checked ? exchange : null
-    readonly property string browserSummary: selectedExchange?.browserSummary || preview.browserSummary || ""
+    readonly property var offeredManager: selectedExchange ? selectedExchange.manager : preview.manager
+    readonly property var manager: managerAccess.checked ? offeredManager : null
+    readonly property var rules: manager ? runtime.previewManagerRules(managerRules.text) : ({})
+    readonly property string browserSummary: (selectedExchange?.browserSummary || preview.browserSummary || "") +
+        (manager ? "\n" + manager.label + "\n" + manager.detail + "\n" + (rules.error || rules.summary || "") : "")
     // 大流程先展示业务字段，纯坐标调整也必须有可读的预览。
     readonly property var allRows: selectedExchange?.rows || preview.rows || []
     readonly property var mainRows: {
@@ -114,6 +118,8 @@ Pane {
         pending = { session: sessionId, message: messageId, token: preview.token,
                     takeover: preview.takeover === 1 && existingAccess.checked,
                     browser: browser && !!browserSummary, browserSummary: browserSummary,
+                    rules: manager ? managerRules.text : "", rulesDigest: rules.digest,
+                    managerDigest: browser ? manager?.digest : undefined,
                     exchange: browser ? selectedExchange?.digest : undefined,
                     continueDraft: continueDraft && !!preview.draftAfterBinding, resumeDraft: resumeDraft,
                     kind: preview.kind, actionName: preview.name, summary: summary, reconcile: preview.reconcile }
@@ -133,13 +139,19 @@ Pane {
                 (snapshot.resumeDraft ? !canResumeDraft : preview.state !== 0) || preview.token !== snapshot.token ||
                 preview.kind !== snapshot.kind || preview.reconcile !== snapshot.reconcile ||
                 summary !== snapshot.summary ||
-                (snapshot.browser && (snapshot.exchange !== selectedExchange?.digest ||
+                (snapshot.browser && (snapshot.rulesDigest !== rules.digest || snapshot.managerDigest !== manager?.digest || snapshot.exchange !== selectedExchange?.digest ||
                     snapshot.browserSummary !== browserSummary ||
                     snapshot.takeover !== (preview.takeover === 1 && existingAccess.checked))))
             return Design.UiText.get("方案预览已失效，请重新预览后确认。")
         // 接管与经验分别授权。只提交已勾选的摘要，岗位、技能与正文由宿主按预览令牌核对。
         const access = {localWeb: 1}
         if (snapshot.takeover) access.takeover = 1
+        if (snapshot.managerDigest) {
+            if (!snapshot.rulesDigest || rules.error) return rules.error || "请核对经理规则"
+            access.manager = snapshot.managerDigest
+            access.rules = snapshot.rules
+            access.rulesDigest = snapshot.rulesDigest
+        }
         if (snapshot.exchange) access.exchange = snapshot.exchange
         const result = snapshot.resumeDraft ? runtime.applyReviewedProposal(snapshot.token, {resumeDraft: 1})
             : snapshot.browser ? runtime.applyReviewedProposal(snapshot.token, access)
@@ -275,6 +287,28 @@ Pane {
             }
         }
         FieldCell { visible: !!text; Layout.fillWidth: true; text: root.summary }
+        Design.DialogCheckBox {
+            id: managerAccess
+            Layout.fillWidth: true
+            visible: !!root.offeredManager
+            readonly property string scopeKey: JSON.stringify([root.preview.token, root.offeredManager?.digest, root.selectedExchange?.digest])
+            onScopeKeyChanged: checked = false
+            enabled: !root.offeredManager?.error
+            text: root.offeredManager?.error || root.offeredManager?.label || ""
+            onToggled: root.disclosureRequested()
+        }
+        TextArea {
+            id: managerRules
+            visible: !!root.manager
+            Layout.fillWidth: true
+            Accessible.name: Design.UiText.get("本批统筹规则")
+            textFormat: TextEdit.PlainText
+            wrapMode: TextEdit.Wrap
+            font.pixelSize: Design.Theme.bodySize
+            property string scope: managerAccess.scopeKey
+            onScopeChanged: text = root.offeredManager?.rules || ""
+            Component.onCompleted: text = root.offeredManager?.rules || ""
+        }
         ColumnLayout {
             visible: !!root.exchange
             Layout.fillWidth: true
@@ -456,7 +490,7 @@ Pane {
             }
             Design.DialogAction {
                 visible: !!root.browserSummary
-                enabled: root.preview.takeover !== 1 || existingAccess.checked
+                enabled: (!root.manager || !!root.rules.digest) && (root.preview.takeover !== 1 || existingAccess.checked)
                 primary: true
                 text: Design.UiText.get(root.preview.recovering === 1 ? "核对并续接" : root.preview.kind === 9 ? "核对团队并启动" : "启动本地交付")
                 onClicked: root.requestConfirmation(false, true)

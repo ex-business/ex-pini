@@ -1,3 +1,4 @@
+#include "plugins/team_directory/projects/manager_binding.h"
 #include "application/project/project_resource_manager.h"
 #include "plugins/team_directory/configuration/configuration_defaults.h"
 #include "plugins/team_directory/runtime_helpers.h"
@@ -437,6 +438,15 @@ QJsonObject routes::exchangeLink(const QString &project,const QString &batch) {
 }
 
 // 只采用启动确认时冻结的本批授权，不能从员工输出或旧版记录推断下载权限。
+QJsonObject routes::managerBinding(const QJsonObject &batch) {
+  if (!batch.contains("managerDigest")) return {};
+  const auto setup=loadSetup(batch["project"].toString());
+  const auto binding=setup["manager"].toObject();
+  if (setup["adaptiveRun"]!=batch["id"] || setup["state"]==int(SetupState::Blocked) ||
+      binding["team"]!=batch["team"] || binding["workspace"]!=batch["localWeb"].toObject()["workspace"] ||
+      binding["project"]!=batch["project"] || digest(binding)!=batch["managerDigest"]) return {};
+  return binding;
+}
 bool routes::csvCaptureAllowed(const QJsonObject &batch) {
   const auto web=batch["localWeb"].toObject();
   const auto setup=loadSetup(batch["project"].toString());
@@ -458,6 +468,7 @@ bool routes::freezeOriginalFiles(QJsonObject &batch,QString *error) {
       return false;
     }
     batch["phases"]=phases;
+    if (setup.contains("manager")) batch["managerDigest"]=digest(setup["manager"].toObject());
   }
   if (setup["takeover"]!=1 || setup["proofRun"]!=batch["id"]) return true;
   const auto web=batch["localWeb"].toObject();
@@ -597,6 +608,15 @@ QJsonObject TeamRuntime::exchangeOption(const QString &project,const QString &ru
     *summary=QStringLiteral("来源 %1 · %2 · %3\n%4")
        .arg(saved["goal"].toString(),source["id"].toString().left(8),topic,candidate["text"].toString());
     best=score;
+  }
+  // 只核对最终候选的经理，避免遍历历史时重复读取档案。停用经理不妨碍普通团队复用。
+  if (!selected.isEmpty()) {
+    const auto ids=selected["assignments"].toArray();
+    const auto held=find(directory,"assignments",ids.at(manager::planner(ids.size())).toString());
+    const auto profile=managerProfile(selected["team"].toString(),held["memberId"].toString(),{});
+    selected["managerRevision"]=profile.value("revision",-1).toInt();
+    selected["managerMode"]=profile.value("mode").toInt();
+    selected["managerState"]=profile.value("state").toInt();
   }
   return selected;
 }
@@ -1262,6 +1282,26 @@ QVariantMap TeamRuntime::startPreparedDelivery(const QJsonObject &preview) {
       pending["proofRun"]=routes::runKey(project,recipe["requirement"].toString(),recipe["revision"].toInt()+1);
       pending["originalFiles"]=originalFiles;
     }
+    if (preview.contains("manager")) {
+      const auto candidate=preview["manager"].toObject();
+      const int index=manager::planner(roles.size());
+      if (recipe["initial"]!=1 || candidate["project"]!=project ||
+          candidate["person"]!=roles[index].person || candidate["job"]!=roles[index].name ||
+          candidate["team"]!=(reuse?choice["teamName"]:recipe["team"]) || candidate["source"]!=recipe["source"] ||
+          (!choice.isEmpty() && candidate["exchangeDigest"]!=digest(choice)))
+        return failed(QStringLiteral("项目经理与确认方案不符。"));
+      auto binding=records.at(index).toObject();
+      binding["member"]=members.at(index);
+      binding["team"]=team;
+      binding["project"]=project;
+      binding["mode"]=candidate["mode"];
+      binding["revision"]=candidate["revision"];
+      binding["confirmation"]=candidate["digest"];
+      binding["rules"]=candidate["rules"];
+      pending["manager"]=binding;
+    }
+    if (pending.contains("manager") && QJsonDocument(pending).toJson(QJsonDocument::Compact).size()>64000)
+      return failed(QStringLiteral("初始化记录过大，未授权。"));
     if (!saveSetup(pending, SetupState::Pending))
       return failed(QStringLiteral("无法保存初始化断点，未授权。"));
     if (!m_directory.installProjectTeam(directory, project, workspace,
@@ -1418,6 +1458,16 @@ QVariantMap TeamRuntime::finishAutonomousSetup(const QJsonObject &plan) {
         members.contains(member["id"].toString()))
       return failed(QStringLiteral("原任职与项目不匹配，未恢复。"));
     members << member["id"].toString();
+  }
+  if (plan.contains("manager")) {
+    const auto managerBinding=plan["manager"].toObject();
+    const auto index=manager::planner(roles.size());
+    LocalAssignmentContext ctx;
+    if (members.at(index)!=managerBinding["member"] ||
+        requests.at(index).toObject()["assignment"]!=managerBinding["assignment"] ||
+        !context(managerBinding["assignment"].toString(),managerBinding["grant"].toString(),workspace,"execution.run",&ctx,&error) ||
+        !manager::authorized(*this,managerBinding,ctx))
+      return failed(QStringLiteral("经理任职或授权变化，未恢复。")+error);
   }
   QVariantMap positions;
   const auto graph = webGraph(criteria, members, positions, recipe);

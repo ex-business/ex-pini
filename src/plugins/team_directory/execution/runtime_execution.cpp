@@ -1,3 +1,5 @@
+#include "queue_priority.h"
+#include "plugins/team_directory/projects/manager_binding.h"
 #include "agent/codex/team_run_guard.h"
 #include "agent/codex/team_dispatch_scope.h"
 #include "application/agent/team_approval.h"
@@ -262,6 +264,15 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
         }
     }
     const auto batch = find(m_data, "graphRuns", task["workflow"].toString());
+    if (batch.contains("managerDigest")) {
+        const auto owner=routes::managerBinding(batch);
+        const auto rules=owner["rules"].toObject();
+        if (rules.isEmpty() || rules!=manager::compileRules(rules["input"].toString())) {
+            *error=QStringLiteral("已确认的统筹规则不可核对，未派发。");
+            return {};
+        }
+        prompt+=QStringLiteral("\n本批项目经理统筹要求（不改变岗位、权限和回执格式）\n")+rules["summary"].toString();
+    }
     const auto nodeId = delivery::dispatchedNode(batch,task);
     const auto dependencies = task["dependencies"].toArray();
     const auto gap = delivery::collectionSource(m_data,batch,nodeId,dependencies);
@@ -1035,19 +1046,14 @@ void TeamRuntime::pump() {
         item.load=runningByMember.value(row["executionSnapshot"].toObject()["member"].toString());
     }
     std::stable_sort(candidates.begin(),candidates.end(),[](const Candidate &a,const Candidate &b) {
-        if (a.age >= 90000 || b.age >= 90000) return a.age > b.age;
+        if (a.age >= queuePriority::protectedAfterMs || b.age >= queuePriority::protectedAfterMs) return a.age > b.age;
         if (a.load!=b.load) return a.load<b.load;
         return a.unlocks != b.unlocks ? a.unlocks > b.unlocks : a.age > b.age;
     });
     // 只有真正获得执行权才消耗一轮。队首等待其他会话或目录时，本批可运行的下一项仍能竞争。
     for (auto &item : candidates) item.round = rounds.value(item.workflow);
     const auto earlier = [&](const Candidate &a,const Candidate &b) {
-        if (a.age >= 90000 || b.age >= 90000) return a.age > b.age;
-        if (a.round != b.round) return a.round < b.round;
-        if (a.load!=b.load) return a.load<b.load;
-        if (lastStart.value(a.workflow)!=lastStart.value(b.workflow))
-            return lastStart.value(a.workflow)<lastStart.value(b.workflow);
-        return a.unlocks>b.unlocks;
+        return queuePriority::earlier(a,b,lastStart);
     };
     std::stable_sort(candidates.begin(),candidates.end(),earlier);
     const auto currentTask=[&](const QString &id) {
@@ -1193,6 +1199,29 @@ void TeamRuntime::pump() {
         }
         // 按批次冻结的候选引用重新计算，实际任务只记录已装配的技能。
         const auto batch = find(m_data, "graphRuns", task["workflow"].toString());
+        QJsonObject managerGuard;
+        if (batch.contains("managerDigest")) {
+            const auto owner=routes::managerBinding(batch);
+            LocalAssignmentContext managerContext;
+            if (owner.isEmpty() || !context(owner["assignment"].toString(),owner["grant"].toString(),
+                    owner["workspace"].toString(),"execution.run",&managerContext,&error) ||
+                !manager::authorized(*this,owner,managerContext)) {
+                task["state"]=int(TeamTaskState::Blocked);
+                task["result"]=QStringLiteral("经理授权或身份已变化，未派发。")+error;
+                if (!saveTask(task,1)) return;
+                continue;
+            }
+            // 仅传经理任职链指纹和版本，不能把统筹正文或其他员工资料带入模型进程。
+            const QJsonObject ref{{"assignment",owner["assignment"]},{"grant",owner["grant"]}};
+            const auto fingerprint=codex::guard::dispatchStamp(QJsonObject::fromVariantMap(m_directory.data()),ref);
+            const auto profile=managerProfile(owner["team"].toString(),owner["member"].toString(),{});
+            if (fingerprint.isEmpty() || profile.value("state").toInt()!=1 || profile.value("mode").toInt()!=3) {
+                queue(QueueReason::Settings);
+                continue;
+            }
+            managerGuard={{"ref",ref},{"stamp",fingerprint},{"team",owner["team"]},{"member",owner["member"]},
+                          {"revision",profile.value("revision").toInt()}};
+        }
         const auto nodeId = delivery::dispatchedNode(batch, task);
         // 回执更正可能排队，实际派发前再次验证本人、目录、实时授权和首次申报的实现摘要。
         const auto web=batch["localWeb"].toObject();
@@ -1329,6 +1358,7 @@ void TeamRuntime::pump() {
                                    {"originStamp",fromStamp},{"targetStamp",toStamp}};
             }
         }
+        if (!managerGuard.isEmpty()) dispatchContext["managerGuard"]=managerGuard;
         if (!m_arbiter.acquire(ctx.endpoint, ctx.assignment, task["dispatch"].toString(), &lease, &error,read)) {
             queue(QueueReason::Lease);
             continue;

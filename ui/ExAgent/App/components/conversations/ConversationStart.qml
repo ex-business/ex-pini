@@ -100,7 +100,6 @@ ColumnLayout {
                     text: (approval.plan.create ? "新建项目和独立本地工作区" : "工作区  " + (approval.plan.path || "")) +
                           "\n" + (approval.plan.bound ? "沿用  " + approval.plan.team : approval.plan.resume ? "恢复原 5 人 Astra 团队，核对已完成步骤" : "新建  5 人 Astra 团队，按岗配置 5 项技能") +
                           "\n" + (approval.plan.flow ? "绑定流程  " + approval.plan.flow + "  v" + approval.plan.route.version : "发布并绑定本地流程  离线网页交付 v1")
-                    lineHeight: 1.45
                 }
                 Design.InterfaceLabel {
                     Layout.fillWidth: true
@@ -115,7 +114,6 @@ ColumnLayout {
                     visible: !!approval.plan.token
                     textFormat: Text.PlainText
                     wrapMode: Text.Wrap
-                    lineHeight: 1.35
                     color: Design.Theme.secondary
                     text: (approval.plan.bound ? "沿用以下会话权限与验收标准\n" + approval.plan.access + "\n\n" + approval.plan.criteria :
                           "系统账号运行。陆宸负责开发，可写入工作区，含 Git 暂存、提交、合并和推送能力。夏青策划、顾远评审、林音设计、何安验收，只读。\n" + approval.plan.criteria) +
@@ -326,7 +324,9 @@ ColumnLayout {
                     visible: !root.naming && (!root.guide || !!root.draft || !root.writable)
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
-                    text: root.advice ? Design.UiText.get(root.advice) : root.note
+                    text: root.deliveryProject === "inbox" && root.draft.trim() && !root.advice && !root.hasImages
+                          ? "需要项目经理？新建项目后发送需求，由 AI 编排。"
+                          : root.advice ? Design.UiText.get(root.advice) : root.note
                     color: Design.Theme.secondary
                     font.pixelSize: Design.Theme.captionSize
                     wrapMode: Text.Wrap
@@ -336,7 +336,8 @@ ColumnLayout {
                 Item { Layout.fillWidth: true; visible: !root.naming && !!root.guide && !root.draft && root.writable }
                 Design.DialogAction {
                     visible: root.canDeliver && !!root.draft.trim()
-                    text: "自主交付"
+                    // 首页快速入口使用固定方案，经理选项在项目会话的 AI 编排卡中确认。
+                    text: root.deliveryProject === "inbox" ? "按模板交付" : "自主交付"
                     primary: true
                     enabled: root.writable && !root.importing
                     onClicked: root.reviewDelivery()

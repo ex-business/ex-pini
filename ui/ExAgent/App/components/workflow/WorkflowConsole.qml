@@ -194,6 +194,62 @@ Item {
                         }
                     }
                     Line {
+                        visible: !!panel.record.managerMember
+                        text: visible ? "项目经理 · " + panel.person(panel.record.managerMember) + "    ·    只读统筹" : ""
+                    }
+                    Line {
+                        readonly property var plan: panel.view.managerPlan
+                        visible: !!plan
+                        text: !plan ? "" : "需求 v" + plan.revision + "    ·    同版验收 " + plan.verified + "/" + plan.total +
+                              "    ·    " + plan.next + (plan.pending?.length ? "\n待核对 " + plan.pending.join("、") : "")
+                    }
+                    Repeater {
+                        model: panel.view.managerResources?.queue || []
+                        delegate: Line {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            text: (["等调度","等前置任务","等员工或会话","等执行名额","等配置","等工作树","等目录","等占用释放","等模型服务"][modelData.reason] || "等核对")
+                                + " · 已等 " + panel.duration(modelData.waitMs)
+                                + (modelData.estimateMs ? " · 按本批中位数估计还需 " + panel.duration(modelData.estimateMs) : " · 暂无法估时")
+                                + (modelData.priorityInMs === 0 ? " · 已优先排队" : "")
+                        }
+                    }
+                    Repeater {
+                        model: panel.view.managerRecovery || []
+                        delegate: Line {
+                            required property var modelData
+                            Layout.fillWidth: true
+                            text: "派发 " + String(modelData.dispatch || "").slice(0,8) + " · " + modelData.reason
+                        }
+                    }
+                    Repeater {
+                        model: panel.view.managerReports || []
+                        delegate: RowLayout {
+                            id: handoff
+                            required property var modelData
+                            Layout.fillWidth: true
+                            Line {
+                                Layout.fillWidth: true
+                                text: handoff.modelData.code + " · " + panel.person(handoff.modelData.recipient) + " · " +
+                                      (["待核对","等待依赖","已分配","处理中","待复审","复审通过","需要裁决","已关闭"][handoff.modelData.status] || "待核对")
+                            }
+                            Design.DialogAction {
+                                text: "原问题"
+                                onClicked: panel.inspect(panel.batch,handoff.modelData.parent,0)
+                            }
+                            Design.DialogAction {
+                                visible: !!handoff.modelData.answer
+                                text: "答复"
+                                onClicked: panel.inspect(panel.batch,handoff.modelData.answer,0)
+                            }
+                            Design.DialogAction {
+                                visible: !!handoff.modelData.review
+                                text: "复审"
+                                onClicked: panel.inspect(panel.batch,handoff.modelData.review,0)
+                            }
+                        }
+                    }
+                    Line {
                         // 只读原批验收记录，不从已完成节点数推断签收。
                         text: [panel.signedOff && panel.verifier ? panel.person(panel.verifier.member) + " 完成独立验收" : "",
                                panel.signedOff && panel.record.deliveryVersion ? "版本 " + panel.record.deliveryVersion.slice(0,8) : "",
@@ -259,6 +315,7 @@ Item {
                     Layout.fillWidth: false
                     text: [panel.teamSize ? panel.teamSize + " 位成员" : "",
                            panel.view.runningTasks ? panel.view.runningTasks + " 项执行中" : "",
+                           panel.view.managerResources?.held > panel.view.runningTasks ? "含等待共占用 " + panel.view.managerResources.held + " 项" : "",
                            panel.view.toolWaits ? panel.view.toolWaits + " 项等审批" : "",
                            panel.view.serviceWaits ? panel.view.serviceWaits + " 项等连接" : "",
                            panel.queuedForWork ? panel.queuedForWork + " 项排队" : ""].filter(Boolean).join("    ·    ")
@@ -563,6 +620,11 @@ Item {
                                 text: modelData.state === 4 ? "独立验收通过  ·  " + modelData.version.slice(0,12)
                                       : modelData.state === 2 ? "验收退回  ·  " + modelData.review.slice(0,8)
                                       : "经验 " + modelData.reference + (modelData.cited ? "  ·  交接已引用" : "  ·  已注入，未确认采用") + "\n" + modelData.reason
+                            }
+                            Line {
+                                visible: !!modelData.repair || !!modelData.response
+                                text: (modelData.response === 1 ? "员工声明采用" : modelData.response === 2 ? "员工明确拒绝" : "未声明采用")
+                                    + (modelData.repair ? (modelData.check ? " · 整改已独立复验" : " · 尚无通过结论") : "")
                             }
                             Line {
                                 visible: modelData.state === 3

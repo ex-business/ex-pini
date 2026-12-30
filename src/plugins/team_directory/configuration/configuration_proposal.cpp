@@ -1,3 +1,4 @@
+#include "plugins/team_directory/projects/manager_binding.h"
 #include "plugins/team_directory/orchestration/delivery/web_capabilities.h"
 #include "runtime/workflow/delivery_plan.h"
 #include "plugins/team_directory/orchestration/requirements/project_requirement.h"
@@ -902,6 +903,9 @@ static QJsonObject visibleExchange(const QJsonObject &plan) {
   QJsonObject option{{"mode",plan["exchangeMode"]},{"label",plan["exchangeLabel"]},
                      {"detail",plan["exchangeDetail"]},{"rows",plan["rows"]},
                      {"browserSummary",plan["permissions"]}};
+  // 将备选经理与当次复用范围一起展示、核对，禁止套用默认团队的经理。
+  const auto owner=manager::option(plan);
+  if (!owner.isEmpty()) option["manager"]=owner;
   option["digest"]=digest({{"visible",option},{"source",plan["source"]},{"scope",plan["before"]}});
   return option;
 }
@@ -937,6 +941,8 @@ QVariantMap TeamRuntime::previewConfigurationProposal(const QString &session,
         out["exchange"]=option.toVariantMap();
       }
     }
+    const auto candidate=manager::option(plan);
+    if (!candidate.isEmpty()) out["manager"]=candidate.toVariantMap();
     out["takeover"]=plan.value("takeover").toInt();
     out["recovering"]=plan["recovering"].toInt();
     out["browserSummary"] = plan["permissions"].toString();
@@ -1034,7 +1040,8 @@ QVariantMap TeamRuntime::applyReviewedProposal(const QString &token, const QVari
     // 已有工作区必须另行确认，旧客户端的普通交付确认不能扩大授权。
     const bool takeover=plan.value("takeover")==1;
     const bool exchange=review.contains("exchange");
-    if (review.size()!=(takeover ? 2 : 1)+int(exchange) || (takeover && review.value("takeover")!=1) ||
+    const bool managed=review.contains("manager");
+    if (review.size()!=(takeover ? 2 : 1)+int(exchange)+3*int(managed) || (takeover && review.value("takeover")!=1) ||
         saved.value("takeover")!=plan.value("takeover") || review.value("localWeb")!=1 || plan["state"]!=0 ||
         saved["permissions"]!=plan["permissions"] || saved["rows"]!=plan["rows"])
       return fail(QStringLiteral("本批授权不完整或已确认，请核对执行记录。"));
@@ -1044,6 +1051,21 @@ QVariantMap TeamRuntime::applyReviewedProposal(const QString &token, const QVari
       if (option.isEmpty() || review.value("exchange").toString()!=option["digest"].toString() ||
           visibleExchange(plan)!=option || plan["source"]!=saved["source"] || plan.value("takeover")!=saved.value("takeover"))
         return fail(QStringLiteral("经验来源、员工或权限已变化，请核对最新方案。"));
+    }
+    if (managed) {
+      const auto candidate=manager::option(plan);
+      if (candidate.isEmpty() || candidate.contains("error") || candidate!=(exchange?saved["exchangeOption"].toObject()["manager"].toObject():manager::option(saved)) ||
+          review.value("manager").toString()!=candidate["digest"].toString())
+        return fail(QStringLiteral("经理、岗位或授权范围已变化，请重新预览。"));
+      // 规则原文和用户预览摘要必须一致，未知条款不能回退为普通交付。
+      const auto rules=manager::compileRules(review.value("rules").toString());
+      if (rules.contains("error") || rules["digest"]!=review.value("rulesDigest").toString())
+        return fail(QStringLiteral("统筹规则有变化，请重新核对。"));
+      auto prepared=plan["prepared"].toObject();
+      auto owner=candidate;
+      owner["rules"]=rules;
+      prepared["manager"]=owner;
+      plan["prepared"]=prepared;
     }
     m_configurationPreviews.remove(token);
     if (plan["initial"]==1) {

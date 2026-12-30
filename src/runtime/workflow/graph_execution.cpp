@@ -444,6 +444,12 @@ bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJs
       if (r.contains("phases")) {
         if (!limited || !adaptive::validPhases(r["phases"])) return false;
         fields.insert("phases");
+        // 仅本机自主网页批次可持有经理确认摘要，旧批次不推断授权。
+        if (r.contains("managerDigest")) {
+          const auto key=r["managerDigest"].toString();
+          if (key.size()!=64 || !QRegularExpression("^[a-f0-9]{64}$").match(key).hasMatch()) return false;
+          fields.insert("managerDigest");
+        }
       }
       fields.insert("localWeb");
     }

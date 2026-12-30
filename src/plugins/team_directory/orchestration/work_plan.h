@@ -1,5 +1,7 @@
 #pragma once
 #include "collaboration.h"
+#include "plugins/team_directory/projects/manager_rules.h"
+#include "plugins/team_directory/projects/project_routes.h"
 #include "runtime/workflow/engine.h"
 #include <functional>
 
@@ -114,7 +116,8 @@ inline Plan parse(const QJsonObject &root,const QJsonObject &run,const QJsonObje
         while (pos<rows.size()) {
             const auto prev=rows.at(pos).toObject();
             if (prev["code"]==code && prev["role"]==role && prev["kind"]==item["kind"] &&
-                prev["expected"].toString().simplified()==item["expected"].toString().simplified()) break;
+                prev["expected"].toString().simplified()==item["expected"].toString().simplified() &&
+                (!run.contains("managerDigest") || prev["reason"].toString().simplified()==item["reason"].toString().simplified())) break;
             ++pos;
         }
         index.insert(id,pos);
@@ -181,6 +184,20 @@ inline QString advance(const QJsonObject &root,const QJsonObject &run,QJsonArray
     const auto parent=task["id"].toString();
     const auto dev=stageId(graph,Stage::Development);
     const auto base=workflow::appendUnique(task["dependencies"].toArray(),QJsonArray{parent});
+    // 确认后的偏好只影响就绪顺序，不给无依赖任务追加其他员工的上下文。
+    bool serial=false, riskFirst=false, criticalFirst=false;
+    if (run.contains("managerDigest")) {
+        const auto owner=routes::managerBinding(run);
+        const auto policy=owner["rules"].toObject();
+        if (owner.isEmpty() || policy.isEmpty() || manager::compileRules(policy["input"].toString())!=policy)
+            return QStringLiteral("无法核对本批经理规则，未扩大拆分范围。");
+        for (const auto &entry:policy["rows"].toArray()) {
+            const auto action=manager::Rule(entry.toObject()["action"].toInt());
+            serial |= action==manager::Rule::Serial;
+            riskFirst |= action==manager::Rule::RiskFirst;
+            criticalFirst |= action==manager::Rule::DeadlineFirst;
+        }
+    }
     if (start) {
         int used=0;
         for (const auto &v : root["tasks"].toArray()) used+=v.toObject()["workflow"]==run["id"];
@@ -205,6 +222,14 @@ inline QString advance(const QJsonObject &root,const QJsonObject &run,QJsonArray
     if (tokens.size()!=plan.rows.size()+1 || tokens.first().toObject()["node"]!=dev ||
         tokens.first().toObject()["state"]!=int(GraphTokenState::Fork))
         return QStringLiteral("拆分父任务或分支集合不匹配。");
+    // 最多八条已验无环的子任务。只按同一拆分回执的边计算到最终汇合的最长路径。
+    QVector<int> rank(plan.rows.size(),0);
+    for (int pass=0;criticalFirst && pass<plan.rows.size();++pass)
+        for (int i=0;i<plan.rows.size();++i)
+            for (const auto &dep:plan.rows.at(i).toObject()["deps"].toArray())
+                rank[dep.toInt()]=qMax(rank[dep.toInt()],rank[i]+1);
+    bool occupied=false;
+    QList<int> candidates;
     bool joined=true;
     auto combined=base;
     for (int i=0;i<plan.rows.size();++i) {
@@ -217,18 +242,33 @@ inline QString advance(const QJsonObject &root,const QJsonObject &run,QJsonArray
         }
         joined=false;
         // 已交给用户裁决的冲突保留任务引用，其他分支完成也不能将它唤醒。
-        if (t.value("state")!=int(GraphTokenState::Fork) || !t.value("task").toString().isEmpty()) continue;
-        auto context=base;
+        if (t.value("state")!=int(GraphTokenState::Fork) || !t.value("task").toString().isEmpty()) {
+            occupied=true;
+            continue;
+        }
         bool ready=true;
         for (const auto &v : row["deps"].toArray()) {
             const auto other=tokens.at(v.toInt()+1).toObject();
             if (other["state"]!=int(GraphTokenState::Complete)) {ready=false;break;}
-            context=workflow::appendUnique(context,other["context"].toArray());
         }
         if (ready) {
-            t["context"]=context;
-            t["state"]=int(GraphTokenState::Ready);
-            tokens[i+1]=t;
+            if (riskFirst && row["reason"].toString().startsWith(QStringLiteral("【高风险】"))) rank[i]=1;
+            candidates.append(i);
+        }
+    }
+    // 已启动分支及等待裁决的任务保持原样。串行只放开一个，复审完成后重新算就绪集合。
+    if (!serial || !occupied) {
+        std::stable_sort(candidates.begin(),candidates.end(),[&](int a,int b){return rank[a]>rank[b];});
+        for (int i:candidates) {
+            if ((serial && i!=candidates.first()) || (criticalFirst && rank[i]<rank[candidates.first()]) ||
+                (riskFirst && rank[i]<rank[candidates.first()])) break;
+            auto child=tokens.at(i+1).toObject();
+            auto inputs=base;
+            for (const auto &v:plan.rows.at(i).toObject()["deps"].toArray())
+                inputs=workflow::appendUnique(inputs,tokens.at(v.toInt()+1).toObject()["context"].toArray());
+            child["context"]=inputs;
+            child["state"]=int(GraphTokenState::Ready);
+            tokens[i+1]=child;
         }
     }
     if (joined) {

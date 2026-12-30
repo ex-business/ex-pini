@@ -7,6 +7,7 @@ import ExAgent.App as Design
 // 员工属性只展示当前授权上下文，配置意见回到员工会话，不直接修改团队或派发任务。
 Pane {
     id:root
+    required property var runtime
     property var employee:({})
     property var context:({})
     property bool configurationReady:false
@@ -41,6 +42,7 @@ Pane {
             Design.InterfaceLabel {Layout.fillWidth:true;text:[root.employee.teamName,root.employee.position].filter(Boolean).join(" · ");textFormat:Text.PlainText;wrapMode:Text.Wrap;color:Design.Theme.text;font.pixelSize:Design.Theme.bodySize}
             Design.InterfaceLabel {Layout.fillWidth:true;text:Design.UiText.get("参与任务")+" · "+(root.employee.count||0);color:Design.Theme.secondary;font.pixelSize:Design.Theme.captionSize}
         }
+        Design.ManagerProfileEditor { Layout.fillWidth:true; runtime:root.runtime; employee:root.employee }
         Design.DialogAction {
             id:explanation
             text:Design.UiText.get(checked?"收起说明":"查看说明")
