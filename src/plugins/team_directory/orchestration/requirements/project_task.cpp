@@ -79,6 +79,20 @@ qsizetype minimumRemaining(const QJsonObject &run) {
     auto total=minimumTasks(graph,history,run.contains("localWeb"));
     if (!run.contains("phases")) return total;
     const auto tokens=run["tokens"].toArray();
+    // 主图只预算一次拆分与一次集成。后续模块各自占用一次拆分、两次交付与两次复审。
+    const int modules=run["phases"].toArray().size();
+    if (run["stagePolicy"]==1 && modules>4) {
+        int started=0;
+        const auto node=workPlan::stageId(graph,deliveryPlan::Stage::Development);
+        for (const auto &v:history) {
+            const auto event=v.toObject();
+            if (event["state"]==int(GraphTokenState::Task) && event["node"]==node) ++started;
+        }
+        total+=5*qMax(0,modules-started)-(started==0?1:0)+(started>=2 && started<=modules?1:0);
+        if (started && started<=modules && !tokens.isEmpty() &&
+            tokens.first().toObject()["state"]==int(GraphTokenState::Task)) total+=4;
+        if (tokens.size()<=1) return total;
+    }
     if (tokens.size()>1) {
         for (const auto &v:tokens) {
             const auto t=v.toObject();

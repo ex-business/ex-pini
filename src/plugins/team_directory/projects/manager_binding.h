@@ -11,11 +11,15 @@ inline QString capabilityGap(const QString &line) {
     // 针对经理提取的逐项验收条件识别实际操作，区分禁用控件说明与强制验收。
     static const QRegularExpression disabled(QStringLiteral("^(?:的)?(?:按钮|入口|选项|功能|控件)(?:应当|应|必须|保持|为|处于|显示为)*(?:不可用|禁用|隐藏|置灰|灰显|关闭)"));
     static const QRegularExpression required(
-        QStringLiteral("^(?:(?:请|必须|要求|须|应当|应|需要|需|让|由|验收时|验证时|使用|通过|离线宿主|宿主|浏览器|实际|真实|实测|现场|自动|直接|并且|并))*(下载并打开|上传本地文件|读取系统剪贴板|修改系统时间|连接生产服务|连接生产数据库|自然跨夜|等待过夜|下载PDF|下载XLSX|下载ZIP|导出并核对PDF|导出并核对XLSX|连续运行[0-9]+小时)"),
+        QStringLiteral("^(?:(?:还|仍|请|必须|要求|须|应当|应|需要|需|让|由|验收时|验证时|使用|通过|离线宿主|宿主|浏览器|实际|真实|实测|现场|自动|直接|并且|并))*(下载并打开|上传本地文件|读取系统剪贴板|修改系统时间|连接生产服务|连接生产数据库|自然跨夜|等待过夜|下载(?:并核对|并校验)?(?:PDF|XLSX|ZIP)|导出并核对PDF|导出并核对XLSX|连续运行[0-9]+小时)"),
         QRegularExpression::CaseInsensitiveOption);
-    const auto parts=line.split(QRegularExpression("[｜|，。；;：:\\n]"));
+    // 明确的新增义务与转折单独核对，否定清单不按“和、或”机械拆开。
+    static const QRegularExpression boundary(QStringLiteral(
+        "[｜|，,。；;：:\\n]|但(?:是)?|随后|然后|再(?=由|请|必须|需|实际|使用|直接)|(?:并且|并|且|同时|还)(?=必须|须|需要|需|要求|应当|由宿主)"));
+    const auto parts=line.split(boundary);
     for (auto part:parts) {
         part.remove(QRegularExpression("\\s+"));
+        part.remove(QRegularExpression(QStringLiteral("^(?:[（(]?[0-9]+[）).、]|[-*•])")));
         const auto match=required.match(part);
         if (!match.hasMatch()) continue;
         if (disabled.match(part.mid(match.capturedEnd())).hasMatch()) continue;

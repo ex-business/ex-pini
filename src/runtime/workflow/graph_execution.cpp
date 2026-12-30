@@ -443,7 +443,7 @@ bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJs
         fields.insert("originalFiles");
       }
       if (r.contains("phases")) {
-        if (!limited || !adaptive::validPhases(r["phases"])) return false;
+        if (!limited || !adaptive::validPhases(r["phases"],r["stagePolicy"]==1)) return false;
         fields.insert("phases");
         // 仅本机自主网页批次可持有经理确认摘要，旧批次不推断授权。
         if (r.contains("managerDigest")) {
@@ -456,6 +456,10 @@ bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJs
             if (r.contains("continuousPolicy")) {
               if (r["continuousPolicy"]!=1) return false;
               fields.insert("continuousPolicy");
+              if (r.contains("stagePolicy")) {
+                if (r["stagePolicy"]!=1) return false;
+                fields.insert("stagePolicy");
+              }
             }
           }
         }

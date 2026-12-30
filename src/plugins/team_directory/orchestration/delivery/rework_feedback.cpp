@@ -309,14 +309,29 @@ QDateTime instant(const QJsonValue &value) {
 
 // 只识别员工对本次交接的独立声明。引用、转述、相互冲突或无说明均不代表采用。
 enum class ResponseKind : int { Undeclared=0, Adopted=1, Declined=2 };
-static ResponseKind responseKind(const QString &text,const QString &reference) {
+static ResponseKind responseKind(const QString &text,const QString &reference,bool strict) {
     if (reference.isEmpty()) return ResponseKind::Undeclared;
     auto result=ResponseKind::Undeclared;
+    bool fenced=false;
     for (const auto &row:text.split('\n')) {
+        if (strict && (row.trimmed().startsWith("\x60\x60\x60") || row.trimmed().startsWith("~~~"))) {
+            fenced=!fenced;
+            continue;
+        }
+        if (fenced) continue;
         const auto line=row.simplified();
         const auto verb=line.section(' ',0,0);
         if ((verb!="采用" && verb!="拒绝") || line.section(' ',1,1)!=reference ||
             line.section(' ',2).isEmpty()) continue;
+        if (strict) {
+            // 模板占位、代码示例和没有具体说明的回应均不参与经验成效统计。
+            static const QRegularExpression generic(QStringLiteral(
+                "^(?:具体改动|理由与替代方案|理由|原因|已采用|已修改|已完成|已处理|待补充|同上|略|无|TODO|N/A|示例|待定|按要求修改)[。.!！…]*$"),
+                QRegularExpression::CaseInsensitiveOption);
+            const auto detail=line.section(' ',2);
+            if (detail.size()<5 || generic.match(detail).hasMatch() || detail.startsWith('<') ||
+                detail.startsWith("【请") || detail.contains(reference)) return ResponseKind::Undeclared;
+        }
         if (result!=ResponseKind::Undeclared) return ResponseKind::Undeclared;
         result=verb=="采用" ? ResponseKind::Adopted : ResponseKind::Declined;
     }
@@ -328,9 +343,10 @@ QStringList counterEvidence(const QJsonObject &root,const QString &key) {
     QSet<QString> targets;
     QStringList reviews;
     const auto tasks=root["tasks"].toArray();
-    QSet<QString> managed;
+    QSet<QString> managed,staged;
     for (const auto &v:root["graphRuns"].toArray()) {
         const auto run=v.toObject();
+        if (run["stagePolicy"]==1) staged.insert(run["id"].toString());
         if (run.contains("managerDigest")) managed.insert(run["id"].toString());
     }
     for (const auto &v:tasks) {
@@ -338,7 +354,7 @@ QStringList counterEvidence(const QJsonObject &root,const QString &key) {
         if (row["experienceRef"]!=key || row["state"]!=4 || row["run"].toString().isEmpty()) continue;
         // 经理批次中未明确采用的经验，既不能因独立通过清空反例，也不因返工增加反例。
         if (managed.contains(row["workflow"].toString()) &&
-            responseKind(row["result"].toString(),key.left(12))!=ResponseKind::Adopted) continue;
+            responseKind(row["result"].toString(),key.left(12),staged.contains(row["workflow"].toString()))!=ResponseKind::Adopted) continue;
         targets.insert(row["id"].toString());
     }
     if (targets.isEmpty()) return reviews;
@@ -431,7 +447,7 @@ QVariantList delivery::experienceRows(const QJsonObject &root,const QJsonObject 
             const auto code=key.left(12);
             rows << QVariantMap{{"task",t["id"].toString()},{"reference",code},{"reason",QStringLiteral("同一任职与节点，主题匹配且原版已独立复验")},
                 {"state",counter.size()>=2 ? 3 : 1},{"counterEvidence",counter},
-                {"response",run.contains("managerDigest") && t["state"]==4 ? int(responseKind(t["result"].toString(),code)) : 0},
+                {"response",run.contains("managerDigest") && t["state"]==4 ? int(responseKind(t["result"].toString(),code,run["stagePolicy"]==1)) : 0},
                 {"cited",t["state"]==4 && t["result"].toString().contains(code) ? 1:0}};
         }
         if (event["state"]!=4) continue;
@@ -455,7 +471,7 @@ QVariantList delivery::experienceRows(const QJsonObject &root,const QJsonObject 
                 bool verified=false;
                 QJsonObject check;
                 outcome(root,run,tasks,t,repair,true,&verified,&check);
-                item["response"]=int(responseKind(repair["result"].toString(),t["id"].toString()));
+                item["response"]=int(responseKind(repair["result"].toString(),t["id"].toString(),run["stagePolicy"]==1));
                 item["repair"]=repair["id"].toString();
                 if (verified) item["check"]=check["id"].toString();
                 break;

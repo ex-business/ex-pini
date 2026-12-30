@@ -462,7 +462,7 @@ bool routes::freezeOriginalFiles(QJsonObject &batch,QString *error) {
     const auto recipe=setup["recipe"].toObject();
     const auto phases=recipe.contains("phases")?recipe.value("phases"):QJsonValue(QJsonArray{});
     if (setup["team"]!=batch["team"] || setup["workspace"]!=scope["workspace"] ||
-        setup["path"]!=scope["root"] || !adaptive::validPhases(phases) ||
+        setup["path"]!=scope["root"] || !adaptive::validPhases(phases,setup.contains("manager")) ||
         (setup["takeover"]==1 && setup["proofRun"]!=batch["id"])) {
       *error=QStringLiteral("自主编排的工作区、阶段或团队已变化，未启动。");
       return false;
@@ -473,6 +473,7 @@ bool routes::freezeOriginalFiles(QJsonObject &batch,QString *error) {
       // 只在新建且确认经理的批次冻结动态策略，旧运行不升级。
       batch["managerPolicy"]=1;
       batch["continuousPolicy"]=1;
+      batch["stagePolicy"]=1;
     }
   }
   if (setup["takeover"]!=1 || setup["proofRun"]!=batch["id"]) return true;
@@ -678,7 +679,7 @@ QJsonObject TeamRuntime::draftDeliveryPlan(const QString &session,const QString 
   const auto flow=recipe["flow"].toString().trimmed();
   const auto steps=recipe["steps"].toArray();
   const auto phases=recipe.value("phases").toArray();
-  if (recipe.contains("phases") && !adaptive::validPhases(recipe["phases"]))
+  if (recipe.contains("phases") && !adaptive::validPhases(recipe["phases"],true))
     return reject(QStringLiteral("专项阶段最多四项，须指定策划或设计、验收编号、成果及已声明的前置序号。"));
   if (recipe.size()!=(recipe.contains("phases")?5:4) || steps.size()!=6 ||
       team.isEmpty() || team.size()>32 || flow.isEmpty() || flow.size()>32)
@@ -801,12 +802,19 @@ QJsonObject TeamRuntime::draftDeliveryPlan(const QString &session,const QString 
   if (graph.isEmpty()) return reject(QStringLiteral("无法生成完整交付流程。"));
   const auto capacity=orchestration::graphCapacityIssue(m_data,graph,true);
   if (!capacity.isEmpty()) return reject(capacity);
-  const int floor=8+2*phases.size();
+  // 大型模块逐项形成技术方案、业务与交互规格和两份独立复审。
+  const bool modular=phases.size()>4;
+  if (modular) row("经理统筹", "需确认项目经理。每模块由开发规划，策划和设计分别交付并独立复审，最终统一实现与验收。");
+  const int floor=modular?7+5*phases.size():8+2*phases.size();
   const auto room=orchestration::ActiveTaskLimit-orchestration::activeRecordCount(m_data,"tasks","workflow");
   if (room<floor) return reject(QStringLiteral("活动名额剩余 %1，当前方案至少需要 %2 项，未新增授权。").arg(room).arg(floor));
   if (!phases.isEmpty()) {
     row("任务预算",QStringLiteral("至少 %1 项，专项全部两轮返工时预计 %2 项，每阶段 %3 项，确认新经理策略后可自动续接第二阶段")
-        .arg(floor).arg(floor+4*phases.size()).arg(orchestration::GraphTaskLimit));
+        .arg(floor).arg(floor+(modular?8:4)*phases.size()).arg(orchestration::GraphTaskLimit));
+    // 预估仅用于揭示风险，不代表获得额外阶段或整改额度。
+    if (modular && floor+8*phases.size()>2*orchestration::GraphTaskLimit)
+      row("容量风险",QStringLiteral("两阶段合计最多 %1 项。全部模块反复整改将超额，达到上限前可能暂停。")
+          .arg(2*orchestration::GraphTaskLimit));
     plan["rows"]=rows;
   }
   const QFileInfo target(QDir(preview["path"].toString()).filePath("delivery-"+key));
@@ -1088,6 +1096,9 @@ QVariantMap TeamRuntime::startPreparedDelivery(const QJsonObject &preview) {
   if (plan["stamp"].toString() != preview["stamp"].toString())
     return failed(QStringLiteral("团队、流程或技能已变化，请重新预览。"));
   QString error;
+  // 在首次写入团队与授权前核实经理选择，避免留下无法启动的半成品。
+  if (!plan["resume"].toBool() && recipe["phases"].toArray().size()>4 && !preview.contains("manager"))
+    return failed(QStringLiteral("分模块交付需要确认项目经理，请重新预览并勾选经理。"));
   if (plan["resume"].toBool()) {
     const auto prior = loadSetup(project);
     if (prior["state"] != int(SetupState::Blocked) || prior["goal"] != goal ||

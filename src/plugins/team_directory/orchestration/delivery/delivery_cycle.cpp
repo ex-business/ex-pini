@@ -211,6 +211,8 @@ static int reworkCount(const QJsonObject &root,const QJsonObject &run,const QJso
   const auto dependencies=token["context"].toArray();
   for (auto i=rows.size();i>0;--i) {
     const auto event=rows.at(i-1).toObject();
+    // 同一模块内的重复退回才消耗本轮整改次数。
+    if (run["stagePolicy"]==1 && token.contains("part") && event["task"]==token["split"]) break;
     if (event["part"]!=token["part"]) continue;
     if (event.contains("amendment") || event.contains("reviewFiles")) break;
     if (event["proposal"]==int(ProposalState::Accepted) && event["target"]==destination &&

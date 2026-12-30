@@ -239,20 +239,28 @@ inline QJsonArray expandedGroups(const QJsonObject &run,const QJsonArray &groups
             auto group=value.toObject();
             if (!group.contains("splitAfter")) { expanded.append(value); continue; }
             const auto actions=group["actions"].toArray();
-            const int cut=group.take("splitAfter").toInt(-1);
-            if (cut<=0 || cut>=actions.size() || actions.at(cut-1).toArray().at(0)!="snap" ||
-                actions.at(cut).toArray().at(0)!="snap" ||
+            const auto valueCuts=group.take("splitAfter");
+            // 新经理可一次声明多个持久化边界。使用原始步号，不因切片而移动后续断点。
+            const auto cuts=run["stagePolicy"]==1 && valueCuts.isArray()?valueCuts.toArray():QJsonArray{valueCuts};
+            if (cuts.isEmpty() || cuts.size()+expanded.size()>=6 ||
                 (group.contains("resume") && (expanded.isEmpty() || group["resume"]!=1))) {
-                issue=QStringLiteral("splitAfter 必须指向存档截图的步骤号，下一步须为重开截图。请核对续段标记。");
+                issue=QStringLiteral("请核对存档点数量与续段标记，拆分后最多六组。");
                 return {};
             }
-            QJsonArray before,after;
-            for (int j=0;j<actions.size();++j) (j<cut ? before : after).append(actions.at(j));
-            group["actions"]=before;
-            expanded.append(group);
-            group["actions"]=after;
-            group["resume"]=1;
-            expanded.append(group);
+            int start=0;
+            for (int k=0;k<=cuts.size();++k) {
+                const int cut=k==cuts.size()?actions.size():cuts.at(k).toInt(-1);
+                if (cut<=start || (k<cuts.size() && (cut>=actions.size() ||
+                    actions.at(cut-1).toArray().at(0)!="snap" || actions.at(cut).toArray().at(0)!="snap"))) {
+                    issue=QStringLiteral("splitAfter 必须按升序指向存档截图的步骤号，下一步须为重开截图。");
+                    return {};
+                }
+                QJsonArray segment;
+                while (start<cut) segment.append(actions.at(start++));
+                group["actions"]=segment;
+                if (k) group["resume"]=1;
+                expanded.append(group);
+            }
         }
         if (expanded.size()>6) { issue=QStringLiteral("拆分后超过六组，请合并独立场景。"); return {}; }
         return expanded;
@@ -622,6 +630,8 @@ inline QString instructions(const QJsonObject &root,const QJsonObject &run,const
           +QString::fromUtf8(QJsonDocument(scope.chains).toJson(QJsonDocument::Compact));
   if (run["continuousPolicy"]==1)
       rule+=QStringLiteral("\n长组需在明确的存档点重开时，也可在组内写 splitAfter 数字（从1开始的保存截图步号），紧接另一张重开截图。宿主自动拆为两组，分别校验预算，共计不超过六组。不得拆开未持久化操作。");
+  if (run["stagePolicy"]==1)
+      rule+=QStringLiteral("\n多个真实存档点可写 splitAfter:[5,12]，按原动作步号严格升序，每段都要有独立操作和实拍，最多六组且合计480秒。");
   const auto continuation=run.contains("phases")
       ? QStringLiteral("默认各组独立、编号不重复，省略 resume。仅在需验证关页重开或长流程必须跨组续办时，"
                        "前组真实保存可辨识数据并 snap，紧邻下一组在 codes 同层写 \"resume\":1。"

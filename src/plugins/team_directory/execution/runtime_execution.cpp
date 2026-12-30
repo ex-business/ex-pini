@@ -299,7 +299,22 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
             const auto prior=row.toObject();
             inputTasks.insert(prior["id"].toString(),prior);
         }
+    // 长周期复验包含大量短回执，单独外置长文仍可能超限。按连续依赖合并已授权历史，
+    // 保留各自的来源及原有次序。最近六条、未完成项及跨工作区交接不进入历史包。
+    const bool staged=canExport && batch["stagePolicy"]==1 && web["handoff"]==1 &&
+        gap.isEmpty() && !batch.contains("focus") && dependencies.size()>12;
+    int groupSize=0, depIndex=0;
+    qsizetype start=0;
+    QString firstSource;
+    auto finishGroup=[&] {
+        if (!groupSize) return;
+        const auto size=prompt.size()-start;
+        if (size>1024)
+            docs.append(delivery::HandoffDocument{start,size,firstSource,prompt.mid(start,size).toUtf8()});
+        groupSize=0;
+    };
     for (const auto &dep : dependencies) {
+        ++depIndex;
         const auto prior = inputTasks.isEmpty() ? find(m_data,"tasks",dep.toString()) : inputTasks.value(dep.toString());
         LocalAssignmentContext allowed;
         if (!context(binding["assignment"].toString(), binding["grant"].toString(),
@@ -354,11 +369,30 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
                 body = QString::fromUtf8(QJsonDocument(previous).toJson(QJsonDocument::Compact));
             }
         }
+        const bool groupable=staged && depIndex<=dependencies.size()-6 &&
+            prior["workflow"]==batch["id"] && prior["state"]==4 && prior["workspace"]==ctx.workspaceId &&
+            !priorNode.isEmpty() && !prior.contains("parallel") &&
+            (priorStage==deliveryPlan::Stage::Requirements || priorStage==deliveryPlan::Stage::Design ||
+             workPlan::moduleIndex(batch,prior) || (handoff.value("historical")==1 &&
+                delivery::receipt(prior)["decision"]==int(orchestration::VerificationDecision::Passed)));
+        if (!groupable || groupSize==8) finishGroup();
+        if (groupable) {
+            if (groupSize==0) {
+                prompt+='\n';
+                start=prompt.size();
+                firstSource=dep.toString();
+            }
+            ++groupSize;
+        }
         prompt += QStringLiteral("\n\n前置交接（仅供核对，historical=1 时已省略旧检查明细）\n%1\n")
                       .arg(QString::fromUtf8(QJsonDocument(handoff).toJson(QJsonDocument::Compact)));
         // 历史复审相同正文只交接一次。当前结论、不同工作区及并行分支仍按原文交接。
         const bool historical=handoff["historical"]==1 && prior["workspace"]==ctx.workspaceId &&
             !prior.contains("parallel") && prior["workflow"]==batch["id"];
+        if (groupable) {
+            prompt+=body;
+            continue;
+        }
         if (web["handoff"]==1 && !priorNode.isEmpty() && body.size()>1024 && prior["state"]==4 &&
             (historical || priorStage==deliveryPlan::Stage::Requirements || priorStage==deliveryPlan::Stage::Design)) {
             const auto earlier=deliveredTexts.value(body);
@@ -375,6 +409,7 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
             docs.append(delivery::HandoffDocument{prompt.size(),body.size(),dep.toString(),body.toUtf8()});
         prompt += body;
     }
+    finishGroup();
     // 按任务冻结的版本提供需求上下文，修改需求不能影响正在进行的旧版本交付。
     auto requirementSources=m_data.value("projectTasks").toArray();
     for(const auto &v:m_data.value("requirementFlows").toArray()) {
@@ -502,6 +537,7 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
             .arg(QString::fromUtf8(QJsonDocument(items).toJson(QJsonDocument::Compact)));
     }
     if (prompt.size()>65536 && !docs.isEmpty()) {
+        if (staged) prompt+=QStringLiteral("\n交接副本可能含多项按顺序排列的前置成果，以副本内标注的任务编号为准。");
         const QFileInfo meta(scope.last()+"/.pini");
         if (!meta.isDir() || meta.isSymLink()) {
             *error=delivery::inputLimitPrefix+QStringLiteral("工作区缺少安全的 .pini 目录，请核对项目资源初始化。");
@@ -676,6 +712,8 @@ void TeamRuntime::reconcile() {
                 const auto recoveryGraph=find(m_data,"graphRuns",workflow);
                 const bool managed=recoveryGraph["managerPolicy"]==1;
                 const bool extended=managed && recoveryGraph["continuousPolicy"]==1;
+                const bool staged=extended && recoveryGraph["stagePolicy"]==1;
+                // 控制器同时核对原通知和持久回执，允许从同一派发补齐标识；仍不明确则不得重发。
                 constexpr int intervals[]={10,30,60,120,240,480,900,1800};
                 const int probes=extended ? 9 : (managed ? 5 : 3);
                 for (int i=2;i<=probes && QFileInfo::exists(attempt);++i) {
@@ -684,6 +722,10 @@ void TeamRuntime::reconcile() {
                         previous.lastModified().secsTo(QDateTime::currentDateTimeUtc())<(extended ? intervals[i-2] : (i>3 ? 60*(i-3):10*i))) break;
                     attempt=checkPath+QString::number(i);
                 }
+                // 常规退避耗尽后，原进程退出且终态到达才额外核对一次；重启沿用同一占位。
+                if (staged && phase==codex::guard::Completed && attempt==checkPath+QString::number(probes)
+                    && QFileInfo(attempt).isFile() && !QFileInfo(attempt).isSymLink())
+                    attempt=checkPath+QStringLiteral(".terminal");
                 // 满载时先等名额，不消耗原回合的只读核对次数。
                 if (QFileInfo::exists(attempt) || !m_host.chat.agent()->teamWorkerAvailable()) continue;
                 QFile claim(attempt);

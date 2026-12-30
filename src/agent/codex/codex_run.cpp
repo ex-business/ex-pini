@@ -1,3 +1,4 @@
+#include "runtime/workflow/team_ledger_budget.h"
 #include "codex_run.h"
 #include "plugins/session_mail/mail.h"
 #include "plugins/diff_review/codex_evidence.h"
@@ -157,7 +158,11 @@ static bool dispatchStillBound(const QJsonObject &spec)
             info.isSymLink() || !info.isFile() || !file.open(QFile::ReadOnly)) return QJsonObject{};
         const auto bytes = file.read(limit+1);
         if (file.error()!=QFile::NoError || bytes.size()>limit) return QJsonObject{};
-        return QJsonDocument::fromJson(bytes).object();
+        const auto object=QJsonDocument::fromJson(bytes).object();
+        // 与团队仓储使用同一预算，超限或损坏仍按核权失败处理。
+        if (name=="runtime/runtime.json" && !exagent::teams::ledger::withinLedgerBudget(object,bytes.size()))
+            return QJsonObject{};
+        return object;
     };
     // 握手期间经理也可能撤权。仅复核本次授权的任职链，未保存过的默认档案允许不存在。
     if (expected.contains("managerGuard")) {
@@ -181,7 +186,7 @@ static bool dispatchStillBound(const QJsonObject &spec)
         if (!expected.contains("key") && !expected.contains("experience")) return true;
     }
     if (directory != expected["directory"]) return false;
-    const auto ledger = read("runtime/runtime.json",4*1024*1024);
+    const auto ledger = read("runtime/runtime.json",exagent::teams::ledger::StagedBytes);
     if (expected.contains("experience")) {
         // 握手可能跨过截止时间。只从当前实例读取原链路和双方授权，缺失、重复或变化都按未发送结束。
         const auto unique = [&](const char *table,const QJsonValue &id) {

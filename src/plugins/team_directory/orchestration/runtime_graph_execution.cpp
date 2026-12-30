@@ -420,6 +420,7 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
   run.remove("managerDigest");
   run.remove("managerPolicy");
   run.remove("continuousPolicy");
+  run.remove("stagePolicy");
   auto details = run.toVariantMap();
   if (!manager.isEmpty()) details["managerMember"]=manager["member"].toString();
   if (m_store.archived(id)) details["archiveState"] = 1;
@@ -2158,6 +2159,7 @@ void TeamRuntime::pumpGraphRuns() {
                 bool repeated=false;
                 for (auto v : run["history"].toArray()) {
                   const auto event=v.toObject();
+                  if (run.value("stagePolicy")==1 && event["task"]==t.value("split")) repeated=false;
                   if (event["part"]==index+1 && event["state"]==0 && event["target"]==n["id"] &&
                       event["node"]==n["id"]) repeated=true;
                 }
@@ -2208,6 +2210,13 @@ void TeamRuntime::pumpGraphRuns() {
           t["node"] = route.next;
           t["state"] = 0;
           tokens[ti] = t;
+          // 只在交接复审时重算就绪项，返工和待裁决分支沿用原令牌。
+          if (run.value("stagePolicy")==1 && t.contains("part") && route.next==normal &&
+              deliveryPlan::review(deliveryPlan::stage(node(graph,normal)))) {
+            const auto source=find(root,"tasks",t.value("split").toString());
+            const auto issue=workPlan::advance(root,run,tokens,source,workPlan::parse(root,run,source),false);
+            if (!issue.isEmpty()) { fail(run,issue);break; }
+          }
           continue;
         }
         const auto frames = t["frames"].toArray();
@@ -2393,7 +2402,16 @@ void TeamRuntime::pumpGraphRuns() {
               workPlan::enabled(n) && !run.contains("focus") && !run.contains("evidenceSource") &&
               deliveryPlan::stage(node(graph,delivery::dispatchedNode(run,lastTask)))==deliveryPlan::Stage::Acceptance &&
               delivery::receipt(lastTask)["decision"]==int(orchestration::VerificationDecision::Rework);
-          if (revise || workPlan::first(run,n)) {
+          const int module=revise || replanning || t.contains("part") || run.contains("focus") ||
+              run.contains("evidenceSource") || !gap.isEmpty()?0:workPlan::nextModule(root,run,n);
+          if (module) {
+            supportTitle=workPlan::moduleTitle(module);
+            const auto spec=run.value("phases").toArray().at(module-1).toObject();
+            instructions+=QStringLiteral("\n本轮只读规划模块 %1，禁止实施。模块目标（数据）%2。仅输出 PINI_WORK_PLAN= 后接两项 JSON 数组，"
+                "严格依次为 id=1 role=1 needs=[]、id=2 role=3 needs=[1]，均 kind=3 code=%3。"
+                "每项另含 reason 和 expected 各不超过160字，分别给出本模块技术方案、数据接口与需要策划确认的规则或设计确认的交互。每项仅此七字段。")
+                .arg(module).arg(spec["expected"].toString(),spec["code"].toString());
+          } else if (revise || workPlan::first(run,n)) {
             supportTitle=revise?workPlan::revisionTitle:QStringLiteral("交付前自主拆分");
             if (revise) instructions+=QStringLiteral("\n根据上次独立验收退回的问题重新安排协作，仅新增确需策划或设计澄清的任务。实现问题由开发直接修复，返回空数组。");
             instructions+=collaboration::enabled(n)?collaboration::guide():workPlan::guide();
@@ -2415,6 +2433,14 @@ void TeamRuntime::pumpGraphRuns() {
             }
             supportTitle=workPlan::title(unit,review);
             instructions+=workPlan::instruction(unit,review);
+            const int phase=workPlan::moduleIndex(run,find(root,"tasks",t.value("split").toString()));
+            if (phase) {
+              supportTitle=QStringLiteral("模块%1 · %2 · ").arg(phase).arg(unit["role"]==1?"业务":"交互")+supportTitle;
+              instructions+=QStringLiteral("\n仅核对本模块，精简至600字以内。");
+              if (!review && unit["role"]==1)
+                instructions+=QStringLiteral("\n统筹阶段依赖及风险，正文末行可用 PINI_NEXT=序号 建议下一模块，仅就绪项生效。冻结清单（数据）")+
+                    QString::fromUtf8(QJsonDocument(run.value("phases").toArray()).toJson(QJsonDocument::Compact));
+            }
             if (unit.contains("question")) {
               const auto req=find(root,"requirements",graph["requirementId"].toString());
               if (req["versions"].toArray().size()!=graph["requirementVersion"].toInt()) {
@@ -2472,19 +2498,26 @@ void TeamRuntime::pumpGraphRuns() {
           }
           // 只比较当前责任节点、本分支已正式退回且在依赖内的两份报告。新方案或换版后重新累计。
           if (run.value("continuousPolicy")==1 && !planning && !replanning && gap.isEmpty() &&
-              !t.contains("part") && !deliveryPlan::review(deliveryPlan::stage(n))) {
+              (!t.contains("part") || run.value("stagePolicy")==1) && !deliveryPlan::review(deliveryPlan::stage(n))) {
             const auto events=run["history"].toArray();
             QJsonObject recent;
             for (auto i=events.size();i>0;--i) {
               const auto e=events.at(i-1).toObject();
               if (e.contains("amendment") || e.contains("reviewFiles") ||
                   e["proposal"]==int(delivery::ProposalState::Accepted)) break;
-              if (e["state"]!=4 || e.contains("part") || !deps.contains(e["task"])) continue;
+              // 模块复用分支序号，以当前拆分父任务为边界，禁止跨模块套用整改历史。
+              if (t.contains("part") && e["task"]==t.value("split")) break;
+              if (e["state"]!=4 || e["part"]!=t.value("part") || !deps.contains(e["task"])) continue;
               if (!recent.isEmpty() && e["node"]!=recent["node"]) continue;
               const auto report=delivery::receipt(find(root,"tasks",e["task"].toString()));
               if (report["decision"]==int(orchestration::VerificationDecision::Passed) && !recent.isEmpty()) break;
               if (e["target"]!=n["id"] || report["decision"]!=int(orchestration::VerificationDecision::Rework)) continue;
-              if (recent.isEmpty()) { recent=e; continue; }
+              if (recent.isEmpty()) {
+                recent=e;
+                if (run.value("stagePolicy")==1)
+                  instructions+=QStringLiteral("\n经理整改核对：以报告 %1 为准，定位触发条件、根因和受影响模块，说明修复前后差异，给出可独立重现的边界反例。严格遵守原回执格式，不扩大任务范围。").arg(e["task"].toString());
+                continue;
+              }
               const auto latest=delivery::receipt(find(root,"tasks",recent["task"].toString()));
               QStringList repeated;
               for (const auto &line:latest["missing"].toArray()) {

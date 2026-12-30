@@ -6,8 +6,8 @@
 
 namespace exagent::teams::adaptive {
 // 扩展阶段仅限原授权中的只读策划、设计岗位。前置项必须已出现，保证依赖无环。
-inline bool validPhases(const QJsonValue &value) {
-    if (!value.isArray() || value.toArray().size()>4) return false;
+inline bool validPhases(const QJsonValue &value,bool staged=false) {
+    if (!value.isArray() || value.toArray().size()>(staged?14:4)) return false;
     static const QRegularExpression code("^[A-Z]{1,12}[0-9]+(?:[-–][0-9]+)*$");
     static const QRegularExpression unsafe("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]|PINI_|验收标准：");
     QSet<QString> outputs;

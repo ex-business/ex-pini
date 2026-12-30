@@ -1,3 +1,4 @@
+#include "runtime/workflow/team_ledger_budget.h"
 #include "runtime/workflow/manager_capacity.h"
 #include "plugins/team_directory/skills/skill_catalog.h"
 #include "parallel_record.h"
@@ -33,7 +34,9 @@
 #include <utility>
 namespace exagent::teams {
 namespace {
-constexpr qint64 MaxBytes = 4 * 1024 * 1024;
+using ledger::MaxBytes;
+using ledger::StagedBytes;
+using ledger::withinLedgerBudget;
 bool integer(const QJsonValue &v, int minimum, int maximum) {
     return v.isDouble() && v.toDouble() == v.toInt(-1) && v.toInt() >= minimum && v.toInt() <= maximum;
 }
@@ -364,7 +367,7 @@ bool openHistory(QFile &file, QByteArray &stamp) {
     if (info.isSymLink() || !info.isFile() || !file.open(QIODevice::ReadOnly)) return false;
     bool stable = false;
     stamp = fileStamp(file, file.fileName(), &stable);
-    return stable && file.size() > 0 && file.size() <= MaxBytes;
+    return stable && file.size() > 0 && file.size() <= StagedBytes;
 }
 } // namespace
 
@@ -397,12 +400,12 @@ bool RuntimeRepository::restore(QJsonObject &root) const {
         if (!openHistory(file, stamp) || (total += file.size()) > MaxArchiveBytes) return false;
         auto entry = m_archives.value(id);
         if (stamp.isEmpty() || entry.stamp != stamp || entry.digest != digest) {
-            const auto bytes = file.read(MaxBytes + 1);
+            const auto bytes = file.read(StagedBytes + 1);
             bool stable = false;
-            if (file.error() != QFileDevice::NoError || bytes.size() > MaxBytes || fileStamp(file, file.fileName(), &stable) != stamp ||
+            if (file.error() != QFileDevice::NoError || bytes.size() > StagedBytes || fileStamp(file, file.fileName(), &stable) != stamp ||
                 !stable || historyDigest(bytes) != digest) return false;
             const auto body = QJsonDocument::fromJson(bytes).object();
-            if (body.size() != 2 || body["run"].toObject()["id"] != id || !body["tasks"].isArray()) return false;
+            if ((bytes.size()>MaxBytes && body["run"].toObject()["stagePolicy"]!=1) || body.size() != 2 || body["run"].toObject()["id"] != id || !body["tasks"].isArray()) return false;
             entry = Archive{digest, stamp, bytes.size(), body["run"].toObject(), body["tasks"].toArray()};
         }
         runs[i] = entry.run;
@@ -471,7 +474,7 @@ bool RuntimeRepository::archive(QJsonObject &root, QString *error,bool adaptiveO
             const auto bytes = QJsonDocument(QJsonObject{{"run",run},{"tasks",rows}}).toJson(QJsonDocument::Compact);
             // 收尾优先。归档空间不足时完整保留在主账本，不以归档失败为由丢掉终态或重派。
             const auto extra = bytes.size() - (stored == m_archives.cend() ? 0 : stored->size);
-            if (bytes.size() > MaxBytes || total + extra > MaxArchiveBytes ||
+            if (bytes.size() > (run["stagePolicy"]==1?StagedBytes:MaxBytes) || total + extra > MaxArchiveBytes ||
                 (available == 0 && stored == m_archives.cend())) continue;
             if (stored == m_archives.cend()) --available;
             total += extra;
@@ -483,7 +486,7 @@ bool RuntimeRepository::archive(QJsonObject &root, QString *error,bool adaptiveO
             if (info.exists()) {
                 QFile prior(path);
                 QByteArray stamp;
-                if (!openHistory(prior, stamp) || prior.read(MaxBytes + 1) != bytes || prior.error() != QFileDevice::NoError)
+                if (!openHistory(prior, stamp) || prior.read(StagedBytes + 1) != bytes || prior.error() != QFileDevice::NoError)
                     return fail(QStringLiteral("已有流程归档内容不一致，未覆盖原文件。"));
             } else {
                 QSaveFile file(path);
@@ -552,7 +555,7 @@ QJsonObject RuntimeRepository::read(QString *error) const {
         if(!stable || after!=stamp)return fail(QStringLiteral("运行账本读取期间已变化，请重新读取。"));
         return m_cached;
     }
-    const auto bytes = file.read(MaxBytes + 1);
+    const auto bytes = file.read(StagedBytes + 1);
     // 本进程刚校验过的逻辑账本仅在实际落盘字节完全相同且所有归档仍可读、未变化时复用。
     if (!stamp.isEmpty() && !writtenRoot.isEmpty() && bytes == writtenBytes &&
         file.error() == QFileDevice::NoError && unchanged()) {
@@ -565,7 +568,7 @@ QJsonObject RuntimeRepository::read(QString *error) const {
     QJsonParseError parse;
     const auto doc = QJsonDocument::fromJson(bytes, &parse);
     auto root = doc.object();
-    if (bytes.size() > MaxBytes || file.error() != QFileDevice::NoError ||
+    if (!withinLedgerBudget(root,bytes.size()) || file.error() != QFileDevice::NoError ||
         parse.error != QJsonParseError::NoError || !doc.isObject())
         return fail(QStringLiteral("运行账本损坏，已暂停自动派发，保留原文件。"));
     // restore 会更新归档索引，身份复核失败时不能再以旧快照命中新索引。
@@ -641,7 +644,7 @@ bool RuntimeRepository::update(const std::function<bool(QJsonObject &, QString *
             bytes=QJsonDocument(root).toJson(QJsonDocument::Compact);
         }
     }
-    if (bytes.size() > MaxBytes) return fail(QStringLiteral("活动运行账本超过4 MiB，已保留原账本及历史。"));
+    if (!withinLedgerBudget(root,bytes.size())) return fail(QStringLiteral("活动运行账本超过容量限制，已保留原账本及历史。"));
     QSaveFile file(QDir(m_directory).filePath("runtime.json"));
     file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly) || !file.setPermissions(QFile::ReadOwner | QFile::WriteOwner) ||

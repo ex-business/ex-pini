@@ -1,3 +1,4 @@
+#include "runtime/workflow/team_ledger_budget.h"
 #include "codex_connection.h"
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -100,10 +101,13 @@ void Connection::park(QObject *engine, const QJsonObject &scope, const QString &
         const QFileInfo info(ledger);
         if (QFileInfo(root).isSymLink() || QFileInfo(info.absolutePath()).isSymLink() ||
             !info.isFile() || info.isSymLink() || !ledger.open(QFile::ReadOnly)) return discard();
-        constexpr qint64 limit = 4*1024*1024;
+        constexpr qint64 limit = exagent::teams::ledger::StagedBytes;
         const auto data = ledger.read(limit+1);
         if (data.size() > limit || ledger.error()!=QFile::NoError) return discard();
-        const auto tasks = QJsonDocument::fromJson(data).object()["tasks"].toArray();
+        // 仅在同一账本预算内确认终态，不能因扩容而跳过复用检查。
+        const auto object=QJsonDocument::fromJson(data).object();
+        if (!exagent::teams::ledger::withinLedgerBudget(object,data.size())) return discard();
+        const auto tasks = object["tasks"].toArray();
         constexpr int completed = 4; // TeamTaskState::Complete
         for (const auto &entry : tasks) {
             const auto task = entry.toObject();

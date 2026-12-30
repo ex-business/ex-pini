@@ -820,6 +820,8 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
   if ((kind==3 || kind==4) && configuration::planner(identity) && extra.contains("\"kind\":9"))
     extra+=QStringLiteral("\n自主交付的复杂项目按需求在 payload 新增 phases 数组，简单项目可省略。"
         "跨模块联动、多个业务规则或交互复杂时，自主安排1至4个开发前专项，每项必须独立复审。"
+        "若明确要求多模块各自分阶段独立交付复验，改为按原需求逐个业务模块列出 phases，每个模块一项，不合并不凑数，最多14项。"
+        "超过4项时需经理确认，expected写模块名称和独有的交付目标，每模块均有业务和交互两份规格及复审，代码集成后统一验收。"
         "例 [{\"role\":1,\"code\":\"RQ01\",\"expected\":\"跨模块状态表\",\"needs\":[]},{\"role\":3,\"code\":\"RQ02\",\"expected\":\"对应状态的交互稿\",\"needs\":[1]}]。"
         "role 仅1策划或3设计，code用原验收编号，expected为唯一单行成果不超160字，needs只引用此前专项的序号，从1开始。独立事项并行。"
         "本类交付默认独立取证。若原需求明确关闭浏览器后重开续办，或长流程须跨组验证已有存档，"
