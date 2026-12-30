@@ -1119,7 +1119,7 @@ Design.WorkbenchWindow {
                                         // 新建成功才交接，取消或失败保留原文，绝不自动发给模型。
                                         if (requirementWorkspace.keepProjectDraft(project, draft))
                                             projectWorkbench.clearStart(draft)
-                                    })
+                                    }, draft.trim().split(/[，。！？；\n]/)[0].replace(/^(请|帮我|制作|做一个|开发|离线|\s|PC)+/i,"").slice(0,24))
                                     onProjectRequested: project => window.enterProject(project, "")
                                     anchors.fill: parent
                                     visible: !window.controller.currentSessionId && !window.controller.previewMode

@@ -25,9 +25,11 @@ inline bool first(const QJsonObject &run,const QJsonObject &n) {
         if (v.toObject()["node"]==n["id"] && v.toObject()["state"]==int(GraphTokenState::Task)) return false;
     return true;
 }
+inline const QString revisionTitle=QStringLiteral("返工前动态拆分");
 inline bool planning(const QJsonObject &run,const QJsonObject &task) {
     const auto node=delivery::dispatchedNode(run,task);
     if (!enabled(find(run["graph"].toObject(),"nodes",node))) return false;
+    if (run["managerPolicy"]==1 && task["title"]==revisionTitle) return true;
     for (const auto &v : run["history"].toArray()) {
         const auto e=v.toObject();
         if (e["node"]==node && e["state"]==int(GraphTokenState::Task)) return e["task"]==task["id"];
@@ -60,7 +62,7 @@ inline Plan parse(const QJsonObject &root,const QJsonObject &run,const QJsonObje
     if (!doc.isArray() || doc.array().size()>8) return {{},QStringLiteral("拆分必须是最多八项的数组。")};
     // 已确认的专项总是执行。模型本轮新增事项保留原编号，两组依赖各自闭合。
     auto items=doc.array();
-    const auto phases=run["phases"].toArray();
+    const auto phases=run["managerPolicy"]==1 && task["title"]==revisionTitle ? QJsonArray{} : run["phases"].toArray();
     if (!phases.isEmpty()) {
         QSet<int> taken;
         for (const auto &v:items) taken.insert(v.toObject()["id"].toInt());
@@ -202,6 +204,13 @@ inline QString advance(const QJsonObject &root,const QJsonObject &run,QJsonArray
         int used=0;
         for (const auto &v : root["tasks"].toArray()) used+=v.toObject()["workflow"]==run["id"];
         // 每项预留初次交付、复审和两轮整改，另为开发、浏览器计划和验收保留空间。
+        // 上一轮只有全部闭合才允许替换分支投影。历史任务与原复审回执继续保留。
+        if (run["managerPolicy"]==1 && task["title"]==revisionTitle) {
+            for (int i=1;i<tokens.size();++i)
+                if (tokens.at(i).toObject()["state"]!=int(GraphTokenState::Complete))
+                    return QStringLiteral("原协作仍未闭合，不能替换分支。");
+            tokens=QJsonArray{tokens.first()};
+        }
         if (tokens.size()!=1 || used+6*plan.rows.size()+4>64 ||
             run["history"].toArray().size()+12*plan.rows.size()+12>512)
             return QStringLiteral("本批剩余任务或事件预算不足，未创建分支。");
@@ -228,6 +237,9 @@ inline QString advance(const QJsonObject &root,const QJsonObject &run,QJsonArray
         for (int i=0;i<plan.rows.size();++i)
             for (const auto &dep:plan.rows.at(i).toObject()["deps"].toArray())
                 rank[dep.toInt()]=qMax(rank[dep.toInt()],rank[i]+1);
+    // 经理项目分批放行专项，每个阶段按策划和设计两条产线消化；等待用户的分支不占用执行窗口。
+    const bool rolling=run["managerPolicy"]==1;
+    int active=0;
     bool occupied=false;
     QList<int> candidates;
     bool joined=true;
@@ -243,6 +255,7 @@ inline QString advance(const QJsonObject &root,const QJsonObject &run,QJsonArray
         joined=false;
         // 已交给用户裁决的冲突保留任务引用，其他分支完成也不能将它唤醒。
         if (t.value("state")!=int(GraphTokenState::Fork) || !t.value("task").toString().isEmpty()) {
+            if (t.value("state")!=int(GraphTokenState::Fork)) ++active;
             occupied=true;
             continue;
         }
@@ -260,6 +273,7 @@ inline QString advance(const QJsonObject &root,const QJsonObject &run,QJsonArray
     if (!serial || !occupied) {
         std::stable_sort(candidates.begin(),candidates.end(),[&](int a,int b){return rank[a]>rank[b];});
         for (int i:candidates) {
+            if (rolling && active>=2) break;
             if ((serial && i!=candidates.first()) || (criticalFirst && rank[i]<rank[candidates.first()]) ||
                 (riskFirst && rank[i]<rank[candidates.first()])) break;
             auto child=tokens.at(i+1).toObject();
@@ -269,6 +283,7 @@ inline QString advance(const QJsonObject &root,const QJsonObject &run,QJsonArray
             child["context"]=inputs;
             child["state"]=int(GraphTokenState::Ready);
             tokens[i+1]=child;
+            ++active;
         }
     }
     if (joined) {

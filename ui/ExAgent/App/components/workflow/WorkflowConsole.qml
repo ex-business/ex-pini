@@ -203,6 +203,11 @@ Item {
                         text: !plan ? "" : "需求 v" + plan.revision + "    ·    同版验收 " + plan.verified + "/" + plan.total +
                               "    ·    " + plan.next + (plan.pending?.length ? "\n待核对 " + plan.pending.join("、") : "")
                     }
+                    Line {
+                        readonly property var stages: panel.view.managerPlan?.stages || []
+                        visible: stages.length > 0
+                        text: visible ? "阶段记录 " + stages.length + "    ·    最近完成 " + stages[stages.length - 1].title : ""
+                    }
                     Repeater {
                         model: panel.view.managerResources?.queue || []
                         delegate: Line {

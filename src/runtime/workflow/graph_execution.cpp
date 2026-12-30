@@ -449,6 +449,10 @@ bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJs
           const auto key=r["managerDigest"].toString();
           if (key.size()!=64 || !QRegularExpression("^[a-f0-9]{64}$").match(key).hasMatch()) return false;
           fields.insert("managerDigest");
+          if (r.contains("managerPolicy")) {
+            if (r["managerPolicy"]!=1) return false;
+            fields.insert("managerPolicy");
+          }
         }
       }
       fields.insert("localWeb");

@@ -417,6 +417,7 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
   // 工作台只展示已冻结的负责人，不向会话和 CLI 暴露授权标识或确认摘要。
   const auto manager=routes::managerBinding(run);
   run.remove("managerDigest");
+  run.remove("managerPolicy");
   auto details = run.toVariantMap();
   if (!manager.isEmpty()) details["managerMember"]=manager["member"].toString();
   if (m_store.archived(id)) details["archiveState"] = 1;
@@ -1018,6 +1019,12 @@ QString TeamRuntime::launchResolvedGraph(const QString &project, int version,
               const auto stage=deliveryPlan::stage(find(graph,"nodes",key));
               if (stage!=deliveryPlan::stage(find(origin["graph"].toObject(),"nodes",key))) continue;
               score=delivery::relevance(goal,candidate);
+              // 原授权和节点已核准后，优先同主题、缺陷已复验且没有反例的做法。
+              if (run.value("managerPolicy")==1) {
+                const auto topic=candidate["topic"].toString().trimmed();
+                if (!topic.isEmpty() && goal.contains(topic,Qt::CaseInsensitive)) score+=4;
+                if (!candidate["counterEvidence"].toArray().isEmpty()) score-=4;
+              }
             }
             if (!plan.contains(key) || ranking.value(key)<score) {
               ranking[key]=score;
@@ -2365,11 +2372,19 @@ void TeamRuntime::pumpGraphRuns() {
           QString supportTitle;
           if (!replanning && gap.isEmpty() && !run.contains("focus") && !run.contains("evidenceSource"))
             instructions+=designSupport::instructions(run,n,t["context"].toArray(),supportTitle);
-          if (workPlan::first(run,n)) {
-            supportTitle=QStringLiteral("交付前自主拆分");
+          // 独立验收退回后只再规划一次。已有专项保留在主依赖链，不重复执行。
+          const auto contextIds=t["context"].toArray();
+          const auto lastTask=find(root,"tasks",contextIds.isEmpty()?QString{}:contextIds.last().toString());
+          const bool revise=run.value("managerPolicy")==1 && !replanning && !t.contains("part") &&
+              workPlan::enabled(n) && !run.contains("focus") && !run.contains("evidenceSource") &&
+              deliveryPlan::stage(node(graph,delivery::dispatchedNode(run,lastTask)))==deliveryPlan::Stage::Acceptance &&
+              delivery::receipt(lastTask)["decision"]==int(orchestration::VerificationDecision::Rework);
+          if (revise || workPlan::first(run,n)) {
+            supportTitle=revise?workPlan::revisionTitle:QStringLiteral("交付前自主拆分");
+            if (revise) instructions+=QStringLiteral("\n根据上次独立验收退回的问题重新安排协作，仅新增确需策划或设计澄清的任务。实现问题由开发直接修复，返回空数组。");
             instructions+=collaboration::enabled(n)?collaboration::guide():workPlan::guide();
             // 旧模板没有 phases，读取可选字段不得向运行账本插入空值。
-            const auto phases=run.value("phases").toArray();
+            const auto phases=revise?QJsonArray{}:run.value("phases").toArray();
             if (!phases.isEmpty())
               instructions+=QStringLiteral("\n宿主已预留以下专项，无需重复提出。本轮只提新增问题，最多 %1 项；无新增即用空数组。专项数据 %2")
                   .arg(8-phases.size()).arg(QString::fromUtf8(QJsonDocument(phases).toJson(QJsonDocument::Compact)));

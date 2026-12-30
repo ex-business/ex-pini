@@ -6,6 +6,19 @@
 namespace exagent::teams::manager {
 // 新团队复用只读策划岗位。四人版策划兼设计，独立评审、验收、开发均不能兼任。
 inline int planner(int count) { return count == 4 ? 1 : 3; }
+// 仅阻断明确要求宿主实测且当前能力不支持的动作，不能把跨班业务、否定句或按钮展示判成实测。
+inline QString capabilityGap(const QString &line) {
+    static const QRegularExpression required(
+        QStringLiteral("^(?:必须|要求|须|应当)?(?:实际|真实|实测|现场|自动|直接|通过宿主)*(下载并打开|上传本地文件|读取系统剪贴板|修改系统时间|连接生产服务|连接生产数据库|自然跨夜|等待过夜|下载PDF|下载XLSX|下载ZIP|导出并核对PDF|导出并核对XLSX|连续运行[0-9]+小时)"),
+        QRegularExpression::CaseInsensitiveOption);
+    const auto parts=line.split(QRegularExpression("[｜|，。；;：:\\n]"));
+    for (auto part:parts) {
+        part.remove(QRegularExpression("\\s+"));
+        const auto match=required.match(part);
+        if (match.hasMatch()) return match.captured(1);
+    }
+    return {};
+}
 inline QJsonObject option(const QJsonObject &plan) {
     const auto prepared = plan["prepared"].toObject();
     const auto recipe = prepared["recipe"].toObject();
@@ -38,11 +51,16 @@ inline QJsonObject option(const QJsonObject &plan) {
             result["error"]=QStringLiteral("验收目标编号缺失或重复，请修订后再绑定经理。");
             return result;
         }
+        const auto unsupported=capabilityGap(line);
+        if (!unsupported.isEmpty())
+            return {{"error",QStringLiteral("%1 要求「%2」，离线宿主无法实测。请在原会话明确可验证的验收方式或另行人工验证。").arg(code,unsupported)}};
         goals.append(code);
     }
     if (goals.isEmpty()) return {};
     result["detail"]=result["detail"].toString()+QStringLiteral("\n目标 %1 · %2 实现 → %3 独立验收 → 用户签收")
         .arg(goals.join("、"),staff["developer"].toObject()["person"].toString(),staff["tester"].toObject()["person"].toString());
+    result["detail"]=result["detail"].toString()+QStringLiteral("\n取证预检 · 每组最多 63 个动作，跨组续办需声明依赖。%1")
+        .arg(recipe["csvCapture"]==1?QStringLiteral("仅允许隔离 CSV 取证。"):QStringLiteral("未授权下载。"));
     if (!shared.isEmpty()) result["exchangeDigest"]=runtime_detail::digest(shared);
     result["rules"]=defaults();
     result["digest"] = runtime_detail::digest(result);

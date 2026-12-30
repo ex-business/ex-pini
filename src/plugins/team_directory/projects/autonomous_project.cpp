@@ -468,7 +468,11 @@ bool routes::freezeOriginalFiles(QJsonObject &batch,QString *error) {
       return false;
     }
     batch["phases"]=phases;
-    if (setup.contains("manager")) batch["managerDigest"]=digest(setup["manager"].toObject());
+    if (setup.contains("manager")) {
+      batch["managerDigest"]=digest(setup["manager"].toObject());
+      // 只在新建且确认经理的批次冻结动态策略，旧运行不升级。
+      batch["managerPolicy"]=1;
+    }
   }
   if (setup["takeover"]!=1 || setup["proofRun"]!=batch["id"]) return true;
   const auto web=batch["localWeb"].toObject();

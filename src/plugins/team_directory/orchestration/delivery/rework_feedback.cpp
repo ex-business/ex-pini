@@ -1,4 +1,5 @@
 #include "rework_feedback.h"
+#include "../work_plan.h"
 #include "delivery_lineage.h"
 #include "local_web.h"
 #include "plugins/team_directory/projects/project_routes.h"
@@ -19,6 +20,20 @@ using Index = QHash<QString,QJsonObject>;
 QString lastDependency(const QJsonObject &task) {
     const auto deps = task["dependencies"].toArray();
     return deps.isEmpty() ? QString{} : deps.last().toString();
+}
+
+// 返工拆分和专项只提供依据。实际整改必须归到同一开发岗随后提交的整合成果。
+QString repairSource(const QJsonObject &run,const Index &tasks,const QJsonObject &row) {
+    if (run["managerPolicy"]!=1) return lastDependency(row);
+    if (row["title"]==workPlan::revisionTitle) return {};
+    const auto deps=row["dependencies"].toArray();
+    for (int i=deps.size()-1;i>=0;--i) {
+        const auto prev=tasks.value(deps.at(i).toString());
+        if (prev["binding"]!=row["binding"] || prev["workflow"]!=row["workflow"]) continue;
+        if (prev["title"]==workPlan::revisionTitle && prev["state"]==4) return lastDependency(prev);
+        break;
+    }
+    return lastDependency(row);
 }
 
 QString excerpt(const QString &text, int limit) {
@@ -154,15 +169,23 @@ static QString feedback(const QJsonObject &root, const QJsonObject &task,
             runs.insert(run["id"].toString(),run);
     }
     if (runs.isEmpty()) return {};
+    // 原验收先于动态拆分落盘。先建完整索引，再沿依赖找原报告，保留账本的时间顺序。
+    QStringList ordered;
     for (const auto &v : root["tasks"].toArray()) {
         const auto row = v.toObject();
         if (row["project"] != project || row["workspace"] != workspace ||
             !runs.contains(row["workflow"].toString())) continue;
         const auto id = row["id"].toString();
         tasks.insert(id,row);
-        if (!lastDependency(row).isEmpty()) followers.insert(lastDependency(row),id);
+        ordered.append(id);
+    }
+    const auto targetReview=current ? repairSource(runs.value(task["workflow"].toString()),tasks,task) : QString{};
+    for (const auto &id : std::as_const(ordered)) {
+        const auto row=tasks.value(id);
+        const auto origin=repairSource(runs.value(row["workflow"].toString()),tasks,row);
+        if (!origin.isEmpty()) followers.insert(origin,id);
         if (row["state"] == 4 && row["binding"] != binding["id"] &&
-            (!current || id == lastDependency(task))) reports.append(id);
+            (!current || id == targetReview)) reports.append(id);
     }
     for (auto i = reports.crbegin(); i != reports.crend(); ++i) {
         const auto review = tasks.value(*i);
@@ -374,6 +397,24 @@ int delivery::relevance(const QString &goal,const QJsonObject &entry) {
     return matches*4 + repaired*2 - entry["counterEvidence"].toArray().size();
 }
 
+// 只消费当前获准的摘要，按已有反例优先级给出复验建议，不读取其他项目正文。
+static QString verificationHint(const QJsonObject &entry) {
+    const auto note=entry["topic"].toString()+" "+entry["text"].toString();
+    QStringList checks;
+    if (!entry["counterEvidence"].toArray().isEmpty())
+        checks << QStringLiteral("已有反例，先复现失败条件；无法排除时拒绝采用");
+    if (entry["check"]!=entry["review"] && note.contains("修复记录"))
+        checks << QStringLiteral("先核对原故障触发条件，再分别核对整改前后的表现");
+    if (note.contains(QRegularExpression("冲突|封锁|重叠|限重|容量")))
+        checks << QStringLiteral("分别检查刚好相接、越界及拦截前后状态是否一致");
+    if (note.contains(QRegularExpression("续办|重开|恢复|存档|持久化|跨班")))
+        checks << QStringLiteral("保存后关闭重开，逐项核对业务标识、状态及重复提交");
+    if (note.contains(QRegularExpression("报表|导出|CSV")))
+        checks << QStringLiteral("按同一筛选条件核对明细与汇总，下载仅限授权范围");
+    if (checks.isEmpty()) checks << QStringLiteral("对照原失败条件与本轮标准，分别验证正常路径和边界");
+    return checks.mid(0,3).join("；");
+}
+
 QVariantList delivery::experienceRows(const QJsonObject &root,const QJsonObject &run) {
     QVariantList rows;
     QHash<QString,QJsonObject> tasks;
@@ -408,7 +449,7 @@ QVariantList delivery::experienceRows(const QJsonObject &root,const QJsonObject 
         if (run.contains("managerDigest")) {
             // 沿同一次退回、同一责任任职查找整改；声明和独立复验分开，均不产生签收权。
             for (const auto &repair:std::as_const(tasks)) {
-                if (repair["binding"]!=owner["binding"] || lastDependency(repair)!=t["id"] ||
+                if (repair["binding"]!=owner["binding"] || repairSource(run,tasks,repair)!=t["id"] ||
                     repair["state"]!=int(TeamTaskState::Complete) ||
                     dispatchedNode(run,repair)!=event["target"]) continue;
                 bool verified=false;
@@ -600,6 +641,10 @@ QString TeamRuntime::recommendExperience(const QJsonObject &task,int budget,QStr
             "在本次交接中说明采用或不采用的理由并注明经验编号 %1，必须重新验证。\n%3\n")
             .arg(ref.left(12),entry["topic"].toString(),entry["text"].toString());
         auto prompt=text;
+        if (dest["managerPolicy"]==1) {
+            const auto hint=QStringLiteral("经理复验建议（仅适用时采用，不替代本批证据）：%1。\n").arg(verificationHint(entry));
+            if (prompt.size()+hint.size()+100<=budget) prompt+=hint;
+        }
         if (dest.contains("managerDigest"))
             prompt+=QStringLiteral("若格式允许，请单独一行写“采用 %1 具体改动”或“拒绝 %1 理由”。\n").arg(ref.left(12));
         if (prompt.size()>budget) return {};

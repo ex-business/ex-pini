@@ -57,6 +57,7 @@ ColumnLayout {
     property string deliveryProject: ""
     signal deliveryOpened(string project, string requirement)
     readonly property bool canDeliver: !!deliveryRuntime && !!deliveryProject && !hasImages && !appearance && !naming
+    readonly property bool planningEntry: canDeliver && !!draft.trim() && (deliveryProject === "inbox" || sendMode)
     function reviewDelivery() {
         if (!canDeliver || !draft.trim() || importing || !writable) return
         approval.source = scope
@@ -243,12 +244,12 @@ ColumnLayout {
                             event.accepted = true
                             return
                         }
-                        // 首页回车只打开宿主预览，绝不隐式创建或批准执行。已有消息入口仍可正常发送。
+                        // 首页回车只预填项目名称和草稿，进入主会话后由用户发送。模板入口仍独立确认。
                         if (root.canDeliver && !root.sendMode && root.draft.trim() && root.writable && !root.importing &&
                             !inputMethodComposing && event.modifiers === Qt.NoModifier &&
                             (event.key === Qt.Key_Return || event.key === Qt.Key_Enter)) {
                             event.accepted = true
-                            if (!event.isAutoRepeat) root.reviewDelivery()
+                            if (!event.isAutoRepeat) root.planningEntry ? root.requested() : root.reviewDelivery()
                             return
                         }
                         if (root.importing || (!root.sendMode && !root.appearance) || !root.writable || inputMethodComposing ||
@@ -325,7 +326,7 @@ ColumnLayout {
                     Layout.fillWidth: true
                     Layout.minimumWidth: 0
                     text: root.deliveryProject === "inbox" && root.draft.trim() && !root.advice && !root.hasImages
-                          ? "需要项目经理？新建项目后发送需求，由 AI 编排。"
+                          ? "创建项目后确认发送，AI 将推荐经理、团队和流程。"
                           : root.advice ? Design.UiText.get(root.advice) : root.note
                     color: Design.Theme.secondary
                     font.pixelSize: Design.Theme.captionSize
@@ -337,17 +338,17 @@ ColumnLayout {
                 Design.DialogAction {
                     visible: root.canDeliver && !!root.draft.trim()
                     // 首页快速入口使用固定方案，经理选项在项目会话的 AI 编排卡中确认。
-                    text: root.deliveryProject === "inbox" ? "按模板交付" : "自主交付"
-                    primary: true
+                    text: root.planningEntry ? "按模板交付" : "自主交付"
+                    primary: !root.planningEntry
                     enabled: root.writable && !root.importing
                     onClicked: root.reviewDelivery()
                 }
                 Design.DialogAction {
                     visible: !!root.action
-                    primary: !root.canDeliver || !root.draft.trim()
+                    primary: root.planningEntry || !root.canDeliver || !root.draft.trim()
                     enabled: root.writable && !root.importing && (!root.sendMode || root.hasInput) && (!root.naming || !!nameInput.text.trim())
                     Layout.maximumWidth: Math.max(90,root.width * 0.48)
-                    text: root.appearance ? Design.UiText.get("本机外观预览") : root.naming ? Design.UiText.get("确认创建") : root.action
+                    text: root.appearance ? Design.UiText.get("本机外观预览") : root.naming ? Design.UiText.get("确认创建") : root.planningEntry ? (root.sendMode ? "发送并编排" : "新建并编排") : root.action
                     onClicked: {
                         if (root.appearance) root.previewAppearance()
                         else if (!root.namingEnabled) root.requested()

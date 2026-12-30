@@ -440,6 +440,26 @@ QJsonObject executionOverview(const QJsonObject &root, ExecutionOwner owner, con
         view["managerPlan"]=QJsonObject{{"revision",definition["requirementVersion"]},{"version",version},
             {"total",count},{"verified",complete ? count : 0},{"pending",QJsonArray::fromStringList(gaps)},{"next",next}};
     }
+    if (graph && source["managerPolicy"]==1) {
+        // 由原批次账本投影阶段记录，重开后仍能核对历史。旧阶段的通过不代替最新版本验收。
+        QJsonArray stages;
+        QSet<QString> seen;
+        for (const auto &v:source["history"].toArray()) {
+            const auto event=v.toObject();
+            const auto id=event["task"].toString();
+            if (event["state"]!=4 || id.isEmpty() || seen.contains(id)) continue;
+            seen.insert(id);
+            const auto row=runtime_detail::find(root,"tasks",id);
+            if (row["workflow"]!=source["id"] || row["state"]!=4) continue;
+            const auto title=row["title"].toString();
+            if (!title.contains("复审") && !title.contains("评审") && !title.contains("验收")) continue;
+            if (title==delivery::web::planTitle) continue;
+            stages.append(QJsonObject{{"task",id},{"title",title},{"at",event["at"]},{"decision",delivery::receipt(row)["decision"]}});
+        }
+        auto plan=view.value("managerPlan").toObject();
+        plan["stages"]=stages;
+        view["managerPlan"]=plan;
+    }
     if (graph) {
         const auto units=workPlan::summary(root,source);
         if (!units.isEmpty()) view["workPlan"]=units;

@@ -35,6 +35,11 @@ StartupRetry startupRetry(const QJsonObject &graph, const QJsonObject &task, con
   const auto cause=record["cause"].toInt();
   const int floor=tiered ? (cause==Limited ? 30000 : cause==Unavailable ? 10000 : 0) : 0;
   plan.next=qMax(record["next"].toInteger(),record["updated"].toInteger()+qMax(floor,adaptive?delayMs[used]:0));
+  // 同时失联的任务按派发标识错峰，使用持久化时间，重启后仍遵守服务端退避。
+  if (graph["managerPolicy"]==1) {
+    const auto key=QUuid(task["dispatch"].toString()).data1;
+    plan.next+=key%2000;
+  }
   plan.remaining=limit-used;
   return plan;
 }
