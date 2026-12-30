@@ -69,6 +69,8 @@ Pane {
     implicitHeight:visible?contentItem.implicitHeight+topPadding+bottomPadding:0
     background:Rectangle {color:Design.Theme.background}
     function refresh(){
+        // 即时复核已覆盖此前的初始化和变更通知，新到达的变更仍会独立触发。
+        refreshTimer.stop()
         if(runtime && sessionId && messageId){
             preview=runtime.previewConfigurationProposal(sessionId,messageId)
             if(Object.keys(preview).length===0 && runtime.triggers)preview=runtime.triggers.preview(sessionId,messageId)

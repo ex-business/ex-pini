@@ -27,6 +27,7 @@ struct Client::State final : Link {
   // 一个通知会同步唤醒多组 QML 绑定。仅在本次分发内复用导航标量及团队只读投影，正文、授权与方法结果始终实时获取。
   using ReadKey = QPair<int, int>;
   QSet<ReadKey> navigationProperties;
+  QHash<int, List> layoutGroups;
   QHash<ReadKey, QVariant> navigationReads;
   int followKey = -1;
   bool waiting = false, dispatching = false;
@@ -131,12 +132,25 @@ struct Client::State final : Link {
     if (navigation && navigationReads.contains(key) &&
         socket.state() == QLocalSocket::ConnectedState && !socket.bytesAvailable())
       return navigationReads.value(key);
+    // 只有支持分组的宿主才携带属性索引。分发外的主动读取仍取实时单值。
+    const auto group = navigation ? layoutGroups.value(key.first) : List{};
+    const bool grouped = group.contains(key.second);
     auto packet = message;
+    if (grouped)
+      packet.append(true);
     if (packet[0] == Write || packet[0] == Invoke)
       packet.append(session);
     if (waiting || !send(socket, packet))
       return {};
     auto result = reply();
+    if (grouped) {
+      const auto values = result.toList();
+      if (values.size() != group.size())
+        return {};
+      for (qsizetype j = 0; j < group.size(); ++j)
+        navigationReads.insert({key.first, group[j].toInt()}, values[j]);
+      return navigationReads.value(key);
+    }
     if (navigation && result.isValid())
       navigationReads.insert(key, result);
     return result;
@@ -154,6 +168,12 @@ struct Client::State final : Link {
     if (key == 1) {
       session = spec["session"].toString();
       followKey = spec.value("prFollow", -1).toInt();
+    }
+    const auto group = spec.value("layoutReads").toList();
+    if (!group.isEmpty()) {
+      layoutGroups.insert(key, group);
+      for (const auto &index : group)
+        navigationProperties.insert({key, index.toInt()});
     }
     // 只合并布局用的只读值。每个信号独立失效，写入、方法调用及新事件也会清除快照。
     for (const auto &item : spec["props"].toList()) {

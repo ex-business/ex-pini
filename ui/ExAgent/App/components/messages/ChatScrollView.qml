@@ -84,6 +84,8 @@ ListView {
     onVisibleChanged: if (visible && controller) {
         Qt.callLater(refreshParticipationPresentation)
         if (jumpMessageId) Qt.callLater(positionPendingMessage)
+        // 后台积累的布局变动只在返回时合并处理，正在阅读历史消息时不拉回底部。
+        else if (followingEnd) latestLayout.start()
     }
     Connections {
         target: transcript.controller.messages
@@ -599,17 +601,17 @@ ListView {
         latestLayout.start()
     }
     // 合并同一页的数量与高度变化，执行时复核贴底状态，避免新滚动被旧定位拉回。
-    onHeightChanged: if (followingEnd) latestLayout.start()
-    onCountChanged: if (followingEnd) latestLayout.start()
+    onHeightChanged: if (visible && followingEnd) latestLayout.start()
+    onCountChanged: if (visible && followingEnd) latestLayout.start()
     onContentHeightChanged: {
         // 富文本完成布局后再贴齐底部，避免误显示“回到最新消息”。
-        if (followingEnd) latestLayout.start()
+        if (visible && followingEnd) latestLayout.start()
     }
     Timer {
         id: latestLayout
         interval: 0
         onTriggered: {
-            if (!transcript.followingEnd || transcript.jumpMessageId) return
+            if (!transcript.visible || !transcript.followingEnd || transcript.jumpMessageId) return
             transcript.forceLayout()
             // 短验收会话的汇总在列表头，全部可见时从头排；只贴尾可能裁掉员工头像。
             if (transcript.participation.kind === 2 && !transcript.controller.messages.hasOlder && transcript.headerItem) {

@@ -8,11 +8,13 @@ import ExAgent.App as Design
 Design.WorkbenchDialog {
     id: dialog
     required property QtObject controller
-    readonly property bool employeeSession: !!controller.currentSessionId && monitor.isEmployee(controller.currentSessionId)
+    // 隐藏的输入区不订阅工具栏状态。会话切换仍同步撤销跟进，弹窗独立核对操作状态。
+    required property bool toolbarVisible
+    readonly property bool employeeSession: toolbarVisible && !!controller.currentSessionId && monitor.isEmployee(controller.currentSessionId)
     property string ownerSession: ""
     function clearFollow() { monitor.stop(); address.clear(); close() }
-    readonly property bool following: monitor.following
-    readonly property bool decision: monitor.decision
+    readonly property bool following: (toolbarVisible || visible) && monitor.following
+    readonly property bool decision: (toolbarVisible || visible) && monitor.decision
     title: Design.UiText.get("PR 跟进")
     modal: true
     anchors.centerIn: Overlay.overlay
@@ -35,7 +37,7 @@ Design.WorkbenchDialog {
             id: address
             Layout.fillWidth: true
             maximumLength: 512
-            readOnly: monitor.following
+            readOnly: dialog.following
             Accessible.name: Design.UiText.get("GitHub PR 链接")
             placeholderText: "https://github.com/owner/repo/pull/42"
         }
@@ -50,14 +52,14 @@ Design.WorkbenchDialog {
         }
         Design.InterfaceLabel {
             Layout.fillWidth: true; wrapMode: Text.Wrap; textFormat: Text.PlainText
-            color: monitor.decision ? Design.Theme.danger : Design.Theme.secondary
-            text: Design.UiText.get(monitor.notice || "开启后每分钟检查一次，可随时停止。")
+            color: dialog.decision ? Design.Theme.danger : Design.Theme.secondary
+            text: Design.UiText.get((dialog.visible && monitor.notice) || "开启后每分钟检查一次，可随时停止。")
         }
     }
     footer: Design.WorkbenchDialogActions {
-        primaryText: Design.UiText.get(!monitor.following ? "开启跟进" : monitor.decision ? "再处理一轮" : "立即检查")
-        secondaryText: monitor.following ? "停止跟进" : ""
-        primaryEnabled: !monitor.loading && !!address.text.trim()
+        primaryText: Design.UiText.get(!dialog.following ? "开启跟进" : dialog.decision ? "再处理一轮" : "立即检查")
+        secondaryText: dialog.following ? "停止跟进" : ""
+        primaryEnabled: dialog.visible && !monitor.loading && !!address.text.trim()
         onCancelled: dialog.close()
         onSecondaryRequested: monitor.stop()
         onPrimaryRequested: {

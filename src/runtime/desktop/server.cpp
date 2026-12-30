@@ -113,7 +113,7 @@ int Session::expose(QObject *obj) {
   objects.insert(key, record);
   connect(obj, &QObject::destroyed, this, [this, obj] { keys.remove(obj); });
   const auto *meta = obj->metaObject();
-  List props, methods;
+  List props, methods, layoutReads;
   auto *relay = new Relay(this, key);
   for (int i = meta->methodOffset(); i < meta->methodCount(); ++i) {
     auto m = meta->method(i);
@@ -149,12 +149,27 @@ int Session::expose(QObject *obj) {
     if (writable)
       record.write.insert(i);
     record.read.insert(i);
+    // 只合并固定对象的轻量展示字段。正文、审批及授权仍由各自的实时入口读取。
+    const QByteArray name(p.name());
+    if (!writable && !ref &&
+        ((obj == &host.chat &&
+          (name == "currentSessionId" || name == "currentProjectId" ||
+           name == "currentWorkspaceId" || name == "previewMode" ||
+           name == "designCaptureBusy")) ||
+         (obj == host.chat.agent() &&
+          (name == "busy" || name == "terminalAgent" || name == "stopping" ||
+           name == "authenticating" || name == "account")) ||
+         (obj == host.chat.messages() &&
+          (name == "count" || name == "totalCount" || name == "hasOlder"))))
+      layoutReads.append(i);
     props.append(
         QVariant(List{i, QByteArray(p.name()),
                       ref ? QByteArray("QObject*") : QByteArray(p.typeName()),
                       p.notifySignalIndex(), writable, ref}));
   }
   record.spec = {{"key", key}, {"props", props}, {"methods", methods}};
+  if (layoutReads.size() > 1)
+    record.spec["layoutReads"] = layoutReads;
   if (qobject_cast<ssh::RemoteWorkspace *>(obj))
     record.spec["remoteEditor"] = true;
   // 标明聊天输入工具栏的数据来源，桌面端不能按同名属性猜测其他插件的语义。
@@ -282,6 +297,16 @@ QVariant Session::execute(const List &r) {
   if (op == Describe)
     return entry.spec;
   if (op == Read && entry.read.contains(i)) {
+    // 新客户端显式请求才返回同一对象的快照，旧客户端仍收到原始单值。
+    if (r.size() == 4 && r[3].toBool()) {
+      const auto group = entry.spec.value("layoutReads").toList();
+      if (group.contains(i)) {
+        List values;
+        for (const auto &index : group)
+          values.append(meta->property(index.toInt()).read(obj));
+        return values;
+      }
+    }
     const auto p = meta->property(i);
     auto v = p.read(obj);
     if (p.metaType().flags().testFlag(QMetaType::PointerToQObject))

@@ -15,7 +15,8 @@ Design.ContextMenu {
     Design.ContextMenuItem { text: Design.UiText.get("共享当前会话…"); iconName: "link"; onTriggered: root.sharingRequested() }
     Design.ContextMenuItem {
         text: Design.UiText.get("在终端继续"); iconName: "terminal"
-        enabled: { const selected = root.controller.currentSessionId; const busy = root.controller.agent.busy; const account = root.controller.agent.account; const binding = root.controller.agent.terminalBinding(root.controller.workspacePath); return !busy && (!!binding.threadId || !!binding.source) }
+        // 展开菜单时按当前会话核对终端绑定，关闭时无需读取。
+        enabled: { if (!root.visible) return false; const selected = root.controller.currentSessionId; const busy = root.controller.agent.busy; const account = root.controller.agent.account; const binding = root.controller.agent.terminalBinding(root.controller.workspacePath); return !busy && (!!binding.threadId || !!binding.source) }
         onTriggered: root.terminalContinueRequested()
     }
     Design.ContextMenuItem { text: Design.UiText.get("会话通信"); iconName: "chat"; enabled: root.controller.projects.writable && !root.controller.previewMode; onTriggered: root.mailRequested() }

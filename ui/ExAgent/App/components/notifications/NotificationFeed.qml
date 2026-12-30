@@ -16,8 +16,10 @@ ColumnLayout {
     property int filter: 0
     property bool writable: false
     signal visit(var entry)
-    readonly property var runtimeData: controller.teamRuntime.data
-    readonly property var sessionRows: controller.projects.rows
+    // 全局侧栏关闭后没有外部读数。员工和设置页仍需更新未读数，沿用原有投影。
+    readonly property var notices: grouped && !visible ? [] : center.entries
+    readonly property var runtimeData: notices.length ? controller.teamRuntime.data : ({})
+    readonly property var sessionRows: notices.length ? controller.projects.rows : []
     property bool grouped: false
     property bool drillDown: false
     property string selectedName: ""
@@ -26,9 +28,11 @@ ColumnLayout {
         const revision = runtimeData.revision
         const rows = sessionRows
         const tick = scopeRevision
-        return (visible || memberId) && center.entries.length ? controller.teamRuntime.employeeInboxContexts(root.center.entries) : ({})
+        return (visible || memberId) && notices.length ? controller.teamRuntime.employeeInboxContexts(notices) : ({})
     }
-    readonly property var projected: Projection.project(center.entries, contexts, sessionRows, runtimeData.participations, controller.agent, center, terminalRows)
+    readonly property var projected: notices.length
+        ? Projection.project(notices, contexts, sessionRows, runtimeData.participations, controller.agent, center, terminalRows)
+        : []
     readonly property var scopedEntries: projected.filter(row => {
         if ((memberId || drillDown) && row.employeeId !== memberId) return false
         return !projectId || row.projectId === projectId
@@ -41,11 +45,12 @@ ColumnLayout {
         memberId = ""
         selectedName = ""
     }
-    onVisibleChanged: if (visible) scopeRevision++
+    // 分组侧栏显示时 notices 已重新读取并触发权限核对，避免可见性信号再次派发相同查询。
+    onVisibleChanged: if (visible && !grouped) scopeRevision++
     // 其他窗口可变更任职权限，定时复核可见列表；数据未变化时避免重建滚动项。
     Timer {
         interval: 2000
-        running: root.visible && root.center.entries.length > 0
+        running: root.visible && root.notices.length > 0
         repeat: true
         onTriggered: {
             const latest = root.controller.teamRuntime.employeeInboxContexts(root.center.entries)

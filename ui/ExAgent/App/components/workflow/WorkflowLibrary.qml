@@ -390,7 +390,8 @@ Control {
                 width: list.availableWidth
                 spacing: 12
                 Repeater {
-                    model: root.section === 0 ? root.versions : root.runs
+                    // 设计会话仍读取运行摘要，仅在打开列表时创建历史卡片。
+                    model: root.section === 0 ? root.versions : root.section === 1 ? root.runs : []
                     delegate: Design.ProjectEntryCard {
                         id: entry
                         required property var modelData

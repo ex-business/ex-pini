@@ -123,7 +123,17 @@ Control {
         participationOpen=!participationOpen || !employeeLayout.contextVisible
         if (!employeeLayout.contextVisible) employeeLayout.toggle()
     }
-    onWorkModeChanged: participationOpen=false
+    onWorkModeChanged: {
+        participationOpen=false
+        // 团队主会话不展示个人任务，返回员工页后再按当前权限读取。
+        if (workMode === 3) {
+            tasksPending=false; detailsPending=false
+            tasks=[]; taskId=""; details=({}); cursor=""; historyScope=""; historyError=""
+        } else {
+            if (visible && workMode === 1) visitedMask |= 1 << section
+            if (visible && memberId && !historyScope) scheduleTasks()
+        }
+    }
     onCompactChanged: if (!compact) membersOpen=false
     // 员工主会话与任务记录分开，进入参与记录不会改变员工归属。
     property int workMode:0
@@ -178,7 +188,7 @@ Control {
     function scheduleDetails() { detailsPending = true; Qt.callLater(flushPending) }
     function flushPending() {
         if (refreshPending) refresh()
-        else if (tasksPending) loadTasks()
+        else if (tasksPending && workMode !== 3) loadTasks()
         else if (detailsPending) readDetails()
     }
     function refresh(directoryCurrent = false){
@@ -190,7 +200,8 @@ Control {
         const next=runtime.employeeOverview(projectId,teamId)
         if(JSON.stringify(next)!==JSON.stringify(employees))employees=next
         if(!employees.some(e=>e.id===memberId))memberId=employees.find(e=>e.active>0)?.id || employees[0]?.id || ""
-        if(memberId)loadTasks();else{tasks=[];details=({});taskId=""}
+        if (memberId && workMode !== 3) loadTasks()
+        else {tasks=[];details=({});taskId=""}
     }
     function loadTasks(){
         tasksPending = false
@@ -238,8 +249,12 @@ Control {
     onMemberIdChanged:{participationOpen=false;cursor="";taskId="";tasks=[];historyScope="";details=({});section=0;if(workMode!==3)workMode=0;scheduleTasks()}
     onProjectIdChanged:{participationOpen=false;cursor="";details=({});taskId="";tasks=[];historyScope="";scheduleRefresh()}
     onTeamIdChanged:{if(!teamId && workMode===3)workMode=0;scheduleRefresh()}
-    onTaskIdChanged:{employeeReading.reading=false;selectedFile=0;section=0;visitedMask=visible?1:0;details=({});scheduleDetails()}
-    onVisibleChanged:if(visible){visitedMask|=1<<section;scheduleRefresh()}
+    onTaskIdChanged:{employeeReading.reading=false;selectedFile=0;section=0;visitedMask=visible && workMode===1?1:0;details=({});scheduleDetails()}
+    onVisibleChanged: if (visible) {
+        // 首次进团队页不实例化个人任务文档，打开任务后再加载当前分区。
+        if (workMode === 1) visitedMask |= 1 << section
+        scheduleRefresh()
+    }
     Connections {target:root.controller.teamRuntime;function onChanged(){if(root.visible){root.scheduleRefresh();employeeTree.refreshExpanded()}}}
     Timer {interval:2000;repeat:true;running:root.visible && [1,2,3].includes(root.record.state);onTriggered:root.readDetails()}
     ColumnLayout {

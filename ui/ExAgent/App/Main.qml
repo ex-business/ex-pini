@@ -88,7 +88,13 @@ Design.WorkbenchWindow {
         const row = controller.projects.rows.find(item => item.project === project && item.kind === ProjectNavigator.ProjectRow)
         return !!row && project !== "inbox" && !row.sampleGroup && row.organizationKind !== 2 && controller.projects.writable
     }
+    // 键盘和读屏激活不会触发菜单外部的鼠标按下，切页时主动收回导航浮层。
+    function dismissNavigationMenus() {
+        if (teamNavigationMenu.visible) teamNavigationMenu.close()
+        if (connectionsMenu.visible) connectionsMenu.close()
+    }
     function enterProject(project, workspace) {
+        dismissNavigationMenus()
         if (workspace || !canEnterConversation(project)) {
             showProject(project, workspace)
             return
@@ -110,24 +116,30 @@ Design.WorkbenchWindow {
         requirementMode = true
         requirementContext = currentContext()
     }
+    // 模式交接期间不激活普通会话，避免先读取上一个会话的收件箱和工作台。
+    property bool changingPage: false
     function showRequirementConversation(project,requirement, browsing = false, fromActivity = false) {
+        dismissNavigationMenus()
         if(!projectWorkbench.canNavigate(function(){window.showRequirementConversation(project,requirement,browsing,fromActivity)}))return;
-        window.revealConversation();
-        controller.openProject(project, "");
-        if (controller.currentProjectId !== project) return
-        requirementWorkspace.restoreWorkspace = null
-        requirementWorkspace.fromActivity = fromActivity
-        requirementWorkspace.browsing = browsing
-        requirementWorkspace.projectId=project;
-        requirementWorkspace.requirementId=requirement;
-        requirementWorkspace.rememberTarget()
-        requirementMode=true;
-        // 显示需求页会同步恢复其原会话。以恢复后的宿主上下文为准，避免迟到的通知将页面关闭。
-        requirementContext=currentContext();
-        dock.showPanel("chat");
+        changingPage = true
+        try {
+            window.revealConversation();
+            controller.openProject(project, "");
+            if (controller.currentProjectId !== project) return
+            requirementWorkspace.restoreWorkspace = null
+            requirementWorkspace.fromActivity = fromActivity
+            requirementWorkspace.browsing = browsing
+            requirementWorkspace.projectId=project;
+            requirementWorkspace.requirementId=requirement;
+            requirementWorkspace.rememberTarget()
+            requirementMode=true;
+            // 显示需求页会同步恢复其原会话。以恢复后的宿主上下文为准，避免迟到的通知将页面关闭。
+            requirementContext=currentContext();
+        } finally { changingPage = false }
     }
     property bool notificationMode:false
     function showNotifications() {
+        dismissNavigationMenus()
         if(!projectWorkbench.canNavigate(function(){window.showNotifications()}))return
         // 通知临时覆盖当前会话，关闭后沿用原消息位置、草稿与辅助区。
         if (notificationMode) { notificationMode = false; return }
@@ -158,15 +170,19 @@ Design.WorkbenchWindow {
     }
     property bool libraryMode: false
     function showWorkflowLibrary() {
+        dismissNavigationMenus()
         if (!projectWorkbench.canNavigate(function(){ window.showWorkflowLibrary() })) return
         // 先固定目标再显示面板，防止旧流程会话在显示瞬间把宿主切回上一项目。
         const target = controller.currentProjectId
-        requirementMode = false
-        notificationMode = false
-        teamMode = false
-        flowLibrary.begin(target)
-        libraryMode = true
-        dock.showPanel("chat")
+        changingPage = true
+        try {
+            requirementMode = false
+            notificationMode = false
+            teamMode = false
+            flowLibrary.begin(target)
+            libraryMode = true
+            dock.showPanel("chat")
+        } finally { changingPage = false }
     }
     function openLibraryFlow(project,mode,version,run){requirementMode=false;if(!projectWorkbench.canNavigate(function(){window.openLibraryFlow(project,mode,version,run)}))return;libraryMode=false;teamMode=false;controller.openProject(project, "");dock.showPanel("chat");projectWorkbench.openDesigner(mode,version,run)}
     property string teamContext: ""
@@ -198,18 +214,22 @@ Design.WorkbenchWindow {
                     teamWorkbench.projectId === target && teamWorkbench.workMode === 3 && !teamWorkbench.membersOpen) return
             teamWorkbench.selectTeam(chosenTeam)
         }
-        requirementMode = false
-        notificationMode = false
-        libraryMode = false
-        teamContext = currentContext()
-        teamWorkbench.projectId = target
-        teamMode = true
-        dock.showPanel("chat")
-        dock.showPanel("navigation")
-        teamWorkbench.begin(!!chosenTeam)
-        teamContext = currentContext()
+        changingPage = true
+        try {
+            requirementMode = false
+            notificationMode = false
+            libraryMode = false
+            teamContext = currentContext()
+            teamWorkbench.projectId = target
+            teamMode = true
+            dock.showPanel("chat")
+            dock.showPanel("navigation")
+            teamWorkbench.begin(!!chosenTeam)
+            teamContext = currentContext()
+        } finally { changingPage = false }
     }
     function showProject(project, workspace) {
+        dismissNavigationMenus()
         if (!projectWorkbench.canNavigate(() => window.showProject(project, workspace))) return
         teamMode = false
         controller.openProject(project, workspace || "")
@@ -272,6 +292,7 @@ Design.WorkbenchWindow {
         return origin.duringTransfer(source, () => switchSession(session, after, locating))
     }
     function switchSession(session, after, locating) {
+        dismissNavigationMenus()
         // 同一员工的多个任务共享消息模型。授权解析后只定位回复，不清空并重新创建全部消息行。
         if (controller.previewMode || controller.currentSessionId !== session) {
             locatingSession = locating ? session : ""
@@ -284,6 +305,7 @@ Design.WorkbenchWindow {
         return true;
     }
     function showSettings(category) {
+        dismissNavigationMenus()
         if (!projectWorkbench.canNavigate(function(){ window.showSettings(category); })) return;
         window.previewDockOpen = false
         settingsPage.begin(category);
@@ -902,7 +924,7 @@ Design.WorkbenchWindow {
                     id: sessionColumn
                     // 验收报告属于原会话。通知覆盖时冻结交互，保留阅读器和权限轮询。
                     readonly property bool covered: window.notificationMode && notificationWorkspace.fullPage
-                    visible: !window.requirementMode && !window.teamMode && !window.libraryMode
+                    visible: !window.changingPage && !window.requirementMode && !window.teamMode && !window.libraryMode
                     enabled: !covered
                     opacity: covered ? 0 : 1
                     onCoveredChanged: if (!covered && visible && sessionReading) sessionReading.checkAccess()
@@ -1039,6 +1061,24 @@ Design.WorkbenchWindow {
                                 }
                                 Design.ChatScrollView {
                                     id: transcript
+                                    // 通知覆盖及同会话切页保留阅读位置。隐藏期间切换到其他会话时，
+                                    // 只让目标页创建消息行，避免主列表重复解析同一份正文和配置卡。
+                                    property string retainedSession: ""
+                                    readonly property bool attached: sessionColumn.visible || window.controller.previewMode ||
+                                        (!!retainedSession && retainedSession === window.controller.currentSessionId)
+                                    model: attached ? window.controller.messages : null
+                                    onAttachedChanged: if (!attached) {
+                                        cancelJump()
+                                        selectionManager.finish()
+                                        sessionPositioned = false
+                                    }
+                                    onVisibleChanged: {
+                                        if (!visible) retainedSession = window.controller.currentSessionId
+                                        else Qt.callLater(restoreAttached)
+                                    }
+                                    function restoreAttached() {
+                                        if (visible && !sessionPositioned && !jumpMessageId) resetForSession()
+                                    }
                                     // 从全局通知回到原聊天时也保留真实员工身份；不借用后来切换的任职。
                                     speakerName: {
                                         const session = window.controller.currentSessionId
@@ -1231,7 +1271,8 @@ Design.WorkbenchWindow {
         function onSessionChanged() {
             window.leaveTeamsOnContextChange()
             // 定位任务属于原会话，切换后不能继续加载另一段历史。
-            transcript.resetForSession(!!window.locatingSession && window.locatingSession === window.controller.currentSessionId)
+            if (transcript.attached)
+                transcript.resetForSession(!!window.locatingSession && window.locatingSession === window.controller.currentSessionId)
         }
     }
 }

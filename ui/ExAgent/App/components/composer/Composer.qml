@@ -143,11 +143,11 @@ ColumnLayout {
     }
     Design.NativeAgentSettings { id: nativeSettings; controller: root.controller }
     Design.AccountProfilesDialog { id: profileSettings; controller: root.controller }
-    onVisibleChanged: if (!visible && prFollow.following) prFollow.clearFollow()
-    Design.PrFollowDialog { id: prFollow; controller: root.controller }
+    onVisibleChanged: if (!visible && controller.prFollow.following) prFollow.clearFollow()
+    Design.PrFollowDialog { id: prFollow; controller: root.controller; toolbarVisible: root.visible }
     Design.ModelRelayDialog { id: relay; controller: root.controller }
     property string failedReturn: ""
-    readonly property var relayInfo: controller.currentSessionId ? controller.relayContext() : ({})
+    readonly property var relayInfo: visible && controller.currentSessionId ? controller.relayContext() : ({})
     Design.DialogAction {
         visible: !!root.relayInfo.origin
         quiet: true
@@ -325,10 +325,10 @@ ColumnLayout {
             Label { visible: root.controller.agent.contextLabel.length > 0; text: root.controller.agent.contextLabel }
             ColumnLayout {
                 Layout.fillWidth: true
-                visible: !!root.controller.agent.approval.token
+                visible: root.visible && !!root.controller.agent.approval.token
                 Label {
                     Layout.fillWidth: true; textFormat: Text.PlainText; wrapMode: Text.Wrap
-                    text: root.controller.agent.approval.detail || ""
+                    text: root.visible ? root.controller.agent.approval.detail || "" : ""
                     maximumLineCount: 5; elide: Text.ElideRight
                 }
                 RowLayout {
@@ -346,7 +346,7 @@ ColumnLayout {
                 employeeLabel: root.employeeLabel
                 onEmployeeRequested: root.employeeRequested()
                 agent: root.controller.agent
-                configurable: root.controller.projects.writable && !root.controller.previewMode
+                configurable: root.visible && root.controller.projects.writable && !root.controller.previewMode
                 onSettingsRequested: { if(root.controller.agent.terminalAgent)nativeSettings.open();else agentSettings.open() }
                 relayAvailable: !!root.relayInfo.session
                 onRelayRequested: relay.begin()
