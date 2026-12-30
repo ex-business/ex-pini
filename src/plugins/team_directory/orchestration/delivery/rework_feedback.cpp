@@ -463,6 +463,36 @@ QVariantList delivery::experienceRows(const QJsonObject &root,const QJsonObject 
         }
         rows << item;
     }
+    if (run["continuousPolicy"]==1) {
+        // 只统计本批已正式流转的独立结论。返工按原成果定位，跨项目经验按同版开发成果定位。
+        QSet<QString> returned;
+        QHash<QString,QString> passed;
+        for (const auto &v:run["history"].toArray()) {
+            const auto e=v.toObject();
+            if (e["state"]!=4) continue;
+            const auto check=tasks.value(e["task"].toString());
+            const auto report=receipt(check);
+            const auto target=report["target"].toString();
+            if (report["decision"]==int(orchestration::VerificationDecision::Rework) &&
+                !target.isEmpty() && e.contains("target") && check["dependencies"].toArray().contains(target) &&
+                tasks.value(target)["binding"]!=check["binding"]) returned.insert(target);
+            if (report["decision"]!=int(orchestration::VerificationDecision::Passed) || e.contains("target") ||
+                !cycleCheck(run["graph"].toObject(),e["node"].toString()) || version(check).isEmpty()) continue;
+            for (const auto &dep:check["dependencies"].toArray()) {
+                const auto source=tasks.value(dep.toString());
+                if (source.contains("experienceRef") && source["binding"]!=check["binding"] &&
+                    version(source)==version(check)) passed.insert(dep.toString(),check["id"].toString());
+            }
+        }
+        for (auto &v:rows) {
+            auto row=v.toMap();
+            if (row["response"].toInt()!=int(ResponseKind::Adopted)) continue;
+            const auto id=row.value("repair",row["task"]).toString();
+            if (returned.contains(id)) row["returnedTask"]=id;
+            else if (passed.contains(id)) row["check"]=passed.value(id);
+            v=row;
+        }
+    }
     return rows;
 }
 

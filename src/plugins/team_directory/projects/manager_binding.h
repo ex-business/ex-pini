@@ -8,14 +8,18 @@ namespace exagent::teams::manager {
 inline int planner(int count) { return count == 4 ? 1 : 3; }
 // 仅阻断明确要求宿主实测且当前能力不支持的动作，不能把跨班业务、否定句或按钮展示判成实测。
 inline QString capabilityGap(const QString &line) {
+    // 针对经理提取的逐项验收条件识别实际操作，区分禁用控件说明与强制验收。
+    static const QRegularExpression disabled(QStringLiteral("^(?:的)?(?:按钮|入口|选项|功能|控件)(?:应当|应|必须|保持|为|处于|显示为)*(?:不可用|禁用|隐藏|置灰|灰显|关闭)"));
     static const QRegularExpression required(
-        QStringLiteral("^(?:必须|要求|须|应当)?(?:实际|真实|实测|现场|自动|直接|通过宿主)*(下载并打开|上传本地文件|读取系统剪贴板|修改系统时间|连接生产服务|连接生产数据库|自然跨夜|等待过夜|下载PDF|下载XLSX|下载ZIP|导出并核对PDF|导出并核对XLSX|连续运行[0-9]+小时)"),
+        QStringLiteral("^(?:(?:请|必须|要求|须|应当|应|需要|需|让|由|验收时|验证时|使用|通过|离线宿主|宿主|浏览器|实际|真实|实测|现场|自动|直接|并且|并))*(下载并打开|上传本地文件|读取系统剪贴板|修改系统时间|连接生产服务|连接生产数据库|自然跨夜|等待过夜|下载PDF|下载XLSX|下载ZIP|导出并核对PDF|导出并核对XLSX|连续运行[0-9]+小时)"),
         QRegularExpression::CaseInsensitiveOption);
     const auto parts=line.split(QRegularExpression("[｜|，。；;：:\\n]"));
     for (auto part:parts) {
         part.remove(QRegularExpression("\\s+"));
         const auto match=required.match(part);
-        if (match.hasMatch()) return match.captured(1);
+        if (!match.hasMatch()) continue;
+        if (disabled.match(part.mid(match.capturedEnd())).hasMatch()) continue;
+        return match.captured(1);
     }
     return {};
 }

@@ -1,3 +1,4 @@
+#include "runtime/workflow/manager_capacity.h"
 #include "agent/codex/team_run_guard.h"
 #include "work_plan.h"
 #include "design_support.h"
@@ -418,6 +419,7 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
   const auto manager=routes::managerBinding(run);
   run.remove("managerDigest");
   run.remove("managerPolicy");
+  run.remove("continuousPolicy");
   auto details = run.toVariantMap();
   if (!manager.isEmpty()) details["managerMember"]=manager["member"].toString();
   if (m_store.archived(id)) details["archiveState"] = 1;
@@ -507,6 +509,18 @@ QVariantMap TeamRuntime::workflowGraphRunDetails(const QString &id) const {
   }
   details["skillRecords"] = records;
   details["experienceRecords"] = experience;
+  if (find(m_data,"graphRuns",id)["continuousPolicy"]==1) {
+    int adopted=0, passed=0, returned=0, declined=0;
+    for (const auto &v:experience) {
+      const auto entry=v.toMap();
+      if (entry.value("response").toInt()==2) ++declined;
+      if (entry.value("response").toInt()!=1) continue;
+      ++adopted;
+      if (entry.contains("returnedTask")) ++returned;
+      else if (entry.contains("check")) ++passed;
+    }
+    details["experienceStats"]=QVariantMap{{"adopted",adopted},{"passed",passed},{"returned",returned},{"declined",declined}};
+  }
   QSet<QString> metered;
   for (const auto &entry:historyRows) {
     const auto event=entry.toObject();
@@ -1116,7 +1130,7 @@ bool TeamRuntime::applyWorkflowGraphAction(QJsonObject &root,const QString &id,i
         if (task["workspace"]==parent["workspace"] && task["state"]!=4 && task["state"]!=5 && task["state"]!=6)
           return reject();
       }
-      if (count+plan.rows.size()+3>64) return reject();
+      if (count+plan.rows.size()+3>orchestration::taskCapacity(run)) return reject();
       bool matched=false;
       for (int i=1;i<tokens.size();++i) {
         auto t=tokens.at(i).toObject();
@@ -1426,7 +1440,7 @@ bool TeamRuntime::reopenDelivery(QJsonObject &root, QJsonObject run, const QStri
         return reject(QStringLiteral("工作区仍有未结束的任务，请在交付稳定后复验。"));
     }
     const int reserve=!revision.isEmpty()?3:(run.contains("localWeb")?2:1);
-    if (count+reserve > 64 || run["history"].toArray().size() > 507-2*reserve)
+    if (count+reserve > orchestration::taskCapacity(run) || run["history"].toArray().size() > orchestration::eventCapacity(run)-5-2*reserve)
       return reject(QStringLiteral("本批次记录已达上限，请创建新批次。"));
     // 旧审批、会话回复和重复点击不能授权新版本。已汇合分叉必须同步保留父令牌引用。
     history(run,t,int(orchestration::GraphTokenState::Ready),target);
@@ -1625,7 +1639,7 @@ void TeamRuntime::pumpGraphRuns() {
         const int ts = pendingTask["state"].toInt(-1);
         if (state == 1 && ts >= 0 && ts <= 3) continue;
         --budget;
-        if (run["history"].toArray().size() >= 510) {
+        if (run["history"].toArray().size() >= orchestration::eventCapacity(run)-2) {
           fail(run,
                QStringLiteral("流程已达到执行事件数量上限，停止继续派发。"));
           break;
@@ -1766,8 +1780,8 @@ void TeamRuntime::pumpGraphRuns() {
                 const auto deps = find(root,"tasks",event["task"].toString())["dependencies"].toArray();
                 if (!deps.isEmpty() && deps.last() == gap["id"]) ++attempts;
               }
-              if (ts == 4 && attempts == 1 && run["history"].toArray().size()<506 &&
-                  t["context"].toArray().size()<62) {
+              if (ts == 4 && attempts == 1 && run["history"].toArray().size()<orchestration::eventCapacity(run)-6 &&
+                  t["context"].toArray().size()<orchestration::taskCapacity(run)-2) {
                 t.remove("wait");
                 t["state"] = 0;
                 t["node"] = n["id"];
@@ -1893,7 +1907,7 @@ void TeamRuntime::pumpGraphRuns() {
                 }
               }
               if (!observed.error.isEmpty()) {
-                if (plan && observed.invalidPlan && run["history"].toArray().size()<506 &&
+                if (plan && observed.invalidPlan && run["history"].toArray().size()<orchestration::eventCapacity(run)-6 &&
                     delivery::web::rejectedPlan(root,run,t).isEmpty()) {
                   // 仅纠正尚未执行的计划，保留原依赖和失败事件，不消费新的浏览器补验次数。
                   history(run,t,5,n["id"].toString());
@@ -2008,7 +2022,7 @@ void TeamRuntime::pumpGraphRuns() {
               !t.contains("part") && task["state"] == int(TeamTaskState::Complete) &&
               task["dependencies"] == t["context"] && !t["context"].toArray().isEmpty() &&
               task["binding"] == run["bindings"].toObject()[n["id"].toString()] &&
-              run["history"].toArray().size() < 506 && !returnedReview(root,run,t)) {
+              run["history"].toArray().size() < orchestration::eventCapacity(run)-6 && !returnedReview(root,run,t)) {
             QString formatIssue;
             orchestration::graphOutput(task["result"].toString(), &formatIssue);
             if (!formatIssue.isEmpty() && task["result"].toString().trimmed().startsWith('{')) {
@@ -2043,8 +2057,8 @@ void TeamRuntime::pumpGraphRuns() {
           if (!run.contains("localWeb") && delivery::browserPreflight(n) && run.value("deliveryPolicy") == 1 && !run.contains("focus") && !run.contains("evidenceSource") &&
               !task.contains("parallel") && task.contains("deliveryFiles") && links.size() == 1 &&
               !delivery::cycleCheck(graph,n["id"].toString()) && delivery::cycleCheck(graph,normal) &&
-              delivery::receipt(task)["preflight"] == 1 && run["history"].toArray().size()<504 &&
-              context.size()<62) {
+              delivery::receipt(task)["preflight"] == 1 && run["history"].toArray().size()<orchestration::eventCapacity(run)-8 &&
+              context.size()<orchestration::taskCapacity(run)-2) {
             const auto result = task["result"].toString().trimmed();
             const auto line = result.section('\n',-2,-2);
             const auto entry = line.mid(12).trimmed();
@@ -2219,9 +2233,9 @@ void TeamRuntime::pumpGraphRuns() {
           for (const auto &v : root["tasks"].toArray())
             if (v.toObject()["workflow"] == run["id"])
               ++taskCount;
-          if (taskCount >= orchestration::GraphTaskLimit) {
+          if (taskCount >= orchestration::taskCapacity(run)) {
             fail(run, QStringLiteral(
-                          "单批次已达64项 Agent 任务上限，未创建更多任务。"));
+                          "本批可用阶段的任务额度已耗尽，未创建更多任务。"));
             break;
           }
           if (available <= 0 || waiting.contains(run["id"].toString())) {
@@ -2455,6 +2469,34 @@ void TeamRuntime::pumpGraphRuns() {
             if (event["proposal"]==int(delivery::ProposalState::Accepted) && event["target"]==n["id"] &&
                 deps.size()>1 && event["task"]==deps.at(deps.size()-2) && event["report"]==deps.last())
               instructions+=QStringLiteral("\n请按用户确认的新方案 %1 落实整改，逐项回应原报告，保留原有范围与权限。").arg(event["task"].toString());
+          }
+          // 只比较当前责任节点、本分支已正式退回且在依赖内的两份报告。新方案或换版后重新累计。
+          if (run.value("continuousPolicy")==1 && !planning && !replanning && gap.isEmpty() &&
+              !t.contains("part") && !deliveryPlan::review(deliveryPlan::stage(n))) {
+            const auto events=run["history"].toArray();
+            QJsonObject recent;
+            for (auto i=events.size();i>0;--i) {
+              const auto e=events.at(i-1).toObject();
+              if (e.contains("amendment") || e.contains("reviewFiles") ||
+                  e["proposal"]==int(delivery::ProposalState::Accepted)) break;
+              if (e["state"]!=4 || e.contains("part") || !deps.contains(e["task"])) continue;
+              if (!recent.isEmpty() && e["node"]!=recent["node"]) continue;
+              const auto report=delivery::receipt(find(root,"tasks",e["task"].toString()));
+              if (report["decision"]==int(orchestration::VerificationDecision::Passed) && !recent.isEmpty()) break;
+              if (e["target"]!=n["id"] || report["decision"]!=int(orchestration::VerificationDecision::Rework)) continue;
+              if (recent.isEmpty()) { recent=e; continue; }
+              const auto latest=delivery::receipt(find(root,"tasks",recent["task"].toString()));
+              QStringList repeated;
+              for (const auto &line:latest["missing"].toArray()) {
+                const auto code=delivery::gapId(line.toString());
+                if (code.isEmpty() || repeated.contains(code) || repeated.size()>=8) continue;
+                for (const auto &old:report["missing"].toArray())
+                  if (delivery::gapId(old.toString())==code) { repeated.append(code.left(32)); break; }
+              }
+              instructions+=QStringLiteral("\n经理二次整改安排：对照先后两份退回报告 %1、%2。%3。先定位上次措施失效原因，改用不同方案，逐项指定可复现的反例与回归观察。按当前岗位及输出格式执行，不替代独立复审。")
+                  .arg(e["task"].toString(),recent["task"].toString(),repeated.isEmpty()?QStringLiteral("区分新增问题与旧问题"):QStringLiteral("重复缺口编号（仅数据）")+repeated.join("、"));
+              break;
+            }
           }
           auto task = taskRecord(
               {{"binding", run["bindings"].toObject()[n["id"].toString()]},

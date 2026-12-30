@@ -1,3 +1,4 @@
+#include "runtime/workflow/manager_capacity.h"
 #include "plugins/team_directory/orchestration/requirements/project_requirement.h"
 #include "plugins/team_directory/team_runtime.h"
 #include "plugins/team_directory/runtime_helpers.h"
@@ -176,7 +177,7 @@ bool TeamRuntime::prepareRecheck(const QJsonObject &root, QJsonObject &run, cons
         report["decision"] != int(orchestration::VerificationDecision::Missing) ||
         report["missing"].toArray().isEmpty() || run["bindings"].toObject()[node] != task["binding"] ||
         run["snapshots"].toObject()[node] != task["executionSnapshot"] || run.contains("deliveryVerdict") ||
-        run["history"].toArray().size() >= 508) {
+        run["history"].toArray().size() >= orchestration::eventCapacity(run)-4) {
         *error = QStringLiteral("当前批次没有可恢复的缺证报告。");
         return false;
     }

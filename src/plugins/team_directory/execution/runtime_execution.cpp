@@ -672,13 +672,16 @@ void TeamRuntime::reconcile() {
                 if (m_reconcileAfter.value(run)>nowMs) continue;
                 m_reconcileAfter.remove(run);
                 QString attempt=checkPath;
-                // 已发回合只读查询。经理批次在长断线后增加两次低频核对，绝不调用任务派发。
-                const bool managed=find(m_data,"graphRuns",workflow)["managerPolicy"]==1;
-                const int probes=managed ? 5:3;
+                // 已发回合只读核对。新策略按持久占位退避，重启不重置次数，始终禁止重发。
+                const auto recoveryGraph=find(m_data,"graphRuns",workflow);
+                const bool managed=recoveryGraph["managerPolicy"]==1;
+                const bool extended=managed && recoveryGraph["continuousPolicy"]==1;
+                constexpr int intervals[]={10,30,60,120,240,480,900,1800};
+                const int probes=extended ? 9 : (managed ? 5 : 3);
                 for (int i=2;i<=probes && QFileInfo::exists(attempt);++i) {
                     const QFileInfo previous(attempt);
                     if (previous.isSymLink() || !previous.isFile() ||
-                        previous.lastModified().secsTo(QDateTime::currentDateTimeUtc())<(i>3 ? 60*(i-3):10*i)) break;
+                        previous.lastModified().secsTo(QDateTime::currentDateTimeUtc())<(extended ? intervals[i-2] : (i>3 ? 60*(i-3):10*i))) break;
                     attempt=checkPath+QString::number(i);
                 }
                 // 满载时先等名额，不消耗原回合的只读核对次数。
@@ -690,7 +693,7 @@ void TeamRuntime::reconcile() {
                     claim.close();
                     const bool started=m_host.chat.agent()->reconcileTeamTurn(session,run,task["dispatch"].toString());
                     if (started) {
-                        if (managed) m_reconcileAfter.insert(run,nowMs+20000);
+                        if (managed) m_reconcileAfter.insert(run,nowMs+(extended ? 10000 : 20000));
                         qInfo()<<"已启动团队原回合只读核对，批次、运行"<<workflow<<run;
                         continue;
                     }

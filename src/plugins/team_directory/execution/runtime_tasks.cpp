@@ -1,3 +1,4 @@
+#include "runtime/workflow/manager_capacity.h"
 #include "plugins/team_directory/skills/skill_catalog.h"
 #include "domain/ipc/protocol.h"
 #include "runtime/workflow/plan_contract.h"
@@ -33,8 +34,10 @@ QJsonObject TeamRuntime::taskRecord(const QJsonObject &p, const QJsonObject &dat
             *error = QStringLiteral("请填写任务标题、正文与有效任职绑定。");
         return {};
     }
+    // 扩容只适用于引擎派发的已确认经理批次，手工提交不能借用批次号扩大额度。
+    const int limit=graphNode ? orchestration::taskCapacity(find(data,"graphRuns",p["run"].toString())) : 64;
     const auto dependencies = p["dependencies"].isUndefined() ? QJsonArray{} : p["dependencies"].toArray();
-    if ((!p["dependencies"].isUndefined() && !p["dependencies"].isArray()) || dependencies.size() > 64) {
+    if ((!p["dependencies"].isUndefined() && !p["dependencies"].isArray()) || dependencies.size() > limit) {
         *error = QStringLiteral("任务依赖格式无效。");
         return {};
     }
@@ -103,8 +106,8 @@ QJsonObject TeamRuntime::taskRecord(const QJsonObject &p, const QJsonObject &dat
     for (const auto &v : data["tasks"].toArray())
         if (v.toObject()["workflow"] == workflow)
             ++workflowTasks;
-    if (workflowTasks >= 64) {
-        *error = QStringLiteral("单个执行批次最多64项任务，请拆分目标。");
+    if (workflowTasks >= limit) {
+        *error = QStringLiteral("单个执行批次最多%1项任务，请拆分目标。").arg(limit);
         return {};
     }
     if (p.contains("purpose") &&

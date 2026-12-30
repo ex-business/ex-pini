@@ -538,7 +538,7 @@ Item {
                         visible: !!panel.view.taskBudget
                         text: {
                             const b = panel.view.taskBudget
-                            return b ? "任务余额 " + b.remaining + "    ·    预计至少还需 " + b.minimum
+                            return b ? (b.stages > 1 ? "第 " + b.stage + " / " + b.stages + " 阶段    ·    " : "") + "任务余额 " + b.remaining + "    ·    预计至少还需 " + b.minimum
                                      + "    ·    " + (b.margin < 0 ? "名额不足，请核对当前阶段" : "可用于返工和补验 " + b.margin) : ""
                         }
                     }
@@ -616,6 +616,16 @@ Item {
                         text: (panel.showExperience ? "收起项目经验" : "查看项目经验") + "  ·  " + panel.experience.length
                         onClicked: panel.showExperience = !panel.showExperience
                     }
+                    Line {
+                        visible: panel.showExperience && !!panel.record.experienceStats
+                        text: {
+                            const s = panel.record.experienceStats
+                            if (!s) return ""
+                            const n = s.passed + s.returned
+                            return "本批采用 " + s.adopted + "  ·  拒绝 " + s.declined + "  ·  待复验 " + (s.adopted - n)
+                                + (n ? "  ·  采用后复验通过 " + s.passed + "/" + n + "（" + Math.round(100*s.passed/n) + "%）" : "")
+                        }
+                    }
                     Repeater {
                         model: panel.showExperience ? panel.experience : panel.experience.filter(e => e.state === 3)
                         delegate: ColumnLayout {
@@ -629,7 +639,7 @@ Item {
                             Line {
                                 visible: !!modelData.repair || !!modelData.response
                                 text: (modelData.response === 1 ? "员工声明采用" : modelData.response === 2 ? "员工明确拒绝" : "未声明采用")
-                                    + (modelData.repair ? (modelData.check ? " · 整改已独立复验" : " · 尚无通过结论") : "")
+                                    + (modelData.returnedTask ? " · 复验仍被退回" : modelData.check ? " · 已独立复验通过" : modelData.repair ? " · 尚无通过结论" : "")
                             }
                             Line {
                                 visible: modelData.state === 3

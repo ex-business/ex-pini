@@ -1,3 +1,4 @@
+#include "runtime/workflow/manager_capacity.h"
 #include "plugins/team_directory/execution/queue_priority.h"
 #include "delivery/delivery_outcome.h"
 #include "work_plan.h"
@@ -397,10 +398,11 @@ QJsonObject executionOverview(const QJsonObject &root, ExecutionOwner owner, con
             view["managerResources"]=QJsonObject{{"held",held},{"queue",queue},{"samples",samples.size()}};
         }
         const auto used=responsibilities.size();
-        const auto remaining=qMax<qsizetype>(0,GraphTaskLimit-used);
+        const auto remaining=qMax<qsizetype>(0,taskCapacity(source)-used);
         const auto required=minimumRemaining(source);
         view["taskBudget"]=QJsonObject{{"used",used},{"remaining",remaining},{"minimum",required},
-            {"margin",remaining-required},{"eventRoom",512-source["history"].toArray().size()}};
+            {"margin",remaining-required},{"stages",capacityStages(source)},{"stage",qMin<qsizetype>(capacityStages(source),1+used/GraphTaskLimit)},
+            {"eventRoom",eventCapacity(source)-source["history"].toArray().size()}};
         QJsonArray milestones;
         for (const auto &v:source["history"].toArray()) {
             const auto event=v.toObject();

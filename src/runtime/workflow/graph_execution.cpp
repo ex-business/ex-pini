@@ -1,3 +1,4 @@
+#include "runtime/workflow/manager_capacity.h"
 #include "runtime/workflow/skill_reference.h"
 #include "graph_execution.h"
 #include "graph_history.h"
@@ -376,7 +377,7 @@ bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJs
         // 历史账本沿用原结构及员工标识校验，新增发布约束不能阻断整本读取。
         !validateGraph(r["graph"].toObject(), false).isEmpty() ||
         !r["tokens"].isArray() || r["tokens"].toArray().size() > 128 ||
-        !r["history"].isArray() || r["history"].toArray().size() > 512 ||
+        !r["history"].isArray() || r["history"].toArray().size() > eventCapacity(r) ||
         !r["forks"].isObject() || r["forks"].toObject().size() > 128 ||
         !r["bindings"].isObject() || !r["snapshots"].isObject())
       return false;
@@ -419,7 +420,7 @@ bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJs
       if (web.size()!=(limited ? 5 : 4) || (limited && web["supplementLimit"]!=deliveryPlan::webSupplementLimit) ||
           !integer(web["handoff"],0,1) || !uuid(web["workspace"]) || !bounded(web["root"],4096) ||
           !uuid(graph["templateId"]) || !uuid(graph["requirementId"]) || graph["bindingRevision"].toInt()<1 ||
-          !web["proofs"].isObject() || proofs.size()>64 || r.contains("focus") || r.contains("evidenceSource")) return false;
+          !web["proofs"].isObject() || proofs.size()>taskCapacity(r) || r.contains("focus") || r.contains("evidenceSource")) return false;
       for (auto i=proofs.begin(); i!=proofs.end(); ++i) {
         const auto proof=i.value().toObject(), task=tasks.value(i.key());
         if (task["workflow"]!=r["id"] || task["workspace"]!=web["workspace"] || task["state"]!=4 ||
@@ -452,6 +453,10 @@ bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJs
           if (r.contains("managerPolicy")) {
             if (r["managerPolicy"]!=1) return false;
             fields.insert("managerPolicy");
+            if (r.contains("continuousPolicy")) {
+              if (r["continuousPolicy"]!=1) return false;
+              fields.insert("continuousPolicy");
+            }
           }
         }
       }
@@ -488,7 +493,7 @@ bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJs
           !nodes.contains(t["node"].toString()) || !integer(t["state"], 0, 4) ||
           !t["frames"].isArray() || t["frames"].toArray().size() > 16 ||
           !t["loops"].isObject() || t["loops"].toObject().size() > 128 ||
-          !t["context"].isArray() || t["context"].toArray().size() > 64 ||
+          !t["context"].isArray() || t["context"].toArray().size() > taskCapacity(r) ||
           !bounded(t["task"], 128, true))
         return false;
       tokenIds.insert(t["id"].toString());
@@ -523,7 +528,7 @@ bool validGraphRunsWith(const QJsonObject &root, bool (*validDelivery)(const QJs
         const int b = a.key().toInt(&ok);
         if (!ok || QString::number(b) != a.key() || b < 0 ||
             b >= f["expected"].toInt() || !a.value().isArray() ||
-            a.value().toArray().size() > 64)
+            a.value().toArray().size() > taskCapacity(r))
           return false;
         for (const auto &task : a.value().toArray())
           if (tasks.value(task.toString())["workflow"] != r["id"])

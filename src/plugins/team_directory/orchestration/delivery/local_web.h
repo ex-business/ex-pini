@@ -1,4 +1,5 @@
 #pragma once
+#include "runtime/workflow/manager_capacity.h"
 #include "delivery_evidence.h"
 #include "plugins/team_directory/projects/project_routes.h"
 #include "web_capabilities.h"
@@ -62,10 +63,10 @@ inline QJsonObject returnedDevelopment(const QJsonObject &root,const QJsonObject
 }
 // 每轮预留浏览器计划、一次计划纠正和最终判定。人工提交也应先检查余量，不能消耗证据后才中断。
 inline bool hasRecheckCapacity(const QJsonObject &root,const QJsonObject &run,qsizetype dependencies) {
-  if (dependencies>=62 || run["history"].toArray().size()>502) return false;
+  if (dependencies>=orchestration::taskCapacity(run)-2 || run["history"].toArray().size()>orchestration::eventCapacity(run)-10) return false;
   int count=0;
   for (const auto &v:root["tasks"].toArray())
-    if (v.toObject()["workflow"]==run["id"] && ++count>61) return false;
+    if (v.toObject()["workflow"]==run["id"] && ++count>orchestration::taskCapacity(run)-3) return false;
   return true;
 }
 // 新授权网页批次只观察宿主派生的环境恢复文件，回执不能改写轮询范围。
@@ -229,6 +230,36 @@ inline QPair<int,int> supplementProgress(const QJsonObject &root,const QJsonObje
     }
     return {int(reports.size()),limit};
 }
+inline QJsonArray expandedGroups(const QJsonObject &run,const QJsonArray &groups,QString &issue) {
+    if (run["continuousPolicy"]==1) {
+        // 只在验收岗明确声明的持久化边界拆组，两侧必须分别留有存档、重开实拍。
+        // 展开后统一走原有动作、总时长、范围及续验链校验，不能截去任何操作。
+        QJsonArray expanded;
+        for (const auto &value:groups) {
+            auto group=value.toObject();
+            if (!group.contains("splitAfter")) { expanded.append(value); continue; }
+            const auto actions=group["actions"].toArray();
+            const int cut=group.take("splitAfter").toInt(-1);
+            if (cut<=0 || cut>=actions.size() || actions.at(cut-1).toArray().at(0)!="snap" ||
+                actions.at(cut).toArray().at(0)!="snap" ||
+                (group.contains("resume") && (expanded.isEmpty() || group["resume"]!=1))) {
+                issue=QStringLiteral("splitAfter 必须指向存档截图的步骤号，下一步须为重开截图。请核对续段标记。");
+                return {};
+            }
+            QJsonArray before,after;
+            for (int j=0;j<actions.size();++j) (j<cut ? before : after).append(actions.at(j));
+            group["actions"]=before;
+            expanded.append(group);
+            group["actions"]=after;
+            group["resume"]=1;
+            expanded.append(group);
+        }
+        if (expanded.size()>6) { issue=QStringLiteral("拆分后超过六组，请合并独立场景。"); return {}; }
+        return expanded;
+    }
+    return groups;
+}
+
 // 失败的动作序列不能仅靠改名反复派发。只比对同版、同审核人的上一份宿主计划，不执行模型文本。
 inline bool repeatedActions(const QJsonObject &root,const QJsonObject &run,const QJsonObject &task,
                             const QJsonObject &dev,const QJsonArray &scenes) {
@@ -249,7 +280,7 @@ inline bool repeatedActions(const QJsonObject &root,const QJsonObject &run,const
         const auto plan=find(root,"tasks",e["task"].toString());
         if(plan["title"]!=planTitle || plan["dependencies"]!=prior["dependencies"] ||
            proof(run,plan["id"].toString()).isEmpty()) continue;
-        const auto before=QJsonDocument::fromJson(plan["result"].toString().toUtf8()).object()["groups"].toArray();
+        QString issue; const auto before=expandedGroups(run,QJsonDocument::fromJson(plan["result"].toString().toUtf8()).object()["groups"].toArray(),issue);
         if(before.isEmpty()) return false;
         // 截图说明不影响动作及观察时机，仅改标题不能作为换方案的依据。
         const auto operations=[](const QJsonValue &group) {
@@ -327,7 +358,7 @@ inline CapturePlan captureScope(const QJsonObject &root,const QJsonObject &run,c
                 // 经理批次的续段共用隔离存档。缺口命中链中任一段时，连同该链前后置一起复验。
                 // 只取宿主已核对的同版计划，绝不从用户描述或其他批次推测依赖。
                 if (run.contains("managerDigest")) {
-                    const auto scenes=QJsonDocument::fromJson(old["result"].toString().toUtf8()).object()["groups"].toArray();
+                    QString issue; const auto scenes=expandedGroups(run,QJsonDocument::fromJson(old["result"].toString().toUtf8()).object()["groups"].toArray(),issue);
                     const auto original=gaps;
                     for (int first=0;first<scenes.size();) {
                         int end=first+1;
@@ -366,6 +397,10 @@ inline CapturePlan prepareCapture(const QJsonObject &root,const QJsonObject &run
         plan.issue=run.contains("phases") ? QStringLiteral("请只提交 groups，包含 1 至 6 组操作。")
                                          : QStringLiteral("请只提交 groups，包含 1 至 6 个独立场景。");
         return plan;
+    }
+    if (grouped) {
+        plan.scenes=expandedGroups(run,plan.scenes,plan.issue);
+        if (!plan.issue.isEmpty()) return plan;
     }
     QJsonArray seen;
     if(grouped) {
@@ -585,6 +620,8 @@ inline QString instructions(const QJsonObject &root,const QJsonObject &run,const
   if (!scope.chains.isEmpty())
       rule+=QStringLiteral("\n下列每条连续场景必须保留真实保存和相邻续段重开，不能拆成独立组。按原顺序覆盖，每条至少两组，续段写 resume=1：")
           +QString::fromUtf8(QJsonDocument(scope.chains).toJson(QJsonDocument::Compact));
+  if (run["continuousPolicy"]==1)
+      rule+=QStringLiteral("\n长组需在明确的存档点重开时，也可在组内写 splitAfter 数字（从1开始的保存截图步号），紧接另一张重开截图。宿主自动拆为两组，分别校验预算，共计不超过六组。不得拆开未持久化操作。");
   const auto continuation=run.contains("phases")
       ? QStringLiteral("默认各组独立、编号不重复，省略 resume。仅在需验证关页重开或长流程必须跨组续办时，"
                        "前组真实保存可辨识数据并 snap，紧邻下一组在 codes 同层写 \"resume\":1。"

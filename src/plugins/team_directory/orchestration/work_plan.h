@@ -1,3 +1,4 @@
+#include "runtime/workflow/manager_capacity.h"
 #pragma once
 #include "collaboration.h"
 #include "plugins/team_directory/projects/manager_rules.h"
@@ -211,8 +212,8 @@ inline QString advance(const QJsonObject &root,const QJsonObject &run,QJsonArray
                     return QStringLiteral("原协作仍未闭合，不能替换分支。");
             tokens=QJsonArray{tokens.first()};
         }
-        if (tokens.size()!=1 || used+6*plan.rows.size()+4>64 ||
-            run["history"].toArray().size()+12*plan.rows.size()+12>512)
+        if (tokens.size()!=1 || used+6*plan.rows.size()+4>orchestration::taskCapacity(run) ||
+            run["history"].toArray().size()+12*plan.rows.size()+12>orchestration::eventCapacity(run))
             return QStringLiteral("本批剩余任务或事件预算不足，未创建分支。");
         auto main=tokens.first().toObject();
         main["task"]="";
@@ -240,6 +241,7 @@ inline QString advance(const QJsonObject &root,const QJsonObject &run,QJsonArray
     // 经理项目分批放行专项，每个阶段按策划和设计两条产线消化；等待用户的分支不占用执行窗口。
     const bool rolling=run["managerPolicy"]==1;
     int active=0;
+    QSet<int> busyRoles;
     bool occupied=false;
     QList<int> candidates;
     bool joined=true;
@@ -255,7 +257,10 @@ inline QString advance(const QJsonObject &root,const QJsonObject &run,QJsonArray
         joined=false;
         // 已交给用户裁决的冲突保留任务引用，其他分支完成也不能将它唤醒。
         if (t.value("state")!=int(GraphTokenState::Fork) || !t.value("task").toString().isEmpty()) {
-            if (t.value("state")!=int(GraphTokenState::Fork)) ++active;
+            if (t.value("state")!=int(GraphTokenState::Fork)) {
+                ++active;
+                busyRoles.insert(row["role"].toInt());
+            }
             occupied=true;
             continue;
         }
@@ -272,6 +277,20 @@ inline QString advance(const QJsonObject &root,const QJsonObject &run,QJsonArray
     // 已启动分支及等待裁决的任务保持原样。串行只放开一个，复审完成后重新算就绪集合。
     if (!serial || !occupied) {
         std::stable_sort(candidates.begin(),candidates.end(),[&](int a,int b){return rank[a]>rank[b];});
+        // 每次复审后重新分配空位。同优先级先让空闲岗位推进，保留依赖、串行偏好及已派任务。
+        if (run["continuousPolicy"]==1 && !serial && candidates.size()>1) {
+            const int first=candidates.first();
+            const int offset=active==0 ? 1 : 0;
+            if (!active) busyRoles.insert(plan.rows.at(first).toObject()["role"].toInt());
+            for (int j=offset;j<candidates.size();++j) {
+                const int i=candidates.at(j);
+                if (rank[i]!=rank[first]) break;
+                if (!busyRoles.contains(plan.rows.at(i).toObject()["role"].toInt())) {
+                    candidates.move(j,offset);
+                    break;
+                }
+            }
+        }
         for (int i:candidates) {
             if (rolling && active>=2) break;
             if ((serial && i!=candidates.first()) || (criticalFirst && rank[i]<rank[candidates.first()]) ||

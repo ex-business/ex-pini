@@ -472,6 +472,7 @@ bool routes::freezeOriginalFiles(QJsonObject &batch,QString *error) {
       batch["managerDigest"]=digest(setup["manager"].toObject());
       // 只在新建且确认经理的批次冻结动态策略，旧运行不升级。
       batch["managerPolicy"]=1;
+      batch["continuousPolicy"]=1;
     }
   }
   if (setup["takeover"]!=1 || setup["proofRun"]!=batch["id"]) return true;
@@ -804,7 +805,7 @@ QJsonObject TeamRuntime::draftDeliveryPlan(const QString &session,const QString 
   const auto room=orchestration::ActiveTaskLimit-orchestration::activeRecordCount(m_data,"tasks","workflow");
   if (room<floor) return reject(QStringLiteral("活动名额剩余 %1，当前方案至少需要 %2 项，未新增授权。").arg(room).arg(floor));
   if (!phases.isEmpty()) {
-    row("任务预算",QStringLiteral("至少 %1 项，专项全部两轮返工时预计 %2 项，本批上限 %3 项")
+    row("任务预算",QStringLiteral("至少 %1 项，专项全部两轮返工时预计 %2 项，每阶段 %3 项，确认新经理策略后可自动续接第二阶段")
         .arg(floor).arg(floor+4*phases.size()).arg(orchestration::GraphTaskLimit));
     plan["rows"]=rows;
   }

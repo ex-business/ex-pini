@@ -1,3 +1,4 @@
+#include "runtime/workflow/manager_capacity.h"
 #include "plugins/team_directory/skills/skill_catalog.h"
 #include "parallel_record.h"
 #include "plugins/team_directory/orchestration/delivery/delivery_evidence.h"
@@ -136,10 +137,13 @@ bool valid(const QJsonObject &root) {
     QMap<QString, QString> planGoals;
     // 只给确属流程员工节点的任务开放图恢复断点，普通依赖任务可能共享批次号。
     QHash<QString, QString> dispatchedInGraph;
+    // 按冻结批次一次建立容量索引，普通团队任务沿用原上限。
+    QHash<QString,int> capacities;
     QHash<QString, QJsonObject> frozenTasks;
     QHash<QString, QJsonArray> requiredPins, optionalPins;
     for (const auto &entry : root["graphRuns"].toArray()) {
         const auto graph = entry.toObject();
+        capacities.insert(graph["id"].toString(),orchestration::taskCapacity(graph));
         const auto snapshots = graph["snapshots"].toObject();
         for (const auto &event : graph["history"].toArray()) {
             const auto row = event.toObject();
@@ -299,7 +303,7 @@ bool valid(const QJsonObject &root) {
             !QDateTime::fromString(r["updatedAt"].toString(), Qt::ISODateWithMs).isValid() || b.isEmpty() ||
             r["assignment"] != b["assignment"] || r["project"] != b["project"] ||
             r["workspace"] != b["workspace"] || !r["dependencies"].isArray() ||
-            r["dependencies"].toArray().size() > 64 || dispatches.contains(r["dispatch"].toString()))
+            r["dependencies"].toArray().size() > capacities.value(dispatchedInGraph.value(r["id"].toString()),64) || dispatches.contains(r["dispatch"].toString()))
             return false;
         if ((r["state"] == 3 || r["state"] == 4) && !uuid(r["run"]))
             return false;
