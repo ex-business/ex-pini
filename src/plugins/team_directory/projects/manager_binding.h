@@ -70,6 +70,19 @@ inline QJsonObject option(const QJsonObject &plan) {
     result["detail"]=result["detail"].toString()+QStringLiteral("\n取证预检 · 每组最多 63 个动作，跨组续办需声明依赖。%1")
         .arg(recipe["csvCapture"]==1?QStringLiteral("仅允许隔离 CSV 取证。"):QStringLiteral("未授权下载。"));
     if (!shared.isEmpty()) result["exchangeDigest"]=runtime_detail::digest(shared);
+    // 高风险编号和用户看到的专项一起纳入确认摘要，不能通过更换推荐改变已启动批次。
+    const auto risks=recipe["highRiskPhases"].toArray();
+    if (!risks.isEmpty()) {
+        QStringList labels;
+        const auto phases=recipe["phases"].toArray();
+        for (const auto &v:risks) {
+            const int number=v.toInt();
+            if (number<1 || number>phases.size()) return {{"error",QStringLiteral("请核对高风险专项编号。")}};
+            labels<<QStringLiteral("%1 · %2").arg(number).arg(phases.at(number-1).toObject()["code"].toString());
+        }
+        result["highRiskPhases"]=risks;
+        result["detail"]=result["detail"].toString()+QStringLiteral("\n高风险专项 %1。选择风险优先时，仅在依赖满足后优先调度。").arg(labels.join("、"));
+    }
     result["rules"]=defaults();
     // 模型只能建议调度顺序和优先级，不能赋予经理演示决策权。
     const auto advice=recipe["managerAdvice"].toArray();

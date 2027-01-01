@@ -68,6 +68,18 @@ Control {
     function openCard(key, task) {
         if (!pageActive || projectId !== delivery.controller.currentProjectId) return
         if (key !== 10 && !canReplaceReader()) return
+        // 主会话只提供定位入口，不从其他需求拼接进度或审批权限。
+        if (key === 13) {
+            if (requirementId || !projectRequirements.length || controller.previewMode) return
+            if (projectRequirements.length === 1) {
+                const id = projectRequirements[0].id
+                if (id) requirementRequested(id)
+            } else {
+                switchLayout(1)
+                if (!conversationLayout.contextVisible || assignmentsVisible) toggleRelated(false)
+            }
+            return
+        }
         if (key === 8) { glassPluginsRequested(); return }
         if (key === 9) { glassCreateRequested(); return }
         if (key === 10) { switchLayout(2); return }
@@ -474,6 +486,8 @@ Control {
                     Design.GlassCardBody {
                         anchors.fill: parent
                         tileId: tile.tileId
+                        requirementCount: !root.controller.previewMode && !root.requirementId &&
+                            root.controller.currentProjectId === root.projectId ? root.projectRequirements.length : 0
                         planning: intakeStatus
                         filesReady: heading.deliveryEnabled && heading.indexReady
                         delivery: root.deliverySummary

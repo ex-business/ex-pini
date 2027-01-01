@@ -57,14 +57,21 @@ inline int nextModule(const QJsonObject &root,const QJsonObject &run,const QJson
             preferred=last.startsWith("PINI_NEXT=")?last.mid(10).toInt():0;
         }
     }
+    // 模块偏好只在相同风险等级内生效，已完成和前置未通过的模块始终跳过。
+    const auto owner=run.contains("managerDigest") ? routes::managerBinding(run) : QJsonObject{};
+    auto risks=owner["highRiskPhases"].toArray();
+    bool riskFirst=false;
+    for (const auto &v:owner["rules"].toObject()["rows"].toArray())
+        riskFirst |= v.toObject()["action"]==int(manager::Rule::RiskFirst);
     int firstReady=0;
     for (int i=1;i<=phases.size();++i) {
         if (done.contains(i)) continue;
         bool ready=true;
         for (auto dep:phases.at(i-1).toObject()["needs"].toArray()) ready &= done.contains(dep.toInt());
         if (!ready) continue;
-        if (i==preferred) return i;
-        if (!firstReady) firstReady=i;
+        const bool high=riskFirst && risks.contains(i);
+        const bool priorHigh=riskFirst && risks.contains(firstReady);
+        if (!firstReady || (high && !priorHigh) || (high==priorHigh && i==preferred)) firstReady=i;
     }
     return firstReady;
 }
@@ -125,6 +132,8 @@ inline Plan parse(const QJsonObject &root,const QJsonObject &run,const QJsonObje
                     return {{},QStringLiteral("新增协作所需的前置编号不存在。")};
         if (items.size()+phases.size()>8)
             return {{},QStringLiteral("新增协作超出已预留的专项名额。")};
+        const auto risks=run.contains("managerDigest") ?
+            routes::managerBinding(run)["highRiskPhases"].toArray() : QJsonArray{};
         QList<int> assigned;
         for (const auto &v:phases) {
             int id=1;
@@ -137,7 +146,10 @@ inline Plan parse(const QJsonObject &root,const QJsonObject &run,const QJsonObje
             row["needs"]=refs;
             row["id"]=id;
             row["kind"]=int(collaboration::Delegate);
-            row["reason"]=QStringLiteral("执行已确认的开发前专项，按原验收标准交付。");
+            // 风险按确认时的原始序号映射，新增问题占用的临时 id 不参与判断。
+            row["reason"]=risks.contains(assigned.size()) ?
+                QStringLiteral("【高风险】执行已确认的开发前专项，按原验收标准交付。") :
+                QStringLiteral("执行已确认的开发前专项，按原验收标准交付。");
             items.append(row);
         }
     }

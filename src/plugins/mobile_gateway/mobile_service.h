@@ -1,5 +1,6 @@
 #pragma once
 #include "http_server.h"
+#include <QCache>
 #include "plugins/session_sharing/attachment_upload.h"
 #include "plugins/session_sharing/shared_content.h"
 #include "plugins/workbench_control/control_host.h"
@@ -23,9 +24,10 @@ class Service final : public QObject {
     sharing::SharedContent m_content;
     sharing::AttachmentUpload m_uploads;
     bool compactReceipts(QString *);
-    bool indexBlock(const QString &hash);
-    QHash<QString, QString> m_blocks;
-    QHash<QString, QJsonArray> m_recent;
+    void prepareIndexes();
+    bool lookupHistory(QJsonArray &, const QString &, const QString &);
+    // 限制常驻缓存，按需读取索引，命中后仍核对原始回执。
+    QCache<QString,QByteArray> m_indexes{4*1024*1024};
     QString m_file;
     QJsonObject m_data;
     QJsonObject m_appearance;

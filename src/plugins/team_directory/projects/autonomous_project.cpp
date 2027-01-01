@@ -677,6 +677,9 @@ QJsonObject TeamRuntime::draftDeliveryPlan(const QString &session,const QString 
   }
   // 推荐仅参与首轮确认预览。忽略无效建议，避免阻断其余合法编排。
   const auto advice=initial ? recipe.take("managerAdvice").toArray() : QJsonArray{};
+  // 仅首轮提案可附加风险序号，不改变原阶段对象和依赖编号。
+  // 已保存需求没有首轮风险字段，须区别于模型显式传入的非法 null。
+  const auto risks=initial ? recipe.take("highRiskPhases") : QJsonValue(QJsonValue::Undefined);
   auto team=recipe["team"].toString().trimmed();
   const auto flow=recipe["flow"].toString().trimmed();
   const auto steps=recipe["steps"].toArray();
@@ -694,6 +697,17 @@ QJsonObject TeamRuntime::draftDeliveryPlan(const QString &session,const QString 
   for (const auto &v:steps)
     if (!safe(v.toString()) || v.toString().size()>160)
       return reject(QStringLiteral("阶段交接任务须为不超过160字的单行说明。"));
+  if (!risks.isUndefined()) {
+    QSet<int> seen;
+    if (!risks.isArray()) return reject(QStringLiteral("高风险专项须按原计划填写序号数组。"));
+    for (const auto &v:risks.toArray()) {
+      const auto number=v.toInt();
+      if (number<1 || number>phases.size() || seen.contains(number))
+        return reject(QStringLiteral("高风险专项编号重复或超出本次计划。"));
+      seen.insert(number);
+    }
+    if (!seen.isEmpty()) recipe["highRiskPhases"]=risks;
+  }
   if (advice.size()==2 && (advice.at(0)==2 || advice.at(0)==3) &&
       (advice.at(1)==6 || advice.at(1)==7)) recipe["managerAdvice"]=advice;
   recipe["source"]=source;
@@ -767,7 +781,7 @@ QJsonObject TeamRuntime::draftDeliveryPlan(const QString &session,const QString 
     QStringList dependencies;
     for (const auto &v:phase["needs"].toArray()) dependencies<<QString::number(v.toInt());
     const auto job=owners[phase["role"].toInt()-1];
-    row(QStringLiteral("开发前专项 %1 · %2 · %3").arg(i+1).arg(roles[job].person,phase["code"].toString()),
+    row((risks.toArray().contains(i+1)?QStringLiteral("【高风险】"):QString{})+QStringLiteral("开发前专项 %1 · %2 · %3").arg(i+1).arg(roles[job].person,phase["code"].toString()),
         (dependencies.isEmpty()?QStringLiteral("设计复审后"):QStringLiteral("等待专项 %1 复审后").arg(dependencies.join("、")))+" · "+phase["expected"].toString());
   }
   QJsonObject plan{{"kind",int(dialogue::Proposal::Delivery)},{"session",session},{"message",message},
@@ -1318,6 +1332,8 @@ QVariantMap TeamRuntime::startPreparedDelivery(const QJsonObject &preview) {
       binding["revision"]=candidate["revision"];
       binding["confirmation"]=candidate["digest"];
       binding["rules"]=candidate["rules"];
+      if (candidate.contains("highRiskPhases"))
+        binding["highRiskPhases"]=candidate["highRiskPhases"];
       pending["manager"]=binding;
     }
     if (pending.contains("manager") && QJsonDocument(pending).toJson(QJsonDocument::Compact).size()>64000)

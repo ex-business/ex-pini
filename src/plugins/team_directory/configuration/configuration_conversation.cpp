@@ -820,6 +820,8 @@ bool TeamRuntime::configurationInput(const ChatSession &session, int channel,
   }
   if ((kind==3 || kind==4) && configuration::planner(identity) && extra.contains("\"kind\":9"))
     extra+=QStringLiteral("\n自主交付的复杂项目按需求在 payload 新增 phases 数组，简单项目可省略。"
+        "仅 revision=0 且 payload 含 draft 和 phases 时，在 payload 内与 phases 同级填写 highRiskPhases 高风险专项序号数组（从1开始，整数，不重复，例 [2]），其他情况省略该字段。"
+        "按需求自然顺序列专项，不提前按风险排序。识别会引起数据丢失、重复扣减或跨模块不一致的关键项，expected 说明具体风险。无高风险用空数组，禁止全选凑数。"
         "跨模块联动、多个业务规则或交互复杂时，自主安排1至4个开发前专项，每项必须独立复审。"
         "若明确要求多模块各自分阶段独立交付复验，改为按原需求逐个业务模块列出 phases，每个模块一项，不合并不凑数，最多14项。"
         "超过4项时需经理确认，expected写模块名称和独有的交付目标，每模块均有业务和交互两份规格及复审，代码集成后统一验收。"

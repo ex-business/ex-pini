@@ -14,6 +14,10 @@ Item {
     required property var delivery
     required property string projectTitle
     property bool filesReady: false
+    property int requirementCount: 0
+    // 未选择需求时不把缺少上下文显示为零任务，规划和审批仍使用原入口。
+    readonly property bool chooseRequirement: !started && requirementCount > 0 &&
+        tileId >= 1 && tileId <= 6 && !(tileId === 6 && showPlan && planning.approval)
     property Design.GlassPlanning planning
     readonly property bool showPlan: !started && !!planning?.known && !!delivery &&
                                      delivery.controller.currentProjectId === delivery.projectId
@@ -118,8 +122,20 @@ Item {
         anchors.fill: parent
         anchors.margins: root.inset
         anchors.topMargin: root.inset + Math.max(31, root.body + 12)
-        sourceComponent: [manager, projectProgress, root.tasks.length ? team : idle,
+        sourceComponent: root.chooseRequirement ? selection : [manager, projectProgress, root.tasks.length ? team : idle,
                           root.tasks.length ? flow : idle, preview, usage, review, quick][root.tileId]
+    }
+    Component {
+        id: selection
+        Item {
+            Lead {
+                title: Design.UiText.get(["", "选择需求查看进度", "按需求查看分工", "按需求查看依赖",
+                    "按需求查看成果", "按需求查看用量", "按需求核对审批"][root.tileId])
+                detail: root.tileId === 1 ? Design.UiText.format("当前项目有 %1 项需求",[root.requirementCount]) : ""
+                link: Design.UiText.get(root.requirementCount === 1 ? "进入需求" : "选择需求")
+                targetKey: 13
+            }
+        }
     }
     component Lead: Column {
         id: lead
@@ -139,6 +155,7 @@ Item {
         Copy {
             width: lead.width
             text: lead.detail
+            visible: !!text
             color: root.muted
             wrapMode: Text.Wrap
             maximumLineCount: Math.max(1, Math.min(5, Math.floor((lead.parent.height - root.body * 2 - 42) / (root.body + 6))))

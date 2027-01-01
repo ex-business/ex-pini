@@ -8,6 +8,9 @@ Q_LOGGING_CATEGORY(sharedAuditLog,"exagent.sharing.audit")
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QFutureWatcher>
+#include <QPromise>
+#include <QThreadPool>
 #include <QJsonDocument>
 #include <QRandomGenerator>
 #include <QSaveFile>
@@ -105,13 +108,19 @@ Service::Service(control::Host &h) : QObject(&h), m_host(h), m_server(this), m_c
             !ipc::integer(r["state"], 0, 4) || !r["prompt"].isString())
             m_valid = false;
     }
-    // 只认注册表已提交的分片。缺失或损坏时禁止发送，避免重启后重复执行。
-    for (const auto &hash : m_data.value("archives").toArray()) {
-        if (!m_valid || !indexBlock(hash.toString())) {
-            m_valid = false;
-            break;
-        }
+    // 启动只校验清单结构，旧分片在首次授权的回执操作中建立索引。
+    const auto blocks=m_data.value("archives").toArray();
+    const auto indexes=m_data.value("receiptIndexes");
+    if (!indexes.isUndefined() && (!indexes.isArray() || indexes.toArray().size()>blocks.size()))
+        m_valid=false;
+    QSet<QString> unique;
+    for (const auto &entry:blocks) {
+        const auto key=entry.toString();
+        if (key.size()!=64 || QByteArray::fromHex(key.toLatin1()).toHex()!=key.toLatin1() ||
+            unique.contains(key)) m_valid=false;
+        unique.insert(key);
     }
+    if (m_valid) prepareIndexes();
     m_server.handle = [this](const Request &r) { return serve(r); };
     const QList<QPair<QString, QSet<QString>>> methods{
         {"status", {}},  {"start", {"address", "port", "certificate", "key"}},
@@ -159,7 +168,7 @@ QString receiptKey(const QJsonObject &row) {
 QString fingerprint(const QByteArray &bytes) {
     return QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
 }
-QJsonArray readBlock(const QString &file, const QString &hash) {
+QByteArray checkedBytes(const QString &file, const QString &hash) {
     if (hash.size()!=64 || QByteArray::fromHex(hash.toLatin1()).toHex()!=hash.toLatin1()) return {};
     QFile f(file + "." + hash);
     const QFileInfo info(f);
@@ -171,27 +180,124 @@ QJsonArray readBlock(const QString &file, const QString &hash) {
     if (!f.open(QIODevice::ReadOnly)) return {};
     const auto bytes=f.read(4194305);
     if (bytes.size()>4194304 || f.error()!=QFileDevice::NoError || fingerprint(bytes)!=hash) return {};
-    return QJsonDocument::fromJson(bytes).array();
+    return bytes;
+}
+QJsonArray readBlock(const QString &file, const QString &hash) {
+    return QJsonDocument::fromJson(checkedBytes(file,hash)).array();
 }
 bool terminalReceipt(const QJsonObject &row) {
     // 这里只表示移动发送已有回执，不代表模型任务执行完成。
     return row["state"]==1 || row["state"]==3;
 }
 }
-bool Service::indexBlock(const QString &hash) {
-    const auto rows=readBlock(m_file,hash);
-    if (rows.isEmpty()) return false;
-    for (const auto &v : rows) {
-        auto row=v.toObject();
+namespace {
+// 索引仅用于排除不匹配的分片。摘要碰撞只会多读正文，不能代替设备和请求原值核对。
+QByteArray keyTag(const QString &key) {
+    return QCryptographicHash::hash(key.toUtf8(),QCryptographicHash::Sha256).left(16);
+}
+QString writeIndex(const QString &file,const QString &hash,const QJsonArray &rows) {
+    if (rows.isEmpty()) return {};
+    QByteArray bytes=hash.toLatin1();
+    QSet<QString> seen;
+    for (const auto &v:rows) {
+        const auto row=v.toObject();
         const auto key=receiptKey(row);
-        if (!terminalReceipt(row) || !row["prompt"].isString() || m_blocks.contains(key)) return false;
-        m_blocks.insert(key,hash);
-        // 最近列表无需常驻历史正文，精确查询才读取对应分片。
-        auto &recent=m_recent[row["device"].toString()];
-        recent.append(QJsonObject{{"id",row["id"]},{"device",row["device"]},{"run",row["run"]},
-                                  {"state",row["state"]},{"at",row["at"]}});
-        if (recent.size()>24) recent.removeFirst();
+        if (!terminalReceipt(row) || !row["prompt"].isString() || seen.contains(key) ||
+            QUuid(row["device"].toString()).isNull() || QUuid(row["id"].toString()).isNull()) return {};
+        seen.insert(key);
+        bytes+=keyTag(row["device"].toString());
+        bytes+=keyTag(key);
     }
+    const auto digest=fingerprint(bytes);
+    QSaveFile output(file+"."+digest);
+    output.setDirectWriteFallback(false);
+    if (QFileInfo(output.fileName()).isSymLink()) return {};
+    if (checkedBytes(file,digest)!=bytes &&
+        (!output.open(QIODevice::WriteOnly) ||
+         !output.setPermissions(QFileDevice::ReadOwner|QFileDevice::WriteOwner) ||
+         output.write(bytes)!=bytes.size() || !output.commit() || checkedBytes(file,digest)!=bytes)) return {};
+    return digest;
+}
+}
+void Service::prepareIndexes() {
+    const auto blocks=m_data.value("archives").toArray();
+    auto indexes=m_data.value("receiptIndexes").toArray();
+    if (indexes.size()>=blocks.size()) return;
+    // 旧归档只读迁移，工作线程不接触授权和活动记录。退出中断后可复用已写好的不可变索引。
+    auto *watcher=new QFutureWatcher<QJsonArray>(this);
+    connect(watcher,&QFutureWatcher<QJsonArray>::finished,this,[this,watcher,blocks] {
+        watcher->deleteLater();
+        if (!watcher->future().resultCount()) {
+            qCWarning(sharedAuditLog)<<"移动历史索引迁移未完成，继续按原始回执核对";
+            return;
+        }
+        const auto current=m_data.value("archives").toArray();
+        if (current.size()<blocks.size()) return;
+        for (qsizetype i=0;i<blocks.size();++i)
+            if (current.at(i)!=blocks.at(i)) return;
+        auto next=m_data;
+        next["receiptIndexes"]=watcher->result();
+        QString error;
+        if (!save(next,&error)) {
+            qCWarning(sharedAuditLog)<<"移动历史索引清单保存失败，原记录保留"<<error;
+            return;
+        }
+        if (current.size()>blocks.size()) prepareIndexes();
+    });
+    QPromise<QJsonArray> promise;
+    promise.start();
+    watcher->setFuture(promise.future());
+    QThreadPool::globalInstance()->start([file=m_file,blocks,indexes,promise=std::move(promise)]() mutable {
+        auto result=indexes;
+        for (qsizetype i=result.size();i<blocks.size();++i) {
+            const auto hash=blocks.at(i).toString();
+            const auto digest=writeIndex(file,hash,readBlock(file,hash));
+            if (digest.isEmpty()) break;
+            result.append(digest);
+        }
+        if (result.size()==blocks.size()) promise.addResult(result);
+        promise.finish();
+    });
+}
+bool Service::lookupHistory(QJsonArray &rows,const QString &device,const QString &id) {
+    const auto blocks=m_data.value("archives").toArray();
+    const auto indexes=m_data.value("receiptIndexes").toArray();
+    const auto tag=keyTag(id.isEmpty()?device:device+"/"+id);
+    QJsonArray recent;
+    for (qsizetype i=blocks.size();i>0 && recent.size()<24;--i) {
+        const auto hash=blocks.at(i-1).toString();
+        // 尚未完成迁移的尾部必须查原文，不能把缺少索引解释为没有历史请求。
+        if (i<=indexes.size()) {
+            const auto digest=indexes.at(i-1).toString();
+            auto data=m_indexes.object(digest);
+            if (!data) {
+                auto bytes=checkedBytes(m_file,digest);
+                if (bytes.size()<=64 || (bytes.size()-64)%32!=0) return false;
+                if (!m_indexes.insert(digest,new QByteArray(bytes),int(bytes.size()))) return false;
+                data=m_indexes.object(digest);
+            }
+            // 分片和索引一一绑定。索引失效不能当成未发送。
+            if (!data || !data->startsWith(hash.toLatin1())) return false;
+            if (!data->contains(tag)) continue;
+        }
+        const auto block=readBlock(m_file,hash);
+        if (block.isEmpty()) return false;
+        for (qsizetype j=block.size();j>0 && recent.size()<24;--j) {
+            const auto row=block.at(j-1).toObject();
+            if (row["device"]!=device) continue;
+            if (id.isEmpty()) recent.prepend(row);
+            else if (row["id"]==id) {rows.append(row);return true;}
+        }
+    }
+    if (!id.isEmpty()) return true;
+    for (const auto &v:rows) {
+        if (v.toObject()["device"]!=device) continue;
+        const auto at=v.toObject()["at"].toDouble();
+        qsizetype i=recent.size();
+        while (i && recent.at(i-1).toObject()["at"].toDouble()>at) --i;
+        recent.insert(i,v);
+    }
+    rows=recent;
     return true;
 }
 bool Service::compactReceipts(QString *error) {
@@ -214,19 +320,21 @@ bool Service::compactReceipts(QString *error) {
         *error=QStringLiteral("移动回执归档失败，原记录保留，本次未发送。");
         return false;
     }
-    auto next=m_data;
-    auto archives=next["archives"].toArray();
-    archives.append(hash);
-    next["archives"]=archives;
-    next["version"]=2;
-    next["sends"]=keep;
-    if (!save(next,error)) return false;
-    if (!indexBlock(hash)) {
-        m_valid=false;
-        *error=QStringLiteral("移动回执索引不可用，已停止接入。");
+    const auto digest=writeIndex(m_file,hash,done);
+    if (digest.isEmpty()) {
+        *error=QStringLiteral("移动回执索引不可用，原记录保留。");
         return false;
     }
-    return true;
+    auto next=m_data;
+    auto archives=next.value("archives").toArray();
+    auto indexes=next.value("receiptIndexes").toArray();
+    if (indexes.size()==archives.size()) indexes.append(digest);
+    archives.append(hash);
+    next["archives"]=archives;
+    next["receiptIndexes"]=indexes;
+    next["version"]=2;
+    next["sends"]=keep;
+    return save(next,error);
 }
 bool Service::save(const QJsonObject &data, QString *e) {
     const auto bytes = QJsonDocument(data).toJson(QJsonDocument::Compact);
@@ -487,24 +595,7 @@ Response Service::serve(const Request &r) {
     };
     // 两个入口使用相同的设备范围；命中历史编号时必须核对原始分片。
     auto history=[&](QJsonArray &rows) {
-        if (!p.contains("id")) {
-            auto recent=m_recent.value(device["id"].toString());
-            for (const auto &v : rows) {
-                if (v.toObject()["device"]!=device["id"]) continue;
-                const auto at=v.toObject()["at"].toDouble();
-                qsizetype i=recent.size();
-                while (i && recent.at(i-1).toObject()["at"].toDouble()>at) --i;
-                recent.insert(i,v);
-            }
-            rows=recent;
-            return true;
-        }
-        const auto key=receiptKey({{"device",device["id"]},{"id",p["id"]}});
-        if (!m_blocks.contains(key)) return true;
-        for (const auto &v : readBlock(m_file,m_blocks.value(key))) {
-            if (receiptKey(v.toObject())==key) { rows.append(v); return true; }
-        }
-        return false;
+        return lookupHistory(rows,device["id"].toString(),p["id"].toString());
     };
     if (r.path=="/api/receipts") {
         // 核对是只读操作。没有记录也不重新提交，旧状态 0 按未知 4 展示。
