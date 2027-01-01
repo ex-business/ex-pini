@@ -22,8 +22,17 @@ ColumnLayout {
     }
     // 动画插件属于这台桌面，不把安装及进程状态写入共享 Runtime。
     readonly property var avatar: Design.AvatarPlugin
+    // 本机独立应用随窗口启停，不注册为共享服务，也不向远程后台写入启用状态。
+    readonly property var browserPlugin: Design.AgentBrowserPlugin
+    readonly property var catalogEntries: previewOnly ? [{
+        id: "pini_agent_browser",
+        name: previewGuide.label("Agent 浏览器", "Agent Browser"),
+        description: previewGuide.label("在临时窗口勾选网页内容，与当前 Agent 协作。", "Select page items for your Agent in a temporary window."),
+        dependencies: [], runtimeState: browserPlugin.state, activeTasks: 0,
+        stopPolicy: previewGuide.label("关闭窗口、停用或切换会话将清除临时浏览数据。", "Closing, disabling or switching sessions clears temporary data.")
+    }].concat(entries) : entries
     onVisibleChanged: {
-        if (visible) Design.AvatarPlugin.refresh()
+        if (visible) { Design.AvatarPlugin.refresh(); if (previewOnly) browserPlugin.refresh() }
         else previewId = ""
     }
     Design.PluginPreviewGuide { id: previewGuide }
@@ -33,7 +42,7 @@ ColumnLayout {
         if (previewId === "pini_avatar")
             return {id: previewId, name: "Pini Avatar", description: previewGuide.label("在桌面显示当前需求的协作状态。", "Show team activity on your desktop."),
                     dependencies: [], runtimeState: avatar.state, stopPolicy: avatarInfo}
-        return entries.find(p => p.id === previewId) || null
+        return catalogEntries.find(p => p.id === previewId) || null
     }
     // 以实时目录的稳定标识定位，轮询更新状态时不替换正在输入的预览页。
     Loader {
@@ -60,8 +69,8 @@ ColumnLayout {
     Design.PluginEntryModel {
         id: pluginRows
         // 有离线可交互示例的内置项优先展示，设置页沿用原顺序。
-        entries: (pane.previewOnly ? pane.entries.slice().sort((a,b) =>
-            Number(b.id === "diff_review") - Number(a.id === "diff_review")) : pane.entries).filter(p => {
+        entries: (pane.previewOnly ? pane.catalogEntries.slice().sort((a,b) =>
+            Number(b.id === "diff_review") - Number(a.id === "diff_review")) : pane.catalogEntries).filter(p => {
             const query = filter.text.trim().toLowerCase()
             if (!query) return true
             const usage = previewGuide.details(p.id)

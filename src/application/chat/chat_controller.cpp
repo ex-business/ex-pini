@@ -1,6 +1,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include "chat_controller.h"
+#include "../../../apps/pini-agent-browser/protocol.h"
 #include "plugins/session_sharing/shared_content.h"
 #include "plugins/session_history/terminal_backend.h"
 #include <QSettings>
@@ -220,6 +221,81 @@ ChatController::ChatController(QObject *parent)
         for (const auto &entry : resourceConversations())
             if (entry.toMap().value("id") == "webchat-go") { loadResourceConversation("webchat-go"); break; }
     }
+}
+
+// 桌面与后台一次核对整份绑定。账号、权限或工作区变化后旧快照不得继续使用。
+QVariantMap ChatController::browserContext() const {
+    if (!m_storageWritable || !m_projects.writable() || m_preview) return {};
+    const auto session = currentSessionId();
+    const int account = m_agent.account();
+    const auto *workspace = m_projects.catalog.workspace(currentProjectId(), currentWorkspaceId());
+    // 仅普通本机会话支持单步协作。远程、归档和终端入口仍可独立浏览。
+    const bool local = currentWorkspaceId().isEmpty() ||
+        (workspace && workspace->launch.value("host", "local").toString() == "local");
+    const int mode = session.isEmpty() || !local || !m_agent.terminalAgent().isEmpty() ||
+        !m_projects.available(currentProjectId(), currentWorkspaceId()) ? browser::Manual
+        : account || m_agent.nativeAvailable() ? browser::AgentSession : browser::LocalDraft;
+    const int access = m_agent.fullAccess() ? browser::FullAccess
+        : m_agent.workspaceWrite() ? browser::WorkspaceWrite : browser::ReadOnly;
+    return {{"project", currentProjectId()}, {"workspace", currentWorkspaceId()}, {"session", session},
+            {"profile", m_agent.selectedProfile()}, {"account", account}, {"model", m_agent.model()},
+            {"mode", mode}, {"access", access}};
+}
+
+bool ChatController::prepareBrowserDraft(const QVariantMap &context, const QString &text) {
+    // 原子检查并只写空草稿，不替换已有输入或进入人工参与、审批、设计选区等特殊回合。
+    if (context.value("mode").toInt() == browser::Manual || context != browserContext() ||
+        m_agent.busy() || !m_agent.approval().isEmpty() || !draft().isEmpty() ||
+        !participationDraftRequest(currentSessionId()).isEmpty() ||
+        designCaptureBusy() || !designSelection().value("selector").toString().isEmpty() ||
+        text.size() > 8192 || !text.startsWith(QStringLiteral("[Pini Browser "))) return false;
+    setDraft(text);
+    return draft() == text;
+}
+
+QVariantMap ChatController::browserDraftReply(const QVariantMap &context, const QString &text) const {
+    const auto state = [](browser::Reply phase) { return QVariantMap{{"phase", int(phase)}}; };
+    if (context.value("mode").toInt() == browser::Manual || context != browserContext() ||
+        text.size() > 8192 || !text.startsWith(QStringLiteral("[Pini Browser "))) return state(browser::Changed);
+    if (!m_agent.approval().isEmpty() || !participationDraftRequest(currentSessionId()).isEmpty() ||
+        designCaptureBusy() || !designSelection().value("selector").toString().isEmpty())
+        return state(browser::Blocked);
+    if (m_agent.busy()) return state(browser::Working);
+    // 只读取原草稿对应的最近回合。新消息或不同草稿都不能替上一轮授权。
+    if (!draft().isEmpty() && draft() != text) return state(browser::Changed);
+    const auto &rows = m_sessions[m_current].messages;
+    const ChatMessage *reply = nullptr;
+    const ChatMessage *run = nullptr;
+    for (auto it = rows.crbegin(); it != rows.crend(); ++it) {
+        if (it->role == MessageRole::User) {
+            if (it->content != text) break;
+            // 单条输出完成不代表整轮成功。只认可原用户消息后紧邻的派发标记和本轮最终回执。
+            if (context.value("mode").toInt() != browser::AgentSession ||
+                it->status != MessageStatus::Complete || !run || run != &*it + 1 ||
+                run->id.isEmpty())
+                return state(browser::Interrupted);
+            // 只向浏览器报告本轮连接失败的分类。未取得回合编号也不授予重发权。
+            if (run->status == MessageStatus::Failed && !reply &&
+                run->activity.value("taskState").toInt() == int(content::TaskState::Interrupted) &&
+                run->activity.value("turnId").toString().isEmpty() &&
+                run->content.startsWith(QStringLiteral("引擎应答超时（")) &&
+                (run->content.contains(QStringLiteral("thread/start")) ||
+                 run->content.contains(QStringLiteral("thread/resume"))))
+                return state(browser::ThreadTimeout);
+            if (run->status != MessageStatus::Complete || !reply || reply->status != MessageStatus::Complete ||
+                reply->activity.value("serviceId") != "codex-agent" ||
+                reply->activity.value("runId").toString() != run->id)
+                return state(browser::Interrupted);
+            if (reply->content.size() > 1024 || reply->id.isEmpty()) return state(browser::InvalidAnswer);
+            return {{"phase", int(browser::Answered)}, {"message", reply->id}, {"content", reply->content}};
+        }
+        if (it->role == MessageRole::Notice && it->activity.value("serviceId") == "codex-agent") {
+            if (run) return state(browser::Changed);
+            run = &*it;
+        }
+        if (it->role == MessageRole::Assistant && !reply) reply = &*it;
+    }
+    return state(draft() == text ? browser::WaitingForSend : browser::Changed);
 }
 
 bool ChatController::currentProposalTurn(const QString &session, const QString &message) const {

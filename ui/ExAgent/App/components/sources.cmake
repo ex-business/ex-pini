@@ -278,6 +278,7 @@ pini_components(participation
 )
 
 pini_components(plugins
+    AgentBrowserPane.qml
     BuiltinPluginsPane.qml
     BuiltinPluginPreview.qml
     PluginPreviewDock.qml

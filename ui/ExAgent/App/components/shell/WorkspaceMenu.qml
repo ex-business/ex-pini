@@ -10,6 +10,7 @@ Design.ContextMenu {
     signal directoryRequested()
     signal filesRequested()
     signal browserRequested()
+    signal agentBrowserRequested()
     signal terminalRequested()
     signal agentLaunchRequested()
     signal tasksRequested()
@@ -19,6 +20,7 @@ Design.ContextMenu {
     Design.ContextMenuItem { text: Design.UiText.get("工作区终端"); iconName: "terminal"; onTriggered: root.terminalRequested() }
     Design.ContextMenuItem { text: Design.UiText.get("启动终端 Agent"); iconName: "agent"; onTriggered: root.agentLaunchRequested() }
     Design.ContextMenuItem { text: Design.UiText.get("工作区浏览器"); iconName: "globe"; onTriggered: root.browserRequested() }
+    Design.ContextMenuItem { text: Design.UiText.get("Agent 浏览器"); iconName: "globe"; onTriggered: root.agentBrowserRequested() }
     Design.ContextMenuItem { text: Design.UiText.get("项目任务关联"); iconName: "branch"; onTriggered: root.tasksRequested() }
     Design.ContextMenuItem { text: Design.UiText.get("面板布局…"); iconName: "workspace"; onTriggered: root.layoutRequested() }
 }

@@ -92,6 +92,9 @@ public:
     QObject *teamRuntime() const { return m_teamRuntime.data(); }
     void setTeamRuntime(QObject *value);
     void setBots(QObject *value);
+    Q_INVOKABLE QVariantMap browserContext() const;
+    Q_INVOKABLE bool prepareBrowserDraft(const QVariantMap &context, const QString &text);
+    Q_INVOKABLE QVariantMap browserDraftReply(const QVariantMap &context, const QString &text) const;
     Q_INVOKABLE bool currentProposalTurn(const QString &session, const QString &message) const;
     const ChatMessage *conversationMessage(const QString &session, const QString &message, QString *error) const;
     QString publishSharedAttachment(const QString &session, const QString &message, const QVariantMap &attachment, QString *error);

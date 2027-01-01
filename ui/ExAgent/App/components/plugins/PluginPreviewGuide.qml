@@ -15,6 +15,10 @@ QtObject {
     }
 
     readonly property var topics: ({
+        "pini_agent_browser": topic("globe",
+            label("从工作区菜单打开独立浏览器，输入网址并读取可见控件。", "Open Agent Browser, navigate and inspect visible controls."),
+            label("勾选并预览，写入会话草稿。手动发送后，返回浏览器查看建议。", "Review selected items, add a draft and send it yourself. Return to review one step."),
+            label("切页后需重新读取。每步都可取消，只使用临时浏览数据。", "Refresh after navigation. Each step can be cancelled. Temporary data only.")),
         "diff_review": topic("diff",
             label("在 Git 工作区中选择一个有改动的文件。", "Select a changed file in the Git workspace."),
             label("在变更行旁写批注，保存后核对文件、行号与接收方。", "Save a comment beside the change, then check the file, line and recipient."),

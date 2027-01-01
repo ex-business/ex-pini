@@ -423,17 +423,86 @@ Design.WorkbenchWindow {
         onDirectoryRequested: filePanel.chooseWorkspace()
         onFilesRequested: window.revealFiles()
         onBrowserRequested: dock.showPanel("browser")
+        onAgentBrowserRequested: window.openAgentBrowser()
         onTerminalRequested: consoleWindow.showConsole()
         onAgentLaunchRequested: consoleWindow.showAgentLauncher()
         onTasksRequested: sidebar.showTasks()
         onLayoutRequested: window.showSettings(1)
+    }
+    // 岗位或流程切换到非会话页时，控制器可能仍保留上一会话，不向其写入网页内容。
+    readonly property bool browserImagesPending: {
+        const revision = ChatImageDrafts.revision
+        const owner = "session:" + controller.currentSessionId
+        return !!controller.currentSessionId && (ChatImageDrafts.busy(owner) ||
+            !!ChatImageDrafts.error(owner) || ChatImageDrafts.previews(owner).length > 0)
+    }
+    readonly property bool browserScopeHidden: (scopedConversation && !canShowConversationFiles) || browserImagesPending
+    onBrowserScopeHiddenChanged: {
+        if (browserScopeHidden && Design.AgentBrowserPlugin) Design.AgentBrowserPlugin.stop()
+    }
+    function openAgentBrowser() {
+        Design.AgentBrowserPlugin.refresh()
+        if (!browserScopeHidden && Design.AgentBrowserPlugin.state === Design.AgentBrowserPlugin.Running)
+            Design.AgentBrowserPlugin.start(window.controller)
+        else if (Design.AgentBrowserPlugin.state !== Design.AgentBrowserPlugin.Changing)
+            browserConfirmation.open()
+    }
+    Design.WorkbenchConfirmDialog {
+        id: browserConfirmation
+        readonly property bool missing: Design.AgentBrowserPlugin.state === Design.AgentBrowserPlugin.Missing
+        readonly property bool unavailable: window.browserScopeHidden || !window.controller.projects.writable || window.controller.previewMode
+        title: "Agent 浏览器"
+        message: missing ? "请先安装可信的本机插件，再重新打开。" :
+            window.browserImagesPending ? "当前会话有图片附件。请先处理附件，再打开浏览器。" :
+            unavailable ? "请先切换到可写的本机会话。" :
+            "将打开独立的临时窗口。只在你确认后把选中的页面信息写入当前会话的空草稿，仍需手动发送。"
+        contextText: missing ? Design.AgentBrowserPlugin.installPath :
+            !unavailable && window.controller.currentSessionId ?
+            [window.controller.projectName, window.controller.sessionTitle || "新会话"].filter(Boolean).join("  /  ") : ""
+        detail: missing || unavailable ? "" : Design.AgentBrowserPlugin.reason ||
+            (window.controller.currentSessionId ?
+            "请确认会话权限与已有附件。浏览器每步需确认，切换会话将清除临时浏览数据。" : "当前未选择会话，仅可手动浏览。")
+        primaryText: missing || unavailable ? "知道了" : "启用并打开"
+        onPrimaryRequested: {
+            close()
+            if (!missing && !unavailable) Design.AgentBrowserPlugin.start(window.controller)
+        }
+    }
+    Connections {
+        target: Design.AgentBrowserPlugin
+        function onChanged() {
+            if (Design.AgentBrowserPlugin.state === Design.AgentBrowserPlugin.Failed && !browserFailure.visible)
+                browserFailure.open()
+        }
+        // 仅展开原会话；沿用设计器离开确认，不切换项目、不发送草稿。
+        function onDraftPrepared() {
+            if (window.visibility === Window.Minimized) window.showNormal()
+            const original = window.currentContext()
+            function revealDraft() {
+                if (original !== window.currentContext() || !window.controller.currentSessionId ||
+                    window.browserScopeHidden || window.controller.previewMode) return
+                window.notificationMode = false
+                if (!window.scopedConversation) window.revealConversation()
+            }
+            if (projectWorkbench.canNavigate(revealDraft)) revealDraft()
+            window.raise()
+            window.requestActivate()
+        }
+    }
+    Design.WorkbenchConfirmDialog {
+        id: browserFailure
+        title: "Agent 浏览器"
+        message: Design.AgentBrowserPlugin.reason
+        primaryText: "知道了"
+        onPrimaryRequested: close()
     }
     // 内置贡献只选择稳定的配置路由，具体设置仍归各专业模块，禁止执行任意QML或宿主方法。
     function configureBuiltin(route) {
         const categories={appearance:0,layout:1,chat:2,editor:3,language:3,terminal:4,agent:5}
         if (categories[route] !== undefined) {window.showSettings(categories[route]);return}
         settingsPage.finish()
-        if(route==="lan")nodeDialog.open()
+        if(route==="agentBrowser")window.openAgentBrowser()
+        else if(route==="lan")nodeDialog.open()
         else if(route==="ssh")sshDialog.begin()
         else if(route==="bots")botDialog.begin()
         else if(route==="teams")window.showTeams(false)

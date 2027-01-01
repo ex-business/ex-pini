@@ -29,6 +29,8 @@ Control {
     readonly property real maximumBodyHeight: height
     readonly property real bodyBudget: Math.max(0,height)
     onVisibleChanged: if (visible && pluginService) {refreshBuiltins();refresh()}
+    // 保持原内置与第三方页签编号。独立插件在本机管理，不参与远程插件轮询。
+    readonly property int standaloneSection: 2
     property int section: 0
     property var builtinEntries: []
     property var entries: []
@@ -43,7 +45,7 @@ Control {
     Timer { interval: 1500; repeat: true; running: root.visible
         onTriggered: {
             if(root.section===0)root.refreshBuiltins()
-            else root.refresh(true)
+            else if(root.section===1)root.refresh(true)
         }
     }
     WorkbenchConfirmDialog {
@@ -268,7 +270,20 @@ Control {
         RowLayout { id: pluginTabs; Layout.fillWidth: true; Layout.fillHeight: false; Layout.maximumHeight: implicitHeight
             DialogAction { text: Design.UiText.get("内置插件"); primary: root.section===0; onClicked: root.section=0 }
             DialogAction { text: Design.UiText.get("第三方插件"); primary: root.section===1; onClicked: {root.section=1;root.refresh()} }
+            DialogAction {
+                text: localBrowser.title
+                primary: root.section===root.standaloneSection
+                onClicked: root.section=root.standaloneSection
+            }
             Item { Layout.fillWidth: true }
+        }
+        Design.AgentBrowserPane {
+            id: localBrowser
+            visible: root.section===root.standaloneSection
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.preferredHeight: Math.min(400, Math.max(100, root.bodyBudget-pluginTabs.implicitHeight-20))
+            onOpenRequested: root.configureRequested("agentBrowser")
         }
         Design.BuiltinPluginsPane {
             visible: root.section===0; Layout.fillWidth: true; Layout.fillHeight: true
@@ -286,7 +301,7 @@ Control {
             DialogAction { text: Design.UiText.get("Git／插件目录…"); onClicked: sources.begin() }
             DialogAction { text: Design.UiText.get("安装或升级…"); onClicked: folder.open() }
         }
-        Design.InterfaceLabel { id: managerError; visible: !!root.errorText; text: root.visibleError(); textFormat: Text.PlainText; color: Design.Theme.danger; Layout.fillWidth: true; wrapMode: Text.Wrap }
+        Design.InterfaceLabel { id: managerError; visible: root.section!==root.standaloneSection && !!root.errorText; text: root.visibleError(); textFormat: Text.PlainText; color: Design.Theme.danger; Layout.fillWidth: true; wrapMode: Text.Wrap }
         ListView {
             Layout.fillWidth: true; Layout.fillHeight: true; Layout.preferredHeight: Math.min(400, root.bodyBudget - pluginTabs.implicitHeight - 80, Math.max(120, contentHeight))
             id: pluginList
