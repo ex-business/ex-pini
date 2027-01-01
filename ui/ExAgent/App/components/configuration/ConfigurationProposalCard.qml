@@ -297,6 +297,60 @@ Pane {
             text: root.offeredManager?.error || root.offeredManager?.label || ""
             onToggled: root.disclosureRequested()
         }
+        ColumnLayout {
+            id: managerOptions
+            visible: !!root.manager
+            Layout.fillWidth: true
+            spacing: 6
+            readonly property var labels: ["", "设计先独立评审", "无依赖任务并行", "按顺序执行",
+                "验收缺证先补验", "业务冲突先问我", "风险优先", "交期优先", "演示细节由经理定"]
+            readonly property var advice: root.manager?.advice || []
+            function selected(code) {
+                return (root.rules.rows || []).some(row => row.action === code)
+            }
+            // 保留手写的同义句，仅替换互斥项；解析失败时不覆盖原文。
+            function update(codes) {
+                const opposite = {2:3, 3:2, 6:7, 7:6}
+                let parts = (root.rules.rows || []).filter(row =>
+                    !codes.includes(row.action) && !codes.includes(opposite[row.action])).map(row => row.source)
+                for (const code of codes)
+                    if (codes.length > 1 || !selected(code)) parts.push(labels[code])
+                managerRules.text = parts.length ? parts.join("。") + "。" : ""
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 6
+                Button {
+                    visible: managerOptions.advice.length === 2
+                    enabled: !root.rules.error
+                    text: visible ? "采用 AI 推荐 · " + managerOptions.labels[managerOptions.advice[0]]
+                        + " · " + managerOptions.labels[managerOptions.advice[1]] : ""
+                    onClicked: managerOptions.update(managerOptions.advice)
+                }
+                Button {
+                    text: "恢复默认规则"
+                    onClicked: managerRules.text = root.offeredManager.rules
+                }
+            }
+            Flow {
+                Layout.fillWidth: true
+                spacing: 8
+                Repeater {
+                    model: [2,3,6,7,1,4,5,8]
+                    delegate: Design.DialogCheckBox {
+                        required property int modelData
+                        text: managerOptions.labels[modelData]
+                        enabled: !root.rules.error || !managerRules.text.trim()
+                        checked: managerOptions.selected(modelData)
+                        onToggled: managerOptions.update([modelData])
+                    }
+                }
+            }
+            FieldCell {
+                Layout.fillWidth: true
+                text: root.rules.error || "仅本批生效，启动前请核对经理、执行顺序和权限。"
+            }
+        }
         TextArea {
             id: managerRules
             visible: !!root.manager

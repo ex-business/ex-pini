@@ -71,6 +71,10 @@ inline QJsonObject option(const QJsonObject &plan) {
         .arg(recipe["csvCapture"]==1?QStringLiteral("仅允许隔离 CSV 取证。"):QStringLiteral("未授权下载。"));
     if (!shared.isEmpty()) result["exchangeDigest"]=runtime_detail::digest(shared);
     result["rules"]=defaults();
+    // 模型只能建议调度顺序和优先级，不能赋予经理演示决策权。
+    const auto advice=recipe["managerAdvice"].toArray();
+    if (advice.size()==2 && (advice.at(0)==2 || advice.at(0)==3) &&
+        (advice.at(1)==6 || advice.at(1)==7)) result["advice"]=advice;
     result["digest"] = runtime_detail::digest(result);
     return result;
 }

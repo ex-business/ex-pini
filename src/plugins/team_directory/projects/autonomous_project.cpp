@@ -675,6 +675,8 @@ QJsonObject TeamRuntime::draftDeliveryPlan(const QString &session,const QString 
       return reject(QStringLiteral("无法核对原需求版本。"));
     draft=versions.at(revision-1).toObject();
   }
+  // 推荐仅参与首轮确认预览。忽略无效建议，避免阻断其余合法编排。
+  const auto advice=initial ? recipe.take("managerAdvice").toArray() : QJsonArray{};
   auto team=recipe["team"].toString().trimmed();
   const auto flow=recipe["flow"].toString().trimmed();
   const auto steps=recipe["steps"].toArray();
@@ -692,6 +694,8 @@ QJsonObject TeamRuntime::draftDeliveryPlan(const QString &session,const QString 
   for (const auto &v:steps)
     if (!safe(v.toString()) || v.toString().size()>160)
       return reject(QStringLiteral("阶段交接任务须为不超过160字的单行说明。"));
+  if (advice.size()==2 && (advice.at(0)==2 || advice.at(0)==3) &&
+      (advice.at(1)==6 || advice.at(1)==7)) recipe["managerAdvice"]=advice;
   recipe["source"]=source;
   recipe["requirement"]=requirement;
   recipe["revision"]=revision;

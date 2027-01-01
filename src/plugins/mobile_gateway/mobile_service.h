@@ -22,6 +22,10 @@ class Service final : public QObject {
     HttpServer m_server;
     sharing::SharedContent m_content;
     sharing::AttachmentUpload m_uploads;
+    bool compactReceipts(QString *);
+    bool indexBlock(const QString &hash);
+    QHash<QString, QString> m_blocks;
+    QHash<QString, QJsonArray> m_recent;
     QString m_file;
     QJsonObject m_data;
     QJsonObject m_appearance;

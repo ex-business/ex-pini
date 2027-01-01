@@ -81,7 +81,8 @@ Service::Service(control::Host &h) : QObject(&h), m_host(h), m_server(this), m_c
             const auto bytes = file.read(4 * 1024 * 1024 + 1);
             auto root = QJsonDocument::fromJson(bytes).object();
             m_valid = m_valid && bytes.size() <= 4 * 1024 * 1024 && file.error() == QFileDevice::NoError &&
-                      root["version"].toDouble(-1) == 1 && root["devices"].isArray() &&
+                      ((root["version"] == 1 && !root.contains("archives")) ||
+                       (root["version"] == 2 && root["archives"].isArray() && !root["archives"].toArray().isEmpty())) && root["devices"].isArray() &&
                       root["sends"].isArray();
             if (m_valid)
                 m_data = root;
@@ -103,6 +104,13 @@ Service::Service(control::Host &h) : QObject(&h), m_host(h), m_server(this), m_c
         if (QUuid(r["id"].toString()).isNull() || !ids.contains(r["device"].toString()) ||
             !ipc::integer(r["state"], 0, 4) || !r["prompt"].isString())
             m_valid = false;
+    }
+    // 只认注册表已提交的分片。缺失或损坏时禁止发送，避免重启后重复执行。
+    for (const auto &hash : m_data.value("archives").toArray()) {
+        if (!m_valid || !indexBlock(hash.toString())) {
+            m_valid = false;
+            break;
+        }
     }
     m_server.handle = [this](const Request &r) { return serve(r); };
     const QList<QPair<QString, QSet<QString>>> methods{
@@ -143,6 +151,82 @@ bool Service::audit(const QString &session,int event,const QString &actor,const 
     const bool ok=auditShared(session,event,actor,object,phase,op,error);
     if(!ok)qCWarning(sharedAuditLog)<<"共享审计未完成，会话："<<session<<"事件："<<event<<"阶段："<<phase<<"原因："<<*error;
     return ok;
+}
+namespace {
+QString receiptKey(const QJsonObject &row) {
+    return row["device"].toString() + "/" + row["id"].toString();
+}
+QString fingerprint(const QByteArray &bytes) {
+    return QString::fromLatin1(QCryptographicHash::hash(bytes, QCryptographicHash::Sha256).toHex());
+}
+QJsonArray readBlock(const QString &file, const QString &hash) {
+    if (hash.size()!=64 || QByteArray::fromHex(hash.toLatin1()).toHex()!=hash.toLatin1()) return {};
+    QFile f(file + "." + hash);
+    const QFileInfo info(f);
+    if (!info.isFile() || info.isSymLink() || (info.permissions() & (QFileDevice::ReadGroup |
+        QFileDevice::WriteGroup | QFileDevice::ReadOther | QFileDevice::WriteOther))) return {};
+#ifdef Q_OS_UNIX
+    if (info.ownerId()!=uint(getuid())) return {};
+#endif
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    const auto bytes=f.read(4194305);
+    if (bytes.size()>4194304 || f.error()!=QFileDevice::NoError || fingerprint(bytes)!=hash) return {};
+    return QJsonDocument::fromJson(bytes).array();
+}
+bool terminalReceipt(const QJsonObject &row) {
+    // 这里只表示移动发送已有回执，不代表模型任务执行完成。
+    return row["state"]==1 || row["state"]==3;
+}
+}
+bool Service::indexBlock(const QString &hash) {
+    const auto rows=readBlock(m_file,hash);
+    if (rows.isEmpty()) return false;
+    for (const auto &v : rows) {
+        auto row=v.toObject();
+        const auto key=receiptKey(row);
+        if (!terminalReceipt(row) || !row["prompt"].isString() || m_blocks.contains(key)) return false;
+        m_blocks.insert(key,hash);
+        // 最近列表无需常驻历史正文，精确查询才读取对应分片。
+        auto &recent=m_recent[row["device"].toString()];
+        recent.append(QJsonObject{{"id",row["id"]},{"device",row["device"]},{"run",row["run"]},
+                                  {"state",row["state"]},{"at",row["at"]}});
+        if (recent.size()>24) recent.removeFirst();
+    }
+    return true;
+}
+bool Service::compactReceipts(QString *error) {
+    const auto rows=m_data["sends"].toArray();
+    // 为新意图和回执留出余量，长正文也能在达到 4 MiB 之前触发归档。
+    constexpr qint64 reserve=384*1024;
+    if (rows.size()<256 && QFileInfo(m_file).size()<4*1024*1024-reserve) return true;
+    QJsonArray keep, done;
+    for (const auto &v : rows)
+        (terminalReceipt(v.toObject()) ? done : keep).append(v);
+    if (done.isEmpty()) return true;
+    const auto bytes=QJsonDocument(done).toJson(QJsonDocument::Compact);
+    const auto hash=fingerprint(bytes);
+    QSaveFile block(m_file+"."+hash);
+    block.setDirectWriteFallback(false);
+    // 分片先落盘再原子切换清单。中断留下的同内容分片可安全复用。
+    if (QFileInfo(block.fileName()).isSymLink() || (!QFileInfo::exists(block.fileName()) &&
+        (!block.open(QIODevice::WriteOnly) || !block.setPermissions(QFileDevice::ReadOwner|QFileDevice::WriteOwner)
+         || block.write(bytes)!=bytes.size() || !block.commit())) || readBlock(m_file,hash)!=done) {
+        *error=QStringLiteral("移动回执归档失败，原记录保留，本次未发送。");
+        return false;
+    }
+    auto next=m_data;
+    auto archives=next["archives"].toArray();
+    archives.append(hash);
+    next["archives"]=archives;
+    next["version"]=2;
+    next["sends"]=keep;
+    if (!save(next,error)) return false;
+    if (!indexBlock(hash)) {
+        m_valid=false;
+        *error=QStringLiteral("移动回执索引不可用，已停止接入。");
+        return false;
+    }
+    return true;
 }
 bool Service::save(const QJsonObject &data, QString *e) {
     const auto bytes = QJsonDocument(data).toJson(QJsonDocument::Compact);
@@ -401,12 +485,34 @@ Response Service::serve(const Request &r) {
         result.insert("peerOrigin", remaining > 0 ? peer : QString{});
         result.insert("peerRemainingMs", remaining);
     };
+    // 两个入口使用相同的设备范围；命中历史编号时必须核对原始分片。
+    auto history=[&](QJsonArray &rows) {
+        if (!p.contains("id")) {
+            auto recent=m_recent.value(device["id"].toString());
+            for (const auto &v : rows) {
+                if (v.toObject()["device"]!=device["id"]) continue;
+                const auto at=v.toObject()["at"].toDouble();
+                qsizetype i=recent.size();
+                while (i && recent.at(i-1).toObject()["at"].toDouble()>at) --i;
+                recent.insert(i,v);
+            }
+            rows=recent;
+            return true;
+        }
+        const auto key=receiptKey({{"device",device["id"]},{"id",p["id"]}});
+        if (!m_blocks.contains(key)) return true;
+        for (const auto &v : readBlock(m_file,m_blocks.value(key))) {
+            if (receiptKey(v.toObject())==key) { rows.append(v); return true; }
+        }
+        return false;
+    };
     if (r.path=="/api/receipts") {
         // 核对是只读操作。没有记录也不重新提交，旧状态 0 按未知 4 展示。
         if (p.size()>1 || (p.size()==1 && QUuid(p["id"].toString()).isNull()))
             return failure(QStringLiteral("请核对原请求编号。"));
         QJsonArray items;
-        const auto sends=m_data["sends"].toArray();
+        auto sends=m_data["sends"].toArray();
+        if (!history(sends)) return failure(QStringLiteral("历史回执不可用。"),503);
         for (qsizetype i=sends.size();i>0 && items.size()<24;--i) {
             const auto row=sends.at(i-1).toObject();
             if (row["device"]!=device["id"] || (p.contains("id") && p["id"]!=row["id"])) continue;
@@ -482,6 +588,7 @@ Response Service::serve(const Request &r) {
             p["prompt"].toString().trimmed().isEmpty() || p["prompt"].toString().size() > 16384)
             return failure(QStringLiteral("输入或请求ID无效。"));
         auto sends = m_data["sends"].toArray();
+        if (!history(sends)) return failure(QStringLiteral("历史回执不可用。"),503);
         for (const auto &v : sends) {
             const auto s = v.toObject();
             if (s["id"] != p["id"] || s["device"] != device["id"])
@@ -497,8 +604,10 @@ Response Service::serve(const Request &r) {
             const auto access=m_host.invoke("sharing.access",{{"session",device["session"]},{"device",device["id"]}},&error);
             if(!error.isEmpty() || access["canSend"].toInt()!=1)return json({{"ok",false},{"code",1},{"error",QStringLiteral("尚未取得控制权，请向桌面申请交接。")}},409);
         }
+        if (!compactReceipts(&error)) return failure(error,503);
+        sends=m_data["sends"].toArray();
         if (sends.size() >= 256)
-            return failure(QStringLiteral("移动发送记录达到首版保留上限，请在桌面检查。"), 409);
+            return failure(QStringLiteral("待核对记录已满，请先核对原请求。"), 409);
         QJsonObject item{{"id", p["id"]}, {"device", device["id"]}, {"prompt", p["prompt"]}, {"state", 0},
                          {"at", QDateTime::currentSecsSinceEpoch()}};
         if (p.contains("peerOrigin")) item.insert("peerOrigin",peer);
