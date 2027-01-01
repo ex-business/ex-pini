@@ -32,6 +32,12 @@ Rectangle {
     // 保持操作入口位置不动。窄栏的长项目名最多排两行，其余内容可通过悬停查看。
     readonly property real projectHeight: Math.max(42, titleLabel.implicitHeight + 8)
     radius: 10
+    Rectangle {
+        width: 3; height: Math.min(16, parent.height / 2); radius: 1.5
+        anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+        color: Design.Theme.accent
+        visible: root.selected
+    }
     color: label.down || selected ? Design.Theme.railSelected : tint.highlighted ? Design.Theme.railHover : Qt.alpha(Design.Theme.railHover, 0)
     // 仅过渡底色，不改变布局和点击区域。
     Design.HoverTint on color { id: tint; tracking: hover.hovered && root.visible }

@@ -271,6 +271,20 @@ QString TeamRuntime::preparePrompt(const QJsonObject &task, const LocalAssignmen
             *error=QStringLiteral("已确认的统筹规则不可核对，未派发。");
             return {};
         }
+        for (auto item:rules["rows"].toArray()) {
+            if (item.toObject()["action"]!=int(manager::Rule::DemoDecision)) continue;
+            // 先对照宿主动作语义规划，避免设计通过后才发现无法替换字段和核验重复记账。
+            prompt+=QStringLiteral("\n演示交付预检：每个验收编号对应可操作入口、前置数据、动作与前后可观察结果。"
+                "编辑已有文本时 insertText 不自动清空，需明确真实可用的清空或全选交互及其动作成本。"
+                "防重要求要在成功后再次操作并对照单号、金额和库存；取消或超量拦截不能证明防重。"
+                "重开需在首段完成真实保存，续段先观察原值再操作。逐组核算点击、输入、截图与等待，保留修正余量。"
+                "独立评审首轮集中列出全部已知缺口；后续跟踪整改与新引入的问题，设计阶段不能把开发后的实测作为当前通过条件。"
+                "不得虚构实测或减少验收范围。");
+            // 只有原经理任职可制定演示假设，其他岗位不能借此自行变更规则。
+            prompt+=binding["assignment"]==owner["assignment"] ?
+                QStringLiteral("\n你兼任本批经理。请在需求正文明确已选的演示规则及理由，后续沿用；仅按本轮要求的格式回复。") :
+                QStringLiteral("\n仅经理可选定演示假设。已明确的无冲突演示选择无需用户再次批准，缺项按原流程退回。");
+        }
         prompt+=QStringLiteral("\n本批项目经理统筹要求（不改变岗位、权限和回执格式）\n")+rules["summary"].toString();
     }
     const auto nodeId = delivery::dispatchedNode(batch,task);

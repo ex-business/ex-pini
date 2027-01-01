@@ -9,6 +9,16 @@ function(pini_components group)
     set(PINI_COMPONENTS "${PINI_COMPONENTS}" PARENT_SCOPE)
 endfunction()
 
+pini_components(glass
+    GlassBackdrop.qml
+    GlassPanel.qml
+    GlassMotion.qml
+    GlassToolbar.qml
+    GlassGrid.qml
+    GlassPlanning.qml
+    GlassCardBody.qml
+)
+
 pini_components(agents
     AgentActivityDialog.qml
     AgentApprovalDialog.qml

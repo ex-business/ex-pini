@@ -32,7 +32,7 @@ Rectangle {
     property bool canOpenWorkspace: true
     signal menuRequested()
     implicitHeight: root.windowHandle.height >= 720 ? 52 : 40
-    color: Design.Theme.surface
+    color: Design.Theme.titleGlass
     // 只延伸停靠在左侧的导航底色，紧凑栏、设置和面板重排仍保留原生拖动区。
     property bool railAtLeft: false
     readonly property bool extendRail: railAtLeft && !settingsOpen && !arranging && navigationWidth > 0

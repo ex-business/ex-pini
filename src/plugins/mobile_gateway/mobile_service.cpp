@@ -13,11 +13,37 @@ Q_LOGGING_CATEGORY(sharedAuditLog,"exagent.sharing.audit")
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUuid>
+#include <QHostAddress>
+#include <QUrl>
 #ifdef Q_OS_UNIX
 #include <unistd.h>
 #endif
 namespace exagent::mobile {
 namespace {
+// 只允许精确的另一台 Pini 网关来源。禁止路径、配对凭据、通配和协议降级。
+QString allowedPeer(const QString &input, const QString &origin) {
+    const QUrl url(input,QUrl::StrictMode);
+    const QHostAddress address(url.host());
+    if (!url.isValid() || address.protocol() != QAbstractSocket::IPv4Protocol ||
+        url.scheme()!=QUrl(origin).scheme() || (!url.path().isEmpty() && url.path()!="/") ||
+        url.hasQuery() || url.hasFragment() || !url.userInfo().isEmpty() ||
+        url.port(443)<1 || url.port(443)>65535 || (url.scheme()!="https" &&
+        !(url.scheme()=="http" && address==QHostAddress::LocalHost))) return {};
+    const auto port=url.port(url.scheme()=="https"?443:80);
+    const auto base=url.scheme()+"://"+address.toString();
+    const auto target=base+((url.scheme()=="https"?port==443:port==80)?QString{}:":"+QString::number(port));
+    if (target==origin || (input!=target && input!=target+"/")) return {};
+    return target;
+}
+QString platformName() {
+#if defined(Q_OS_MACOS)
+    return QStringLiteral("Mac");
+#elif defined(Q_OS_WIN)
+    return QStringLiteral("Windows PC");
+#else
+    return QStringLiteral("Linux");
+#endif
+}
 QString secret() {
     QByteArray out;
     for (int i = 0; i < 8; ++i)
@@ -81,7 +107,7 @@ Service::Service(control::Host &h) : QObject(&h), m_host(h), m_server(this), m_c
     m_server.handle = [this](const Request &r) { return serve(r); };
     const QList<QPair<QString, QSet<QString>>> methods{
         {"status", {}},  {"start", {"address", "port", "certificate", "key"}},
-        {"stop", {}},    {"offer", {"session", "scope", "sharing"}},
+        {"stop", {}},    {"offer", {"session", "scope", "sharing", "peerOrigin"}},
         {"devices", {}}, {"revoke", {"id"}},
         {"offers", {"session"}}, {"cancel-offer", {"session","id"}}, {"close-shared", {"session"}}};
     for (const auto &m : methods)
@@ -177,12 +203,21 @@ QJsonObject Service::execute(const QString &a, const QJsonObject &p, QString *e)
             return {};
         }
         if (!p["sharing"].isUndefined() && !ipc::integer(p["sharing"],0,1)) { *e=QStringLiteral("共享方式无效。"); return {}; }
+        const QString peer = allowedPeer(p["peerOrigin"].toString(),m_server.origin());
+        if (p.contains("peerOrigin") && (peer.isEmpty() || p["sharing"].toInt()==1 || p["scope"].toInt()!=2)) {
+            *e=QStringLiteral("请使用另一台电脑的完整接入地址。双机协作仅支持个人可发送会话，两端需使用相同协议。");
+            return {};
+        }
         const auto code = secret();
         const auto id=QUuid::createUuid().toString(QUuid::WithoutBraces);
         const auto op=QUuid::createUuid().toString(QUuid::WithoutBraces);
         const bool shared=p["sharing"].toInt()==1;
         if(shared && !audit(p["session"].toString(),int(sharing::Event::Invite),"desktop",id,int(sharing::Phase::Intent),op,e))return {};
-        const QJsonObject offer{{"id",id},{"session", p["session"]}, {"scope", p["scope"]}, {"expires", now + 300}, {"sharing",p["sharing"].toInt()}};
+        QJsonObject offer{{"id",id},{"session", p["session"]}, {"scope", p["scope"]}, {"expires", now + 300}, {"sharing",p["sharing"].toInt()}};
+        if(!peer.isEmpty()) {
+            offer.insert("peerOrigin",peer);
+            offer.insert("localOrigin",m_server.origin());
+        }
         m_offers.insert(digest(code), offer);
         QString auditError;if(shared)audit(p["session"].toString(),int(sharing::Event::Invite),"desktop",id,int(sharing::Phase::Completed),op,&auditError);
         return {{"id",id},{"url", m_server.origin() + "/#" + code}, {"expires", now + 300}, {"scope", p["scope"]}};
@@ -265,6 +300,12 @@ Response Service::serve(const Request &r) {
         if (r.path == "/") {
             resource = ":/mobile/index.html";
             type = "text/html; charset=utf-8";
+        } else if (r.path == "/panel.js" || r.path == "/relay.js") {
+            resource = ":/mobile" + QString::fromLatin1(r.path);
+            type = "text/javascript; charset=utf-8";
+        } else if (r.path == "/glass-bot.svg" || r.path == "/glass-waves.svg" || r.path == "/pini.png") {
+            resource = ":/mobile" + QString::fromLatin1(r.path);
+            type = r.path.endsWith(".png") ? "image/png" : "image/svg+xml";
         } else if (r.path == "/client.js") {
             resource = ":/mobile/client.js";
             type = "text/javascript; charset=utf-8";
@@ -316,6 +357,10 @@ Response Service::serve(const Request &r) {
                            {"hash", digest(token)}, {"sharing",offer["sharing"].toInt()},
                            {"expires",QDateTime::currentSecsSinceEpoch()+86400}};
         const auto op=QUuid::createUuid().toString(QUuid::WithoutBraces);
+        if(offer.contains("peerOrigin")) {
+            device.insert("peerOrigin",offer["peerOrigin"]);
+            device.insert("localOrigin",offer["localOrigin"]);
+        }
         const bool shared=device["sharing"].toInt()==1;
         if(shared && !audit(device["session"].toString(),int(sharing::Event::Pair),device["id"].toString(),offer["id"].toString(),int(sharing::Phase::Intent),op,&error))return failure(error,503);
         devices.append(device);
@@ -345,6 +390,34 @@ Response Service::serve(const Request &r) {
     // 设备令牌不能代替原员工线程权限，连已缓存的正文、图片和附件也要逐次复核。
     if (!m_host.chat.transfer()->canRead(device["session"].toString()))
         return failure(QStringLiteral("设备授权已失效。"), 403);
+    // 旧个人会话仍按原规则访问。双机显式授权只在原地址和本次授权期内有效。
+    const auto peer = device["scope"].toInt()==2 && device["sharing"].toInt()==0 &&
+        device["localOrigin"]==m_server.origin() && device["expires"].toDouble()>QDateTime::currentSecsSinceEpoch()
+        ? allowedPeer(device["peerOrigin"].toString(),m_server.origin()) : QString{};
+    // 个人会话的读取期与双机协作期不同。心跳只能沿用本次邀请的剩余时间，刷新不会续期。
+    const auto attachPeerGrant = [&](QJsonObject &result) {
+        const auto remaining = peer.isEmpty() ? 0.0
+            : qMax(0.0, device["expires"].toDouble() * 1000 - QDateTime::currentMSecsSinceEpoch());
+        result.insert("peerOrigin", remaining > 0 ? peer : QString{});
+        result.insert("peerRemainingMs", remaining);
+    };
+    if (r.path=="/api/receipts") {
+        // 核对是只读操作。没有记录也不重新提交，旧状态 0 按未知 4 展示。
+        if (p.size()>1 || (p.size()==1 && QUuid(p["id"].toString()).isNull()))
+            return failure(QStringLiteral("请核对原请求编号。"));
+        QJsonArray items;
+        const auto sends=m_data["sends"].toArray();
+        for (qsizetype i=sends.size();i>0 && items.size()<24;--i) {
+            const auto row=sends.at(i-1).toObject();
+            if (row["device"]!=device["id"] || (p.contains("id") && p["id"]!=row["id"])) continue;
+            const int state=row["state"].toInt();
+            items.append(QJsonObject{{"id",row["id"]},{"run",row["run"].toString()},
+                {"state",state==1 || state==3 ? state:4},{"at",row["at"].toDouble()}});
+        }
+        QJsonObject result{{"platform",platformName()},{"device",device["id"]},{"items",items}};
+        attachPeerGrant(result);
+        return json({{"ok",true},{"result",result}});
+    }
     if(r.path.startsWith("/api/upload/")) {
         if(device["scope"].toInt()!=2)return failure(QStringLiteral("只读设备不能上传附件。"),403);
         if(device["sharing"].toInt()==1){
@@ -369,6 +442,7 @@ Response Service::serve(const Request &r) {
         auto params=p;params.insert("session",device["session"]);
         auto result=m_host.invoke("sharing.changes",params,&error);if(!error.isEmpty())return failure(error);
         result.insert("scope",device["scope"]);result.insert("appearance",m_appearance);
+        attachPeerGrant(result);
         if(device["sharing"].toInt()==1){const auto access=m_host.invoke("sharing.access",{{"session",device["session"]},{"device",device["id"]}},&error);if(!error.isEmpty())return failure(error);result.insert("sharing",access);}
         return json({{"ok",true},{"result",result}});
     }
@@ -381,6 +455,7 @@ Response Service::serve(const Request &r) {
             return failure(error);
         result.insert("scope", device["scope"]);
         result.insert("appearance", m_appearance);
+        attachPeerGrant(result);
         if (device["sharing"].toInt() == 1) {
             const auto access = m_host.invoke("sharing.access", {{"session",device["session"]},{"device",device["id"]}}, &error);
             if (!error.isEmpty()) return failure(error, 403);
@@ -401,7 +476,9 @@ Response Service::serve(const Request &r) {
     if (r.path == "/api/send") {
         if (device["scope"].toInt() != 2)
             return failure(QStringLiteral("此设备只有读取权限。"), 403);
-        if (p.size() != 2 || QUuid(p["id"].toString()).isNull() || !p["prompt"].isString() ||
+        if (p.contains("peerOrigin") && (peer.isEmpty() || p["peerOrigin"]!=peer))
+            return failure(QStringLiteral("双机授权已变化，请重新核对。"),403);
+        if (p.size() != (p.contains("peerOrigin")?3:2) || QUuid(p["id"].toString()).isNull() || !p["prompt"].isString() ||
             p["prompt"].toString().trimmed().isEmpty() || p["prompt"].toString().size() > 16384)
             return failure(QStringLiteral("输入或请求ID无效。"));
         auto sends = m_data["sends"].toArray();
@@ -409,7 +486,7 @@ Response Service::serve(const Request &r) {
             const auto s = v.toObject();
             if (s["id"] != p["id"] || s["device"] != device["id"])
                 continue;
-            if (s["prompt"] != p["prompt"])
+            if (s["prompt"] != p["prompt"] || s["peerOrigin"] != p["peerOrigin"])
                 return failure(QStringLiteral("同一请求ID不能发送不同内容。"), 409);
             return json({{"ok", true},
                          {"result", QJsonObject{{"id", s["id"]},
@@ -422,7 +499,9 @@ Response Service::serve(const Request &r) {
         }
         if (sends.size() >= 256)
             return failure(QStringLiteral("移动发送记录达到首版保留上限，请在桌面检查。"), 409);
-        QJsonObject item{{"id", p["id"]}, {"device", device["id"]}, {"prompt", p["prompt"]}, {"state", 0}};
+        QJsonObject item{{"id", p["id"]}, {"device", device["id"]}, {"prompt", p["prompt"]}, {"state", 0},
+                         {"at", QDateTime::currentSecsSinceEpoch()}};
+        if (p.contains("peerOrigin")) item.insert("peerOrigin",peer);
         sends.append(item);
         auto next = m_data;
         next.insert("sends", sends);

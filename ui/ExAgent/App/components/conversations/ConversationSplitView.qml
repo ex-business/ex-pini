@@ -8,6 +8,8 @@ Item {
     id: root
     default property alias content: body.data
     property alias contextContent: panel.data
+    property Item backdrop: null
+    readonly property int gap: backdrop ? 16 : 6
     property real contextWidth: 264
     // 不同上下文保留各自默认宽度，窄窗抽屉不覆盖用户的分栏偏好。
     property real customWidth: -1
@@ -39,7 +41,7 @@ Item {
     data: [
         Item {
             id: body
-            width: Math.max(0, root.width - (root.contextEnabled && !root.compact && root.expanded ? root.dockWidth + 6 : 0))
+            width: Math.max(0, root.width - (root.contextEnabled && !root.compact && root.expanded ? root.dockWidth + root.gap : 0))
             height: root.height
         },
         FocusScope {
@@ -54,7 +56,12 @@ Item {
             visible: root.visible && root.contextEnabled && (root.compact ? popup.visible : root.expanded)
             Rectangle {
                 anchors.fill: parent
-                color: Design.Theme.sidebar
+                color: root.backdrop && !root.compact ? "transparent" : Design.Theme.sidebar
+                Loader {
+                    anchors.fill: parent
+                    active: !!root.backdrop && !root.compact && panel.visible
+                    sourceComponent: Design.GlassPanel {sky: root.backdrop; minimumCoverage: .73}
+                }
                 Rectangle { visible: root.compact; width: 1; height: parent.height; color: Design.Theme.divider }
             }
         },

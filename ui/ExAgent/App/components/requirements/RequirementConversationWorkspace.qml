@@ -9,6 +9,108 @@ import "RequirementConversationPresentation.js" as Presentation
 
 Control {
     id: root
+    signal glassSettingsRequested()
+    signal glassPluginsRequested()
+    signal glassCreateRequested()
+    // 工作台、协作和专注只改变视图。会话、阅读器、确认弹窗和交付观察器一直只有一份。
+    property bool overview: false
+    property bool editingTiles: false
+    property bool focusedReading: false
+    readonly property int layoutMode: overview ? 0 : focusedReading ? 2 : 1
+    readonly property real gutter: Math.max(10, Math.min(42, width * .031))
+    function switchLayout(mode, threadOnly = false) {
+        overview = mode === 0
+        if (!overview) editingTiles = false
+        if (mode === 2) {
+            focusedReading = true
+            // 紧凑抽屉和宽窗侧栏有独立的显示记忆。专注时一并收起。
+            conversationLayout.expanded = false
+            conversationLayout.narrowOpen = false
+            progressMode = false
+        } else if (mode === 1) {
+            focusedReading = false
+            // 快捷操作返回协作会话，保留进度抽屉的折叠状态。
+            if (threadOnly) showThreadHome(false)
+            else if (delivery.batch.id && !delivery.expanded && !readingArea.expanded) showThreadHome(true)
+            else if (showRelated && !conversationLayout.contextVisible) toggleRelated(false)
+        }
+        const item = overview ? grid : conversationLayout
+        if (Design.Theme.motionEnabled && Design.InteractionMotion.allowed && visible) {
+            pageFade.stop()
+            pageFade.target = item
+            pageFade.restart()
+        }
+    }
+    NumberAnimation {
+        id: pageFade
+        property: "opacity"
+        from: .72; to: 1; duration: 175
+        easing.type: Easing.OutCubic
+        onStopped: {
+            const page = target as Item
+            if (page) page.opacity = 1
+        }
+    }
+    Design.MotionRegistration { running: pageFade.running }
+    Connections {
+        target: Design.InteractionMotion
+        function onInterrupted() { if (pageFade.running) pageFade.complete() }
+    }
+    function canReplaceReader() {
+        // 切换工作台保留原阅读器。打开另一个内容前让未提交的批注留在原任务上。
+        const reader = resultLoader.item as Design.TaskDeliverableReader
+        if (!reader || reader.canLeaveForProgress()) return true
+        overview = false
+        editingTiles = false
+        hideProgress()
+        return false
+    }
+    function openCard(key, task) {
+        if (!pageActive || projectId !== delivery.controller.currentProjectId) return
+        if (key !== 10 && !canReplaceReader()) return
+        if (key === 8) { glassPluginsRequested(); return }
+        if (key === 9) { glassCreateRequested(); return }
+        if (key === 10) { switchLayout(2); return }
+        overview = false
+        editingTiles = false
+        if (key === 7) {
+            if (record.id) delivery.goalRequested()
+            else backRequested()
+            return
+        }
+        if (key === 12 || (key === 0 && !delivery.batch.id)) {
+            switchLayout(1, true)
+            if (conversationLayout.compact) conversationLayout.closeContext()
+            return
+        }
+        if (!delivery.batch.id) {
+            if (key === 2) teamRequested()
+            else if (key === 3) routing.begin(0)
+            else if (key === 4) resultsRequested()
+            else switchLayout(1)
+            return
+        }
+        if (task && !delivery.rows.some(t => t.id === task)) return
+        switch (key) {
+        case 1: case 5:
+            delivery.expanded = true
+            delivery.usageVisible = key === 5
+            break
+        case 3: delivery.flowRequested(delivery.batch.id); break
+        case 4:
+            if (task) delivery.inspect(task,true)
+            else if (heading.indexReady) heading.indexRequested()
+            break
+        case 11:
+            if (heading.indexReady) delivery.filesRequested()
+            break
+        case 6: delivery.handleAttention(); break
+        default:
+            showThreadHome(false)
+            switchLayout(1)
+            if (task) delivery.selectTask(task)
+        }
+    }
     property bool notificationsOpen: false
     property bool followThread: false
     readonly property var classicFlow: {
@@ -34,7 +136,7 @@ Control {
     // 仅首次进入可停靠的批次显示协作栏。主动收起后，轮询、通知和缩放均不应抢回面板。
     property string seenBatch: ""
     function offerCooperation() {
-        if (!pageActive || !visible || !showRelated || conversationLayout.compact ||
+        if (overview || focusedReading || !pageActive || !visible || !showRelated || conversationLayout.compact ||
             !delivery.batch.id || seenBatch === delivery.batch.id) return
         seenBatch = delivery.batch.id
         if (!conversationLayout.contextVisible) showThreadHome(true)
@@ -48,8 +150,11 @@ Control {
         progressMode = false
     }
     function showThreadHome(progress) {
+        overview = false
+        if (progress) focusedReading = false
         // 左侧待处理、顶栏和进度条共用同一入口，查看协作时不能卸载文档或清空批注。
         if (!progress) {
+            if (!canReplaceReader()) return
             employeeDocument = null
             delivery.expanded = false
             readingDocument = false
@@ -78,6 +183,33 @@ Control {
         requirementId:root.requirementId
         appendSuggestion: root.hasConversation && conversation.inputReady && conversation.setup
             ? text=>conversation.appendDraftReference(text) : null
+    }
+    // 首次发出需求后若马上切回工作台，原面板的定时复核会暂停。
+    // 此处只更新缺失的会话归属，不主动打开会话、改变任职或触发发送。
+    function syncPlannerContext() {
+        if (!overview || !pageActive || !visible || !hasConversation || delivery.batch.id ||
+                !conversation.setup || conversation.setupContext?.session) return
+        const owner = conversation.identityKey
+        const session = conversation.sessionId
+        const binding = conversation.bindingId
+        const rows = conversation.loadContexts()
+        if (owner === conversation.identityKey && overview && pageActive && visible && hasConversation &&
+            conversation.sessionId === session && binding === conversation.bindingId &&
+            rows?.some(r => r.setup === 1 && r.project === projectId && r.session === session &&
+                         r.binding === binding && r.ready === 1)) conversation.contexts = rows
+    }
+    onOverviewChanged: if (overview) {
+        Qt.callLater(syncPlannerContext)
+        if (intakeStatus.phase === Design.GlassPlanning.Unavailable) Qt.callLater(intakeStatus.refresh)
+    }
+    Design.GlassPlanning {
+        id: intakeStatus
+        agent: conversation.planner.agent
+        // 不将员工会话、其他项目或已开始的批次投影成需求助手的运行状态。
+        session: root.pageActive && root.visible && root.hasConversation && !conversation.planner.previewMode &&
+                 root.projectId === conversation.planner.currentProjectId && !delivery.batch.id && !root.classicFlow.id &&
+                 conversation.setup && conversation.inputReady && conversation.setupContext?.project === root.projectId &&
+                 conversation.setupContext.session === conversation.sessionId ? conversation.sessionId : ""
     }
     signal intakeCatalogChanged()
     Component {
@@ -121,18 +253,19 @@ Control {
             Design.InterfaceLabel {
                 Layout.fillWidth: true
                 Layout.minimumWidth: 0
-                visible: guide.width > 360 || !!guide.preflight
+                visible: guide.width > 360 || !!guide.preflight || intakeStatus.attention || intakeStatus.busy
                 font.pixelSize: Design.Theme.captionSize
                 color: Design.Theme.secondary
                 textFormat: Text.PlainText
                 elide: Text.ElideRight
-                text: guide.preflight || (guide.catalog.error ? Design.UiText.get("项目配置暂不可用")
+                text: guide.preflight || (intakeStatus.attention || intakeStatus.busy ? intakeStatus.detail : "") || (guide.catalog.error ? Design.UiText.get("项目配置暂不可用")
                     : guide.bound ? guide.team.name + "  /  " + guide.flow.name + " · v" + guide.route.version
                     : Design.UiText.get(guide.canArrange ? "AI 规划团队和流程，确认后启动" : guide.needTeam ? "可先整理需求，再配置团队" : guide.needFlow ? "流程库暂无模板" : guide.missingAccess ? "待配置团队任职"
                         : guide.team ? "待选择默认流程" : "待选择团队与流程"))
             }
-            Item { visible: guide.width <= 360 && !guide.preflight; Layout.fillWidth: true }
+            Item { visible: guide.width <= 360 && !guide.preflight && !intakeStatus.attention && !intakeStatus.busy; Layout.fillWidth: true }
             Design.DialogAction {
+                visible: !intakeStatus.busy
                 quiet: true
                 text: Design.UiText.get(guide.needTeam ? "配置团队" : guide.needFlow ? "打开流程库"
                         : guide.bound ? "查看绑定" : "手动选择")
@@ -143,13 +276,13 @@ Control {
                 }
             }
             Design.DialogAction {
-                visible: guide.missingAccess && !guide.needFlow && !guide.canArrange
+                visible: !intakeStatus.busy && guide.missingAccess && !guide.needFlow && !guide.canArrange
                 quiet: true
                 text: Design.UiText.get("配置任职")
                 onClicked: root.teamRequested()
             }
             Design.DialogAction {
-                visible: guide.canArrange
+                visible: !intakeStatus.busy && guide.canArrange
                 primary: true
                 enabled: conversation.canAskPlanner
                 text: Design.UiText.get("AI 编排并交付")
@@ -157,7 +290,7 @@ Control {
                     "沿用本会话已保存的原需求和全部验收标准，参考前面的建议，自主编排团队、岗位技能和交付流程，给出本批可确认的本地网页交付方案。")
             }
             Design.DialogAction {
-                visible: !guide.preflight && !guide.canArrange && !guide.catalog.error && !guide.missingAccess && (!guide.bound || !root.requirementId) && guide.width >= 245
+                visible: !intakeStatus.busy && !guide.preflight && !guide.canArrange && !guide.catalog.error && !guide.missingAccess && (!guide.bound || !root.requirementId) && guide.width >= 245
                 enabled: conversation.canAskPlanner
                 readonly property bool recommend: !guide.bound && !guide.needTeam && !guide.needFlow
                 text: Design.UiText.get(recommend ? "让 AI 推荐" : "整理需求草稿")
@@ -253,6 +386,8 @@ Control {
     // 旧需求没有冻结图。分工与关联会话共用授权数据，切换内容不重建聊天。
     property bool assignmentsVisible: false
     function toggleRelated(assignments) {
+        overview = false
+        focusedReading = false
         hideProgress()
         if (!conversationLayout.contextVisible || assignmentsVisible === assignments)
             conversationLayout.toggle()
@@ -261,6 +396,8 @@ Control {
         if (viewport) viewport.contentY = viewport.originY
     }
     onRequirementIdChanged: {
+        overview = false
+        editingTiles = false
         assignmentsVisible = false
         clearDelivery()
         readingDocument = false
@@ -268,7 +405,7 @@ Control {
         const viewport = relatedList.contentItem as Flickable
         if (viewport) viewport.contentY = viewport.originY
     }
-    onProjectIdChanged: { clearDelivery(); readingDocument = false }
+    onProjectIdChanged: { overview = false; editingTiles = false; focusedReading = false; clearDelivery(); readingDocument = false }
     readonly property var runtime:controller.teamRuntime
     readonly property bool selecting:conversation.selecting
     readonly property var record:(runtime.data.requirements || []).find(r=>r.id===requirementId && r.project===projectId) || ({})
@@ -300,9 +437,52 @@ Control {
     signal fileRequested(string path)
     signal imageRequested(var image)
     signal approvalRequested()
-    background:Rectangle {color:Design.Theme.background}
+    background: Design.GlassBackdrop { id: sky }
+    padding: gutter
+    topPadding: height < 720 ? 7 : 15
+    bottomPadding: height < 720 ? 10 : 24
     contentItem:ColumnLayout {
         spacing:0
+        Design.GlassToolbar {
+            id: toolbar
+            Layout.fillWidth:true
+            mode: root.layoutMode
+            editing: root.editingTiles
+            projectTitle: root.projectTitle || Design.UiText.get("项目工作台")
+            phase: delivery.batch.id ? delivery.phase : intakeStatus.badge
+            needsAttention: delivery.batch.id ? !!delivery.attention : intakeStatus.attention
+            onModePicked: mode => root.switchLayout(mode)
+            onLayoutRequested: root.editingTiles = !root.editingTiles
+            onWidgetsRequested: grid.addMenu()
+            onSettingsRequested: root.glassSettingsRequested()
+            onProjectRequested: requirementMenu.popup(toolbar, 0, toolbar.height)
+        }
+        Design.GlassGrid {
+            id: grid
+            visible: root.overview
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: 0
+            editing: root.editingTiles
+            onLayoutReset: root.editingTiles = false
+            reduced: !Design.InteractionMotion.allowed || !Design.Theme.motionEnabled
+            tileContent: Component {
+                Design.GlassPanel {
+                    id: tile
+                    property int tileId: 0
+                    sky: root.background
+                    Design.GlassCardBody {
+                        anchors.fill: parent
+                        tileId: tile.tileId
+                        planning: intakeStatus
+                        filesReady: heading.deliveryEnabled && heading.indexReady
+                        delivery: root.deliverySummary
+                        projectTitle: root.projectTitle
+                        onAction: (key, task) => root.openCard(key,task)
+                    }
+                }
+            }
+        }
         Design.ConversationPageHeader {
             Layout.fillWidth: true
             title: projectHome ? Design.UiText.get("项目主会话") : root.version.name || Design.UiText.get("需求与计划")
@@ -320,6 +500,8 @@ Control {
             indexReady: delivery.batch.state === 4 || (!!delivery.batch.deliveryTask &&
                         (!!delivery.gates.length || !!delivery.batch.deliveryOutcome))
             onIndexRequested: {
+                if (!root.canReplaceReader()) return
+                root.overview = false
                 if (delivery.batch.state !== 4) delivery.filesRequested()
                 else {
                     delivery.expanded = false
@@ -327,7 +509,7 @@ Control {
                     root.employeeDocument = {index:true, files:false, batch:delivery.batch.id}
                 }
             }
-            onBoardRequested: delivery.expanded = true
+            onBoardRequested: { if (root.canReplaceReader()) { root.overview = false; delivery.expanded = true } }
             progressOpen: root.progressOpen
             progressChanges: root.changedTasks.size
             onProgressRequested: root.toggleProgress()
@@ -339,7 +521,9 @@ Control {
             onProjectIndexRequested: root.backRequested()
             backLabel: readingArea.reading || root.fromActivity ? Design.UiText.get("返回会话") : root.browsing && !deliveryEnabled ? "" : Design.UiText.get("返回项目工作台")
             onBackRequested: {
+                if (root.overview) { root.switchLayout(1);return }
                 if (readingArea.reading) {
+                    if (!root.canReplaceReader()) return
                     root.employeeDocument = null
                     delivery.expanded = false
                     root.readingDocument = false
@@ -354,14 +538,23 @@ Control {
         // 阅读面板与会话各保留一个实例；展开和缩窄只调整可见区域，避免销毁草稿及批注。
         Design.ConversationSplitView {
             id:conversationLayout
+            visible: !root.overview
+            backdrop: root.background
+            compactThreshold: 865
+            onContextVisibleChanged: if (contextVisible) root.focusedReading = false
             onContextClosed: if (compact && !narrowOpen && root.progressMode) root.progressMode = false
             onCompactChanged: if (!compact) Qt.callLater(root.offerCooperation)
-            contextWidth: root.progressMode ? 368 : root.assignmentsVisible ? 464 : 264
+            contextWidth: root.progressMode ? 336 : root.assignmentsVisible ? 464 : 264
             expanded: false
             // 协作区位于阅读区外层，读文档时保持进度；分工详情、全屏阅读仍独占视口。
             contextEnabled: root.showRelated || (root.progressMode && !root.notificationsOpen &&
                 !delivery.expanded && !readingArea.expanded && !!delivery.batch.id)
             Layout.fillWidth: true; Layout.fillHeight: true; Layout.minimumWidth: 0
+            Design.GlassPanel {
+                sky: root.background
+                anchors.fill: parent
+                minimumCoverage: .8
+            }
             Design.ConversationReadingArea {
                 id: readingArea
                 // 同一阅读区在看板、成果和文档之间复用时，只随页面身份过渡。
@@ -417,6 +610,8 @@ Control {
                         showingProgress: root.progressOpen
                         onProgressRequested: root.toggleProgress()
                         onFilesRequested: {
+                            if (!root.canReplaceReader()) return
+                            root.overview = false
                             root.hideProgress()
                             root.readingDocument = false
                             root.deliverySummary.expanded = false
@@ -450,7 +645,7 @@ Control {
                         // 没有历史对话时展示目标摘录，不生成假消息，也不重复已显示的对话。
                         goal: !root.hasConversation || root.controller.messages.totalCount === 0
                               ? root.version.description || "" : ""
-                        onGoalRequested: { delivery.expanded = false; root.employeeDocument = null; root.readingDocument = true }
+                        onGoalRequested: { if (!root.canReplaceReader()) return; root.overview = false; if (conversationLayout.compact) root.hideProgress(); delivery.expanded = false; root.employeeDocument = null; root.readingDocument = true }
                         onIdentityChanged: root.clearDelivery()
                         onConversationRequested: (session,task,anchor) => root.conversationRequested(session,task,anchor)
                         // 仅响应用户显式选择。后台任务更新不切走正在阅读的成果，切换成果复用原授权入口。
@@ -503,6 +698,7 @@ Control {
                         flow: demandProgress.details
                         openParticipation: root.openParticipation
                         onIndexRequested: files => {
+                            if (!root.canReplaceReader()) return
                             root.deliverySummary.expanded = false
                             root.readingDocument = false
                             root.employeeDocument = {index:true,files,batch:root.deliverySummary.batch.id}
@@ -707,7 +903,7 @@ Control {
                     inputReady: false
                     canResize: readingArea.canResize
                     expanded: readingArea.expanded
-                    onCloseRequested: root.employeeDocument = null
+                    onCloseRequested: if (root.canReplaceReader()) root.employeeDocument = null
                     onResizeRequested: readingArea.expanded = !readingArea.expanded
                     Timer {
                         interval: 2000; repeat: true; running: employeeReader.visible
@@ -735,6 +931,7 @@ Control {
                 anchors.fill: parent
                 active: root.progressOpen && !!root.deliverySummary.batch.id
                 sourceComponent: Design.ThreadProgressPane {
+                    background: Rectangle { color: conversationLayout.compact ? Design.Theme.sidebar : "transparent" }
                     bookmark: root.progressBookmark
                     onRemember: position => root.progressBookmark = position
                     delivery: root.deliverySummary
@@ -746,7 +943,7 @@ Control {
             Pane {
                 visible: !root.progressMode
                 anchors.fill:parent;padding:16
-                background:Rectangle {color:Design.Theme.sidebar}
+                background:Rectangle {color:conversationLayout.compact ? Design.Theme.sidebar : "transparent"}
                 contentItem:ColumnLayout {
                     spacing: 8
                     RowLayout {
@@ -837,7 +1034,8 @@ Control {
     }
     Design.ContextMenu {
         id:requirementMenu
-        Design.ContextMenuItem { visible: heading.projectIndexEnabled && heading.lineWidth < 760; text: Design.UiText.get("项目需求"); onTriggered: root.backRequested() }
+        Design.ContextMenuItem { text:Design.UiText.get("返回项目索引");onTriggered: if (root.canReplaceReader()) root.backRequested() }
+        Design.ContextMenuItem { visible: heading.projectIndexEnabled && heading.lineWidth < 760; text: Design.UiText.get("项目需求"); onTriggered: if (root.canReplaceReader()) root.backRequested() }
         Design.ContextMenuItem {
             visible: heading.deliveryEnabled && heading.lineWidth < 600 && !heading.boardOpen
             text: Design.UiText.get("任务看板")
@@ -851,25 +1049,25 @@ Control {
             text: Design.UiText.get("交付成果")
             onTriggered: heading.indexRequested()
         }
-        Design.ContextMenuItem { visible: heading.deliveryEnabled; text: Design.UiText.get("全部项目成果"); onTriggered: root.resultsRequested() }
+        Design.ContextMenuItem { visible: heading.deliveryEnabled; text: Design.UiText.get("全部项目成果"); onTriggered: if (root.canReplaceReader()) root.resultsRequested() }
         Design.ContextMenuItem {
             visible: heading.deliveryEnabled && heading.indexReady
             text: Design.UiText.get("交付文件索引")
             onTriggered: delivery.filesRequested()
         }
-        Design.ContextMenuItem { visible: heading.deliveryEnabled; text: Design.UiText.get("打开完整流程图"); onTriggered: delivery.flowRequested(delivery.batch.id) }
+        Design.ContextMenuItem { visible: heading.deliveryEnabled; text: Design.UiText.get("打开完整流程图"); onTriggered: if (root.canReplaceReader()) delivery.flowRequested(delivery.batch.id) }
         Design.ContextMenuItem { visible: heading.deliveryEnabled && root.showRelated; text: Design.UiText.get("关联会话"); onTriggered: root.toggleRelated(false) }
-        Design.ContextMenuItem {text:Design.UiText.get("项目团队与流程");onTriggered:routing.begin(0)}
+        Design.ContextMenuItem {text:Design.UiText.get("项目团队与流程");onTriggered: if (root.canReplaceReader()) routing.begin(0)}
         Design.ContextMenuItem {text:Design.UiText.get("按流程执行");visible:!!root.record.id && !delivery.batch.id;onTriggered:routing.begin(2)}
         Design.ContextMenuItem {
-            visible: conversation.contexts.length > 1 && (root.hasConversation || !!delivery.batch.id)
+            visible: !root.overview && conversation.contexts.length > 1 && (root.hasConversation || !!delivery.batch.id)
             text: Design.UiText.get("切换员工")
-            onTriggered: conversation.chooseAgain()
+            onTriggered: if (root.canReplaceReader()) conversation.chooseAgain()
         }
-        Design.ContextMenuItem {text:Design.UiText.get("新建需求"); enabled:root.controller.projects.writable; onTriggered:root.requirementRequested("")}
+        Design.ContextMenuItem {text:Design.UiText.get("新建需求"); enabled:root.controller.projects.writable; onTriggered: if (root.canReplaceReader()) root.requirementRequested("")}
         // 文档管理只保留在菜单中，阅读仍由消息内的成果入口承接。
-        Design.ContextMenuItem {text:Design.UiText.get("需求文档");visible:!!root.record.id;enabled:!!root.record.id;onTriggered:{if (conversationLayout.compact) root.hideProgress();delivery.expanded=false;root.employeeDocument=null;root.readingDocument=true}}
-        Design.ContextMenuItem {text:Design.UiText.get("需求文档与任务");visible:!!root.record.id;enabled:!!root.record.id;onTriggered:root.detailsRequested(root.projectId,root.requirementId)}
+        Design.ContextMenuItem {text:Design.UiText.get("需求文档");visible:!!root.record.id;enabled:!!root.record.id;onTriggered:delivery.goalRequested()}
+        Design.ContextMenuItem {text:Design.UiText.get("需求文档与任务");visible:!!root.record.id;enabled:!!root.record.id;onTriggered: if (root.canReplaceReader()) root.detailsRequested(root.projectId,root.requirementId)}
     }
 
 }

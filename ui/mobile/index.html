@@ -1,6 +1,195 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="light dark"><title>EX 会话接入</title><link rel="stylesheet" href="/style.css"><script src="/client.js" type="module"></script></head>
-<body><header><span class="brand">ex</span><div><h1 id="title" data-i18n="移动会话">移动会话</h1><p id="status" role="status" data-i18n="连接桌面的会话">连接桌面的会话</p></div><button id="disconnect" class="quiet" hidden data-i18n="断开">断开</button></header>
-<main><section id="pairing" class="card"><h2 data-i18n="连接桌面会话">连接桌面会话</h2><p data-i18n="使用桌面「移动接入」或「共享 Agent」生成的配对链接。">使用桌面「移动接入」或「共享 Agent」生成的配对链接。</p><label for="name" data-i18n="设备名称">设备名称</label><input id="name" maxlength="80" value="我的设备" autocomplete="off"><label for="code" data-i18n="配对码">配对码</label><input id="code" maxlength="64" autocomplete="off" spellcheck="false"><button id="pair" data-i18n="配对">配对</button></section>
-<section id="conversation" hidden><button id="older" class="quiet" hidden data-i18n="加载更早消息">加载更早消息</button><button id="latest" class="quiet" hidden data-i18n="回到最新">回到最新</button><div id="messages" aria-live="off"></div><p id="hint"></p></section></main>
-<footer id="composer" hidden><label class="sr-only" for="draft" data-i18n="消息">消息</label><textarea id="draft" rows="2" maxlength="16384" placeholder="发送到桌面会话…" data-i18n-placeholder="发送到桌面会话…"></textarea><input id="attachment-file" type="file" hidden><div class="actions"><button id="attachment-upload" class="quiet" data-i18n="上传附件">上传附件</button><span id="scope"></span><button id="resolve" class="quiet" hidden data-i18n="已在桌面核对，解锁输入">已在桌面核对，解锁输入</button><button id="control" class="quiet" hidden>申请控制权</button><button id="send" data-i18n="发送">发送</button></div></footer></body></html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+  <meta name="color-scheme" content="light dark">
+  <title>Pini Mobile</title>
+  <link rel="icon" href="/pini.png">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/client.js" type="module"></script>
+</head>
+<body>
+  <svg width="0" height="0" class="symbols" aria-hidden="true">
+    <defs>
+      <path id="chevron" d="m9 6 6 6-6 6"/>
+      <path id="chat" d="M4 4h16v13H9l-5 4zM8 9h8M8 13h4"/>
+      <path id="receipt" d="M8 5H4v16h16V5h-4M8 3h8v4H8zM8 14l3 3 5-6"/>
+      <path id="remote" d="M3 18V6h18v12zM8 21h8M12 18v3M9 10l-2 2 2 2M15 10l2 2-2 2"/>
+      <path id="relay" d="M9 14l6-6M7 9l-3 3a5 5 0 0 0 7 7l3-3M10 7l3-3a5 5 0 0 1 7 7l-3 3"/>
+      <linearGradient id="rim">
+        <stop stop-color="#717887"/><stop offset=".04" stop-color="#f6f8ff"/>
+        <stop offset=".22" stop-color="#858e9c"/><stop offset=".52" stop-color="#e5ecfa"/>
+        <stop offset=".9" stop-color="#949eab"/><stop offset=".98" stop-color="#fff"/><stop offset="1" stop-color="#848d99"/>
+      </linearGradient>
+      <linearGradient id="tower" x2=".15" y2="1"><stop stop-color="#4f6383"/><stop offset="1" stop-color="#16233d"/></linearGradient>
+      <radialGradient id="shade"><stop stop-color="#1d3263" stop-opacity=".34"/><stop offset="1" stop-color="#405683" stop-opacity="0"/></radialGradient>
+      <g id="display">
+        <rect x="-4" y="-4" width="129" height="85" rx="6" fill="#182237" stroke="#8895a8" stroke-width="1.25"/>
+        <svg width="121" height="75" viewBox="0 0 121 75" overflow="hidden">
+          <rect width="121" height="75" rx="3" fill="currentColor"/>
+          <path d="M-5 57Q30 5 77 36T127 10V80H-5" fill="#d5fbff" opacity=".7"/>
+          <path d="M-5 67Q21 17 62 44T128 11V78H-5" fill="currentColor" opacity=".84"/>
+          <image href="/glass-waves.svg" width="121" height="75" preserveAspectRatio="none" opacity=".64"/>
+        </svg>
+      </g>
+      <symbol id="laptop" viewBox="0 0 180 111">
+        <ellipse cx="90" cy="100" rx="90" ry="10" fill="url(#shade)"/>
+        <use href="#display" x="29" y="13"/>
+        <rect x="79" y="11" width="21" height="6" rx="3" fill="#172039"/>
+        <path d="M8 93H172Q171 100 156 100H24Q9 100 8 93" fill="url(#rim)"/>
+        <path d="M8 93H172" stroke="#f3f6ff"/><path d="M74 93H106Q105 96 101 96H79Q75 96 74 93" fill="#6e7585"/>
+      </symbol>
+      <symbol id="workstation" viewBox="0 0 180 111">
+        <ellipse cx="90" cy="100" rx="90" ry="10" fill="url(#shade)"/>
+        <rect x="63" y="70" width="16" height="25" fill="url(#tower)"/>
+        <rect x="44" y="94" width="54" height="4" rx="2" fill="url(#tower)"/>
+        <rect x="142" y="21" width="31" height="77" rx="4" fill="url(#tower)"/>
+        <rect x="143" y="22" rx="4" width="26" height="75" fill="#263657"/>
+        <circle cx="156" cy="31" r="1.8" fill="#7cffee"/>
+        <g fill="#142341" stroke="#53e3df" stroke-width="1.4">
+          <circle cx="156" cy="49" r="8.5"/><circle cx="156" cy="72" r="8.5"/>
+        </g>
+        <use href="#display" transform="translate(10 4) scale(1 .942)"/>
+      </symbol>
+    </defs>
+  </svg>
+
+  <header>
+    <div class="brand"><img src="/pini.png" width="32" height="32" alt="">Pini</div>
+    <p id="status" role="status" data-i18n="连接桌面的会话">连接桌面的会话</p>
+    <button id="disconnect" class="quiet" hidden data-i18n="断开">断开</button>
+  </header>
+  <main>
+    <section id="pairing">
+      <div class="hero"><h1 data-en="Command center">指挥台</h1><img class="bot" src="/glass-bot.svg" alt=""></div>
+      <div class="card">
+        <h2 data-i18n="连接桌面会话">连接桌面会话</h2>
+        <p class="note" data-i18n="使用桌面「移动接入」或「共享 Agent」生成的配对链接。">使用桌面「移动接入」或「共享 Agent」生成的配对链接。</p>
+        <label for="name" data-i18n="设备名称">设备名称</label>
+        <input id="name" maxlength="80" value="我的设备" autocomplete="off">
+        <label for="code" data-i18n="配对码">配对码</label>
+        <input id="code" maxlength="64" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <button id="pair" class="wide primary" data-i18n="配对">配对</button>
+      </div>
+    </section>
+
+    <section id="machines" hidden>
+      <div class="hero">
+        <h1 id="headline"></h1>
+        <p id="summary"></p>
+        <img id="mascot" class="bot" src="/glass-bot.svg" alt="">
+      </div>
+      <div class="devices">
+        <button id="host" class="device card">
+          <span class="row"><span class="presence"></span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#chevron"/></svg></span>
+          <svg class="computer" aria-hidden="true"><use href="#laptop"/></svg>
+          <b></b><small></small>
+        </button>
+        <button id="peer" class="device card">
+          <span class="row"><span class="presence"></span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#chevron"/></svg></span>
+          <svg class="computer" aria-hidden="true"><use href="#workstation"/></svg>
+          <b></b><small></small>
+        </button>
+      </div>
+    </section>
+    <section id="home" hidden>
+      <button id="command" class="wide primary">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>
+        <span></span>
+      </button>
+      <div class="label">
+        <h2 data-en="Current chat">当前会话</h2>
+        <button data-open="1"><span data-en="Open chat">进入会话</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#chevron"/></svg></button>
+      </div>
+      <button class="card notice" data-open="1">
+        <span class="stamp"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#chat"/></svg></span>
+        <span class="details"><b id="chat-name"></b><span id="chat-preview"></span></span>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#chevron"/></svg>
+      </button>
+      <div class="label">
+        <h2 data-en="Latest receipt">最近回执</h2>
+        <button data-open="2"><span data-en="View receipts">查看回执</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#chevron"/></svg></button>
+      </div>
+      <button class="card notice" id="last-receipt" data-open="2">
+        <span class="stamp"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#receipt"/></svg></span>
+        <span class="details"><b id="receipt-state"></b><small id="receipt-info"></small></span>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#chevron"/></svg>
+      </button>
+      <button class="handoff" hidden>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#relay"/></svg>
+        <span data-en="Prepare handoff">准备工作交接</span>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#chevron"/></svg>
+      </button>
+    </section>
+
+    <section id="chat-page" hidden>
+      <div id="conversation" hidden>
+        <h1 id="title" data-i18n="移动会话">移动会话</h1>
+        <button id="older" class="quiet" hidden data-i18n="加载更早消息">加载更早消息</button>
+        <div id="messages" aria-live="off"></div>
+        <p id="hint"></p>
+      </div>
+    </section>
+
+    <section id="receipts" hidden>
+      <div class="label">
+        <h1 data-en="Receipts">指令回执</h1>
+        <button id="check"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5v6h-6M21 11a9 9 0 1 0-2 7"/></svg><span>刷新回执</span></button>
+      </div>
+      <p class="note" data-en="Delivery status for the last 24 commands from this device. Check the chat for execution results.">这里显示本设备最近 24 条指令的送达状态，执行结果请查看会话。</p>
+      <div id="peer-receipt" class="card" hidden></div>
+      <button class="wide quiet" id="peer-check" hidden></button>
+      <div id="receipt-list" class="card"></div>
+    </section>
+    <section id="devices" hidden>
+      <div class="label">
+        <h2 data-en="Chat access">会话授权</h2>
+        <button id="invite"><span data-en="Pair a computer">接收邀请</span><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#chevron"/></svg></button>
+      </div>
+      <button class="card notice" data-open="1">
+        <span class="stamp"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#remote"/></svg></span>
+        <span class="details"><b id="host-session"></b><small id="host-scope"></small></span>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#chevron"/></svg>
+      </button>
+      <button id="peer-session" class="card notice" aria-controls="peer-detail" aria-expanded="false">
+        <span class="stamp"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#relay"/></svg></span>
+        <span class="details"><b></b><small></small></span>
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#chevron"/></svg>
+      </button>
+      <div id="peer-detail" class="card" hidden>
+        <p id="peer-address"></p>
+        <p class="note" data-en="Only the handoff text you confirm is shared. The other computer must approve it.">只交接你确认的文字，对端确认后才会执行。</p>
+        <button id="unlink" class="quiet" data-en="Disconnect computers">断开双机协作</button>
+      </div>
+      <p id="handoff-hint" class="note" hidden></p>
+      <button class="wide primary handoff" hidden data-en="Prepare handoff">准备工作交接</button>
+      <p class="note" data-en="The desktop controls chat access. Pairing does not grant system control or approval rights.">会话权限由桌面授予。配对不授予系统控制权或审批权限。</p>
+    </section>
+  </main>
+
+  <div id="dock" hidden>
+    <div id="editor" hidden>
+      <footer id="composer" hidden>
+        <label class="sr-only" for="draft" data-i18n="消息">消息</label>
+        <textarea id="draft" rows="2" maxlength="16384" placeholder="发送到桌面会话…" data-i18n-placeholder="发送到桌面会话…"></textarea>
+        <input id="attachment-file" type="file" hidden>
+        <div class="actions">
+          <span id="scope"></span>
+          <button id="resolve" class="quiet" hidden data-i18n="已在桌面核对，解锁输入">已在桌面核对，解锁输入</button>
+          <button id="attachment-upload" class="quiet" data-i18n="上传附件">上传附件</button>
+          <button id="control" class="quiet" hidden>申请控制权</button>
+          <button id="latest" class="quiet" hidden data-i18n="回到最新">回到最新</button>
+          <button id="send" class="primary" data-i18n="发送">发送</button>
+        </div>
+      </footer>
+    </div>
+    <nav aria-label="Pini Mobile">
+      <button data-open="0"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10l9-7 9 7v10h-6v-6H9v6H3z"/></svg><span data-en="Home">指挥</span></button>
+      <button data-open="1"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#chat"/></svg><span data-en="Chat">会话</span></button>
+      <button data-open="2"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#receipt"/></svg><span data-en="Receipts">回执</span><i id="unknown" hidden></i></button>
+      <button data-open="3"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><use href="#remote"/></svg><span data-en="Devices">设备</span></button>
+    </nav>
+  </div>
+</body>
+</html>

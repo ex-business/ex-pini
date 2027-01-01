@@ -209,9 +209,9 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitHeight: inputColumn.implicitHeight + 16
         radius: Design.Theme.composerRadius
-        color: Design.Theme.tokens.composer
+        color: Design.Theme.editorGlass
         border.width: 1
-        border.color: editor.activeFocus ? Design.Theme.accent : Design.Theme.tokens.composerBorder
+        border.color: editor.activeFocus ? Design.Theme.accent : Design.Theme.editorEdge
         Behavior on border.color {
             enabled: Design.Theme.motionEnabled && Design.InteractionMotion.allowed
             ColorAnimation { duration: 140; easing.type: Easing.OutCubic }

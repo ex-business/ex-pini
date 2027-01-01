@@ -29,6 +29,12 @@ AbstractButton {
         color: root.railStyle
              ? (root.checked || root.down ? Design.Theme.railSelected : tint.highlighted ? Design.Theme.railHover : Qt.alpha(Design.Theme.railHover, 0))
              : root.checked || root.down ? Design.Theme.selected : tint.highlighted ? Design.Theme.hover : root.outlined ? Qt.tint(Design.Theme.sidebar, Qt.alpha(Design.Theme.secondary, Design.Theme.dark ? 0.12 : 0.065)) : Qt.alpha(Design.Theme.hover, 0)
+        Rectangle {
+            width: 3; height: Math.min(16, parent.height / 2); radius: 1.5
+            anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+            color: Design.Theme.accent
+            visible: root.railStyle && root.checked
+        }
         border.color: root.visualFocus ? (root.railStyle ? Design.Theme.railFocus : Design.Theme.accent) : "transparent"
     }
     contentItem: RowLayout {

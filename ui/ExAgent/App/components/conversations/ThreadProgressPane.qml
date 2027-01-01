@@ -174,7 +174,7 @@ Pane {
     readonly property bool inlineMode: folded && !shortPane && width >= 300
     readonly property bool shortPane: height < 720
     padding: width >= 320 && !shortPane ? 20 : 13
-    background: Rectangle { color: Design.Theme.background }
+    background: Rectangle { color: Design.Theme.panelGlass }
     contentItem: ColumnLayout {
         id: frameHost
         spacing: 8

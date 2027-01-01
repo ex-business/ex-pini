@@ -161,8 +161,16 @@ ColumnLayout {
         Layout.fillWidth: true
         visible: !!root.title
         spacing: 12
+        Image {
+            visible: root.scope === "new-project" && !root.compactEditor && root.width >= 420
+            source: visible ? Qt.resolvedUrl("../assets/glass-bot.svg") : ""
+            sourceSize: Qt.size(264,192)
+            Layout.preferredWidth: 96
+            Layout.preferredHeight: 70
+            fillMode: Image.PreserveAspectFit
+        }
         Design.BrandMark {
-            visible: !root.compactEditor && root.width >= 420
+            visible: root.scope !== "new-project" && !root.compactEditor && root.width >= 420
             navigationMark: true
             Layout.preferredWidth: 42
             Layout.preferredHeight: 42
@@ -195,8 +203,8 @@ ColumnLayout {
         Layout.fillWidth: true
         implicitHeight: (root.compactEditor ? 96 : 128) + root.imageHeight
         radius: Design.Theme.composerRadius
-        color: Design.Theme.surface
-        border.color: editor.activeFocus ? Design.Theme.accent : Design.Theme.border
+        color: Design.Theme.editorGlass
+        border.color: editor.activeFocus ? Design.Theme.accent : Design.Theme.editorEdge
         Behavior on border.color {
             enabled: Design.Theme.motionEnabled && Design.InteractionMotion.allowed
             ColorAnimation { duration: 140; easing.type: Easing.OutCubic }

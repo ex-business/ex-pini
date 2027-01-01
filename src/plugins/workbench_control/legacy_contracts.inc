@@ -98,7 +98,7 @@
 {"mobile.cancel-offer", "id:string session:string"},
 {"mobile.close-shared", "session:string"},
 {"mobile.devices", ""},
-{"mobile.offer", "scope:integer session:string sharing:integer?"},
+{"mobile.offer", "peerOrigin:string? scope:integer session:string sharing:integer?"},
 {"mobile.offers", "session:string"},
 {"mobile.revoke", "id:string"},
 {"mobile.start", "address:string certificate:string? key:string? port:integer"},

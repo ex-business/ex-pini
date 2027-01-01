@@ -5,13 +5,22 @@ import ExAgent.Chat
 QtObject {
     readonly property bool dark: AppearanceRegistry.dark
     // 展开、收起、设置及会话导航共用主题侧栏色。自定义主题按实际底色核对文字对比度。
-    readonly property color railTop: sidebar
-    readonly property color railBackground: sidebar
+    // 只让面板底色透出下层主题，正文和图标不参与透明度合成。浮层下可能有文字，降低透过率。
+    function veil(base: color, strength: real, coverage: real): color {
+        return Qt.alpha(Qt.tint(base, Qt.alpha(accent, strength)), coverage)
+    }
+    readonly property color railTop: Qt.tint(sidebar, Qt.alpha(accent, dark ? .085 : .045))
+    readonly property color railBackground: veil(sidebar, dark ? .038 : .018, .88)
+    readonly property color titleGlass: veil(surface, dark ? .04 : .018, .90)
+    readonly property color panelGlass: veil(background, dark ? .045 : .021, .97)
+    readonly property color editorGlass: veil(tokens.composer, dark ? .045 : .022, dark ? .94 : .90)
+    readonly property color editorEdge: Qt.tint(tokens.composerBorder, Qt.alpha(accent, .13))
     readonly property color railText: readableForeground(sidebar, text, background)
     readonly property color railSecondary: readableForeground(sidebar, secondary, background)
     readonly property color railHover: Qt.tint(hover, Qt.alpha(accent, 0.075))
-    readonly property color railSelected: accent
-    readonly property color railSelectedText: readableForeground(railSelected, accentForeground, sidebar)
+    // 半透明选中底色按叠加后的导航背景计算对比度，深色主题提高选中亮度。
+    readonly property color railSelected: Qt.alpha(accent, dark ? .28 : .14)
+    readonly property color railSelectedText: readableForeground(railSelected, Qt.tint(text, Qt.alpha(accent, .42)), railTop)
     readonly property color railFocus: readableForeground(sidebar, accent, background)
     readonly property color railWarning: readableForeground(sidebar, warning, background)
     // 主题包缺少成功色时保留可读的强调色。封面和粒子均由当前主题派生。

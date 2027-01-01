@@ -10,7 +10,10 @@ import ExAgent.App as Design
 // 项目页优先展示仓库与工作目录；会话按需展开，不隐式创建或运行任务。
 ScrollView {
     id: root
-    background: Design.WallpaperSurface { drawParticles: false; visible: root.gallery }
+    background: Item {
+        Loader { anchors.fill: parent; active: root.visible && root.gallery; sourceComponent: Design.GlassBackdrop {} }
+        Design.WallpaperSurface { anchors.fill: parent; drawParticles: false; visible: root.gallery && !!sourceData }
+    }
     required property QtObject controller
     signal startRequested(string draft)
     signal deliveryOpened(string project, string requirement)

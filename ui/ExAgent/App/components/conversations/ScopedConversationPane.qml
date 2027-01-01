@@ -461,7 +461,7 @@ ColumnLayout {
             }
             background: Rectangle {
                 radius: 12
-                color: Design.Theme.background
+                color: Design.Theme.panelGlass
                 border.color: Design.Theme.border
             }
             contentItem: Design.ConversationEntryList {

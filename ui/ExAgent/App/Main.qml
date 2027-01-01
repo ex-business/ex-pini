@@ -902,6 +902,9 @@ Design.WorkbenchWindow {
         }
         Design.RequirementConversationWorkspace {
             id: requirementWorkspace
+            onGlassSettingsRequested: window.showSettings(0)
+            onGlassPluginsRequested: window.togglePluginLibrary()
+            onGlassCreateRequested: sidebar.createProject()
             transform: Design.EntranceMotion { id: requirementWorkspaceMotion; targetItem: requirementWorkspace; stationary: true }
             opacity: requirementWorkspaceMotion.contentOpacity
             notificationsOpen: window.notificationMode
